@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 
 import { server } from "./server";
 
@@ -11,8 +11,14 @@ beforeAll(() => {
     unhandled.push(`${request.method} ${request.url}`);
   });
 });
-afterEach(() => {
+// Start every test with an empty list, so a stray request is blamed on the test that made it.
+beforeEach(() => {
+  unhandled.length = 0;
+});
+afterEach(async () => {
   cleanup();
+  // Let requests already in flight reach this test's handlers before they are reset.
+  await new Promise((resolve) => setTimeout(resolve, 50));
   server.resetHandlers();
   window.sessionStorage.clear();
   // A request with no mock means the test is not isolated from the network.

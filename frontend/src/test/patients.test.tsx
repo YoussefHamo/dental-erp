@@ -77,6 +77,7 @@ describe("new patient form", () => {
 
   it("surfaces the duplicate warning and creates a family-linked file on request", async () => {
     const bodies: Record<string, unknown>[] = [];
+    let fileGets = 0;
     server.use(signedIn(), http.post("/api/v1/patients/", async ({ request }) => {
       const body = (await request.json()) as Record<string, unknown>;
       bodies.push(body);
@@ -86,7 +87,10 @@ describe("new patient form", () => {
           found_in_other_branches: [], can_override: true } } }, { status: 409 });
       }
       return HttpResponse.json({ ...patient, id: 8, file_number: "MI-000008", family_of: 7 }, { status: 201 });
-    }), http.get("/api/v1/patients/8/", () => HttpResponse.json({ ...patient, id: 8, file_number: "MI-000008", family_of: 7 })));
+    }), http.get("/api/v1/patients/8/", () => {
+      fileGets += 1;
+      return HttpResponse.json({ ...patient, id: 8, file_number: "MI-000008", family_of: 7 });
+    }));
     renderApp("/patients/new");
     await userEvent.type(await screen.findByLabelText(new RegExp(ar["patients.field.full_name"])), "كريم سيد عبد الحميد");
     await userEvent.type(screen.getByLabelText(new RegExp("^" + ar["patients.field.phone"])), "0100 274 8815");
@@ -99,6 +103,7 @@ describe("new patient form", () => {
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect(bodies[1]).toMatchObject({ family_of: 7, branch: 1 });
     expect(await screen.findByText("MI-000008")).toBeInTheDocument();
+    await waitFor(() => expect(fileGets).toBeGreaterThanOrEqual(1));
   });
 
   it("does not offer an override for a duplicate national id", async () => {
