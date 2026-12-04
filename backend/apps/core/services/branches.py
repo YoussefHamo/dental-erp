@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 
 from apps.core.errors import InvariantViolation, ValidationFailed
 from apps.core.models import AuditAction, Branch, Center, User
@@ -19,23 +19,29 @@ def _snapshot(branch: Branch) -> dict[str, Any]:
 def create_branch(
     *, user: User, code: str, name_ar: str, name_en: str = "", ip: str | None = None
 ) -> Branch:
-    center = Center.objects.order_by("id").first()
-    if center is None:
-        raise InvariantViolation("No center exists yet.", code="center_missing")
-    if Branch.all_objects.filter(code=code).exists():
+    # One Center per deployment (ARCHITECTURE.md s10). Resale means a separate deployment, so more
+    # than one Center here is a data error, not a case to guess at.
+    centers = list(Center.objects.order_by("id")[:2])
+    if len(centers) != 1:
+        raise InvariantViolation(
+            "Exactly one center must exist.", code="center_missing_or_ambiguous"
+        )
+    try:
+        with transaction.atomic():  # savepoint: a unique-code race must not poison the request
+            branch = Branch.objects.create(
+                center=centers[0],
+                code=code,
+                name_ar=name_ar,
+                name_en=name_en,
+                created_by=user,
+                updated_by=user,
+            )
+    except IntegrityError:
         raise ValidationFailed(
             "Branch code is already used.",
             code="branch_code_taken",
             field_errors={"code": ["Taken."]},
-        )
-    branch = Branch.objects.create(
-        center=center,
-        code=code,
-        name_ar=name_ar,
-        name_en=name_en,
-        created_by=user,
-        updated_by=user,
-    )
+        ) from None
     record_audit(
         action=AuditAction.CREATE,
         actor=user,
@@ -54,6 +60,12 @@ def update_branch(
 ) -> Branch:
     branch = Branch.objects.select_for_update().get(pk=branch.pk)
     before = _snapshot(branch)
+    if changes.get("is_active") is False and branch.is_active and not reason.strip():
+        raise ValidationFailed(
+            "A reason is required to deactivate a branch.",
+            code="reason_required",
+            field_errors={"reason": ["Required to deactivate."]},
+        )
     for field, value in changes.items():
         if field not in EDITABLE_FIELDS:
             raise ValidationFailed(f"{field} cannot be changed.", code="field_not_editable")

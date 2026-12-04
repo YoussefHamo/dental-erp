@@ -6,17 +6,22 @@ from django.contrib.auth import login, logout
 from django.core.exceptions import PermissionDenied
 from django.middleware.csrf import CsrfViewMiddleware
 from django.views.decorators.csrf import ensure_csrf_cookie
+from rest_framework import serializers
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
-from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 
+from apps.core.api.base import StrictSerializer
 from apps.core.api.exception_handler import client_ip
 from apps.core.api.serializers import LoginInSerializer, MeOutSerializer
+from apps.core.errors import InvalidCredentials
 from apps.core.models import Center
 from apps.core.services import auth as auth_service
+from apps.core.services import tokens as token_service
 
 BACKEND = "django.contrib.auth.backends.ModelBackend"
 
@@ -73,7 +78,7 @@ class LoginView(APIView):
         _enforce_csrf(request)
         data = LoginInSerializer(data=request.data)
         data.is_valid(raise_exception=True)
-        user = auth_service.authenticate_credentials(
+        user, _ = auth_service.authenticate_credentials(
             identifier=data.validated_data["identifier"],
             password=data.validated_data["password"],
             ip=client_ip(request),
@@ -110,12 +115,49 @@ class TokenView(APIView):
     def post(self, request):
         data = LoginInSerializer(data=request.data)
         data.is_valid(raise_exception=True)
-        ip = client_ip(request)
-        user = auth_service.authenticate_credentials(
+        tokens = token_service.issue_token_pair(
             identifier=data.validated_data["identifier"],
             password=data.validated_data["password"],
-            ip=ip,
+            ip=client_ip(request),
         )
-        auth_service.record_token_issued(user=user, ip=ip)
-        refresh = RefreshToken.for_user(user)
-        return Response({"access": str(refresh.access_token), "refresh": str(refresh)})
+        return Response(tokens)
+
+
+class RefreshInSerializer(StrictSerializer):
+    refresh = serializers.CharField(max_length=4096)
+
+
+class TokenRefreshView(APIView):
+    """Exchange a refresh token. Refused for a deactivated or locked account and after the
+    session's absolute lifetime. Rotation and blacklisting follow simplejwt's serializer."""
+
+    authentication_classes: list = []
+    permission_classes = [AllowAny]
+    throttle_classes = [AuthRateThrottle]
+
+    def post(self, request):
+        data = RefreshInSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        token_service.check_refresh_allowed(data.validated_data["refresh"])
+        serializer = TokenRefreshSerializer(data={"refresh": data.validated_data["refresh"]})
+        try:
+            serializer.is_valid(raise_exception=True)
+        except TokenError:
+            raise InvalidCredentials("Invalid token.") from None
+        return Response(serializer.validated_data)
+
+
+class TokenLogoutView(APIView):
+    """Mobile logout: blacklist the refresh token. Possession of it is the credential."""
+
+    authentication_classes: list = []
+    permission_classes = [AllowAny]
+    throttle_classes = [AuthRateThrottle]
+
+    def post(self, request):
+        data = RefreshInSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        token_service.revoke_refresh_token(
+            refresh_value=data.validated_data["refresh"], ip=client_ip(request)
+        )
+        return Response(status=204)

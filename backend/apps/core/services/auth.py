@@ -2,18 +2,24 @@
 
 from __future__ import annotations
 
+import hashlib
+from collections.abc import Callable
 from datetime import timedelta
+from typing import TypeVar
 
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
+from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
+from rest_framework.exceptions import Throttled
 
-from apps.core.errors import AccountLocked, InvalidCredentials
+from apps.core.errors import InvalidCredentials
 from apps.core.models import AuditAction, User
 from apps.core.services.audit import record_audit
 
+T = TypeVar("T")
 _DUMMY_HASH: str | None = None
 
 
@@ -36,58 +42,106 @@ def _find_user(identifier: str) -> User | None:
     )
 
 
-def authenticate_credentials(*, identifier: str, password: str, ip: str | None) -> User:
-    """Return the user or raise. Unknown user and wrong password look the same to the caller.
+def _ip_key(ip: str | None) -> str:
+    return "login-fail-ip:" + hashlib.sha256((ip or "unknown").encode()).hexdigest()[:32]
 
-    The identifier is stored in the audit row only when it matched a real account, so a
-    password typed into the wrong box never lands in the log.
+
+def _ip_budget_spent(ip: str | None) -> bool:
+    return cache.get(_ip_key(ip), 0) >= settings.LOGIN_MAX_FAILURES_PER_IP_PER_HOUR
+
+
+def _count_ip_failure(ip: str | None) -> None:
+    """20 failures per IP per hour (SECURITY.md s3). Shared cache, so every worker sees it."""
+    key = _ip_key(ip)
+    if cache.add(key, 1, timeout=3600):
+        return
+    try:
+        cache.incr(key)
+    except ValueError:  # expired between add and incr
+        cache.add(key, 1, timeout=3600)
+
+
+def authenticate_credentials(
+    *,
+    identifier: str,
+    password: str,
+    ip: str | None,
+    success_action: str = AuditAction.LOGIN_SUCCESS,
+    on_success: Callable[[User], T] | None = None,
+) -> tuple[User, T | None]:
+    """Return (user, on_success result) or raise InvalidCredentials / Throttled.
+
+    Every refusal is the same 401 to the caller: unknown account, inactive account, wrong
+    password and a locked account are indistinguishable (no account enumeration). The audit log
+    keeps the real reason. The lockout check, the password check, the counter update, the success
+    audit and `on_success` (token issue) all run in one transaction under a row lock, so two
+    concurrent attempts cannot race a lock away and the audit row commits with the credential
+    check.
+
+    The identifier is stored in the audit row only when it matched a real account, so a password
+    typed into the wrong box never lands in the log.
     """
-    user = _find_user(identifier)
+    if _ip_budget_spent(ip):
+        record_audit(action=AuditAction.LOGIN_FAILURE, reason="ip_budget_spent", ip=ip)
+        raise Throttled(wait=3600)
 
-    if user is not None and user.is_locked():
-        record_audit(
-            action=AuditAction.LOGIN_FAILURE,
-            actor=user,
-            object_type="user",
-            object_id=user.pk,
-            reason="account_locked",
-            ip=ip,
-        )
-        raise AccountLocked("Account is locked. Try again later.")
-
-    if user is None or not user.is_active:
+    candidate = _find_user(identifier)
+    if candidate is None:
         _burn_hash_time(password)
-        record_audit(action=AuditAction.LOGIN_FAILURE, reason="unknown_or_inactive", ip=ip)
+        record_audit(action=AuditAction.LOGIN_FAILURE, reason="unknown_account", ip=ip)
+        _count_ip_failure(ip)
         raise InvalidCredentials("Invalid credentials.")
 
-    if not user.check_password(password):
-        _register_failure(user, ip)
-        raise InvalidCredentials("Invalid credentials.")
-
+    outcome: str
+    result: T | None = None
     with transaction.atomic():
-        User.objects.filter(pk=user.pk).update(failed_login_count=0, locked_until=None)
-        record_audit(
-            action=AuditAction.LOGIN_SUCCESS,
-            actor=user,
-            object_type="user",
-            object_id=user.pk,
-            ip=ip,
-        )
-    return user
+        user = User.objects.select_for_update().select_related("role").get(pk=candidate.pk)
+        if not user.is_active:
+            _burn_hash_time(password)
+            outcome = "inactive"
+            _audit_failure(user, ip, "inactive_account")
+        elif user.is_locked():
+            _burn_hash_time(password)
+            outcome = "locked"
+            _audit_failure(user, ip, "account_locked")
+        elif not user.check_password(password):
+            outcome = "bad_password"
+            _register_failure(user, ip)
+        else:
+            outcome = "ok"
+            user.failed_login_count = 0
+            user.locked_until = None
+            user.save(update_fields=["failed_login_count", "locked_until"])
+            record_audit(
+                action=success_action,
+                actor=user,
+                object_type="user",
+                object_id=user.pk,
+                ip=ip,
+            )
+            if on_success is not None:
+                result = on_success(user)
+    if outcome != "ok":
+        _count_ip_failure(ip)
+        raise InvalidCredentials("Invalid credentials.")
+    return user, result
 
 
-@transaction.atomic
-def _register_failure(user: User, ip: str | None) -> None:
-    locked = User.objects.select_for_update().get(pk=user.pk)
-    locked.failed_login_count += 1
+def _audit_failure(user: User, ip: str | None, reason: str) -> None:
     record_audit(
         action=AuditAction.LOGIN_FAILURE,
-        actor=locked,
+        actor=user,
         object_type="user",
-        object_id=locked.pk,
-        reason="bad_password",
+        object_id=user.pk,
+        reason=reason,
         ip=ip,
     )
+
+
+def _register_failure(locked: User, ip: str | None) -> None:
+    """Caller holds the row lock (select_for_update) inside a transaction."""
+    locked.failed_login_count += 1
+    _audit_failure(locked, ip, "bad_password")
     if locked.failed_login_count >= settings.LOGIN_MAX_FAILED_ATTEMPTS:
         locked.locked_until = timezone.now() + timedelta(minutes=settings.LOGIN_LOCKOUT_MINUTES)
         locked.failed_login_count = 0
@@ -104,10 +158,4 @@ def _register_failure(user: User, ip: str | None) -> None:
 def record_logout(*, user: User, ip: str | None) -> None:
     record_audit(
         action=AuditAction.LOGOUT, actor=user, object_type="user", object_id=user.pk, ip=ip
-    )
-
-
-def record_token_issued(*, user: User, ip: str | None) -> None:
-    record_audit(
-        action=AuditAction.TOKEN_ISSUED, actor=user, object_type="user", object_id=user.pk, ip=ip
     )
