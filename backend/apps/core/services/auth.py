@@ -9,14 +9,13 @@ from typing import TypeVar
 
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
-from django.core.cache import cache
-from django.db import transaction
-from django.db.models import Q
+from django.db import IntegrityError, transaction
+from django.db.models import F, Q
 from django.utils import timezone
 from rest_framework.exceptions import Throttled
 
 from apps.core.errors import InvalidCredentials
-from apps.core.models import AuditAction, User
+from apps.core.models import AuditAction, LoginFailureWindow, User
 from apps.core.services.audit import record_audit
 
 T = TypeVar("T")
@@ -42,23 +41,42 @@ def _find_user(identifier: str) -> User | None:
     )
 
 
+WINDOW = timedelta(hours=1)
+
+
 def _ip_key(ip: str | None) -> str:
-    return "login-fail-ip:" + hashlib.sha256((ip or "unknown").encode()).hexdigest()[:32]
+    return hashlib.sha256((ip or "unknown").encode()).hexdigest()[:40]
 
 
 def _ip_budget_spent(ip: str | None) -> bool:
-    return cache.get(_ip_key(ip), 0) >= settings.LOGIN_MAX_FAILURES_PER_IP_PER_HOUR
+    """True when this address has used its failures inside the current fixed window."""
+    cutoff = timezone.now() - WINDOW
+    count = (
+        LoginFailureWindow.objects.filter(key=_ip_key(ip), window_start__gt=cutoff)
+        .values_list("count", flat=True)
+        .first()
+    )
+    return (count or 0) >= settings.LOGIN_MAX_FAILURES_PER_IP_PER_HOUR
 
 
 def _count_ip_failure(ip: str | None) -> None:
-    """20 failures per IP per hour (SECURITY.md s3). Shared cache, so every worker sees it."""
-    key = _ip_key(ip)
-    if cache.add(key, 1, timeout=3600):
+    """Count one failure: 20 per address per fixed hour (SECURITY.md s3).
+
+    The window starts at the first failure and does not slide. Each step is one atomic UPDATE (or
+    an INSERT guarded by the unique key), so concurrent workers cannot lose a count."""
+    key, now = _ip_key(ip), timezone.now()
+    cutoff = now - WINDOW
+    rows = LoginFailureWindow.objects
+    if rows.filter(key=key, window_start__gt=cutoff).update(count=F("count") + 1):
+        return
+    if rows.filter(key=key, window_start__lte=cutoff).update(count=1, window_start=now):
         return
     try:
-        cache.incr(key)
-    except ValueError:  # expired between add and incr
-        cache.add(key, 1, timeout=3600)
+        with transaction.atomic():
+            rows.create(key=key, window_start=now, count=1)
+    except IntegrityError:  # another worker created it first: just count
+        rows.filter(key=key).update(count=F("count") + 1)
+    rows.filter(window_start__lt=now - 2 * WINDOW).delete()  # keep the table small
 
 
 def authenticate_credentials(

@@ -23,7 +23,7 @@ BRANCHES = [
 
 @transaction.atomic
 def ensure_center_and_branches() -> Center:
-    center = Center.all_objects.order_by("id").first()
+    center = Center.objects.order_by("id").first()  # live only; a soft-deleted one is history
     if center is None:
         center = Center.objects.create(name_ar=CENTER_NAME_AR, name_en=CENTER_NAME_EN)
     for code, name_ar, name_en in BRANCHES:

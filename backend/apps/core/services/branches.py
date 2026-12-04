@@ -21,11 +21,12 @@ def create_branch(
 ) -> Branch:
     # One Center per deployment (ARCHITECTURE.md s10). Resale means a separate deployment, so more
     # than one Center here is a data error, not a case to guess at.
+    # `Center.objects` hides soft-deleted rows, and the database allows one live Center at most.
     centers = list(Center.objects.order_by("id")[:2])
-    if len(centers) != 1:
-        raise InvariantViolation(
-            "Exactly one center must exist.", code="center_missing_or_ambiguous"
-        )
+    if not centers:
+        raise InvariantViolation("No live center exists.", code="center_missing")
+    if len(centers) > 1:
+        raise InvariantViolation("More than one live center exists.", code="center_ambiguous")
     try:
         with transaction.atomic():  # savepoint: a unique-code race must not poison the request
             branch = Branch.objects.create(
@@ -36,7 +37,10 @@ def create_branch(
                 created_by=user,
                 updated_by=user,
             )
-    except IntegrityError:
+    except IntegrityError as exc:
+        diag = getattr(exc.__cause__, "diag", None)
+        if getattr(diag, "constraint_name", None) != "uniq_branch_code":
+            raise  # a NOT NULL, FK or other failure is a bug, not a duplicate code
         raise ValidationFailed(
             "Branch code is already used.",
             code="branch_code_taken",

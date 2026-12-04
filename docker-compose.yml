@@ -23,9 +23,12 @@ services:
       DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-http://localhost:8080}
       # Fail safe: production behaviour (Secure cookies, HTTPS redirect) unless explicitly turned off.
       TLS_ENABLED: ${TLS_ENABLED:-1}
-      # nginx (web) plus an optional TLS terminator in front of it. DRF reads the client IP from the
-      # right of X-Forwarded-For; with one proxy only it falls back to the first entry.
-      NUM_PROXIES: ${NUM_PROXIES:-2}
+      # Number of trusted proxies in front of the API. This stack has ONE: nginx (web). DRF counts
+      # that many entries from the right of X-Forwarded-For, so the entry nginx appended is used and
+      # anything a client put on the left is ignored. Set 2 only if you add a TLS terminator or load
+      # balancer in front of nginx. A value larger than the real hop count lets the client choose its
+      # own address (throttle bypass); a smaller one buckets everyone under the terminator's address.
+      NUM_PROXIES: ${NUM_PROXIES:-1}
     depends_on:
       db:
         condition: service_healthy

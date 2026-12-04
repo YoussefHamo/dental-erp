@@ -93,7 +93,7 @@ def test_container_never_seeds_automatically():
 def test_compose_defaults_to_production_behaviour_and_two_proxies():
     text = (ROOT / "docker-compose.yml").read_text()
     assert "TLS_ENABLED: ${TLS_ENABLED:-1}" in text
-    assert "NUM_PROXIES: ${NUM_PROXIES:-2}" in text
+    assert "NUM_PROXIES: ${NUM_PROXIES:-1}" in text
     assert "DEMO_USER" not in text
 
 

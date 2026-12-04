@@ -89,6 +89,6 @@ def _audit_denial(drf_request, http_request) -> None:
 
 
 def client_ip(request) -> str | None:
-    from rest_framework.throttling import BaseThrottle
+    from apps.core.net import client_address
 
-    return BaseThrottle().get_ident(request) or None
+    return client_address(request)

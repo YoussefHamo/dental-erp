@@ -42,11 +42,6 @@ class InvariantViolation(DomainError):
     default_code = "invariant_violation"
 
 
-class AccountLocked(DomainError):
-    status_code = 429
-    default_code = "account_locked"
-
-
 class InvalidCredentials(DomainError):
     status_code = 401
     default_code = "invalid_credentials"

@@ -9,10 +9,11 @@ from __future__ import annotations
 from django.conf import settings
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.db import models
-from django.db.models import Q
+from django.db.models import Q, Value
 from django.db.models.functions import Lower
 from django.utils import timezone
 
+from apps.core.errors import InvariantViolation
 from apps.core.permissions_registry import RoleCode
 
 
@@ -62,6 +63,15 @@ class Center(BaseModel):
     name_ar = models.CharField(max_length=120)
     name_en = models.CharField(max_length=120, blank=True, default="")
 
+    class Meta:
+        constraints = [
+            # At most one live Center per deployment (ARCHITECTURE.md s10). The constant
+            # expression makes every live row collide; soft-deleted rows are exempt.
+            models.UniqueConstraint(
+                Value(1), condition=Q(is_deleted=False), name="one_live_center"
+            ),
+        ]
+
     def __str__(self) -> str:
         return self.name_en or self.name_ar
 
@@ -81,16 +91,44 @@ class Branch(BaseModel):
         return self.code
 
 
+class InactiveBranchError(InvariantViolation):
+    """Raised when a new record would be created in a deactivated branch."""
+
+    default_code = "branch_inactive"
+
+
+def _refuse_inactive(branch_ids) -> None:
+    if Branch.all_objects.filter(pk__in=set(branch_ids), is_active=False).exists():
+        raise InactiveBranchError("New records cannot be created in an inactive branch.")
+
+
+class BranchScopedManager(SoftDeleteManager):
+    def bulk_create(self, objs, *args, **kwargs):
+        objs = list(objs)
+        _refuse_inactive(o.branch_id for o in objs)
+        return super().bulk_create(objs, *args, **kwargs)
+
+
 class BranchScopedModel(BaseModel):
     """Base for every business record that belongs to one branch (ARCHITECTURE.md s2.3).
 
-    Query it only through `core.selectors.for_user(qs, user)`.
+    Query it only through `core.selectors.for_user(qs, user)`. Creating a row in an inactive
+    branch is refused here, for every subclass (`save`, `objects.create`, `bulk_create`).
+    Existing rows stay editable so history can be closed out. Do not override `save` or `objects`
+    in a subclass without calling this; a guard test checks that.
     """
 
     branch = models.ForeignKey(Branch, on_delete=models.PROTECT, db_index=True, related_name="+")
 
+    objects = BranchScopedManager()
+
     class Meta:
         abstract = True
+
+    def save(self, *args, **kwargs):  # type: ignore[override]
+        if self._state.adding:
+            _refuse_inactive([self.branch_id])
+        super().save(*args, **kwargs)
 
 
 class Role(BaseModel):
@@ -240,3 +278,18 @@ class AuditLog(models.Model):
 
     def delete(self, *args, **kwargs):  # type: ignore[override]
         raise PermissionError("Audit rows are append-only.")
+
+
+class LoginFailureWindow(models.Model):
+    """Failed-login counter per client address and fixed one-hour window (SECURITY.md s3).
+
+    A row is the window: `window_start` plus `count`. Increments are single atomic UPDATEs, so
+    concurrent workers never lose one, and the window cannot slide because the start time is
+    written once. Not a BaseModel: it is operational state, not business data."""
+
+    key = models.CharField(max_length=64, unique=True)
+    window_start = models.DateTimeField()
+    count = models.PositiveIntegerField(default=0)
+
+    def __str__(self) -> str:
+        return f"{self.key[:8]} x{self.count}"

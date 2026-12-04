@@ -10,7 +10,6 @@ from rest_framework import serializers
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
@@ -22,14 +21,9 @@ from apps.core.errors import InvalidCredentials
 from apps.core.models import Center
 from apps.core.services import auth as auth_service
 from apps.core.services import tokens as token_service
+from apps.core.throttling import AuthRateThrottle
 
 BACKEND = "django.contrib.auth.backends.ModelBackend"
-
-
-class AuthRateThrottle(AnonRateThrottle):
-    """Login and token endpoints: 10 requests a minute per IP (SECURITY.md s3)."""
-
-    scope = "auth"
 
 
 def _enforce_csrf(request) -> None:
