@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 
 import { t, type MessageKey } from "../../../i18n";
+import { isoToDmy } from "../../patients/validation";
 import { useMe } from "../../auth/hooks";
 import { useBranch } from "../../shell/branchContext";
 import { useInvoices } from "../hooks";
@@ -29,7 +30,7 @@ export function InvoiceListPage() {
                 <td><Link className="ltr num" to={`/invoices/${r.id}`}>{r.number}</Link></td>
                 <td>{r.patient.full_name} <span className="muted num ltr">{r.patient.file_number}</span></td>
                 <td>{r.doctor.full_name}</td>
-                <td className="num">{r.invoice_date}</td>
+                <td className="num">{isoToDmy(r.invoice_date)}</td>
                 <td className="cell-num">{formatEgp(r.total)}</td>
                 <td className="cell-num">{formatEgp(r.paid)}</td>
                 <td>{t((r.status === "draft" ? "bill.status.draft" : r.status === "void" ? "bill.status.void" : `bill.state.${r.paid_state}`) as MessageKey)}</td>

@@ -9,7 +9,7 @@ import { useSchedule } from "../../appointments/hooks";
 import { PatientPicker } from "../../appointments/components/PatientPicker";
 import { useMe } from "../../auth/hooks";
 import type { PatientRow } from "../../patients/types";
-import { dmyToIso, formatPhone } from "../../patients/validation";
+import { dmyToIso, formatPhone, isoToDmy } from "../../patients/validation";
 import { useBranch } from "../../shell/branchContext";
 import { Balance } from "../components/Balance";
 import { emptyPay, PaymentPanel, remainingAfter, type PayState } from "../components/PaymentPanel";
@@ -250,9 +250,9 @@ export function InvoicePage() {
             </PaymentPanel>
           )}
           {server && server.installments && (
-            <div className="card"><div className="card__head"><div className="card__title">{t("bill.follow_up")}: <span className="num">{server.installments.follow_up_date ?? "—"}</span></div></div>
+            <div className="card"><div className="card__head"><div className="card__title">{t("bill.follow_up")}: <span className="num">{server.installments.follow_up_date ? isoToDmy(server.installments.follow_up_date) : "—"}</span></div></div>
               <table className="lines"><tbody>{server.installments.parts.map((p) => (
-                <tr key={p.position}><td className="num">{p.due_date}</td><td className="cell-num">{formatEgp(p.amount)}</td>
+                <tr key={p.position}><td className="num">{isoToDmy(p.due_date)}</td><td className="cell-num">{formatEgp(p.amount)}</td>
                   <td>{p.overdue ? t("bill.overdue") : p.status === "paid" ? t("bill.part_paid") : p.status === "partial" ? t("bill.part_partial") : t("bill.part_due_status")}</td></tr>))}</tbody></table>
             </div>
           )}

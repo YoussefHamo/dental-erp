@@ -359,7 +359,7 @@
 .receipt__barcode { display: block; width: 100%; height: 34px; margin-block-start: 6px; border: 0; background: none; }
 
 /* ---- print: only the receipt, on an 80 mm roll, black on white ---- */
-@page { size: 80mm auto; margin: 0; }
+@page { size: 80mm 297mm; margin: 0; } /* Chrome rejects "auto" heights; thermal drivers trim to the content */
 @media print {
   body * { visibility: hidden; }
   #receipt, #receipt * { visibility: visible; }

@@ -1,0 +1,47 @@
+from __future__ import annotations
+
+import os
+from datetime import date
+
+from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
+
+from apps.billing.models import DoctorBilling, DoctorGrade, Procedure, ProcedurePrice
+from apps.core.models import Branch, User
+
+# code, Arabic name, category, specialist price EGP, consultant price EGP
+CATALOGUE = [
+    ("CONS", "كشف واستشارة", "كشف", 150, 300),
+    ("COMP", "حشو كومبوزيت", "حشو", 850, 1100),
+    ("RCT", "علاج عصب", "عصب", 1600, 2200),
+    ("CROWN-ZR", "تاج زيركون", "تركيبات", 3200, 4200),
+    ("SCALE", "تنظيف جير", "وقاية", 400, 550),
+    ("EXT", "خلع جراحي", "جراحة", 700, 1000),
+]
+
+
+class Command(BaseCommand):
+    help = "Create local demo procedures, prices and doctor grades (never in production)."
+
+    @transaction.atomic
+    def handle(self, *args, **options):
+        if os.environ.get("DEMO_USERS_ENABLED") != "1":
+            raise CommandError("Set DEMO_USERS_ENABLED=1 (never in production).")
+        branch = Branch.objects.get(code="MI")
+        grades = {g.code: g for g in DoctorGrade.objects.all()}
+        for i, doctor in enumerate(User.objects.filter(role__code="doctor").order_by("pk")):
+            grade = "consultant" if i % 2 else "specialist"
+            DoctorBilling.objects.get_or_create(doctor=doctor, defaults={"grade": grades[grade]})
+        for code, name, cat, spec, cons in CATALOGUE:
+            proc, _ = Procedure.objects.get_or_create(
+                code=code, defaults={"name_ar": name, "category": cat}
+            )
+            for grade, egp in (("specialist", spec), ("consultant", cons)):
+                ProcedurePrice.objects.get_or_create(
+                    procedure=proc,
+                    branch=branch,
+                    grade=grades[grade],
+                    effective_from=date(2026, 1, 1),
+                    defaults={"amount_pt": egp * 100},
+                )
+        self.stdout.write("demo billing data ready")
