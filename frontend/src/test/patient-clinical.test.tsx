@@ -179,6 +179,48 @@ describe("the medical file's clinical documents", () => {
     expect(signature).toHaveAttribute("src", "/api/v1/patients/7/consents/5/signature/");
   });
 
+  it("labels every audit field in Arabic and keeps a value's own order", async () => {
+    server.use(
+      ...base,
+      http.get("/api/v1/patients/7/audit/", () =>
+        HttpResponse.json(
+          page([
+            {
+              id: 20, timestamp: "2026-12-04T10:00:00Z", actor_employee_id: "EMP-1042",
+              actor_name: "د. أحمد سمير", role_at_time: "doctor", role_name: "دكتور",
+              branch_code: "MI", action: "create", object_type: "patient_document",
+              object_id: "12", before: null,
+              after: { name: "بانوراما الفك السفلي 2026-12-01.png", size_bytes: 1842319 },
+              reason: "",
+            },
+            {
+              id: 19, timestamp: "2026-12-03T09:00:00Z", actor_employee_id: "EMP-3300",
+              actor_name: "منى عبد الله", role_at_time: "reception", role_name: "استقبال",
+              branch_code: "MI", action: "update", object_type: "patient", object_id: "7",
+              before: { phone: "+201002748800" }, after: { phone: "+201002748815" }, reason: "",
+            },
+          ]),
+        ),
+      ),
+    );
+    await openTab("patients.tab.audit");
+    const rows = await screen.findAllByRole("row");
+    const created = within(rows[1] as HTMLElement).getAllByRole("cell").at(-1) as HTMLElement;
+    // no raw API field name reaches the screen
+    expect(created.textContent).not.toMatch(/size_bytes|issued_on|uploaded_at/);
+    const items = created.querySelectorAll("li");
+    expect(items[0]?.textContent).toBe(
+      `${ar["patients.audit.field.name"]}: بانوراما الفك السفلي 2026-12-01.png`,
+    );
+    expect(items[1]?.textContent).toBe(`${ar["patients.audit.field.size_bytes"]}: 1842319`);
+    // the phone change reads before -> after, each number isolated
+    const changed = within(rows[2] as HTMLElement).getAllByRole("cell").at(-1) as HTMLElement;
+    const phone = changed.querySelector("li");
+    expect(phone?.textContent).toBe(
+      `${ar["patients.audit.field.phone"]}: ${ar["patients.audit.from"]} +201002748800 ${ar["patients.audit.to"]} +201002748815`,
+    );
+  });
+
   it("shows the patient audit with the entity in Arabic, newest first", async () => {
     server.use(
       ...base,

@@ -87,7 +87,7 @@ export function XrayTab({ patient, canWrite }: { patient: number; canWrite: bool
               <th>{t("patients.xray.date")}</th>
               <th>{t("patients.xray.by")}</th>
               <th>{t("patients.xray.size")}</th>
-              <th />
+              <th>{t("patients.xray.delete_col")}</th>
             </tr>
           </thead>
           <tbody>
