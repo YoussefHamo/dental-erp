@@ -96,25 +96,26 @@ def test_arabic_names_produce_trigrams_so_the_name_index_can_work():
         cur.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
         cur.execute("SELECT show_trgm('شهرزاد')")
         trigrams = cur.fetchone()[0]
-        cur.execute("SHOW lc_ctype")
+        cur.execute("SELECT datctype FROM pg_database WHERE datname = current_database()")
         ctype = cur.fetchone()[0]
     assert trigrams, f"no trigrams for an Arabic name: lc_ctype={ctype!r} must be a UTF-8 locale"
 
 
 @pytest.mark.django_db
-def test_arabic_name_search_uses_the_trigram_index(make_user):
-    """With sequential scans disabled the planner must pick the GIN index for an Arabic name."""
+def test_arabic_name_search_uses_the_trigram_index():
+    """The name condition alone (no branch predicate to steal the plan) must be served by the GIN
+    trigram index when sequential scans are disabled."""
     import os
 
     from django.db import connection
 
-    from apps.patients.selectors import search_patients
+    from apps.patients.models import Patient
+    from apps.patients.selectors import _filter_for_query
 
     with connection.cursor() as cur:
         cur.execute("SELECT 1 FROM pg_available_extensions WHERE name = 'pg_trgm'")
         if cur.fetchone() is None and not os.environ.get("CI"):
             pytest.skip("pg_trgm is not installed in this developer database")
         cur.execute("SET LOCAL enable_seqscan = off")
-    user = make_user("owner", [])
-    plan = search_patients(user, "شهرزاد").explain()
+    plan = Patient.objects.filter(_filter_for_query("شهرزاد")).explain()
     assert "patient_name_trgm" in plan, plan
