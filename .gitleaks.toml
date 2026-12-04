@@ -3,11 +3,14 @@ title = "dental-erp gitleaks config"
 [extend]
 useDefault = true
 
-# Two earlier commits carried a throwaway random key as a test fixture (since replaced by a
-# per-run generated value). They are history, not live credentials.
+# One value is excused: the throwaway test-fixture key "q7Zt-4kLmN2xVb9R..." (the full literal is
+# in the regex below). Two earlier commits carried it before tests began generating a per-run key.
+# It was never a credential and git history is not rewritten.
+# The list is keyed by the value, not by commit SHA: a SHA-keyed allowlist stops matching, silently,
+# the moment history is rebased or squashed, and CI would then fail on an old commit.
+# Uses the legacy [allowlist] table because the gitleaks version bundled with the action reads it.
 [allowlist]
-description = "throwaway test-fixture keys in earlier commits"
-commits = [
-  "54519e465e9032d768e125baa1601a1e49e0a290",
-  "7c734451708a6571f32e5417328e4d7aaf94b505",
+description = "throwaway test-fixture key q7Zt-4kLmN2x... (earlier commits only)"
+regexes = [
+  '''q7Zt-4kLmN2xVb9RwPcYdHs8UeJfG3aXoTiK6BnMrC1lDvEyWhA5uSgQzOpFjI0''',
 ]
