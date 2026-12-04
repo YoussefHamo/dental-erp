@@ -429,11 +429,14 @@ def test_18_the_manager_reviews_a_closed_shift_without_changing_numbers(world):
 # --- rule 19 ------------------------------------------------------------------------------------
 def test_19_the_patient_balance_is_derived_from_invoices_and_payments(world):
     open_shift(world)
-    bal = lambda: (
-        world["c"]["reception"]
-        .get(f"/api/v1/patients/{world['patient']}/balance/")
-        .json()["balance"]
-    )  # noqa: E731
+
+    def bal():
+        return (
+            world["c"]["reception"]
+            .get(f"/api/v1/patients/{world['patient']}/balance/")
+            .json()["balance"]
+        )
+
     assert bal() == "0.00"
     a = issued(world)  # 850
     b = issued(world, lines=[line(world, "CROWN")])  # 3200

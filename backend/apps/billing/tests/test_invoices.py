@@ -19,7 +19,7 @@ from apps.core.models import AuditLog
 
 # --- rule 1 -------------------------------------------------------------------------------------
 def test_1_egp_strings_round_trip_for_any_amount():
-    rng = random.Random(7)
+    rng = random.Random(7)  # noqa: S311
     for _ in range(500):
         pt = rng.randrange(0, 10**11)
         assert money.parse_egp(money.fmt_egp(pt)) == pt
@@ -72,7 +72,7 @@ def test_2_a_line_cannot_carry_its_own_price(world):
 
 # --- rule 3 -------------------------------------------------------------------------------------
 def test_3_totals_hold_for_random_invoices():
-    rng = random.Random(11)
+    rng = random.Random(11)  # noqa: S311
     for _ in range(2000):
         lines = []
         for _ in range(rng.randint(1, 8)):
