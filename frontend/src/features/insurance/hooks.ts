@@ -53,7 +53,16 @@ export function useAddCompanyPrice(id: number) {
 export const useApprovals = (status: string | undefined, enabled = true) =>
   useQuery<ApprovalRow[], ApiError>({
     queryKey: approvalKeys.list(status),
-    queryFn: () => fetchApprovals(status),
+    queryFn: () => fetchApprovals({ status }),
+    enabled,
+    retry: false,
+  });
+
+/** One patient's approvals, so the chart's procedures table can show why an entry was rejected. */
+export const usePatientApprovals = (patient: number, enabled = true) =>
+  useQuery<ApprovalRow[], ApiError>({
+    queryKey: approvalKeys.patient(patient),
+    queryFn: () => fetchApprovals({ patient }),
     enabled,
     retry: false,
   });

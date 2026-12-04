@@ -28,5 +28,7 @@ export const server = setupServer(
   // The patient money tab asks for these two whatever else it shows; empty by default.
   http.get("/api/v1/patients/:id/billable/", () => HttpResponse.json([])),
   http.get("/api/v1/advances/", () => HttpResponse.json([])),
+  // The chart's procedures table asks for the patient's approvals; empty by default.
+  http.get("/api/v1/approvals/", () => HttpResponse.json([])),
 );
 export { http, HttpResponse };

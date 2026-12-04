@@ -23,10 +23,16 @@ export const addCompanyPrice = (id: number, body: CompanyPriceBody) =>
 export const approvalKeys = {
   all: ["approvals"] as const,
   list: (status: string | undefined) => ["approvals", status ?? "all"] as const,
+  patient: (patient: number) => ["approvals", "patient", patient] as const,
 };
 
-export const fetchApprovals = (status?: string) =>
-  http.get<ApprovalRow[]>(status ? `/approvals/?status=${status}` : "/approvals/");
+export const fetchApprovals = (query: { status?: string; patient?: number } = {}) => {
+  const qs = new URLSearchParams();
+  if (query.status) qs.set("status", query.status);
+  if (query.patient !== undefined) qs.set("patient", String(query.patient));
+  const tail = qs.toString();
+  return http.get<ApprovalRow[]>(tail ? `/approvals/?${tail}` : "/approvals/");
+};
 
 export const requestApproval = (entry: number, body: { reason?: string } = {}) =>
   http.post<ApprovalRow>(`/chart/entries/${entry}/approval/`, body);

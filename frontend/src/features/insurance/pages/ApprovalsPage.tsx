@@ -5,6 +5,7 @@ import { Panel } from "../../../design-system/Panel";
 import { t } from "../../../i18n";
 import { ApiError } from "../../../lib/http";
 import { useMe } from "../../auth/hooks";
+import { ClaimPill } from "../components/ClaimPill";
 import { useApprovals, useCancelApproval, useCompanies, useDecideApproval } from "../hooks";
 import type { ApprovalRow, ApprovalStatus } from "../types";
 
@@ -17,14 +18,6 @@ const STATUSES: (ApprovalStatus | "all")[] = [
   "all",
 ];
 
-const PILL: Record<ApprovalStatus, string> = {
-  requested: "pill--info",
-  partial: "pill--warn",
-  approved: "pill--success",
-  rejected: "pill--danger",
-  canceled: "pill--neutral",
-};
-
 const STATUS_KEY: Record<ApprovalStatus, Parameters<typeof t>[0]> = {
   requested: "approvals.status.requested",
   partial: "approvals.status.partial",
@@ -34,10 +27,6 @@ const STATUS_KEY: Record<ApprovalStatus, Parameters<typeof t>[0]> = {
 };
 
 const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "—");
-
-export function StatusPill({ status }: { status: ApprovalStatus }) {
-  return <span className={`pill ${PILL[status]}`}>{t(STATUS_KEY[status])}</span>;
-}
 
 function errorText(err: unknown): string {
   if (err instanceof ApiError) {
@@ -376,7 +365,7 @@ export function ApprovalsPage() {
                     <span className="num">{row.requested_amount}</span>
                   </td>
                   <td>
-                    <StatusPill status={row.status} />
+                    <ClaimPill status={row.status} />
                   </td>
                   <td>
                     <span className="num">{day(row.sent_at)}</span>
