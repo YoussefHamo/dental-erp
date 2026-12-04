@@ -287,3 +287,87 @@ def test_branch_list_is_paginated_with_a_cursor(make_user):
     assert len(page["results"]) == 2 and page["next"]
     second = client.get(page["next"]).json()
     assert [b["code"] for b in second["results"]] == ["MI", "NS"]
+
+
+# --- review fixes: duplicate code, deactivation, center, audit filter, atomic audit ---------------
+def owner_client(make_user):
+    return logged_in_client(make_user("owner"))
+
+
+def test_duplicate_branch_code_is_a_400_not_a_500(make_user):
+    response = owner_client(make_user).post(
+        "/api/v1/branches/", {"code": "MI", "name_ar": "x"}, format="json"
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "branch_code_taken"
+
+
+def test_create_branch_refuses_when_more_than_one_center_exists(make_user):
+    from apps.core.models import Center
+
+    Center.objects.create(name_ar="مركز آخر")
+    response = owner_client(make_user).post(
+        "/api/v1/branches/", {"code": "ZZ", "name_ar": "x"}, format="json"
+    )
+    assert response.status_code == 409
+    assert not Branch.objects.filter(code="ZZ").exists()
+
+
+def test_deactivating_a_branch_needs_a_reason(make_user):
+    client, bid = owner_client(make_user), branch_id("HV")
+    refused = client.patch(f"/api/v1/branches/{bid}/", {"is_active": False}, format="json")
+    assert refused.status_code == 400
+    assert refused.json()["error"]["code"] == "reason_required"
+    assert Branch.objects.get(pk=bid).is_active
+    ok = client.patch(
+        f"/api/v1/branches/{bid}/",
+        {"is_active": False, "reason": "closed for renovation"},
+        format="json",
+    )
+    assert ok.status_code == 200
+    row = AuditLog.objects.filter(
+        object_type="branch", object_id=str(bid), action=AuditAction.UPDATE
+    ).get()
+    assert row.reason == "closed for renovation"
+    assert row.before["is_active"] is True and row.after["is_active"] is False
+
+
+def test_an_inactive_branch_stays_readable_for_its_staff_and_is_flagged(make_user):
+    """Decision (ARCHITECTURE.md s10): history stays reachable, the UI hides inactive branches."""
+    user = make_user("branch_manager", ["MI", "SM"])
+    Branch.objects.filter(code="SM").update(is_active=False)
+    me = logged_in_client(user).get("/api/v1/auth/me/").json()
+    flags = {b["code"]: b["is_active"] for b in me["branches"]}
+    assert flags == {"MI": True, "SM": False}
+
+
+def test_unknown_audit_action_filter_is_a_400(make_user):
+    response = owner_client(make_user).get("/api/v1/audit-logs/?action=nonsense")
+    assert response.status_code == 400
+    assert "action" in response.json()["error"]["field_errors"]
+
+
+def test_a_failing_audit_write_rolls_the_branch_create_back(make_user, monkeypatch):
+    from apps.core.services import branches
+
+    owner = make_user("owner")
+    monkeypatch.setattr(
+        branches, "record_audit", lambda **kw: (_ for _ in ()).throw(RuntimeError("audit down"))
+    )
+    with pytest.raises(RuntimeError):
+        branches.create_branch(user=owner, code="ZZ", name_ar="x")
+    assert not Branch.objects.filter(code="ZZ").exists()
+
+
+def test_a_failing_audit_write_rolls_the_branch_update_back(make_user, monkeypatch):
+    from apps.core.services import branches
+
+    owner = make_user("owner")
+    branch = Branch.objects.get(code="MI")
+    name = branch.name_ar
+    monkeypatch.setattr(
+        branches, "record_audit", lambda **kw: (_ for _ in ()).throw(RuntimeError("audit down"))
+    )
+    with pytest.raises(RuntimeError):
+        branches.update_branch(user=owner, branch=branch, changes={"name_ar": "changed"})
+    assert Branch.objects.get(code="MI").name_ar == name

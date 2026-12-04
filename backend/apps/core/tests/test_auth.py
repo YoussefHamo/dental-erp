@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 import pytest
+from django.contrib.sessions.models import Session
 from django.utils import timezone
 from freezegun import freeze_time
 from rest_framework.test import APIClient
@@ -86,11 +87,16 @@ def test_logout_invalidates_the_session_server_side(make_user):
 def test_session_id_rotates_on_login(make_user):
     user = make_user("reception", ["MI"])
     client = web_client()
-    client.get("/api/v1/auth/me/")  # anonymous request, may create no session
-    before = client.cookies.get("sessionid")
-    login(client, user)
+    # Plant an anonymous session, as an attacker would for session fixation.
+    session = client.session
+    session["planted"] = "x"
+    session.save()
+    planted = session.session_key
+    client.cookies["sessionid"] = planted
+    assert login(client, user).status_code == 200
     after = client.cookies["sessionid"].value
-    assert before is None or before.value != after
+    assert after != planted
+    assert not Session.objects.filter(session_key=planted).exists()
 
 
 def test_session_cookie_flags(make_user):
@@ -129,10 +135,14 @@ def test_five_failures_lock_the_account_for_fifteen_minutes(make_user):
             format="json",
         )
         assert r.status_code == 401
-    # even the right password is refused while locked
+    # even the right password is refused while locked, with the same answer as an unknown account
     locked = login(client, user)
-    assert locked.status_code == 429
-    assert locked.json()["error"]["code"] == "account_locked"
+    unknown = login(client, type("U", (), {"employee_id": "EMP-0000"})())
+    assert locked.status_code == unknown.status_code == 401
+    assert (
+        locked.json()["error"]["code"] == unknown.json()["error"]["code"] == "invalid_credentials"
+    )
+    assert locked.json()["error"]["message"] == unknown.json()["error"]["message"]
     assert AuditLog.objects.filter(action=AuditAction.LOGIN_LOCKOUT, actor=user).count() == 1
 
     with freeze_time(timezone.now() + timedelta(minutes=16)):
@@ -243,7 +253,7 @@ def test_token_endpoint_refuses_bad_credentials_and_honours_lockout(make_user):
             {"identifier": user.employee_id, "password": TEST_PASSWORD},
             format="json",
         ).status_code
-        == 429
+        == 401
     )
 
 
