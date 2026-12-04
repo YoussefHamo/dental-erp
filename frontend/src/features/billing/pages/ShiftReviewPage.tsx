@@ -23,6 +23,10 @@ export function varianceClass(variance: string | null): string {
   return pt > 0 ? "variance--over" : "";
 }
 
+function signed(v: string): string {
+  return toPiasters(v) > 0 ? `+${formatEgp(v)}` : formatEgp(v);
+}
+
 function isoDay(offsetDays = 0): string {
   const d = new Date();
   d.setDate(d.getDate() + offsetDays);
@@ -39,7 +43,8 @@ export function ShiftReviewPage() {
   const chosen = branch ?? current?.id;
   const q = useShifts({ branch: chosen, date_from: from, date_to: to, state: state || undefined });
   const rows = q.data?.results ?? [];
-  const unreviewed = q.data?.unreviewed ?? 0;
+  const unreviewed = q.data?.unreviewed_in_range ?? 0;
+  const older = (q.data?.unreviewed ?? 0) - unreviewed;
 
   return (
     <main className="page">
@@ -92,6 +97,22 @@ export function ShiftReviewPage() {
           {unreviewed > 0
             ? `${unreviewed} ${t("shift.review.pending_count")}`
             : t("shift.review.none_pending")}
+          {older > 0 && (
+            <>
+              {" "}
+              <button
+                className="btn btn--link"
+                type="button"
+                data-testid="older-pending"
+                onClick={() => {
+                  setFrom("2020-01-01");
+                  setState("pending");
+                }}
+              >
+                {`${t("shift.review.older_and")} ${older} ${t("shift.review.older_pending")}`}
+              </button>
+            </>
+          )}
         </p>
 
         <table className="lines">
@@ -125,7 +146,7 @@ export function ShiftReviewPage() {
                 <td className="cell-num">{formatEgp(s.expected_cash)}</td>
                 <td className="cell-num">{s.counted_cash ? formatEgp(s.counted_cash) : "—"}</td>
                 <td className={`cell-num ${varianceClass(s.variance)}`}>
-                  <span className="num" dir="ltr">{s.variance ? formatEgp(s.variance) : "—"}</span>
+                  <span className="num" dir="ltr">{s.variance ? signed(s.variance) : "—"}</span>
                 </td>
                 <td>
                   <span className={STATE_PILL[s.review_state]}>{t(`shift.review.state.${s.review_state}`)}</span>

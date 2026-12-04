@@ -56,7 +56,7 @@ export interface Shift {
   reviewed_by: string | null; reviewed_at: string | null; review_note: string;
 }
 /** The review list: the shifts in scope plus how many of them still wait for a manager. */
-export interface ShiftList { results: Shift[]; unreviewed: number }
+export interface ShiftList { results: Shift[]; unreviewed: number; unreviewed_in_range: number }
 export interface Receipt {
   clinic: { name_ar: string; name_en: string; branch_ar: string; branch_code: string };
   title: string; number: string; barcode: string; status: InvoiceStatus; printed_for: string;

@@ -293,6 +293,8 @@ class ShiftListCreateView(GenericAPIView):
             qs = qs.filter(user=request.user)
         if "branch" in v:
             qs = qs.filter(branch_id=v["branch"])
+        # Every pending shift in scope, whatever the window: the badge must be clearable.
+        pending_all = qs.filter(closed_at__isnull=False, reviewed_at__isnull=True).count()
         # The business date is the Cairo day the drawer opened, not the UTC one.
         if "date_from" in v:
             start = datetime.combine(v["date_from"], time.min, tzinfo=CAIRO)
@@ -306,9 +308,13 @@ class ShiftListCreateView(GenericAPIView):
             qs = qs.filter(closed_at__isnull=False, reviewed_at__isnull=True)
         elif v.get("state") == "reviewed":
             qs = qs.filter(reviewed_at__isnull=False)
-        unreviewed = qs.filter(closed_at__isnull=False, reviewed_at__isnull=True).count()
+        in_range = qs.filter(closed_at__isnull=False, reviewed_at__isnull=True).count()
         return Response(
-            {"results": [s.shift_out(x) for x in qs[: v["limit"]]], "unreviewed": unreviewed}
+            {
+                "results": [s.shift_out(x) for x in qs[: v["limit"]]],
+                "unreviewed": pending_all,
+                "unreviewed_in_range": in_range,
+            }
         )
 
     def post(self, request):

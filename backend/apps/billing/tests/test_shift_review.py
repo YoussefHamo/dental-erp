@@ -120,7 +120,57 @@ def test_the_list_shows_the_branch_newest_first_with_the_unreviewed_count(world)
     # the date range is the Cairo business day
     yesterday = (DAY - timedelta(days=1)).isoformat()
     old = world["c"]["manager"].get(f"/api/v1/shifts/?date_to={yesterday}").json()
-    assert old["results"] == [] and old["unreviewed"] == 0
+    assert old["results"] == [] and old["unreviewed_in_range"] == 0
+    assert old["unreviewed"] == 1  # the badge counts the whole branch, whatever the window
+
+
+def test_a_pending_shift_older_than_the_window_still_counts_in_the_badge(world):
+    long_ago = timezone.now() - timedelta(days=20)
+    old = Shift.objects.create(
+        branch=world["branch"],
+        user=world["users"]["reception2"],
+        opened_at=long_ago,
+        opening_float_pt=0,
+        expected_cash_pt=1_000,
+        counted_cash_pt=1_000,
+        variance_pt=0,
+        totals={},
+        closed_at=long_ago,
+        closed_by=world["users"]["reception2"],
+    )
+    since = (DAY - timedelta(days=6)).isoformat()
+    body = (
+        world["c"]["manager"]
+        .get(f"/api/v1/shifts/?branch={world['branch'].pk}&date_from={since}")
+        .json()
+    )
+    assert body["results"] == []
+    assert body["unreviewed_in_range"] == 0
+    assert body["unreviewed"] == 1
+    wide = (
+        world["c"]["manager"]
+        .get(f"/api/v1/shifts/?branch={world['branch'].pk}&state=pending")
+        .json()
+    )
+    assert [x["id"] for x in wide["results"]] == [old.pk]
+    # newest business day first, whatever the row ids say
+    recent = open_shift(world)
+    close(world, recent, "0.00")
+    both = (
+        world["c"]["manager"]
+        .get(f"/api/v1/shifts/?branch={world['branch'].pk}&state=pending")
+        .json()
+    )
+    assert [x["id"] for x in both["results"]] == [recent["id"], old.pk]
+    assert (
+        world["c"]["manager"]
+        .post(f"/api/v1/shifts/{recent['id']}/review/", {"note": "x"}, format="json")
+        .status_code
+        == 200
+    )
+    assert review(world, "manager", old.pk).status_code == 200
+    again = world["c"]["manager"].get(f"/api/v1/shifts/?branch={world['branch'].pk}").json()
+    assert again["unreviewed"] == 0
 
 
 def test_the_invoices_paid_in_a_shift_are_reachable(world):

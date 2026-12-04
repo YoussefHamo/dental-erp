@@ -115,6 +115,13 @@ export function ShiftReviewDetailPage() {
           </div>
         </div>
 
+        {s.note && (
+          <div className="pt-pad" data-testid="cashier-note">
+            <div className="pay__label">{t("shift.review.cashier_note")}</div>
+            <p>{s.note}</p>
+          </div>
+        )}
+
         <div className="pt-pad">
           {s.review_state === "reviewed" ? (
             <p role="status" data-testid="reviewed-by">

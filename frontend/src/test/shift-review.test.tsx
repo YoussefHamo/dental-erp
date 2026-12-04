@@ -67,8 +67,10 @@ describe("the shift review screen", () => {
               review_state: "reviewed",
               reviewed_by: "كريم حسن",
             }),
+            shift({ id: 10, counted_cash: "880.00", variance: "30.00", business_date: "2026-12-02" }),
           ],
-          unreviewed: 1,
+          unreviewed: 3,
+          unreviewed_in_range: 2,
         }),
       ),
     );
@@ -77,27 +79,33 @@ describe("the shift review screen", () => {
     const rows = screen
       .getAllByRole("row")
       .filter((r) => within(r).queryAllByRole("cell").length === 8);
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
     // the shortfall shows its sign and its colour
     const varianceCell = within(rows[0] as HTMLElement).getAllByRole("cell")[6] as HTMLElement;
     expect(varianceCell.textContent).toContain("-50.00");
     expect(varianceCell.className).toContain("variance--short");
+    // a surplus carries its plus, so the sign reads without the colour
+    const surplus = within(rows[2] as HTMLElement).getAllByRole("cell")[6] as HTMLElement;
+    expect(surplus.textContent).toContain("+30.00");
     // the state is a word, not a code
     expect(within(rows[0] as HTMLElement).getByText(ar["shift.review.state.pending"])).toBeInTheDocument();
     expect(within(rows[1] as HTMLElement).getByText(ar["shift.review.state.reviewed"])).toBeInTheDocument();
     // and the count of what still needs a look is on the screen
-    expect(screen.getByTestId("unreviewed").textContent).toContain("1");
+    expect(screen.getByTestId("unreviewed").textContent).toContain("2");
+    // and so is the pending shift that fell outside the window
+    expect(screen.getByTestId("older-pending").textContent).toContain("1");
   });
 
   it("shows one shift with what its cash is made of and a link to its invoices", async () => {
     server.use(
       ...base,
-      http.get("/api/v1/shifts/9/", () => HttpResponse.json(shift())),
-      http.get("/api/v1/shifts/", () => HttpResponse.json({ results: [shift()], unreviewed: 1 })),
+      http.get("/api/v1/shifts/9/", () => HttpResponse.json(shift({ note: "عد الدرج مرتين" }))),
+      http.get("/api/v1/shifts/", () => HttpResponse.json({ results: [shift()], unreviewed: 1, unreviewed_in_range: 1 })),
     );
     renderApp("/shift/review/9");
     expect(await screen.findByTestId("expected")).toHaveTextContent("850.00");
     expect(screen.getByTestId("variance").textContent).toBe("-50.00");
+    expect(screen.getByTestId("cashier-note")).toHaveTextContent("عد الدرج مرتين");
     // the composition: cash collected, card taken, and the net of each
     expect(screen.getAllByText("850.00").length).toBeGreaterThan(0);
     expect(screen.getAllByText("300.00").length).toBeGreaterThan(0);
@@ -122,7 +130,7 @@ describe("the shift review screen", () => {
             : shift(),
         ),
       ),
-      http.get("/api/v1/shifts/", () => HttpResponse.json({ results: [shift()], unreviewed: 1 })),
+      http.get("/api/v1/shifts/", () => HttpResponse.json({ results: [shift()], unreviewed: 1, unreviewed_in_range: 1 })),
       http.post("/api/v1/shifts/9/review/", async ({ request }) => {
         sent = await request.json();
         reviewed = true;
