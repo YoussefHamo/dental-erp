@@ -143,3 +143,83 @@ def test_unknown_procedure_type_is_rejected(world, ctype):
     r = record(world, ctype, procedure_type=999999)
     assert r.status_code == 400
     assert code_of(r) == "bad_procedure_type"
+
+
+def plan(world, who="doctor", title="خطة أولى", **extra):
+    return world["c"][who].post(
+        f"/api/v1/patients/{world['patient']}/plans/", {"title": title, **extra}, format="json"
+    )
+
+
+def test_the_doctor_writes_a_plan_and_reception_records_consent(world, ctype):
+    r = plan(world)
+    assert r.status_code == 201, r.json()
+    plan_id = r.json()["id"]
+    assert r.json()["status"] == "proposed"
+    assert plan(world, who="reception").status_code == 403
+    accepted = world["c"]["reception"].post(f"/api/v1/plans/{plan_id}/accept/")
+    assert accepted.status_code == 200, accepted.json()
+    assert accepted.json()["status"] == "accepted"
+    assert accepted.json()["accepted_by"]["id"] == world["users"]["reception"].pk
+    # a second acceptance is refused: consent is recorded once
+    assert world["c"]["reception"].post(f"/api/v1/plans/{plan_id}/accept/").status_code == 400
+
+
+def test_accepting_one_plan_supersedes_the_other(world):
+    first = plan(world, title="خطة أ").json()["id"]
+    second = plan(world, title="خطة ب").json()["id"]
+    assert world["c"]["reception"].post(f"/api/v1/plans/{first}/accept/").status_code == 200
+    assert world["c"]["reception"].post(f"/api/v1/plans/{second}/accept/").status_code == 200
+    listing = world["c"]["doctor"].get(f"/api/v1/patients/{world['patient']}/plans/").json()
+    statuses = {p["id"]: p["status"] for p in listing["results"]}
+    assert statuses == {first: "superseded", second: "accepted"}
+
+
+def test_entries_carry_their_plan_and_the_plan_summarises_them(world, ctype):
+    plan_id = plan(world).json()["id"]
+    r = record(world, ctype, plan=plan_id)
+    assert r.status_code == 201, r.json()
+    listing = world["c"]["doctor"].get(f"/api/v1/patients/{world['patient']}/plans/").json()
+    row = next(p for p in listing["results"] if p["id"] == plan_id)
+    assert row["summary"]["count"] == 1
+    assert row["summary"]["teeth"] == ["16"]
+    assert row["summary"]["types"] == ["كمبوزيت كلاس 1"]
+
+
+def test_a_plan_from_another_patient_is_refused(world, ctype):
+    plan_id = plan(world).json()["id"]
+    other = (
+        world["c"]["reception"]
+        .post(
+            "/api/v1/patients/",
+            {
+                "full_name": "سلمى فؤاد",
+                "phone_raw": "0111 530 9911",
+                "gender": "female",
+                "birth_date": "1990-03-04",
+            },
+            format="json",
+        )
+        .json()["id"]
+    )
+    r = world["c"]["doctor"].post(
+        f"/api/v1/patients/{other}/chart/entries/",
+        {"dentition": "permanent", "tooth": "16", "procedure_type": ctype.pk, "plan": plan_id},
+        format="json",
+    )
+    assert r.status_code == 400
+    assert code_of(r) == "bad_plan"
+
+
+def test_only_the_doctor_writes_a_plan(world):
+    for who in ("manager", "owner"):
+        r = plan(world, who=who)
+        assert r.status_code == 403, (who, r.json())
+
+
+def test_an_accepted_plan_is_frozen(world, ctype):
+    plan_id = plan(world).json()["id"]
+    assert world["c"]["reception"].post(f"/api/v1/plans/{plan_id}/accept/").status_code == 200
+    r = record(world, ctype, plan=plan_id)
+    assert r.status_code == 400, r.json()
+    assert code_of(r) == "plan_not_open"

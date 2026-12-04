@@ -8,6 +8,7 @@ import { useMe } from "../../auth/hooks";
 import { AppointmentsTab } from "../components/AppointmentsTab";
 import { MoneyTab } from "../components/MoneyTab";
 import { ChartTab } from "../../chart/components/ChartTab";
+import { PlanTab } from "../../chart/components/PlanTab";
 import { DemographicsTab } from "../components/DemographicsTab";
 import { MedicalTab } from "../components/MedicalTab";
 import { NotesTab } from "../components/NotesTab";
@@ -82,10 +83,11 @@ export function PatientFilePage() {
           {tab === "overview" && <DemographicsTab patient={p} canWrite={canWrite} />}
           {tab === "medical" && <MedicalTab patient={p} canWrite={canWrite} />}
           {tab === "chart" && <ChartTab patient={p} />}
+          {tab === "plan" && <PlanTab patient={p} />}
           {tab === "notes" && <NotesTab patient={p} canWrite={canWrite} />}
           {tab === "appts" && <AppointmentsTab patient={p} />}
           {tab === "money" && <MoneyTab patient={p} />}
-          {!["overview", "medical", "chart", "notes", "appts", "money"].includes(tab) && <StubTab icon={active.icon} />}
+          {!["overview", "medical", "plan", "chart", "notes", "appts", "money"].includes(tab) && <StubTab icon={active.icon} />}
         </div>
       </section>
     </>

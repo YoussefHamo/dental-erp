@@ -7,12 +7,21 @@ from apps.chart import selectors, services
 from apps.chart.api.serializers import (
     EntryCreateSerializer,
     EntryStatusSerializer,
+    PlanCreateSerializer,
     ToothConditionSerializer,
     condition_out,
     entry_out,
+    plan_out,
     type_out,
 )
-from apps.chart.models import Dentition, ProcedureStatus, Surface, ToothCondition, ToothEntry
+from apps.chart.models import (
+    Dentition,
+    ProcedureStatus,
+    Surface,
+    ToothCondition,
+    ToothEntry,
+    TreatmentPlan,
+)
 from apps.core.api.exception_handler import client_ip
 from apps.core.errors import NotFoundInBranch
 from apps.core.permissions import BranchScopedPermission, RolePermission
@@ -87,6 +96,7 @@ class ChartEntryCreateView(GenericAPIView):
             surface=v.get("surface", Surface.WHOLE),
             status=v.get("status", ProcedureStatus.PLANNED),
             note=v.get("note", ""),
+            plan_id=v.get("plan"),
             ip=client_ip(request),
         )
         entry = ToothEntry.objects.select_related("procedure_type", "doctor").get(pk=entry.pk)
@@ -132,3 +142,49 @@ class ToothConditionView(GenericAPIView):
             ip=client_ip(request),
         )
         return Response({"condition": condition_out(row) if row else None})
+
+
+class PlanListCreateView(GenericAPIView):
+    """Alternative treatment plans for one patient: the doctor writes, reception records consent."""
+
+    permission_classes = [RolePermission, BranchScopedPermission]
+    permission_map = {"GET": P.PLANS_READ, "POST": P.PLANS_WRITE}
+    serializer_class = PlanCreateSerializer
+
+    def get(self, request, pk):
+        patient = get_patient_for_user(request.user, pk)
+        self.check_object_permissions(request, patient)
+        plans = selectors.plans_for_patient(request.user, patient.pk)
+        return Response({"count": len(plans), "results": [plan_out(p) for p in plans]})
+
+    def post(self, request, pk):
+        patient = get_patient_for_user(request.user, pk)
+        self.check_object_permissions(request, patient)
+        data = PlanCreateSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        plan = services.create_plan(
+            user=request.user,
+            patient=patient,
+            title=data.validated_data["title"],
+            note=data.validated_data.get("note", ""),
+            ip=client_ip(request),
+        )
+        plan = selectors.plans_for_patient(request.user, patient.pk).get(pk=plan.pk)
+        return Response(plan_out(plan), status=201)
+
+
+class PlanAcceptView(GenericAPIView):
+    """Reception marks the patient's consent on one plan."""
+
+    permission_classes = [RolePermission, BranchScopedPermission]
+    permission_map = {"POST": P.PLANS_ACCEPT}
+
+    def post(self, request, pk):
+        qs = TreatmentPlan.objects.select_related("branch")
+        plan = for_user(qs, request.user).filter(pk=pk).first()
+        if plan is None:
+            raise NotFoundInBranch("Not found.")
+        self.check_object_permissions(request, plan)
+        plan = services.accept_plan(user=request.user, plan=plan, ip=client_ip(request))
+        plan = selectors.plans_for_patient(request.user, plan.patient_id).get(pk=plan.pk)
+        return Response(plan_out(plan))
