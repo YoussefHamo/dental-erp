@@ -69,6 +69,7 @@ class ApprovalStatus(models.TextChoices):
     APPROVED = "approved", "موافق"
     PARTIAL = "partial", "موافقة جزئية"
     REJECTED = "rejected", "مرفوضة"
+    CANCELED = "canceled", "ملغاة"  # taken back before the company answered
 
 
 class ApprovalRequest(BaseModel):
@@ -94,6 +95,8 @@ class ApprovalRequest(BaseModel):
     approved_percent_bp = models.PositiveIntegerField(null=True, blank=True)
     approved_amount_pt = models.BigIntegerField(null=True, blank=True)
     reason = models.CharField(max_length=300, blank=True, default="")
+    # Why the company is being asked again after a rejection (MONEY-RULES 35).
+    reask_reason = models.CharField(max_length=300, blank=True, default="")
     sent_at = models.DateTimeField(default=timezone.now)
     decided_at = models.DateTimeField(null=True, blank=True)
     decided_by = models.ForeignKey(

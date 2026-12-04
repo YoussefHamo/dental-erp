@@ -12,8 +12,9 @@ import pytest
 
 from apps.billing.models import Procedure, ProcedurePrice
 from apps.billing.tests.conftest import world as billing_world  # noqa: F401  (reused fixtures)
-from apps.chart.models import ProcedureType
+from apps.chart.models import ProcedureType, ToothEntry
 from apps.chart.services import record_entry, set_entry_status
+from apps.core.errors import InvariantViolation
 from apps.core.tests.helpers import logged_in_client
 from apps.insurance.models import ApprovalRequest, ApprovalStatus, Company, CompanyKind
 from apps.patients.models import Patient
@@ -201,15 +202,74 @@ def test_a_partial_decision_needs_its_percent(world, priced_type, reviewer):
 
 
 def test_a_completed_procedure_cannot_be_answered_yet(world, priced_type, reviewer):
-    """The late decision has to move frozen money, which this slice does not build yet."""
+    """The freeze now refuses the completion, so only old data reaches this state."""
     _, patient_id = company_patient(world)
     entry = planned(world, priced_type, patient_id)
     request_id = ask(world, entry).json()["id"]
-    set_entry_status(user=world["doctor"], entry=entry, status="completed")
+    ToothEntry.objects.filter(pk=entry.pk).update(status="completed")
     r = decide(reviewer, request_id, status="rejected", reason="غير مغطى")
     assert r.status_code == 409, r.json()
     assert r.json()["error"]["code"] == "entry_completed"
     assert ApprovalRequest.objects.get(pk=request_id).status == ApprovalStatus.REQUESTED
+
+
+def test_every_approval_endpoint_is_branch_scoped(world, priced_type, reviewer, make_user):
+    """Each role works in its own branches only, the insurance auditor included (rule 35)."""
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    other_reception = logged_in_client(make_user("reception", ["SM"]))
+    other_auditor = logged_in_client(make_user("insurance_auditor", ["SM"]))
+    assert other_reception.post(f"/api/v1/chart/entries/{entry.pk}/approval/").status_code == 404
+    request_id = ask(world, entry).json()["id"]
+    assert other_auditor.get("/api/v1/approvals/").json() == []
+    assert len(world["c"]["reception"].get("/api/v1/approvals/").json()) == 1
+    assert decide(other_auditor, request_id, status="approved").status_code == 404
+    assert other_reception.post(f"/api/v1/approvals/{request_id}/cancel/").status_code == 404
+
+
+def test_a_pending_request_holds_the_completion(world, priced_type):
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    request_id = ask(world, entry).json()["id"]
+    with pytest.raises(InvariantViolation) as err:
+        set_entry_status(user=world["doctor"], entry=entry, status="completed")
+    assert err.value.code == "approval_pending"
+    canceled = world["c"]["reception"].post(f"/api/v1/approvals/{request_id}/cancel/")
+    assert canceled.status_code == 200, canceled.json()
+    assert canceled.json()["status"] == ApprovalStatus.CANCELED
+    entry.refresh_from_db()
+    assert (
+        set_entry_status(user=world["doctor"], entry=entry, status="completed").status
+        == "completed"
+    )
+
+
+def test_an_answered_request_cannot_be_cancelled(world, priced_type, reviewer):
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    request_id = ask(world, entry).json()["id"]
+    decide(reviewer, request_id, status="approved")
+    r = world["c"]["reception"].post(f"/api/v1/approvals/{request_id}/cancel/")
+    assert r.status_code == 409, r.json()
+    assert r.json()["error"]["code"] == "approval_answered"
+
+
+def test_asking_again_after_a_rejection_needs_a_reason(world, priced_type, reviewer):
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    first = ask(world, entry).json()["id"]
+    decide(reviewer, first, status="rejected", reason="غير مغطى")
+    blank = world["c"]["reception"].post(f"/api/v1/chart/entries/{entry.pk}/approval/")
+    assert blank.status_code == 400, blank.json()
+    assert blank.json()["error"]["code"] == "reask_reason_required"
+    again = world["c"]["reception"].post(
+        f"/api/v1/chart/entries/{entry.pk}/approval/",
+        {"reason": "خطاب جديد من الشركة"},
+        format="json",
+    )
+    assert again.status_code == 201, again.json()
+    assert again.json()["reask_reason"] == "خطاب جديد من الشركة"
+    assert again.json()["previous_rejection"]["reason"] == "غير مغطى"
 
 
 def test_a_percent_company_patient_carries_no_card_coverage(world, priced_type):

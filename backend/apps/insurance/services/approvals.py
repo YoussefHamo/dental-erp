@@ -45,7 +45,9 @@ def _expected_company_share(entry: ToothEntry, company) -> int:
 
 
 @transaction.atomic
-def request_approval(*, user: User, entry: ToothEntry, ip: str | None = None) -> ApprovalRequest:
+def request_approval(
+    *, user: User, entry: ToothEntry, reason: str = "", ip: str | None = None
+) -> ApprovalRequest:
     """Reception starts the request at planning (spec 03: no phone calls, no paper)."""
     entry = (
         ToothEntry.objects.select_for_update(of=("self",))
@@ -61,11 +63,24 @@ def request_approval(*, user: User, entry: ToothEntry, ip: str | None = None) ->
         raise InvariantViolation(
             "This procedure already has an open request.", code="approval_open"
         )
+    # Asking again after a rejection is allowed, but the second ask says why (rule 35).
+    previous = (
+        ApprovalRequest.objects.filter(entry=entry, is_deleted=False, decided_at__isnull=False)
+        .order_by("-decided_at", "-pk")
+        .first()
+    )
+    if previous is not None and previous.status == ApprovalStatus.REJECTED and not reason.strip():
+        raise ValidationFailed(
+            "The company rejected this procedure before; say why you are asking again.",
+            field_errors={"reason": ["Required after a rejection."]},
+            code="reask_reason_required",
+        )
     request = ApprovalRequest.objects.create(
         patient=entry.patient,
         entry=entry,
         company=company,
         requested_amount_pt=_expected_company_share(entry, company),
+        reask_reason=reason.strip()[:300],
         created_by=user,
         updated_by=user,
     )
@@ -184,7 +199,9 @@ def claim_status_of(entry: ToothEntry) -> str | None:
         .order_by("-sent_at", "-pk")
         .first()
     )
-    return last.status if last is not None else "none"
+    if last is None or last.status == ApprovalStatus.CANCELED:
+        return "none"
+    return last.status
 
 
 def coverage_from_approval(entry: ToothEntry, card_coverage: int) -> int:
@@ -194,10 +211,44 @@ def coverage_from_approval(entry: ToothEntry, card_coverage: int) -> int:
         .order_by("-sent_at", "-pk")
         .first()
     )
-    if last is None:
+    if last is None or last.status == ApprovalStatus.CANCELED:
         return card_coverage
     if last.status == ApprovalStatus.REJECTED:
         return 0
     if last.status == ApprovalStatus.PARTIAL:
         return last.approved_percent_bp or 0
     return card_coverage
+
+
+@transaction.atomic
+def cancel_request(*, user: User, request_id: int, ip: str | None = None) -> ApprovalRequest:
+    """Take a request back while the company has not answered it (rule 35).
+
+    Without this a procedure would wait on a company that never answers, and could not be
+    completed: the freeze refuses a procedure whose approval is still open."""
+    request = (
+        ApprovalRequest.objects.select_for_update(of=("self",))
+        .select_related("entry")
+        .filter(pk=request_id, is_deleted=False)
+        .first()
+    )
+    if request is None:
+        raise NotFoundInBranch("Not found.")
+    if request.status != ApprovalStatus.REQUESTED:
+        raise InvariantViolation("This request was already answered.", code="approval_answered")
+    before = request.status
+    request.status = ApprovalStatus.CANCELED
+    request.updated_by = user
+    request.save(update_fields=["status", "updated_by", "updated_at"])
+    record_audit(
+        action=AuditAction.UPDATE,
+        actor=user,
+        branch=request.entry.branch,
+        object_type="insurance.ApprovalRequest",
+        object_id=request.pk,
+        before={"status": before},
+        after={"status": request.status},
+        reason="cancelled by the clinic",
+        ip=ip,
+    )
+    return request

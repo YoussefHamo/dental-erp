@@ -194,6 +194,13 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     still the only place the amounts are written, so a decision after completion cannot move frozen
     money: answering a completed procedure is refused (409 `entry_completed`) until the adjustment
     row and the claim batch arrive.
+    Every approval endpoint is branch-scoped: asking, listing, answering and cancelling all read
+    through the user's own branches, so another branch's procedure answers 404 - the insurance
+    auditor included, which works only in the branches assigned to it. A request the company has
+    not answered holds the procedure: completing it answers 409 `approval_pending`, and reception
+    takes the request back (`POST /api/v1/approvals/<id>/cancel/`, audited) when the company never
+    answers. After a rejection the clinic may ask again; the new request needs a reason and shows
+    the rejection it answers.
 
 ## Not built here (recorded)
 Per-patient service-group overrides, a decision on an already completed procedure (the adjustment

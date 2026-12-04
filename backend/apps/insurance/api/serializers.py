@@ -78,6 +78,12 @@ def company_out(c: Company, user) -> dict:
     return row
 
 
+class ApprovalRequestSerializer(StrictSerializer):
+    """Asking the company: a reason is required only when asking again after a rejection."""
+
+    reason = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
+
+
 class ApprovalDecisionSerializer(StrictSerializer):
     status = serializers.ChoiceField(
         choices=[
@@ -112,4 +118,26 @@ def approval_out(request: ApprovalRequest) -> dict:
         "decided_by": None
         if request.decided_by_id is None
         else {"id": request.decided_by_id, "full_name": request.decided_by.full_name},
+        "reask_reason": request.reask_reason,
+        "previous_rejection": _previous_rejection(request),
+    }
+
+
+def _previous_rejection(request: ApprovalRequest) -> dict | None:
+    """The rejection this request answers, so the second ask shows why the first failed."""
+    row = (
+        ApprovalRequest.objects.filter(
+            entry_id=request.entry_id,
+            status=ApprovalStatus.REJECTED,
+            is_deleted=False,
+            pk__lt=request.pk,
+        )
+        .order_by("-pk")
+        .first()
+    )
+    if row is None:
+        return None
+    return {
+        "reason": row.reason,
+        "decided_at": row.decided_at.isoformat() if row.decided_at else None,
     }

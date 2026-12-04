@@ -144,6 +144,16 @@ def set_entry_status(
             "This procedure is on an invoice. Void the invoice first.",
             code="entry_invoiced",
         )
+    if status == ProcedureStatus.COMPLETED:
+        from apps.insurance.models import ApprovalRequest, ApprovalStatus
+
+        if ApprovalRequest.objects.filter(
+            entry=entry, status=ApprovalStatus.REQUESTED, is_deleted=False
+        ).exists():
+            raise InvariantViolation(
+                "الإجراء مستني موافقة الشركة. استنى رد الشركة أو الغِ الطلب الأول.",
+                code="approval_pending",
+            )
     entry.status = status
     entry.updated_by = user
     entry.save(update_fields=["status", "updated_by", "updated_at"])

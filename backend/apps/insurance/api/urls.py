@@ -13,6 +13,11 @@ urlpatterns = [
     ),
     path("approvals/", views.ApprovalListView.as_view(), name="approval-list"),
     path(
+        "approvals/<int:pk>/cancel/",
+        views.ApprovalCancelView.as_view(),
+        name="approval-cancel",
+    ),
+    path(
         "approvals/<int:pk>/decide/",
         views.ApprovalDecisionView.as_view(),
         name="approval-decide",

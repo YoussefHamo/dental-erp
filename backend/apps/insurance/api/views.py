@@ -6,7 +6,6 @@ from rest_framework.response import Response
 from apps.billing import selectors as billing_selectors
 from apps.billing.money import fmt_egp
 from apps.billing.services import pricing
-from apps.chart.models import ToothEntry
 from apps.core.api.exception_handler import client_ip
 from apps.core.errors import NotFoundInBranch
 from apps.core.permissions import RolePermission
@@ -115,16 +114,19 @@ class EntryApprovalView(GenericAPIView):
     permission_classes = [RolePermission]
     permission_map = {"POST": P.APPROVALS_REQUEST}
 
+    serializer_class = s.ApprovalRequestSerializer
+
     def post(self, request, pk):
-        entry = (
-            ToothEntry.objects.select_related("patient", "branch")
-            .filter(pk=pk, is_deleted=False)
-            .first()
-        )
+        d = s.ApprovalRequestSerializer(data=request.data)
+        d.is_valid(raise_exception=True)
+        entry = selectors.entry_for_user(request.user, pk)
         if entry is None:
             raise NotFoundInBranch("Not found.")
         made = approval_service.request_approval(
-            user=request.user, entry=entry, ip=client_ip(request)
+            user=request.user,
+            entry=entry,
+            reason=d.validated_data.get("reason", ""),
+            ip=client_ip(request),
         )
         made = ApprovalRequest.objects.select_related("company", "decided_by").get(pk=made.pk)
         return Response(s.approval_out(made), status=201)
@@ -135,18 +137,19 @@ class ApprovalListView(GenericAPIView):
     permission_map = {"GET": P.APPROVALS_READ}
 
     def get(self, request):
-        rows = (
-            ApprovalRequest.objects.select_related("company", "decided_by")
-            .filter(is_deleted=False)
-            .order_by("-sent_at", "-pk")
+        rows = selectors.approvals_for_user(
+            request.user,
+            patient_id=request.query_params.get("patient"),
+            status=request.query_params.get("status"),
         )
-        patient = request.query_params.get("patient")
-        if patient:
-            rows = rows.filter(patient_id=patient)
-        status = request.query_params.get("status")
-        if status:
-            rows = rows.filter(status=status)
         return Response([s.approval_out(r) for r in rows[:200]])
+
+
+def _scoped_approval(user, pk):
+    row = selectors.approval_for_user(user, pk)
+    if row is None:
+        raise NotFoundInBranch("Not found.")
+    return row
 
 
 class ApprovalDecisionView(GenericAPIView):
@@ -162,11 +165,27 @@ class ApprovalDecisionView(GenericAPIView):
         values = d.validated_data
         made = approval_service.decide_approval(
             user=request.user,
-            request=ApprovalRequest.objects.get(pk=pk),
+            request=_scoped_approval(request.user, pk),
             status=values["status"],
             approved_percent_bp=percent_to_bp(values.get("approved_percent")),
             reason=values.get("reason", ""),
             ip=client_ip(request),
+        )
+        made = ApprovalRequest.objects.select_related("company", "decided_by").get(pk=made.pk)
+        return Response(s.approval_out(made))
+
+
+class ApprovalCancelView(GenericAPIView):
+    """Reception takes a request back while the company has not answered it (rule 35)."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"POST": P.APPROVALS_REQUEST}
+    serializer_class = s.ApprovalRequestSerializer
+
+    def post(self, request, pk):
+        row = _scoped_approval(request.user, pk)
+        made = approval_service.cancel_request(
+            user=request.user, request_id=row.pk, ip=client_ip(request)
         )
         made = ApprovalRequest.objects.select_related("company", "decided_by").get(pk=made.pk)
         return Response(s.approval_out(made))
