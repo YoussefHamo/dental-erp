@@ -243,8 +243,18 @@ Rules:
 - **Throttling:** DRF throttles and the "20 failed logins per IP per hour" budget use the Django cache,
   which is the database cache by default so every gunicorn worker and container shares it (a Redis
   cache can replace it later). The client IP is read from the right of `X-Forwarded-For` using
-  `NUM_PROXIES` (2 in compose: nginx plus an optional TLS terminator; with one hop it falls back to
-  the only entry). nginx appends to the header and passes the terminator's `X-Forwarded-Proto`.
+  `NUM_PROXIES`, which is 1 in compose (nginx is the only trusted hop; it appends the real peer
+  address, so entries a client forges on the left are ignored). It becomes 2 only if a TLS
+  terminator or load balancer is added in front of nginx; a value above the real hop count would
+  let the client choose its address. The derived address is validated with `ipaddress` before it
+  reaches the audit log or a throttle key; a malformed one falls back to the socket peer, then
+  `None`. The per-IP failure budget is a database row per address with a fixed one-hour window and
+  atomic increments (`LoginFailureWindow`), not a cache entry, because `DatabaseCache` has no
+  atomic increment. nginx passes the terminator's `X-Forwarded-Proto`.
+- **Inactive branches and the Center:** new records in a deactivated branch are refused in the
+  model layer (`BranchScopedModel.save` and its manager's `bulk_create`), and a guard test fails if a
+  branch-scoped model drops that. Existing rows stay editable. A partial unique constraint allows at
+  most one live Center; a soft-deleted Center does not block bootstrap or branch creation.
 - **Mobile tokens:** access token 10 minutes; refresh rotates and blacklists the old one; a session
   ends 30 days after the password login however often it is refreshed (`session_start` claim);
   refresh is refused for a deactivated or locked user; `POST /auth/token/logout/` blacklists the
