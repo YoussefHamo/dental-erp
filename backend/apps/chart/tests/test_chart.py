@@ -88,9 +88,15 @@ def test_arabic_indic_digits_are_not_a_tooth(world, ctype):
 def test_leaving_completed_is_the_doctor_call_too(world, ctype):
     entry_id = record(world, ctype).json()["id"]
     patch = f"/api/v1/chart/entries/{entry_id}/"
-    assert world["c"]["doctor"].patch(patch, {"status": "completed"}, format="json").status_code == 200
-    assert world["c"]["manager"].patch(patch, {"status": "planned"}, format="json").status_code == 403
-    assert world["c"]["doctor"].patch(patch, {"status": "planned"}, format="json").status_code == 200
+    assert (
+        world["c"]["doctor"].patch(patch, {"status": "completed"}, format="json").status_code == 200
+    )
+    assert (
+        world["c"]["manager"].patch(patch, {"status": "planned"}, format="json").status_code == 403
+    )
+    assert (
+        world["c"]["doctor"].patch(patch, {"status": "planned"}, format="json").status_code == 200
+    )
     assert ToothEntry.objects.get(pk=entry_id).status == "planned"
 
 
