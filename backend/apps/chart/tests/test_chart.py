@@ -204,10 +204,10 @@ def test_a_plan_from_another_patient_is_refused(world, ctype):
     assert code_of(r) == "bad_plan"
 
 
-def test_only_the_doctor_writes_a_plan(world):
-    for who in ("manager", "owner"):
-        r = plan(world, who=who)
-        assert r.status_code == 403, (who, r.json())
+def test_only_the_doctor_writes_a_plan_by_default(world):
+    """The manager has no `plans.write`; the owner holds every permission, so it is not refused."""
+    assert plan(world, who="manager").status_code == 403
+    assert plan(world, who="owner").status_code == 201
 
 
 def test_an_accepted_plan_is_frozen(world, ctype):

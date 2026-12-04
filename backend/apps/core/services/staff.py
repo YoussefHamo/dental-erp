@@ -136,19 +136,29 @@ def assign(
     branches: list[Branch] | None = None
     if "branches" in changes:
         wanted = list(dict.fromkeys(changes["branches"]))
-        branches = list(Branch.objects.filter(pk__in=wanted, is_deleted=False))
-        if len(branches) != len(wanted):
+        found = {
+            branch.pk: branch for branch in Branch.objects.filter(pk__in=wanted, is_deleted=False)
+        }
+        if len(found) != len(wanted):
             raise ValidationFailed(
                 "Unknown branch.",
                 code="unknown_branch",
                 field_errors={"branches": ["Unknown branch."]},
             )
-        if role.all_branches and branches:
+        inactive = sorted(b.code for b in found.values() if not b.is_active)
+        if inactive:
+            raise ValidationFailed(
+                "That branch is closed.",
+                code="inactive_branch",
+                field_errors={"branches": [f"Closed: {code}" for code in inactive]},
+            )
+        if role.all_branches and wanted:
             raise ValidationFailed(
                 "This role sees every branch already.",
                 code="all_branches_role",
                 field_errors={"branches": ["Not needed: the role sees every branch."]},
             )
+        branches = list(found.values())
     before = _assignment(staff)
     role_changed = staff.role_id != role.pk
     staff.role = role
@@ -156,7 +166,10 @@ def assign(
     if role_changed:
         # A new role is a new start: the overrides were set against the old one.
         staff.permission_overrides.all().delete()
-    if branches is not None:
+    if role.all_branches:
+        # The role sees every branch, so the person's own branch rows would only mislead the screen.
+        staff.branches.clear()
+    elif branches is not None:
         staff.branches.set(branches)
     after = _assignment(staff)
     if before == after:

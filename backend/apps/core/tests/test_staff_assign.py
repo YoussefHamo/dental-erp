@@ -178,3 +178,22 @@ def test_only_roles_manage_reaches_the_staff_endpoints(reception_user):
     assert client.get("/api/v1/staff/").status_code == 403
     assert client.get(f"/api/v1/staff/{reception_user.pk}/").status_code == 403
     assert client.patch(f"/api/v1/staff/{reception_user.pk}/", {}, format="json").status_code == 403
+
+
+def test_moving_to_a_role_that_sees_every_branch_clears_the_branch_rows(owner, reception_user):
+    every_branch = Role.objects.create(
+        code="auditor", name_ar="مراجع", name_en="Auditor", all_branches=True
+    )
+    r = assign(owner, reception_user.pk, {"role": every_branch.pk})
+    assert r.status_code == 200, r.json()
+    assert r.json()["branches"] == []
+    assert not User.objects.get(pk=reception_user.pk).branches.exists()
+
+
+def test_a_closed_branch_is_refused(owner, reception_user):
+    ns = Branch.objects.get(code="NS")
+    ns.is_active = False
+    ns.save(update_fields=["is_active"])
+    r = assign(owner, reception_user.pk, {"branches": [ns.pk]})
+    assert r.status_code == 400, r.json()
+    assert r.json()["error"]["code"] == "inactive_branch"

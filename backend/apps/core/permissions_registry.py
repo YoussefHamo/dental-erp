@@ -53,11 +53,12 @@ class P:
     COMPANIES_PICK = "companies.pick"  # id and name of active companies, for registration
     COMPANIES_MANAGE = "companies.manage"  # create and edit company records
     COMPANY_PRICES_MANAGE = "companies.prices.manage"  # add rows to a company price list
-    # Dental chart (spec 04). Only the doctor marks a procedure Completed: the service checks
-    # the role as well as CHART_COMPLETE, so an owner account does not bypass it.
+    # Dental chart (spec 04). Completing a procedure and writing a plan are permissions the doctor
+    # role holds by default; the service checks the permission alone, so a grant works and an
+    # owner account is not special.
     CHART_READ = "chart.read"
     CHART_WRITE = "chart.write"  # record a procedure on a tooth, set a tooth's state
-    CHART_COMPLETE = "chart.complete"  # planned -> in progress / completed
+    CHART_COMPLETE = "chart.complete"  # planned -> in progress / completed; the clinician's call
     # Treatment plans (spec 04): the doctor writes the plan; reception records the patient's
     # consent (the manager and the owner may record it too).
     PLANS_READ = "plans.read"
