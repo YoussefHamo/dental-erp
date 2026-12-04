@@ -13,6 +13,8 @@ import { BookingPage } from "./features/appointments/pages/BookingPage";
 import { InvoiceListPage } from "./features/billing/pages/InvoiceListPage";
 import { InvoicePage } from "./features/billing/pages/InvoicePage";
 import { ShiftPage } from "./features/billing/pages/ShiftPage";
+import { ShiftReviewPage } from "./features/billing/pages/ShiftReviewPage";
+import { ShiftReviewDetailPage } from "./features/billing/pages/ShiftReviewDetailPage";
 import { HomePage } from "./pages/HomePage";
 import { PermissionsPage } from "./features/settings/pages/PermissionsPage";
 
@@ -27,6 +29,8 @@ export const routes: RouteObject[] = [
       { path: "invoices/new", element: <InvoicePage /> },
       { path: "invoices/:id", element: <InvoicePage /> },
       { path: "shift", element: <ShiftPage /> },
+      { path: "shift/review", element: <ShiftReviewPage /> },
+      { path: "shift/review/:id", element: <ShiftReviewDetailPage /> },
       { path: "approvals", element: <ApprovalsPage /> },
       { path: "claims", element: <ClaimsPage /> },
       { path: "settings/companies", element: <CompaniesPage /> },

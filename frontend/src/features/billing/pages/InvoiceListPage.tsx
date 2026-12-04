@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { t, type MessageKey } from "../../../i18n";
 import { isoToDmy } from "../../patients/validation";
@@ -10,13 +10,15 @@ import { formatEgp } from "../money";
 export function InvoiceListPage() {
   const { current } = useBranch();
   const perms = useMe().data?.permissions ?? [];
-  const q = useInvoices(current?.id);
+  const [params] = useSearchParams();
+  const shift = Number(params.get("shift")) || undefined;
+  const q = useInvoices(current?.id, shift);
   const rows = q.data ?? [];
   return (
     <main className="page">
       <div className="card">
         <div className="card__head">
-          <div className="card__title">{t("bill.list")}</div>
+          <div className="card__title">{shift ? t("bill.shift_invoices") : t("bill.list")}</div>
           <div className="spacer" />
           <Link className="btn btn--secondary btn--sm" to="/shift">{t("bill.nav_shift")}</Link>
           {perms.includes("invoices.write") && <Link className="btn btn--glass btn--sm" to="/invoices/new">{t("bill.new")}</Link>}

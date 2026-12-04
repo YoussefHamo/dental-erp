@@ -366,3 +366,10 @@
   #receipt hr { border-color: #000; border-style: dashed; }
   #receipt .receipt__logo { filter: grayscale(1) contrast(1.4); }
 }
+
+/* The shift review screen: filters over a list, and a variance that shows its own sign. */
+.filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+.filters__states { display: flex; gap: var(--space-2); }
+.field--inline { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.variance--short, .totals__row .v.variance--short { color: var(--color-danger); }
+.variance--over, .totals__row .v.variance--over { color: var(--color-success); }

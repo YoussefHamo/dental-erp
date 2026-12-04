@@ -1,0 +1,149 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import { ar } from "../i18n/ar";
+import { renderApp } from "./render";
+import { http, HttpResponse, managerMe, server } from "./server";
+
+const me = {
+  ...managerMe,
+  permissions: ["shifts.review", "shifts.manage", "invoices.read", "branches.read"],
+};
+
+const METHODS = ["cash", "card", "vodafone_cash", "instapay", "orange_cash"] as const;
+
+const shift = (over: Record<string, unknown> = {}) => ({
+  id: 9,
+  branch: { id: 2, code: "SM" },
+  cashier: { id: 4, full_name: "منى عبد الله" },
+  opened_at: "2026-12-04T09:00:00+02:00",
+  closed_at: "2026-12-04T21:10:00+02:00",
+  is_open: false,
+  opening_float: "0.00",
+  cash_collected: "850.00",
+  cash_refunded: "0.00",
+  expected_cash: "850.00",
+  counted_cash: "800.00",
+  variance: "-50.00",
+  by_method: Object.fromEntries(
+    METHODS.map((m) => [
+      m,
+      m === "cash"
+        ? { payments: "850.00", refunds: "0.00", net: "850.00" }
+        : m === "card"
+          ? { payments: "300.00", refunds: "0.00", net: "300.00" }
+          : { payments: "0.00", refunds: "0.00", net: "0.00" },
+    ]),
+  ),
+  late_collections: { count: 0, total: "0.00" },
+  late_refunds: { count: 0, total: "0.00" },
+  invoices_issued: 2,
+  invoices_void: 0,
+  drafts: 0,
+  note: "",
+  business_date: "2026-12-04",
+  review_state: "pending",
+  reviewed_by: null,
+  reviewed_at: null,
+  review_note: "",
+  ...over,
+});
+
+const base = [http.get("/api/v1/auth/me/", () => HttpResponse.json(me))];
+
+describe("the shift review screen", () => {
+  it("lists the branch's shifts with the variance and what still waits for a manager", async () => {
+    server.use(
+      ...base,
+      http.get("/api/v1/shifts/", () =>
+        HttpResponse.json({
+          results: [
+            shift(),
+            shift({
+              id: 8,
+              business_date: "2026-12-03",
+              counted_cash: "850.00",
+              variance: "0.00",
+              review_state: "reviewed",
+              reviewed_by: "كريم حسن",
+            }),
+          ],
+          unreviewed: 1,
+        }),
+      ),
+    );
+    renderApp("/shift/review");
+    await screen.findByText("04/12/2026");
+    const rows = screen
+      .getAllByRole("row")
+      .filter((r) => within(r).queryAllByRole("cell").length === 8);
+    expect(rows).toHaveLength(2);
+    // the shortfall shows its sign and its colour
+    const varianceCell = within(rows[0] as HTMLElement).getAllByRole("cell")[6] as HTMLElement;
+    expect(varianceCell.textContent).toContain("-50.00");
+    expect(varianceCell.className).toContain("variance--short");
+    // the state is a word, not a code
+    expect(within(rows[0] as HTMLElement).getByText(ar["shift.review.state.pending"])).toBeInTheDocument();
+    expect(within(rows[1] as HTMLElement).getByText(ar["shift.review.state.reviewed"])).toBeInTheDocument();
+    // and the count of what still needs a look is on the screen
+    expect(screen.getByTestId("unreviewed").textContent).toContain("1");
+  });
+
+  it("shows one shift with what its cash is made of and a link to its invoices", async () => {
+    server.use(
+      ...base,
+      http.get("/api/v1/shifts/9/", () => HttpResponse.json(shift())),
+      http.get("/api/v1/shifts/", () => HttpResponse.json({ results: [shift()], unreviewed: 1 })),
+    );
+    renderApp("/shift/review/9");
+    expect(await screen.findByTestId("expected")).toHaveTextContent("850.00");
+    expect(screen.getByTestId("variance").textContent).toBe("-50.00");
+    // the composition: cash collected, card taken, and the net of each
+    expect(screen.getAllByText("850.00").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("300.00").length).toBeGreaterThan(0);
+    const link = screen.getByRole("link", { name: ar["shift.review.invoices_link"] });
+    expect(link).toHaveAttribute("href", "/invoices?shift=9");
+  });
+
+  it("refuses a review without a reason, then records it", async () => {
+    let sent: unknown;
+    let reviewed = false;
+    server.use(
+      ...base,
+      http.get("/api/v1/shifts/9/", () =>
+        HttpResponse.json(
+          reviewed
+            ? shift({
+                review_state: "reviewed",
+                reviewed_by: "كريم حسن",
+                reviewed_at: "2026-12-05T01:00:00+02:00",
+                review_note: "نقص 50 جنيه في الدرج",
+              })
+            : shift(),
+        ),
+      ),
+      http.get("/api/v1/shifts/", () => HttpResponse.json({ results: [shift()], unreviewed: 1 })),
+      http.post("/api/v1/shifts/9/review/", async ({ request }) => {
+        sent = await request.json();
+        reviewed = true;
+        return HttpResponse.json(shift({ review_state: "reviewed", reviewed_by: "كريم حسن" }));
+      }),
+    );
+    renderApp("/shift/review/9");
+    await userEvent.click(
+      await screen.findByRole("button", { name: ar["shift.review.review_action"] }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    // a difference needs a reason before anything is sent
+    await userEvent.click(within(dialog).getByRole("button", { name: ar["shift.review.confirm"] }));
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(ar["shift.review.note_required"]);
+    expect(sent).toBeUndefined();
+    await userEvent.type(within(dialog).getByLabelText(/ملاحظة المراجعة/), "نقص 50 جنيه في الدرج");
+    await userEvent.click(within(dialog).getByRole("button", { name: ar["shift.review.confirm"] }));
+    await waitFor(() => expect(sent).toEqual({ note: "نقص 50 جنيه في الدرج" }));
+    // the screen now says who reviewed it and why
+    const done = await screen.findByTestId("reviewed-by");
+    expect(done.textContent).toContain("كريم حسن");
+    expect(done.textContent).toContain("نقص 50 جنيه في الدرج");
+  });
+});

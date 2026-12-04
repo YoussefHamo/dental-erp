@@ -10,14 +10,29 @@ export const useCatalogue = (branch: number | undefined, doctor: number | undefi
   useQuery({ queryKey: ["catalogue", branch, doctor, patient], queryFn: () => api.catalogue(branch as number, doctor as number, patient), enabled: !!branch && !!doctor });
 export const useInvoice = (id: number | undefined) =>
   useQuery({ queryKey: ["invoice", id], queryFn: () => api.getInvoice(id as number), enabled: !!id });
-export const useInvoices = (branch: number | undefined) =>
-  useQuery({ queryKey: ["invoices", branch], queryFn: () => api.listInvoices(branch as number), enabled: !!branch });
+export const useInvoices = (branch: number | undefined, shift?: number) =>
+  useQuery({ queryKey: ["invoices", branch, shift], queryFn: () => api.listInvoices(branch as number, shift), enabled: !!branch });
 export const usePatientInvoices = (patient: number, enabled: boolean) =>
   useQuery({ queryKey: ["invoices", "patient", patient], queryFn: () => api.listPatientInvoices(patient), enabled, retry: false });
 export const useReceipt = (id: number | undefined, payment?: number) =>
   useQuery({ queryKey: ["receipt", id, payment], queryFn: () => api.getReceipt(id as number, payment), enabled: !!id });
 export const useCurrentShift = (branch: number | undefined) =>
   useQuery({ queryKey: ["shift", "current", branch], queryFn: () => api.currentShift(branch as number), enabled: !!branch });
+
+export const useShifts = (p: api.ShiftQuery) =>
+  useQuery({ queryKey: ["shifts", p], queryFn: () => api.listShifts(p), enabled: !!p.branch });
+export const useShift = (id: number | undefined) =>
+  useQuery({ queryKey: ["shift", id], queryFn: () => api.getShift(id as number), enabled: !!id });
+export function useReviewShift() {
+  const qc = useQueryClient();
+  return useMutation<Shift, ApiError, { id: number; note: string }>({
+    mutationFn: ({ id, note }) => api.reviewShift(id, note),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["shifts"] });
+      qc.invalidateQueries({ queryKey: ["shift"] });
+    },
+  });
+}
 
 export function useShiftActions(branch: number) {
   const qc = useQueryClient();

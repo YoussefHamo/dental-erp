@@ -3,6 +3,8 @@ import { NavLink } from "react-router-dom";
 import { Icon } from "../../../design-system/Icon";
 import { t, type MessageKey } from "../../../i18n";
 import { useMe } from "../../auth/hooks";
+import { useShifts } from "../../billing/hooks";
+import { useBranch } from "../branchContext";
 import logoUrl from "../../../img/logo.jpg";
 
 interface Item {
@@ -19,6 +21,7 @@ const GROUPS: { label: MessageKey; items: Item[] }[] = [
   ] },
   { label: "nav.group.accounts", items: [
     { label: "nav.invoices", icon: "receipt", to: "/invoices", needs: "invoices.read" },
+    { label: "nav.shift_review", icon: "history", to: "/shift/review", needs: "shifts.review" },
     { label: "nav.approvals", icon: "shield", to: "/approvals", needs: "approvals.read" },
     { label: "nav.claims", icon: "wallet", to: "/claims", needs: "claims.read" },
   ] },
@@ -32,6 +35,14 @@ const GROUPS: { label: MessageKey; items: Item[] }[] = [
 
 export function Rail() {
   const permissions = useMe().data?.permissions ?? [];
+  const { current } = useBranch();
+  // A closed shift still waiting for a manager is visible from anywhere in the app.
+  const pending = useShifts(
+    permissions.includes("shifts.review") && current
+      ? { branch: current.id, state: "pending", limit: 1 }
+      : { branch: undefined },
+  );
+  const unreviewed = pending.data?.unreviewed ?? 0;
   return (
     <aside className="rail">
       <div className="rail__brand">
@@ -50,6 +61,11 @@ export function Rail() {
                 <NavLink key={i.label} className="nav-item" to={i.to} end={i.to === "/"}>
                   <Icon name={i.icon} />
                   <span>{t(i.label)}</span>
+                  {i.to === "/shift/review" && unreviewed > 0 && (
+                    <span className="nav-item__badge" aria-label={t("nav.shift_review_pending")}>
+                      {unreviewed}
+                    </span>
+                  )}
                 </NavLink>
               ) : (
                 // Unbuilt modules are disabled with a reason, never dead links (UI_UX.md).

@@ -1,0 +1,140 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+
+import { t } from "../../../i18n";
+import { isoToDmy } from "../../patients/validation";
+import { useBranch } from "../../shell/branchContext";
+import { useShifts } from "../hooks";
+import { formatEgp, toPiasters } from "../money";
+
+export type ShiftState = "open" | "pending" | "reviewed";
+
+const STATE_PILL: Record<ShiftState, string> = {
+  open: "pill pill--neutral",
+  pending: "pill pill--postponed",
+  reviewed: "pill pill--done",
+};
+
+/** A shortfall is red, a surplus is green, and a matching drawer is left plain. */
+export function varianceClass(variance: string | null): string {
+  if (!variance) return "";
+  const pt = toPiasters(variance);
+  if (pt < 0) return "variance--short";
+  return pt > 0 ? "variance--over" : "";
+}
+
+function isoDay(offsetDays = 0): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+export function ShiftReviewPage() {
+  const { current } = useBranch();
+  const [branch, setBranch] = useState<number | undefined>(current?.id);
+  const [from, setFrom] = useState(isoDay(-6));
+  const [to, setTo] = useState(isoDay(0));
+  const [state, setState] = useState<"" | "pending" | "reviewed">("");
+  const { branches } = useBranch();
+  const chosen = branch ?? current?.id;
+  const q = useShifts({ branch: chosen, date_from: from, date_to: to, state: state || undefined });
+  const rows = q.data?.results ?? [];
+  const unreviewed = q.data?.unreviewed ?? 0;
+
+  return (
+    <main className="page">
+      <div className="card">
+        <div className="card__head">
+          <div className="card__title">{t("shift.review.title")}</div>
+          <div className="spacer" />
+          <Link className="btn btn--secondary btn--sm" to="/shift">{t("shift.title")}</Link>
+        </div>
+
+        <div className="filters">
+          <label className="field field--inline">
+            <span className="field__label">{t("shift.review.branch")}</span>
+            <select
+              className="input"
+              value={chosen ?? ""}
+              onChange={(e) => setBranch(Number(e.target.value))}
+            >
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>{b.code}</option>
+              ))}
+            </select>
+          </label>
+          <label className="field field--inline">
+            <span className="field__label">{t("shift.review.from")}</span>
+            <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          </label>
+          <label className="field field--inline">
+            <span className="field__label">{t("shift.review.to")}</span>
+            <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+          </label>
+          <div className="filters__states" role="group" aria-label={t("shift.review.state")}>
+            {([["", "shift.review.all"], ["pending", "shift.review.state.pending"], ["reviewed", "shift.review.state.reviewed"]] as const).map(
+              ([value, key]) => (
+                <button
+                  key={key}
+                  className={`btn btn--sm ${state === value ? "btn--glass" : "btn--ghost"}`}
+                  type="button"
+                  aria-pressed={state === value}
+                  onClick={() => setState(value)}
+                >
+                  {t(key)}
+                </button>
+              ),
+            )}
+          </div>
+        </div>
+
+        <p className="caption" role="status" data-testid="unreviewed">
+          {unreviewed > 0
+            ? `${unreviewed} ${t("shift.review.pending_count")}`
+            : t("shift.review.none_pending")}
+        </p>
+
+        <table className="lines">
+          <thead>
+            <tr>
+              <th>{t("shift.review.business_date")}</th>
+              <th>{t("shift.review.branch")}</th>
+              <th>{t("shift.review.opened_by")}</th>
+              <th>{t("shift.review.closed_by")}</th>
+              <th className="cell-num">{t("shift.expected")}</th>
+              <th className="cell-num">{t("shift.counted")}</th>
+              <th className="cell-num">{t("shift.variance")}</th>
+              <th>{t("shift.review.state")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 && !q.isPending && (
+              <tr><td colSpan={8} className="muted">{t("shift.review.empty")}</td></tr>
+            )}
+            {rows.map((s) => (
+              <tr key={s.id}>
+                <td>
+                  <Link className="num" to={`/shift/review/${s.id}`}>{isoToDmy(s.business_date)}</Link>
+                </td>
+                <td>{s.branch.code}</td>
+                <td>{s.cashier.full_name}</td>
+                <td>
+                  {s.closed_by?.full_name ?? "—"}
+                  {s.closed_at && <><br /><span className="caption num">{new Date(s.closed_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Cairo" })}</span></>}
+                </td>
+                <td className="cell-num">{formatEgp(s.expected_cash)}</td>
+                <td className="cell-num">{s.counted_cash ? formatEgp(s.counted_cash) : "—"}</td>
+                <td className={`cell-num ${varianceClass(s.variance)}`}>
+                  <span className="num" dir="ltr">{s.variance ? formatEgp(s.variance) : "—"}</span>
+                </td>
+                <td>
+                  <span className={STATE_PILL[s.review_state]}>{t(`shift.review.state.${s.review_state}`)}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </main>
+  );
+}

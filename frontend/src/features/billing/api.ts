@@ -1,11 +1,12 @@
 import { http } from "../../lib/http";
-import type { Advance, BillableEntry, CatalogueItem, Invoice, InvoiceBody, InvoiceRow, Method, Receipt, Shift } from "./types";
+import type { Advance, BillableEntry, CatalogueItem, Invoice, InvoiceBody, InvoiceRow, Method, Receipt, Shift, ShiftList } from "./types";
 
 export const catalogue = (branch: number, doctor: number, patient?: number) =>
   http.get<CatalogueItem[]>(`/billing/procedures/?branch=${branch}&doctor=${doctor}${patient ? `&patient=${patient}` : ""}`);
 /** Every procedure with no price: for pickers (the owner adding a company price). */
 export const catalogueAll = (branch: number) => http.get<CatalogueItem[]>(`/billing/procedures/?branch=${branch}`);
-export const listInvoices = (branch: number) => http.get<InvoiceRow[]>(`/invoices/?branch=${branch}`);
+export const listInvoices = (branch: number, shift?: number) =>
+  http.get<InvoiceRow[]>(`/invoices/?branch=${branch}${shift ? `&shift=${shift}` : ""}`);
 export const listPatientInvoices = (patient: number) => http.get<InvoiceRow[]>(`/invoices/?patient=${patient}&limit=200`);
 export const getInvoice = (id: number) => http.get<Invoice>(`/invoices/${id}/`);
 export const createInvoice = (b: InvoiceBody & { patient: number }) => http.post<Invoice>("/invoices/", b);
@@ -26,6 +27,17 @@ export const getShift = (id: number) => http.get<Shift>(`/shifts/${id}/`);
 export const openShift = (b: { branch: number; opening_float: string }) => http.post<Shift>("/shifts/", b);
 export const closeShift = (id: number, b: { counted_cash: string; note: string }) =>
   http.post<Shift>(`/shifts/${id}/close/`, b);
+export interface ShiftQuery { branch?: number; date_from?: string; date_to?: string; state?: "open" | "pending" | "reviewed"; limit?: number }
+export const listShifts = (p: ShiftQuery) => {
+  const q = new URLSearchParams();
+  if (p.branch) q.set("branch", String(p.branch));
+  if (p.date_from) q.set("date_from", p.date_from);
+  if (p.date_to) q.set("date_to", p.date_to);
+  if (p.state) q.set("state", p.state);
+  if (p.limit) q.set("limit", String(p.limit));
+  return http.get<ShiftList>(`/shifts/?${q.toString()}`);
+};
+export const reviewShift = (id: number, note: string) => http.post<Shift>(`/shifts/${id}/review/`, { note });
 export const billable = (patient: number) => http.get<BillableEntry[]>(`/patients/${patient}/billable/`);
 export const invoiceFromCompleted = (patient: number, entries: number[], notes = "") =>
   http.post<Invoice>("/invoices/from-completed/", { patient, entries, notes });
