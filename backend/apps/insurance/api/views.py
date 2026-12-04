@@ -7,7 +7,7 @@ from apps.billing import selectors as billing_selectors
 from apps.billing.money import fmt_egp
 from apps.billing.services import pricing
 from apps.core.api.exception_handler import client_ip
-from apps.core.errors import NotFoundInBranch
+from apps.core.errors import NotFoundInBranch, ValidationFailed
 from apps.core.permissions import RolePermission
 from apps.core.permissions_registry import P
 from apps.insurance import selectors
@@ -62,6 +62,10 @@ class CompanyDetailView(GenericAPIView):
         return Response(s.company_out(company, request.user))
 
 
+PRICE_PAGE = 500
+PRICE_PAGE_MAX = 1000
+
+
 class CompanyPricesView(GenericAPIView):
     permission_classes = [RolePermission]
     permission_map = {"GET": P.COMPANIES_READ, "POST": P.COMPANY_PRICES_MANAGE}
@@ -71,18 +75,32 @@ class CompanyPricesView(GenericAPIView):
         company = selectors.company_by_id(pk)
         if company is None:
             raise NotFoundInBranch("Not found.")
+        total = billing_selectors.company_price_rows(company).count()
+        try:
+            limit = int(request.query_params.get("limit", PRICE_PAGE))
+            offset = int(request.query_params.get("offset", 0))
+        except ValueError:
+            raise ValidationFailed("limit and offset must be whole numbers.") from None
+        limit = min(max(limit, 1), PRICE_PAGE_MAX)
+        offset = max(offset, 0)
+        rows = billing_selectors.company_price_rows(company)[offset : offset + limit]
         return Response(
-            [
-                {
-                    "id": r.pk,
-                    "procedure": {"id": r.procedure_id, "name_ar": r.procedure.name_ar},
-                    "branch": {"id": r.branch_id, "code": r.branch.code},
-                    "grade": r.grade.code,
-                    "amount": fmt_egp(r.amount_pt),
-                    "effective_from": r.effective_from.isoformat(),
-                }
-                for r in billing_selectors.company_price_rows(company)[:1000]
-            ]
+            {
+                "count": total,
+                "limit": limit,
+                "offset": offset,
+                "results": [
+                    {
+                        "id": r.pk,
+                        "procedure": {"id": r.procedure_id, "name_ar": r.procedure.name_ar},
+                        "branch": {"id": r.branch_id, "code": r.branch.code},
+                        "grade": r.grade.code,
+                        "amount": fmt_egp(r.amount_pt),
+                        "effective_from": r.effective_from.isoformat(),
+                    }
+                    for r in rows
+                ],
+            }
         )
 
     def post(self, request, pk):

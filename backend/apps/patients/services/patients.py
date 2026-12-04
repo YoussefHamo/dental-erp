@@ -8,6 +8,7 @@ from typing import Any
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from apps.billing.services.common import today_cairo
 from apps.core.errors import (
     DomainError,
     InvariantViolation,
@@ -122,7 +123,7 @@ def _check(
                 errors["phone2_raw"] = ["Same as the first phone."]
     out["phone2_raw"] = raw2
 
-    today = today or timezone.localdate()
+    today = today or today_cairo()
     birth = data.get("birth_date")
     if birth is not None and not (date(1900, 1, 1) <= birth <= today):
         errors["birth_date"] = ["Birth date must be between 1900 and today."]
@@ -176,7 +177,7 @@ def _check_payer(
     if company.pk != current_company_id:
         if not company.is_active:
             errors["company"] = ["This company is not active."]
-        elif not in_contract(company, today or timezone.localdate()):
+        elif not in_contract(company, today or today_cairo()):
             errors["company"] = ["This company has no contract in force today."]
     try:
         out["medical_card_number"] = normalize_card_number(card_raw)

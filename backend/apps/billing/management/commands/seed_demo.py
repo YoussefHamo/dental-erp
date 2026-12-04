@@ -111,9 +111,10 @@ class Command(BaseCommand):
                         defaults={"amount_pt": cash * percent},  # EGP * percent = piasters
                     )
         nile = made[COMPANIES[0][0]]
-        if Patient.objects.filter(company=nile, medical_card_number=DEMO_CARD).exists():
-            return
-        patient = patient_service.create_patient(
+        patient = Patient.objects.filter(company=nile, medical_card_number=DEMO_CARD).first()
+        if patient is not None and Invoice.objects.filter(patient=patient).exists():
+            return  # fully seeded; a half-seeded patient (no invoice) falls through and heals
+        patient = patient or patient_service.create_patient(
             user=reception,
             data={
                 "full_name": "ليلى حسام الدين فؤاد",

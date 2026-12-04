@@ -77,7 +77,7 @@ describe("Settings > Companies", () => {
   const full = [{ id: 3, name: "شركة النيل للتأمين الطبي", is_active: true, contract_start: "2026-01-01", contract_end: null, contact: "02 2222 3333" }];
   it("lists companies and its price list, with the add-price form for pricing.manage", async () => {
     server.use(signedIn(owner), http.get("/api/v1/companies/", () => HttpResponse.json(full)),
-      http.get("/api/v1/companies/3/prices/", () => HttpResponse.json([{ id: 1, procedure: { id: 1, name_ar: "كشف واستشارة" }, branch: { id: 1, code: "MI" }, grade: "specialist", amount: "120.00", effective_from: "2026-01-01" }])),
+      http.get("/api/v1/companies/3/prices/", () => HttpResponse.json({ count: 1, limit: 1000, offset: 0, results: [{ id: 1, procedure: { id: 1, name_ar: "كشف واستشارة" }, branch: { id: 1, code: "MI" }, grade: "specialist", amount: "120.00", effective_from: "2026-01-01" }] })),
       http.get("/api/v1/billing/procedures/", () => HttpResponse.json([{ id: 1, code: "CONS", name_ar: "كشف واستشارة", category: "x", unit_price: null }])));
     renderApp("/settings/companies");
     expect(await screen.findByText(full[0]!.name)).toBeInTheDocument();
@@ -88,7 +88,7 @@ describe("Settings > Companies", () => {
   it("shows prices read-only without pricing.manage", async () => {
     const acct = { ...owner, permissions: ["companies.read", "companies.pick", "branches.read"] };
     server.use(signedIn(acct), http.get("/api/v1/companies/", () => HttpResponse.json(full)),
-      http.get("/api/v1/companies/3/prices/", () => HttpResponse.json([])));
+      http.get("/api/v1/companies/3/prices/", () => HttpResponse.json({ count: 0, limit: 1000, offset: 0, results: [] })));
     renderApp("/settings/companies");
     await userEvent.click(await screen.findByRole("button", { name: ar["co.prices"] }));
     expect(await screen.findByText(ar["co.price.owner_only"])).toBeInTheDocument();

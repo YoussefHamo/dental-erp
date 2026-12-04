@@ -17,6 +17,8 @@ export interface CompanyPriceRow {
   effective_from: string;
 }
 
+export interface CompanyPricePage { count: number; limit: number; offset: number; results: CompanyPriceRow[] }
+
 export interface CompanyBody {
   name?: string;
   is_active?: boolean;

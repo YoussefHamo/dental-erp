@@ -84,6 +84,12 @@ def add_price(
     procedure = Procedure.objects.filter(pk=procedure_id).first()
     grade = DoctorGrade.objects.filter(code=grade_code).first()
     branch = Branch.objects.filter(pk=branch_id).first()
+    if company_id is not None and amount_pt <= 0:
+        raise ValidationFailed(
+            "A company price must be more than zero.",
+            field_errors={"amount": ["Must be more than zero."]},
+            code="price_not_positive",
+        )
     company = None
     if company_id is not None:
         from apps.insurance.models import Company

@@ -123,6 +123,25 @@ def test_seed_demo_builds_a_full_demo_and_is_repeatable(seeded, monkeypatch):
     assert {"accountant", "doctor"} <= set(User.objects.values_list("role__code", flat=True))
 
 
+def test_seed_demo_heals_a_half_seeded_corporate_patient(seeded, monkeypatch):
+    from django.db import connection
+
+    from apps.billing.models import Invoice
+
+    monkeypatch.setenv("DEMO_USERS_ENABLED", "1")
+    monkeypatch.setenv("DEMO_USER_PASSWORD", "local-demo-passphrase-1")
+    call_command("seed_demo")
+    corporate = Invoice.objects.get(company__isnull=False)
+    # Simulate an interrupted seed: the patient exists, the invoice never got made.
+    with connection.cursor() as cur:
+        cur.execute("DELETE FROM billing_payment WHERE invoice_id = %s", [corporate.pk])
+        cur.execute("DELETE FROM billing_invoiceline WHERE invoice_id = %s", [corporate.pk])
+        cur.execute("DELETE FROM billing_invoice WHERE id = %s", [corporate.pk])
+    assert not Invoice.objects.filter(company__isnull=False).exists()
+    call_command("seed_demo")
+    assert Invoice.objects.filter(company__isnull=False).count() == 1
+
+
 def test_seed_demo_refuses_unless_enabled_and_writes_nothing(db, monkeypatch):
     monkeypatch.delenv("DEMO_USERS_ENABLED", raising=False)
     with pytest.raises(CommandError):
