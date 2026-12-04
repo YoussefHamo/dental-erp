@@ -1,5 +1,5 @@
 import { http } from "../../lib/http";
-import type { ChartData, Dentition, ToothCondition, ToothEntry } from "./types";
+import type { ChartData, Dentition, ToothCondition, ToothEntry, TreatmentPlan } from "./types";
 
 export const chartKeys = {
   one: (patient: number, dentition: Dentition) => ["chart", patient, dentition] as const,
@@ -20,3 +20,14 @@ export const setToothCondition = (
   patient: number,
   body: { dentition: Dentition; tooth: string; condition: string },
 ) => http.put<{ condition: ToothCondition | null }>(`/patients/${patient}/chart/tooth/`, body);
+
+export const planKeys = { list: (patient: number) => ["plans", patient] as const };
+
+export const fetchPlans = (patient: number) =>
+  http.get<{ count: number; results: TreatmentPlan[] }>(`/patients/${patient}/plans/`);
+
+export const createPlan = (patient: number, body: { title: string; note?: string }) =>
+  http.post<TreatmentPlan>(`/patients/${patient}/plans/`, body);
+
+export const acceptPlan = (plan: number) =>
+  http.post<TreatmentPlan>(`/plans/${plan}/accept/`, {});

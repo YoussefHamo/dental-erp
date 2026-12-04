@@ -43,6 +43,38 @@ class ToothCondition(models.TextChoices):
     IMPLANT = "implant", "زرعة"
 
 
+class PlanStatus(models.TextChoices):
+    PROPOSED = "proposed", "مقترحة"
+    ACCEPTED = "accepted", "مقبولة"
+    SUPERSEDED = "superseded", "مستبدلة"
+
+
+class TreatmentPlan(BranchScopedModel):
+    """Alternative plans for one patient; the doctor writes them, reception records consent.
+
+    Entries are linked to the plan they belong to, so two plans can be compared and one accepted.
+    """
+
+    patient = models.ForeignKey(
+        "patients.Patient", on_delete=models.PROTECT, related_name="treatment_plans"
+    )
+    title = models.CharField(max_length=120)
+    status = models.CharField(
+        max_length=10, choices=PlanStatus.choices, default=PlanStatus.PROPOSED
+    )
+    doctor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    note = models.CharField(max_length=300, blank=True, default="")
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    accepted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+
+    class Meta:
+        indexes = [models.Index(fields=["patient", "status"], name="plan_patient_status")]
+
+
 class ProcedureType(BaseModel):
     """Colour and order are settings, not code (spec 04): editable from the settings screen."""
 
@@ -89,6 +121,17 @@ class ToothEntry(BranchScopedModel):
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
     note = models.CharField(max_length=300, blank=True, default="")
+    # The plan this procedure belongs to, and the visit it was done in (spec 04).
+    plan = models.ForeignKey(
+        TreatmentPlan, null=True, blank=True, on_delete=models.PROTECT, related_name="entries"
+    )
+    visit = models.ForeignKey(
+        "appointments.Appointment",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+    )
 
     class Meta:
         indexes = [models.Index(fields=["patient", "dentition"], name="tooth_patient_set")]
