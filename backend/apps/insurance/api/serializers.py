@@ -111,6 +111,10 @@ def approval_out(request: ApprovalRequest) -> dict:
         "id": request.pk,
         "entry": request.entry_id,
         "patient": request.patient_id,
+        # The approvals screen reads a row without asking for the patient and the entry again.
+        "patient_name": request.patient.full_name,
+        "tooth": request.entry.tooth,
+        "procedure": request.entry.procedure_type.name_ar,
         "company": {"id": request.company_id, "name": request.company.name},
         "status": request.status,
         "requested_amount": fmt_egp(request.requested_amount_pt),

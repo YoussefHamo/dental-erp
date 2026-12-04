@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-import { t } from "../../../i18n";
+import { t } from "../i18n";
 
 interface Props {
   title: string;

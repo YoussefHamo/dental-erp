@@ -1,8 +1,27 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ApiError } from "../../lib/http";
-import { addCompanyPrice, companyKeys, createCompany, fetchCompanies, fetchCompanyPrices, updateCompany } from "./api";
-import type { Company, CompanyBody, CompanyPriceBody, CompanyPriceRow } from "./types";
+import {
+  addCompanyPrice,
+  approvalKeys,
+  cancelApproval,
+  companyKeys,
+  createCompany,
+  decideApproval,
+  fetchApprovals,
+  fetchCompanies,
+  fetchCompanyPrices,
+  requestApproval,
+  updateCompany,
+} from "./api";
+import type {
+  ApprovalDecisionBody,
+  ApprovalRow,
+  Company,
+  CompanyBody,
+  CompanyPriceBody,
+  CompanyPriceRow,
+} from "./types";
 
 export const useCompanies = (enabled = true) =>
   useQuery<Company[], ApiError>({ queryKey: companyKeys.all, queryFn: fetchCompanies, enabled, retry: false });
@@ -28,5 +47,46 @@ export function useAddCompanyPrice(id: number) {
   return useMutation<{ id: number; amount: string }, ApiError, CompanyPriceBody>({
     mutationFn: (body) => addCompanyPrice(id, body),
     onSuccess: () => void qc.invalidateQueries({ queryKey: companyKeys.prices(id) }),
+  });
+}
+
+export const useApprovals = (status: string | undefined, enabled = true) =>
+  useQuery<ApprovalRow[], ApiError>({
+    queryKey: approvalKeys.list(status),
+    queryFn: () => fetchApprovals({ status }),
+    enabled,
+    retry: false,
+  });
+
+/** One patient's approvals, so the chart's procedures table can show why an entry was rejected. */
+export const usePatientApprovals = (patient: number, enabled = true) =>
+  useQuery<ApprovalRow[], ApiError>({
+    queryKey: approvalKeys.patient(patient),
+    queryFn: () => fetchApprovals({ patient }),
+    enabled,
+    retry: false,
+  });
+
+export function useRequestApproval() {
+  const qc = useQueryClient();
+  return useMutation<ApprovalRow, ApiError, { entry: number; reason?: string }>({
+    mutationFn: ({ entry, reason }) => requestApproval(entry, reason ? { reason } : {}),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: approvalKeys.all }),
+  });
+}
+
+export function useDecideApproval(id: number) {
+  const qc = useQueryClient();
+  return useMutation<ApprovalRow, ApiError, ApprovalDecisionBody>({
+    mutationFn: (body) => decideApproval(id, body),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: approvalKeys.all }),
+  });
+}
+
+export function useCancelApproval(id: number) {
+  const qc = useQueryClient();
+  return useMutation<ApprovalRow, ApiError, void>({
+    mutationFn: () => cancelApproval(id),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: approvalKeys.all }),
   });
 }

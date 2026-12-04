@@ -133,7 +133,9 @@ def test_the_batch_collects_the_decided_procedures_of_the_month(world, priced_ty
     partial = completed_entry(
         world, reviewer, priced_type, patient_id, "17", status="partial", approved_percent="60.00"
     )
-    completed_entry(world, reviewer, priced_type, patient_id, "18", status="rejected")
+    completed_entry(
+        world, reviewer, priced_type, patient_id, "18", status="rejected", reason="مش مغطى"
+    )
     # Nobody asked the company about this one, so it is not a claim.
     unasked = planned_on(world, priced_type, patient_id, "26")
     set_entry_status(user=world["doctor"], entry=unasked, status="completed")
@@ -328,3 +330,15 @@ def test_a_branch_manager_has_no_claim_access_at_all(world, priced_type, reviewe
     )
     assert created.status_code == 403, created.json()
     assert manager.post(f"/api/v1/claims/{batch.pk}/submit/").status_code == 403
+
+
+def test_the_billable_tab_reads_a_decision_that_landed_after_completion(
+    world, priced_type, reviewer
+):
+    """The invoice and the balance read the adjustment, so the billable rows must read it too."""
+    _, patient_id = company_patient(world)
+    entry = completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    decide(reviewer, late_ask(world, entry), status="rejected", reason="غير مغطى")
+    rows = world["c"]["reception"].get(f"/api/v1/patients/{patient_id}/billable/").json()
+    row = next(r for r in rows if r["id"] == entry.pk)
+    assert (row["company_share"], row["patient_share"]) == ("0.00", "2500.00")

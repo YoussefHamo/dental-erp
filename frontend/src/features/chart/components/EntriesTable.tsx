@@ -1,0 +1,170 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+
+import { t } from "../../../i18n";
+import { ApiError } from "../../../lib/http";
+import { ClaimPill } from "../../insurance/components/ClaimPill";
+import { useRequestApproval } from "../../insurance/hooks";
+import type { ApprovalRow } from "../../insurance/types";
+import type { ToothEntry } from "../types";
+
+interface Props {
+  patient: number;
+  entries: ToothEntry[];
+  approvals: ApprovalRow[];
+  canRequest: boolean;
+}
+
+function errorText(err: unknown): string {
+  if (err instanceof ApiError) {
+    const known: Record<string, string> = {
+      reask_reason_required: "approvals.err.reask_reason",
+      reject_reason_required: "approvals.err.reject_reason",
+      not_a_company_patient: "approvals.err.not_company_patient",
+      approval_answered: "approvals.err.answered",
+      approval_percent_required: "approvals.err.percent_required",
+    };
+    const key = known[err.code];
+    if (key) return t(key as Parameters<typeof t>[0]);
+    const first = Object.values(err.fieldErrors)[0];
+    if (first && first.length > 0) return first.join("، ");
+  }
+  return t("common.generic_error");
+}
+
+/** The answer that stands: a cancelled request is not one, which is how the backend reads it. */
+const latestByEntry = (rows: ApprovalRow[]) => {
+  const map = new Map<number, ApprovalRow>();
+  for (const row of rows) {
+    if (row.status === "canceled") continue;
+    const seen = map.get(row.entry);
+    if (!seen || seen.id < row.id) map.set(row.entry, row);
+  }
+  return map;
+};
+
+const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
+
+/**
+ * The procedures on this chart, with the company's answer beside each one (spec 04). A rejected
+ * procedure keeps its reason and date visible here, and this is where a request is asked for.
+ */
+export function EntriesTable({ patient, entries, approvals, canRequest }: Props) {
+  const qc = useQueryClient();
+  const request = useRequestApproval();
+  const [asking, setAsking] = useState<number | null>(null);
+  const [reason, setReason] = useState("");
+  const [msg, setMsg] = useState("");
+
+  const answers = latestByEntry(approvals);
+
+  const send = (entry: number, why?: string) => {
+    setMsg("");
+    request.mutate(
+      { entry, reason: why },
+      {
+        onSuccess: () => {
+          setAsking(null);
+          setReason("");
+          void qc.invalidateQueries({ queryKey: ["chart", patient] });
+        },
+        onError: (err) => setMsg(errorText(err)),
+      },
+    );
+  };
+
+  if (entries.length === 0) {
+    return <div className="card__body muted">{t("pt.chart.entries_empty")}</div>;
+  }
+
+  return (
+    <>
+      <table className="lines chart-entries">
+        <thead>
+          <tr>
+            <th>{t("pt.chart.tooth")}</th>
+            <th>{t("approvals.procedure")}</th>
+            <th>{t("pt.chart.status")}</th>
+            <th>{t("pt.chart.doctor")}</th>
+            <th>{t("pt.chart.claim")}</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {entries.map((entry) => {
+            const answer = answers.get(entry.id);
+            const claim = entry.claim_status;
+            const rejected = claim === "rejected";
+            const askable = canRequest && (claim === "none" || rejected);
+            return (
+              <tr key={entry.id} className={rejected ? "is-rejected" : undefined}>
+                <td>
+                  <span className="num">{entry.tooth}</span>
+                </td>
+                <td>
+                  <b>{entry.procedure_type.name_ar}</b>
+                  {rejected && answer && (
+                    <div className="chart-entries__why">
+                      {t("pt.chart.rejected_reason")}: {answer.reason || "—"}{" "}
+                      <span className="num">{day(answer.decided_at)}</span>
+                    </div>
+                  )}
+                </td>
+                <td>{t(`chart.status.${entry.status}` as Parameters<typeof t>[0])}</td>
+                <td>{entry.doctor?.name ?? "—"}</td>
+                <td>{claim && claim !== "none" ? <ClaimPill status={claim} /> : <span className="muted">{t("pt.chart.claim_none")}</span>}</td>
+                <td>
+                  {askable && asking !== entry.id && (
+                    <button
+                      className="btn btn--secondary btn--sm"
+                      type="button"
+                      onClick={() => {
+                        setMsg("");
+                        setReason("");
+                        if (rejected) setAsking(entry.id);
+                        else send(entry.id);
+                      }}
+                      disabled={request.isPending}
+                    >
+                      {rejected ? t("pt.chart.ask_again") : t("pt.chart.ask")}
+                    </button>
+                  )}
+                  {asking === entry.id && (
+                    <div className="chart-entries__ask">
+                      <input
+                        className="input"
+                        aria-label={t("pt.chart.ask_again")}
+                        placeholder={t("approvals.reason")}
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                      />
+                      <button
+                        className="btn btn--glass btn--sm"
+                        type="button"
+                        disabled={request.isPending}
+                        onClick={() => {
+                          if (!reason.trim()) {
+                            setMsg(t("approvals.err.reason"));
+                            return;
+                          }
+                          send(entry.id, reason);
+                        }}
+                      >
+                        {t("pt.chart.ask_send")}
+                      </button>
+                    </div>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {msg && (
+        <p className="field__error pt-pad" role="alert">
+          {msg}
+        </p>
+      )}
+    </>
+  );
+}

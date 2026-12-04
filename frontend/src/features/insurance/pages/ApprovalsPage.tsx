@@ -1,0 +1,410 @@
+import { useState } from "react";
+import { Navigate } from "react-router-dom";
+
+import { Panel } from "../../../design-system/Panel";
+import { t } from "../../../i18n";
+import { ApiError } from "../../../lib/http";
+import { useMe } from "../../auth/hooks";
+import { ClaimPill } from "../components/ClaimPill";
+import { useApprovals, useCancelApproval, useCompanies, useDecideApproval } from "../hooks";
+import type { ApprovalRow, ApprovalStatus } from "../types";
+
+const STATUSES: (ApprovalStatus | "all")[] = [
+  "requested",
+  "approved",
+  "partial",
+  "rejected",
+  "canceled",
+  "all",
+];
+
+const STATUS_KEY: Record<ApprovalStatus, Parameters<typeof t>[0]> = {
+  requested: "approvals.status.requested",
+  partial: "approvals.status.partial",
+  approved: "approvals.status.approved",
+  rejected: "approvals.status.rejected",
+  canceled: "approvals.status.canceled",
+};
+
+const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "—");
+
+function errorText(err: unknown): string {
+  if (err instanceof ApiError) {
+    const known: Record<string, string> = {
+      reask_reason_required: "approvals.err.reask_reason",
+      reject_reason_required: "approvals.err.reject_reason",
+      not_a_company_patient: "approvals.err.not_company_patient",
+      approval_answered: "approvals.err.answered",
+      approval_percent_required: "approvals.err.percent_required",
+    };
+    const key = known[err.code];
+    if (key) return t(key as Parameters<typeof t>[0]);
+    const first = Object.values(err.fieldErrors)[0];
+    if (first && first.length > 0) return first.join("، ");
+  }
+  return t("common.generic_error");
+}
+
+/** The answer form: approved, partial with a percent, or rejected with the reason the spec records. */
+function DecisionForm({ row, onDone }: { row: ApprovalRow; onDone: () => void }) {
+  const decide = useDecideApproval(row.id);
+  const [status, setStatus] = useState<"approved" | "partial" | "rejected">("approved");
+  const [percent, setPercent] = useState(row.approved_percent ?? "");
+  const [reason, setReason] = useState("");
+  const [msg, setMsg] = useState("");
+
+  const submit = () => {
+    setMsg("");
+    if (status === "rejected" && !reason.trim()) return setMsg(t("approvals.err.reason"));
+    if (status === "partial" && (!percent || Number(percent) <= 0 || Number(percent) > 100)) {
+      return setMsg(t("approvals.err.percent"));
+    }
+    decide.mutate(
+      {
+        status,
+        approved_percent: status === "partial" ? percent : null,
+        reason,
+      },
+      { onSuccess: onDone, onError: (err) => setMsg(errorText(err)) },
+    );
+  };
+
+  return (
+    <form
+      className="perm-form"
+      onSubmit={(ev) => {
+        ev.preventDefault();
+        submit();
+      }}
+      noValidate
+    >
+      <div className="field">
+        <span className="field__label">{t("approvals.decide")}</span>
+        <div className="perm-branches">
+          {(["approved", "partial", "rejected"] as const).map((s) => (
+            <label className="check" key={s}>
+              <input
+                type="radio"
+                name={`decision-${row.id}`}
+                checked={status === s}
+                onChange={() => setStatus(s)}
+              />
+              <span>{t(`approvals.answer.${s}` as Parameters<typeof t>[0])}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+      {status === "partial" && (
+        <div className="field">
+          <label className="field__label" htmlFor={`pct-${row.id}`}>
+            {t("approvals.approved_percent")}
+          </label>
+          <input
+            className="input input--num"
+            id={`pct-${row.id}`}
+            inputMode="decimal"
+            value={percent}
+            onChange={(e) => setPercent(e.target.value)}
+          />
+        </div>
+      )}
+      <div className="field">
+        <label className="field__label" htmlFor={`why-${row.id}`}>
+          {t("approvals.reason")}
+          {status === "rejected" && <span className="req" aria-hidden="true">*</span>}
+        </label>
+        <input
+          className="input"
+          id={`why-${row.id}`}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          autoComplete="off"
+        />
+      </div>
+      <p className="perm-note">{t("approvals.money_note")}</p>
+      {msg && (
+        <p className="field__error" role="alert">
+          {msg}
+        </p>
+      )}
+      <div className="pt-form__actions">
+        <button className="btn btn--glass" type="submit" disabled={decide.isPending}>
+          {decide.isPending ? t("perm.saving") : t("approvals.save_answer")}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function ApprovalDetail({
+  row,
+  canDecide,
+  canRequest,
+  onDone,
+}: {
+  row: ApprovalRow;
+  canDecide: boolean;
+  canRequest: boolean;
+  onDone: () => void;
+}) {
+  const cancel = useCancelApproval(row.id);
+  const [confirming, setConfirming] = useState(false);
+  const [msg, setMsg] = useState("");
+  const open = row.status === "requested";
+
+  return (
+    <div className="perm-form">
+      <dl className="perm-facts">
+        <div>
+          <dt>{t("approvals.patient")}</dt>
+          <dd>{row.patient_name}</dd>
+        </div>
+        <div>
+          <dt>{t("approvals.company")}</dt>
+          <dd>{row.company.name}</dd>
+        </div>
+        <div>
+          <dt>{t("approvals.procedure")}</dt>
+          <dd>
+            {row.procedure} · <span className="num">{row.tooth}</span>
+          </dd>
+        </div>
+        <div>
+          <dt>{t("approvals.amount")}</dt>
+          <dd className="num">{row.requested_amount}</dd>
+        </div>
+        <div>
+          <dt>{t("approvals.sent_at")}</dt>
+          <dd className="num">{day(row.sent_at)}</dd>
+        </div>
+        {row.approved_percent && (
+          <div>
+            <dt>{t("approvals.approved_percent")}</dt>
+            <dd className="num">{row.approved_percent}%</dd>
+          </div>
+        )}
+        {row.approved_amount && (
+          <div>
+            <dt>{t("approvals.approved_amount")}</dt>
+            <dd className="num">{row.approved_amount}</dd>
+          </div>
+        )}
+        {row.decided_at && (
+          <div>
+            <dt>{t("approvals.decided_at")}</dt>
+            <dd className="num">{day(row.decided_at)}</dd>
+          </div>
+        )}
+        {row.decided_by && (
+          <div>
+            <dt>{t("approvals.decided_by")}</dt>
+            <dd>{row.decided_by.full_name}</dd>
+          </div>
+        )}
+      </dl>
+
+      {row.reason && (
+        <p className="perm-note">
+          <b>{t("approvals.reason")}:</b> {row.reason}
+        </p>
+      )}
+
+      {row.previous_rejection && (
+        <p className="perm-warn" role="status">
+          <b>{t("approvals.previous_rejection")}:</b> {row.previous_rejection.reason}{" "}
+          <span className="num">{day(row.previous_rejection.decided_at)}</span>
+        </p>
+      )}
+
+      {open && canRequest && (
+        <div className="field">
+          <button
+            className="btn btn--ghost"
+            type="button"
+            onClick={() => setConfirming(true)}
+            disabled={cancel.isPending}
+          >
+            {t("approvals.cancel_request")}
+          </button>
+          {confirming && (
+            <p className="perm-warn" role="status">
+              {t("approvals.cancel_confirm")}{" "}
+              <button
+                className="btn btn--danger btn--sm"
+                type="button"
+                disabled={cancel.isPending}
+                onClick={() =>
+                  cancel.mutate(undefined, {
+                    onSuccess: onDone,
+                    onError: (err) => setMsg(errorText(err)),
+                  })
+                }
+              >
+                {t("approvals.cancel_yes")}
+              </button>
+            </p>
+          )}
+        </div>
+      )}
+
+      {open && canDecide && <DecisionForm row={row} onDone={onDone} />}
+
+      {msg && (
+        <p className="field__error" role="alert">
+          {msg}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function ApprovalsPage() {
+  const me = useMe();
+  const allowed = me.data?.permissions.includes("approvals.read") ?? false;
+  const canDecide = me.data?.permissions.includes("approvals.decide") ?? false;
+  const canRequest = me.data?.permissions.includes("approvals.request") ?? false;
+  const [status, setStatus] = useState<ApprovalStatus | "all">("requested");
+  const [companyId, setCompanyId] = useState<number | "all">("all");
+  const [openId, setOpenId] = useState<number | null>(null);
+
+  const approvals = useApprovals(status === "all" ? undefined : status, allowed);
+  const companies = useCompanies(allowed);
+
+  if (me.isPending) return <p className="pt-pad" role="status">{t("common.loading")}</p>;
+  if (me.data && !allowed) return <Navigate to="/" replace />;
+
+  const rows = (approvals.data ?? []).filter((r) => companyId === "all" || r.company.id === companyId);
+  const open = rows.find((r) => r.id === openId) ?? null;
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1 className="page-head__title">{t("approvals.title")}</h1>
+          <p className="page-head__sub">{t("approvals.sub")}</p>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card__head">
+          <div className="chart__chips" role="group" aria-label={t("approvals.filter_status")}>
+            {STATUSES.map((s) => (
+              <button
+                key={s}
+                type="button"
+                className="filter-chip"
+                aria-pressed={status === s}
+                onClick={() => setStatus(s)}
+              >
+                {s === "all" ? t("approvals.all") : t(STATUS_KEY[s])}
+              </button>
+            ))}
+          </div>
+          <div className="spacer" />
+          <label className="chart__field">
+            <span className="field__label">{t("approvals.company")}</span>
+            <select
+              className="input"
+              value={companyId}
+              onChange={(e) => setCompanyId(e.target.value === "all" ? "all" : Number(e.target.value))}
+            >
+              <option value="all">{t("approvals.all_companies")}</option>
+              {(companies.data ?? []).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        {approvals.isPending ? (
+          <div className="card__body muted" role="status">
+            {t("common.loading")}
+          </div>
+        ) : approvals.isError ? (
+          <div className="card__body" role="alert">
+            <p className="muted">{t("approvals.load_error")}</p>
+            <button
+              className="btn btn--secondary btn--sm"
+              type="button"
+              onClick={() => void approvals.refetch()}
+            >
+              {t("common.retry")}
+            </button>
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="card__body muted">{t("approvals.empty")}</div>
+        ) : (
+          <table className="lines">
+            <thead>
+              <tr>
+                <th>{t("approvals.patient")}</th>
+                <th>{t("approvals.company")}</th>
+                <th>{t("approvals.procedure")}</th>
+                <th>{t("approvals.tooth")}</th>
+                <th>{t("approvals.amount")}</th>
+                <th>{t("approvals.status")}</th>
+                <th>{t("approvals.sent_at")}</th>
+                <th>{t("approvals.decided_at")}</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id} aria-selected={openId === row.id}>
+                  <td>
+                    <b>{row.patient_name}</b>
+                  </td>
+                  <td>{row.company.name}</td>
+                  <td>{row.procedure}</td>
+                  <td>
+                    <span className="num">{row.tooth}</span>
+                  </td>
+                  <td>
+                    <span className="num">{row.requested_amount}</span>
+                  </td>
+                  <td>
+                    <ClaimPill status={row.status} />
+                  </td>
+                  <td>
+                    <span className="num">{day(row.sent_at)}</span>
+                  </td>
+                  <td>
+                    <span className="num">{day(row.decided_at)}</span>
+                  </td>
+                  <td>
+                    <button
+                      className="btn btn--secondary btn--sm"
+                      type="button"
+                      onClick={() => setOpenId(row.id)}
+                    >
+                      {t("perm.view")}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {rows.length >= 200 && (
+        <p className="perm-note" role="status">
+          {t("approvals.capped")}
+        </p>
+      )}
+
+      {open && (
+        <Panel title={t("approvals.detail")} onClose={() => setOpenId(null)}>
+          <ApprovalDetail
+            row={open}
+            canDecide={canDecide}
+            canRequest={canRequest}
+            onDone={() => setOpenId(null)}
+          />
+        </Panel>
+      )}
+    </>
+  );
+}

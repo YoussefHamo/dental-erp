@@ -29,7 +29,9 @@ def approvals_for_user(user, *, patient_id=None, status=None) -> QuerySet[Approv
     """The requests the user may see: their branches only (an auditor included)."""
     rows = (
         for_user(
-            ApprovalRequest.objects.select_related("company", "decided_by", "entry"),
+            ApprovalRequest.objects.select_related(
+                "company", "decided_by", "entry", "entry__procedure_type", "patient"
+            ),
             user,
             branch_field="entry__branch",
         )

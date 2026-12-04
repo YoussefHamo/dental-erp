@@ -4,7 +4,7 @@ import { Navigate } from "react-router-dom";
 import { t } from "../../../i18n";
 import { useMe } from "../../auth/hooks";
 import { useBranches, useCatalogue, useRoles, useStaff } from "../hooks";
-import { Panel } from "../components/Panel";
+import { Panel } from "../../../design-system/Panel";
 import { RoleForm } from "../components/RoleForm";
 import { StaffEditor } from "../components/StaffEditor";
 import type { RoleRow } from "../types";

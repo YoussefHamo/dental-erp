@@ -19,8 +19,12 @@ export interface ToothEntry {
   status: string;
   doctor: { id: number; name: string } | null;
   note: string;
+  /** Spec 04's claim colour: null for a cash patient, else the last answer's status. */
+  claim_status: ClaimStatus | null;
   created_at: string;
 }
+
+export type ClaimStatus = "none" | "requested" | "partial" | "approved" | "rejected";
 
 export interface ToothCondition {
   id: number;

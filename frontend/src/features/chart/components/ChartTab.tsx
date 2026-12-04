@@ -4,6 +4,8 @@ import { t } from "../../../i18n";
 import { billError } from "../../billing/errors";
 import { useMe } from "../../auth/hooks";
 import type { Patient } from "../../patients/types";
+import { usePatientApprovals } from "../../insurance/hooks";
+import { EntriesTable } from "./EntriesTable";
 import { useAddEntry, useChart, usePlans, useSetToothCondition } from "../hooks";
 import type { ChartView, Dentition, ProcedureType, ToothEntry } from "../types";
 
@@ -49,6 +51,8 @@ export function ChartTab({ patient }: { patient: Patient }) {
 
   const q = useChart(patient.id, dentition, canRead);
   const canReadPlans = me?.permissions.includes("plans.read") ?? false;
+  const canRequest = me?.permissions.includes("approvals.request") ?? false;
+  const approvalsQ = usePatientApprovals(patient.id, canRead);
   const plansQ = usePlans(patient.id, canReadPlans);
   const addEntry = useAddEntry(patient.id);
   const saveCondition = useSetToothCondition(patient.id);
@@ -117,6 +121,12 @@ export function ChartTab({ patient }: { patient: Patient }) {
           />
         )}
         <span className="tooth__no">{label(dentition, n)}</span>
+        {entry?.claim_status && entry.claim_status !== "none" && (
+          <span
+            className={`tooth__claim tooth__claim--${entry.claim_status}`}
+            title={t(`approvals.status.${entry.claim_status}` as Parameters<typeof t>[0])}
+          />
+        )}
       </button>
     );
   };
@@ -204,6 +214,16 @@ export function ChartTab({ patient }: { patient: Patient }) {
         {arch(LOWER[dentition], t("pt.chart.lower"))}
 
         <div className="chart__legend">
+          <span className="chart__legend-title">{t("pt.chart.claim_legend")}</span>
+          {(["requested", "partial", "approved", "rejected"] as const).map((c) => (
+            <span className="chart__legend-item" key={c}>
+              <span className={`chart__dot chart__dot--${c}`} />
+              {t(`approvals.status.${c}` as Parameters<typeof t>[0])}
+            </span>
+          ))}
+        </div>
+
+        <div className="chart__legend">
           <span className="chart__legend-title">{t("pt.chart.legend")}</span>
           {types.map((x: ProcedureType) => (
             <span className="chart__legend-item" key={x.id}>
@@ -212,6 +232,21 @@ export function ChartTab({ patient }: { patient: Patient }) {
             </span>
           ))}
         </div>
+      </div>
+
+      <div className="card">
+        <div className="card__head">
+          <div>
+            <div className="card__title">{t("pt.chart.entries")}</div>
+            <div className="card__sub">{t("pt.chart.entries_hint")}</div>
+          </div>
+        </div>
+        <EntriesTable
+          patient={patient.id}
+          entries={q.data?.entries ?? []}
+          approvals={approvalsQ.data ?? []}
+          canRequest={canRequest}
+        />
       </div>
     </div>
   );

@@ -144,6 +144,12 @@ def decide_approval(
         raise NotFoundInBranch("Not found.")
     if request.status != ApprovalStatus.REQUESTED:
         raise InvariantViolation("This request was already answered.", code="approval_answered")
+    if status == ApprovalStatus.REJECTED and not reason.strip():
+        raise ValidationFailed(
+            "A rejection needs the reason the company gave.",
+            field_errors={"reason": ["Required."]},
+            code="reject_reason_required",
+        )
     if status == ApprovalStatus.PARTIAL and approved_percent_bp is None:
         raise ValidationFailed(
             "A partial approval needs the percent the company takes.",

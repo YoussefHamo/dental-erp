@@ -129,7 +129,9 @@ class EntryApprovalView(GenericAPIView):
             reason=d.validated_data.get("reason", ""),
             ip=client_ip(request),
         )
-        made = ApprovalRequest.objects.select_related("company", "decided_by").get(pk=made.pk)
+        made = ApprovalRequest.objects.select_related(
+            "company", "decided_by", "entry__procedure_type", "patient"
+        ).get(pk=made.pk)
         return Response(s.approval_out(made), status=201)
 
 
@@ -172,7 +174,9 @@ class ApprovalDecisionView(GenericAPIView):
             reason=values.get("reason", ""),
             ip=client_ip(request),
         )
-        made = ApprovalRequest.objects.select_related("company", "decided_by").get(pk=made.pk)
+        made = ApprovalRequest.objects.select_related(
+            "company", "decided_by", "entry__procedure_type", "patient"
+        ).get(pk=made.pk)
         return Response(s.approval_out(made))
 
 
@@ -188,7 +192,9 @@ class ApprovalCancelView(GenericAPIView):
         made = approval_service.cancel_request(
             user=request.user, request_id=row.pk, ip=client_ip(request)
         )
-        made = ApprovalRequest.objects.select_related("company", "decided_by").get(pk=made.pk)
+        made = ApprovalRequest.objects.select_related(
+            "company", "decided_by", "entry__procedure_type", "patient"
+        ).get(pk=made.pk)
         return Response(s.approval_out(made))
 
 
