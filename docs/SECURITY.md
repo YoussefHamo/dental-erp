@@ -1,0 +1,185 @@
+# Security
+
+Target: **OWASP ASVS Level 2**. This app stores medical records and moves money; Level 2
+is the floor, not a goal. Every item below is binding for every merge that touches the
+affected area. This document is about THIS app, mapped to its modules, not a generic
+checklist.
+
+## 1. OWASP Top 10 (2021) mapped to this app
+
+| Risk | Where it bites in this app | Control |
+| --- | --- | --- |
+| A01 Broken access control | Receptionist reading another branch's patients; warehouse role seeing prices; doctor editing billing | Server-side permission check on every endpoint (section 4); branch scoping on every queryset; IDOR tests on every detail endpoint (TESTING.md) |
+| A02 Cryptographic failures | Patient PII at rest, passwords, sessions | TLS everywhere; Argon2id password hashing; encrypted backups; secrets in env only |
+| A03 Injection | Search fields (patient name, phone), report filters | ORM only, no raw SQL (section 5); parameterized everything; output escaping is React's default and must not be disabled |
+| A04 Insecure design | Discounts/refunds without audit; stock issued without a record | Audit log on sensitive actions (section 9); money and stock moves only through service functions with invariants |
+| A05 Security misconfiguration | Django DEBUG, headers, CORS | `prod.py` checklist (section 11); security headers middleware; strict CORS allow-list |
+| A06 Vulnerable components | pip/npm dependencies | pip-audit + npm audit in CI, Dependabot/Renovate on (section 12) |
+| A07 Auth failures | Staff logins on shared reception PCs | Lockout + rate limiting (section 3); session rules (section 2); no shared accounts |
+| A08 Data integrity failures | Restore from backup, CI artifacts | Backup restore tests (section 13); pinned dependencies with hashes |
+| A09 Logging failures | "Who changed this invoice?" unanswered | Structured audit log (section 9); security event logging (logins, lockouts, permission denials) |
+| A10 SSRF | No outbound URL fetching from user input exists in the spec; if one is added (e.g. insurance API), allow-list hosts and block internal ranges | Network egress allow-list in prod |
+
+## 2. Authentication and sessions
+
+- Auth method: Django session auth with HttpOnly, Secure, SameSite=Lax cookies. The
+  React SPA is same-site with the API, so no bearer tokens in `localStorage` (a
+  `localStorage` token is an XSS loss of the account). If a mobile app or third-party
+  API client appears later, add short-lived JWT access tokens for that surface only;
+  record the decision in ARCHITECTURE.md.
+- Passwords: Argon2id (`django.contrib.auth` hasher). Minimum 10 characters for
+  staff; no composition rules beyond that; check against a breached-password list.
+- Session: 12-hour idle timeout, absolute 7-day expiry, rotate session id on login
+  and on privilege change. Logout invalidates server-side.
+- No "remember me" on shared reception PCs: the login page offers no persistent-login
+  checkbox. Record this as a deliberate product-security choice; if the owner wants
+  one, it is a spec change, not a code change.
+- MFA: out of scope for phase 1 unless the spec adds it. The user model keeps the
+  field slot free so it can be added without migration pain.
+
+## 3. Rate limiting and lockout
+
+- Login: 5 failed attempts per account -> 15-minute lock; 20 failed attempts per IP
+  per hour -> throttle. Lockout events logged and surfaced to admin.
+- API-wide: per-user rate limit (default 100 req/min, tuned per endpoint class);
+  auth and export endpoints stricter (10/min).
+- Implementation: `django-ratelimit` or DRF throttling backed by Redis; the limiter
+  key is user id + IP. No endpoint may opt out without a comment citing this file.
+
+## 4. Authorization: RBAC + branch scoping
+
+- Roles come from the spec's permission matrix (Notion). Code defines the role set in
+  `core/permissions.py`; adding or renaming a role is a spec-referenced change.
+- Two checks on **every** endpoint, in this order:
+  1. **Role check** - does this role have this action on this module?
+     Example: the warehouse role can create stock movements and read quantities, and
+     can never read selling prices or profit figures; price fields are excluded from
+     serializers for that role, not merely hidden in the UI.
+  2. **Branch check** - is the target record inside the user's allowed branches?
+     Implemented in one place: `core.permissions.BranchScopedPermission` plus a
+     `for_user(queryset, user)` selector helper. No view writes its own ad-hoc branch
+     filter.
+- Object-level checks on detail endpoints: fetching `/api/v1/patients/123/` for a
+  patient in another branch returns **404**, not 403 (do not leak existence).
+- Every endpoint test suite includes an IDOR test: user from branch A requests a
+  branch B object and gets 404.
+- Frontend hides what the user cannot do, but this is UX only; the API is the
+  boundary.
+
+## 5. Input validation and data access
+
+- Serializers are the validation boundary: every write endpoint has an input
+  serializer; unknown fields are rejected (`to_internal_value` override), not ignored.
+- All data access through the ORM. **Raw SQL is banned**: no `RawSQL`, no
+  `extra()`, no cursor calls. If a report genuinely needs a window function or a
+  complex aggregate, write it with ORM expressions (`Window`, `F`, `Subquery`);
+  if that is truly impossible, the exception needs a written justification in the
+  PR and a review from two people, and the query must be fully parameterized.
+- File paths, print templates, and any server-side rendering treat all patient and
+  staff fields as untrusted text.
+- React: no `dangerouslySetInnerHTML` anywhere without a sanitization wrapper and a
+  comment citing this section.
+
+## 6. File upload safety (x-rays, prescriptions, consent forms)
+
+- Allowed types: JPEG, PNG, PDF. Whitelist by magic bytes (python-magic), never by
+  extension or `Content-Type` header alone.
+- Limits: 15 MB per file; total per patient enforced in the service layer.
+- Storage: files land outside the web root under randomized names; served through an
+  authenticated download endpoint that checks role + branch scope. Never expose a
+  direct static/media URL pattern for patient files.
+- PDFs are rendered, never executed; no server-side processing that follows embedded
+  links or JavaScript.
+- Filenames are stored as metadata for display only and are sanitized on display.
+- Signed consent files (per procedure, per the spec) are immutable once attached:
+  replacement creates a new version row; the old file is never deleted (audit).
+
+## 7. Money, discounts, refunds (A04 in practice)
+
+- All money movement (payment, discount, refund, reversal) goes through billing
+  service functions that:
+  - run in `transaction.atomic()`,
+  - verify the invoice state transition is legal (state machine in the service),
+  - require a reason string for discount/refund/reversal,
+  - write an audit row (section 9) before committing.
+- Discounts above a per-center threshold (a `settings_app` value, per the spec's
+  rule that such things are adjustable) require a manager role; the threshold is
+  configuration, not code.
+- No endpoint ever deletes a payment or invoice; reversal creates an offsetting row.
+
+## 8. Audit logging
+
+- `core.AuditLog`: `actor`, `role_at_time`, `branch`, `action`, `object_type`,
+  `object_id`, `before`/`after` (JSON diff), `reason`, `ip`, `timestamp` (UTC).
+- Logged actions at minimum: login success/failure, lockout, permission denied,
+  create/edit/delete (soft) of patient records, every payment, discount, refund,
+  reversal, stock receipt/issue/adjustment, expense, attendance correction, settings
+  change, file upload/download of patient files.
+- Audit rows are append-only: no update or delete path exists in the codebase, and
+  the DB role used by the app has no UPDATE/DELETE grant on the audit table.
+- Reports module provides the audit viewer UI (admin role only).
+
+## 9. Medical PII and Egyptian law
+
+- Patient identity, contact, medical history, x-rays, prescriptions, and consent
+  files are sensitive personal data. Access is need-to-know by role; the reports
+  module never exports PII to roles that do not have patient read access.
+- Egypt's Personal Data Protection Law No. 151 of 2020 applies: personal data needs a
+  lawful basis (here: patient consent and treatment), must be collected for a stated
+  purpose, kept accurate, and protected; the law restricts cross-border transfer of
+  personal data without regulator approval. Practical consequences for the build:
+  - Host the production database and backups inside Egypt unless the owner has legal
+    advice permitting otherwise. Record the hosting decision in this file once made.
+  - Collect only what the spec's patient form requires; do not add fields for
+    convenience.
+  - Support correction of patient data through audited edit flows (the spec's edit
+    flow covers this); support export of a patient's own file on request.
+  - Breach handling: security events are logged centrally; a documented
+    notify-the-owner runbook lives in the ops docs (to be written at deploy time).
+- This section is engineering guidance, not legal advice; the owner should confirm
+  compliance obligations with counsel.
+
+## 10. Secrets and configuration
+
+- All secrets (DB password, SECRET_KEY, any API keys) come from environment
+  variables; `settings/base.py` reads env and refuses to start with a missing secret
+  in prod. No secrets in git, ever; CI runs a secret-scan (gitleaks or trufflehog).
+- `.env` files are gitignored; a `.env.example` with dummy values documents required
+  variables.
+- Django `SECRET_KEY` is rotated on any suspected leak; session invalidation on
+  rotation is accepted.
+
+## 11. Production configuration checklist
+
+- `DEBUG=False`, `ALLOWED_HOSTS` exact, HTTPS enforced (`SECURE_SSL_REDIRECT`,
+  HSTS 1 year, includeSubDomains once verified).
+- Security headers: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: same-origin`, a CSP allowing self + the API origin only
+  (tightened during the first frontend hardening pass; no `unsafe-inline` scripts).
+- CORS: same-origin deployment needs no CORS; if split origins appear, allow-list the
+  exact frontend origin, never `*`.
+- Cookies: `SESSION_COOKIE_SECURE`, `SESSION_COOKIE_HTTPONLY`,
+  `CSRF_COOKIE_SECURE`; CSRF on all session-auth writes (DRF enforces this for
+  session auth; no `csrf_exempt` anywhere).
+- Error pages disclose nothing; 5xx goes to structured logs with trace ids.
+
+## 12. Dependencies and containers
+
+- Python: pin with hashes (`pip-compile --generate-hashes` or Poetry lock); audit with
+  `pip-audit` in CI on every merge and weekly on main.
+- Node: `npm ci` from lockfile only; `npm audit` in CI; Dependabot or Renovate opens
+  update PRs weekly.
+- Containers (when added at deploy time): minimal base image, non-root user, no
+  secrets in layers; image scanned (Trivy or Grype) in CI, and the scan failing on
+  high/critical blocks release.
+
+## 13. Backup and restore
+
+- PostgreSQL: automated daily dump plus WAL archiving (point-in-time recovery) once
+  hosting is chosen; patient files backed up with the same cadence.
+- Encryption at rest for backups; backup storage is a separate account/permission
+  boundary from the app.
+- **Restore is tested, not assumed:** a scripted restore into a scratch database runs
+  at least monthly and after any backup-config change; the result is logged.
+- Retention period is an ops decision to record here once the owner confirms it
+  (medical-record retention has legal dimensions - see section 9).

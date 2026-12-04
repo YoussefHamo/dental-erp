@@ -1,0 +1,214 @@
+# Architecture
+
+Scope: the technical shape of the system. Product behavior (what a screen shows, what a
+role can do in the business sense) comes from the Notion spec; this document defines
+where that behavior lives in code.
+
+## 1. System shape
+
+- **Modular monolith.** One Django project, one PostgreSQL database, one deployable
+  backend, one React SPA frontend. No microservices.
+- **One center, 6 branches.** Every business record belongs to a branch. Resale to
+  other centers later means the schema carries a `Center` level above `Branch` from day
+  one (see 2.3), but no multi-center product features are built until the spec calls
+  for them.
+- **API-first.** The React app talks to the backend only through a versioned REST API
+  (`/api/v1/`). Django templates render nothing user-facing except print layouts
+  where the spec requires server-side print (see 8).
+
+## 2. Module map
+
+Each module is a Django app under `backend/apps/` and a feature folder under
+`frontend/src/features/`. Modules communicate through service functions, never through
+each other's models directly (read-only FK references are allowed; see 3.2).
+
+| Module | App name | Owns |
+| --- | --- | --- |
+| Patients | `patients` | Patient identity, medical history, medical file attachments index |
+| Appointments | `appointments` | Booking, schedule, chair/doctor calendar, reminders |
+| Chart & treatment plans | `charting` | Odontogram, findings, diagnoses, treatment plans, per-tooth status |
+| Billing | `billing` | Invoices, payments, discounts, refunds, reversals, receipts |
+| Insurance | `insurance` | Insurance companies, patient policies, claims, approvals |
+| Lab | `lab` | Lab orders to external/internal labs, status tracking, lab costs |
+| Stock | `stock` | Items, branch stores, cash imprest, quantity ledger, counts, alerts |
+| Expenses | `expenses` | Branch and center expenses, supplier payments |
+| HR & attendance | `hr` | Staff profiles, shifts, attendance, leave, payroll inputs |
+| Reports | `reports` | Read-only reporting endpoints over other modules' data |
+| Settings | `settings_app` | Center/branch configuration, feature flags, per-center settings |
+| Core (shared) | `core` | Users, roles, branches, audit log, files, notifications primitives |
+
+### 2.1 Stock module note (from the closed spec)
+
+The stock design is settled in the spec: per-branch cash imprest, a quantity ledger
+alongside the money ledger, receipts/issues recorded by the store role, periodic
+counts with variance reports, minimum-level alerts, and a per-center **deduction
+mode** setting (manual issue vs automatic consumption per procedure). The deduction
+mode lives in `settings_app` and `stock` reads it; `stock` never hardcodes a mode.
+
+### 2.2 Reports is read-only
+
+`reports` has no models that store business facts. It queries other modules through
+their service layer or read-only querysets. If a report needs a number that no module
+can produce, that is a spec gap: stop and raise it, do not invent a figure.
+
+### 2.3 Tenancy-ready shape
+
+- `Center` (1) -> `Branch` (N) -> all business records (FK `branch`, `db_index=True`).
+- All request-scoped queries filter by the user's allowed branches (see SECURITY.md
+  section 4). No queryset anywhere returns cross-branch data for a branch-scoped user.
+- Do not build tenant onboarding, per-tenant billing, or schema-per-tenant. The
+  `Center` FK keeps resale open without paying for multi-tenancy now.
+
+## 3. Folder layout
+
+### 3.1 Backend
+
+```
+backend/
+  config/                  # Django project: settings/, urls.py, wsgi/asgi
+    settings/
+      base.py
+      dev.py
+      test.py
+      prod.py
+  apps/
+    core/
+      models.py            # User, Role, Branch, Center, AuditLog, FileAttachment
+      permissions.py       # DRF permission classes (role + branch scope)
+      services/            # one file per service, plain functions
+      api/                 # views/, serializers/, urls.py (per app)
+      selectors.py         # read queries (querysets used by APIs/reports)
+      tests/
+    patients/ ...          # same internal layout per app
+  requirements/
+    base.txt dev.txt prod.txt
+```
+
+Rules:
+- One app per module from the table in section 2. No "utils" app and no `misc.py`.
+- Inside an app: `models.py`, `api/` (DRF views + serializers), `services/` (writes),
+  `selectors.py` (reads), `tests/`.
+- Views contain no business logic. Serializers validate input. Services perform
+  writes inside transactions. Selectors return read querysets.
+
+### 3.2 Cross-module access
+
+- Writes into another module's tables: **forbidden**. Call that module's service
+  function (e.g. `billing` calls `stock.services.consume_for_procedure(...)`).
+- Reads: use the other module's `selectors.py` functions. Direct import of another
+  app's model is allowed only for FK definitions and joins in selectors.
+- If a call would create a cycle, the dependency direction is wrong; the lower module
+  emits a domain event or the caller composes two service calls in the API layer.
+
+### 3.3 Frontend
+
+```
+frontend/
+  src/
+    app/              # router, providers, query client, auth context
+    design-system/    # tokens, primitives, components from docs/UI_UX.md
+    features/
+      patients/
+        api.ts        # typed API client functions for this feature
+        components/
+        pages/
+        hooks.ts
+        types.ts
+      appointments/ ...
+    lib/              # http client, formatting (money, dates, Arabic numerals), print
+    i18n/             # ar (default) and en resources, RTL helpers
+    styles/
+```
+
+Rules:
+- Feature folders mirror backend modules one-to-one. Shared UI lives only in
+  `design-system/`; nothing in `features/` imports another feature's components.
+- Cross-feature data comes through the other feature's exported `api.ts` client.
+
+## 4. Request flow (write path)
+
+1. React page -> feature `api.ts` -> `POST /api/v1/<module>/...` (JSON, CSRF header).
+2. DRF view: authentication, then permission class (role + branch scope).
+3. Serializer validates shape and field rules; rejects unknown fields.
+4. View calls exactly one service function.
+5. Service: business rules, invariants, `transaction.atomic()` around all writes,
+   audit-log entry for sensitive actions, returns a domain object or raises a domain
+   error.
+6. View maps the result (or error) through a serializer to the API error shape.
+7. Frontend: TanStack Query mutation, optimistic UI only where safe (never money).
+
+## 5. Naming conventions
+
+| Thing | Convention | Example |
+| --- | --- | --- |
+| Django app | singular snake_case | `patients`, `billing` |
+| Model | singular PascalCase | `TreatmentPlan`, `StockMovement` |
+| DB table | default Django `<app>_<model>` snake | `billing_invoice` |
+| API path | plural kebab under `/api/v1/` | `/api/v1/treatment-plans/` |
+| API field | snake_case JSON | `branch_id`, `unit_price` |
+| Service function | verb_object | `issue_invoice`, `record_stock_receipt` |
+| React component | PascalCase file per component | `InvoiceTable.tsx` |
+| Frontend feature dir | same as backend app name | `features/billing/` |
+| CSS/token | kebab-case | `--color-surface-mint` |
+
+## 6. Error handling and API error shape
+
+- Domain errors: each service raises subclasses of `core.errors.DomainError`
+  (`ValidationFailed`, `PermissionDeniedForRole`, `InvariantViolation`,
+  `NotFoundInBranch`). Never leak `IntegrityError` or tracebacks to the API.
+- One exception handler (DRF `EXCEPTION_HANDLER` in `core`) maps every error to:
+
+```json
+{
+  "error": {
+    "code": "invoice_already_paid",
+    "message": "Cannot refund a fully reversed invoice.",
+    "field_errors": {"amount": ["Must not exceed the paid total."]},
+    "trace_id": "6f1c..."
+  }
+}
+```
+
+- `code`: stable snake_case machine code; the frontend switches on it, never on
+  `message` text. `message` is human text in the request's language (ar default).
+- HTTP status from error class: 400 validation, 403 permission, 404 not found in
+  scope, 409 invariant conflict, 429 rate limited, 500 unexpected.
+- Every 5xx logs with `trace_id`; the frontend shows the generic message plus the
+  trace id for support.
+
+## 7. Versioning, environments, migrations
+
+- API versioned by URL prefix (`/api/v1/`). A breaking change creates `v2`; `v1`
+  keeps working until all users are migrated. No silent breaking changes.
+- Environments: `dev` (local, DEBUG on), `test` (CI), `prod`. One settings file each,
+  all secrets from environment variables (see SECURITY.md section 10).
+- Migrations: one migration per model change, committed with the code that needs it.
+  Never edit a merged migration; add a new one. Data migrations get a reversible
+  `RunPython` with a real reverse function or an explicit note why it is one-way.
+- Zero-downtime rule: deploys must run against the previous code version, so schema
+  changes are expand-then-contract (add column, backfill, switch reads, drop later).
+
+## 8. Background jobs and print
+
+- Task queue: Celery + Redis (or Dramatiq; decide at repo bootstrap, record the choice
+  in this file). Used for: appointment reminders, report generation, export files,
+  stock alert evaluation, notification delivery. Never run these in the request cycle.
+- Every job is idempotent (safe to run twice) and has a retry policy with a dead end:
+  after N failures it surfaces as an alert, not silent loss.
+- Print: A4/A5 documents are server-rendered PDF (WeasyPrint from Django templates),
+  because layout must be exact and Arabic shaping must be correct. Thermal payment
+  receipts are generated client-side from a receipt endpoint's data and printed via
+  the browser to the receipt printer; the receipt format is defined once in
+  `frontend/src/lib/print/` and matches the spec's receipt content.
+
+## 9. First hour in the codebase
+
+1. Read `README.md` (pack root) and skim this file's module map.
+2. Read `docs/SECURITY.md` sections 1-4 before touching any endpoint.
+3. Backend work: open `apps/<module>/` -> `api/` for the endpoint, `services/` for
+   the write, `selectors.py` for the read. That is the whole pattern; every module
+   looks the same.
+4. Frontend work: open `src/features/<module>/` -> `pages/` for the screen,
+   `api.ts` for the calls, `components/` for the parts. Shared look comes from
+   `src/design-system/` only.
+5. Before merging anything: run the checklist in `docs/CODE_REVIEW.md`.

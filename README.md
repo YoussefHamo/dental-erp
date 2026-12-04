@@ -1,0 +1,59 @@
+# Dental ERP - Engineering Foundation Pack
+
+This pack is the engineering layer of the product. The product spec lives in Notion
+(Egyptian Arabic); these documents do not restate product decisions, they define how
+the product is built and reviewed. When a rule here and the Notion spec disagree about
+what the product does, the Notion spec wins and this pack is updated.
+
+**Status:** foundation only. No design, no code has been produced yet. Nothing in this
+pack claims any part of the product is built, tested, or ready.
+
+## Stack (already decided)
+
+- Backend: Django + Django REST Framework
+- Frontend: React + TypeScript
+- Database: PostgreSQL
+- Shape: modular monolith, one Django project with one app per domain module
+- Deployment: one center with 6 branches, designed for possible resale to other centers
+
+## Reading order by job
+
+| You are about to... | Read first | Then |
+| --- | --- | --- |
+| Start the repo / add a module | `docs/ARCHITECTURE.md` | `docs/BACKEND_STANDARDS.md` |
+| Write any backend code | `docs/BACKEND_STANDARDS.md` | `docs/SECURITY.md` |
+| Write any frontend code | `docs/FRONTEND_STANDARDS.md` | `docs/UI_UX.md` |
+| Build or restyle a screen | `docs/UI_UX.md` | `skills/ui-ux-pro.md` |
+| Touch auth, permissions, files, money, or patient data | `docs/SECURITY.md` | `skills/security-hardening.md` |
+| Write tests or finish a phase | `docs/TESTING.md` | `skills/testing-and-qa.md` |
+| Review a merge (human or agent) | `docs/CODE_REVIEW.md` | the standards doc for that layer |
+| Build an Arabic/RTL screen | `docs/UI_UX.md` | `skills/arabic-rtl-ui.md` |
+
+## Using the skills
+
+`skills/` contains one loadable instruction set per agent skill. A build agent loads the
+skill matching its task at the start of the task, follows its rules while working, and
+runs the self-check at the end of the skill before reporting done. A skill never
+overrides the docs: the docs are the rules, the skills are how to apply them well.
+
+| Skill file | Load when the task is... |
+| --- | --- |
+| `skills/ui-ux-pro.md` | Any visual/UX build or polish pass |
+| `skills/frontend-standards.md` | Any React/TypeScript work |
+| `skills/backend-standards.md` | Any Django/DRF work |
+| `skills/security-hardening.md` | Auth, permissions, uploads, money movement, patient data |
+| `skills/testing-and-qa.md` | Writing tests, closing a phase, verifying a fix |
+| `skills/arabic-rtl-ui.md` | Any screen rendered in Arabic or any RTL layout work |
+
+## Ground rules for every contributor (human or agent)
+
+1. Every rule in `docs/` is binding. If a rule blocks the work, raise it; do not route
+   around it silently.
+2. Server-side permission checks on every endpoint. The UI hiding a button is not a
+   permission.
+3. Money is Decimal, never float. Quantities in stock are integers or Decimal with a
+   stated unit, never float.
+4. No raw SQL. The ORM and the service layer own data access.
+5. Soft delete and audit fields on every business record.
+6. Arabic-first UI, full RTL. English is optional and never a reason to break RTL.
+7. A phase is not done until the definition of done in `docs/TESTING.md` passes.
