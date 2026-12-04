@@ -1,0 +1,105 @@
+/* Settings → Permissions (spec 03-roles). Tokens only; logical properties for RTL. */
+
+.perm-card { margin-block-start: var(--space-4); }
+
+.perm-form { display: grid; gap: var(--space-4); }
+
+/* The catalogue: one column per module, flowing with the container width. */
+.perm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--space-3);
+}
+
+.perm-mod {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+  padding: var(--space-3);
+  margin: 0;
+  display: grid;
+  gap: var(--space-1);
+  align-content: start;
+}
+
+.perm-mod__title {
+  padding-inline: var(--space-1);
+  margin-block-end: var(--space-1);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
+  color: var(--color-text-secondary);
+}
+
+.perm-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: 2px;
+  font-size: var(--text-small);
+}
+
+.perm-tag { margin-inline-start: auto; font-size: var(--text-caption); }
+
+.perm-warn {
+  display: block;
+  grid-column: 1 / -1;
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-small);
+  margin: 0;
+}
+
+.perm-branches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+/* One permission's own grant/deny choice: the label and a compact select. */
+.perm-ov {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: 1px;
+}
+
+.perm-ov__label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-small);
+}
+
+.perm-ov__select {
+  width: 96px;
+  height: var(--control-height);
+  padding-inline: var(--space-2);
+  font-size: var(--text-small);
+}
+
+/* Loading skeleton: the same rhythm as the tables it replaces. */
+.perm-skeleton {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+.perm-skeleton__row {
+  height: var(--row-height);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-2);
+  animation: perm-skeleton-pulse var(--dur-base) ease-in-out infinite alternate;
+}
+
+@keyframes perm-skeleton-pulse {
+  from { opacity: 0.5; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .perm-skeleton__row { animation: none; }
+}
