@@ -164,12 +164,14 @@ def test_invoice_numbers_are_unique_and_gap_free_under_parallel_creation(world):
     patient = Patient.objects.get(pk=world["patient"])
 
     def make():
-        return invoices.create_draft(
+        d = invoices.create_draft(
             user=u,
             patient=patient,
             doctor_id=world["doctor"].pk,
             lines=[invoices.LineIn(procedure_id=world["procs"]["EXAM"])],
-        ).number
+        )
+        assert d.number is None  # a draft has no number
+        return invoices.issue(user=u, invoice_id=d.pk).number
 
     out = run_parallel([make for _ in range(8)])
     numbers = sorted(o[1] for o in out if o[0])

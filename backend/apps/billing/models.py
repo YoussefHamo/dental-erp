@@ -125,7 +125,8 @@ class InvoiceCounter(models.Model):
 
 
 class Invoice(BranchScopedModel):
-    number = models.CharField(max_length=24, unique=True)
+    # Assigned at issue, never before: a draft has no number, so a discarded draft leaves no gap.
+    number = models.CharField(max_length=24, unique=True, null=True, blank=True)
     patient = models.ForeignKey("patients.Patient", on_delete=models.PROTECT, related_name="+")
     doctor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     appointment = models.ForeignKey(

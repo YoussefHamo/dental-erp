@@ -10,6 +10,7 @@ from django.utils import timezone
 from apps.appointments.models import Appointment
 from apps.billing.models import (
     BillingSettings,
+    InstallmentPlan,
     Invoice,
     InvoiceCounter,
     InvoiceLine,
@@ -17,6 +18,7 @@ from apps.billing.models import (
     Procedure,
 )
 from apps.billing.services.common import (
+    lock_invoice_in_order,
     lock_shifts,
     net_paid,
     not_found,
@@ -207,7 +209,6 @@ def create_draft(
                 "That appointment is not this patient's.", code="bad_appointment"
             )
     inv = Invoice(
-        number=_next_number(patient.branch),
         patient=patient,
         branch=patient.branch,
         doctor_id=doctor_id,
@@ -268,18 +269,19 @@ def update_draft(
 
 @transaction.atomic
 def issue(*, user: User, invoice_id: int, ip: str | None = None) -> Invoice:
-    inv = _lock_invoice(user, invoice_id)
+    inv, shift = lock_invoice_in_order(user, invoice_id)  # shifts first, then the invoice
     if inv.status != InvoiceStatus.DRAFT:
         raise InvariantViolation("Already issued.", code="invoice_not_draft")
     if inv.total_pt <= 0:
         raise InvariantViolation(
             "An invoice with nothing to pay cannot be issued.", code="empty_invoice"
         )
-    shifts = lock_shifts(user, {inv.shift_id})
-    shift = shifts.get(inv.shift_id)
     if shift is None or shift.closed_at is not None:
         raise InvariantViolation("This invoice's shift is closed.", code="shift_closed")
-    before = {"status": inv.status}
+    before = {"status": inv.status, "number": None}
+    # The number is taken last, inside this transaction: a refusal above rolls the counter back,
+    # so the series has no gaps (e-invoicing needs an unbroken sequence).
+    inv.number = _next_number(inv.branch)
     inv.status = InvoiceStatus.ISSUED
     inv.issued_at = timezone.now()
     inv.save()
@@ -290,21 +292,57 @@ def issue(*, user: User, invoice_id: int, ip: str | None = None) -> Invoice:
         object_type="invoice",
         object_id=inv.pk,
         before=before,
-        after={"status": inv.status, "total_pt": inv.total_pt},
+        after={
+            "status": inv.status,
+            "number": inv.number,
+            "shift": inv.shift_id,
+            "gross_pt": inv.gross_pt,
+            "discount_pt": inv.discount_pt,
+            "invoice_discount_pt": inv.invoice_discount_pt,
+            "total_pt": inv.total_pt,
+            "paid_pt": 0,
+            "remaining_pt": inv.total_pt,
+        },
         ip=ip,
     )
     return inv
 
 
 @transaction.atomic
+def delete_draft(*, user: User, invoice_id: int, ip: str | None = None) -> None:
+    """A draft never had a number and never took money, so discarding it leaves no trace in the
+    series. The row is soft-deleted (hard delete is disabled app-wide) and the audit row stays."""
+    inv, shift = lock_invoice_in_order(user, invoice_id)
+    if inv.status != InvoiceStatus.DRAFT:
+        raise InvariantViolation(
+            "Only a draft is deleted. Void or refund an issued invoice.", code="invoice_not_draft"
+        )
+    if shift is None or shift.closed_at is not None:
+        raise InvariantViolation("This invoice's shift is closed.", code="shift_closed")
+    before = _snapshot(inv)
+    for ln in InvoiceLine.objects.filter(invoice=inv):
+        ln.delete()
+    inv.delete()
+    record_audit(
+        action=AuditAction.SOFT_DELETE,
+        actor=user,
+        branch=inv.branch,
+        object_type="invoice",
+        object_id=inv.pk,
+        before=before,
+        ip=ip,
+    )
+
+
+@transaction.atomic
 def void(*, user: User, invoice_id: int, reason: str, ip: str | None = None) -> Invoice:
     if len(reason.strip()) < MIN_REASON:
         raise ValidationFailed("A void needs a reason.", field_errors={"reason": ["required"]})
-    inv = _lock_invoice(user, invoice_id)
+    inv, shift = lock_invoice_in_order(user, invoice_id)  # shifts first, then the invoice
     if inv.status == InvoiceStatus.VOID:
         raise InvariantViolation("Already void.", code="invoice_void")
-    shifts = lock_shifts(user, {inv.shift_id})
-    shift = shifts.get(inv.shift_id)
+    if inv.status == InvoiceStatus.DRAFT:
+        raise InvariantViolation("Delete a draft instead of voiding it.", code="invoice_is_draft")
     if shift is None or shift.closed_at is not None:
         raise InvariantViolation(
             "The shift is closed. Correct it with a refund, not an edit.", code="shift_closed"
@@ -316,6 +354,9 @@ def void(*, user: User, invoice_id: int, reason: str, ip: str | None = None) -> 
     inv.voided_at = timezone.now()
     inv.void_reason = reason.strip()
     inv.save()
+    for plan in InstallmentPlan.objects.filter(invoice=inv, is_active=True):
+        plan.is_active = False  # a void invoice owes nothing, so it keeps no follow-up
+        plan.save()
     record_audit(
         action=AuditAction.UPDATE,
         actor=user,
@@ -323,7 +364,13 @@ def void(*, user: User, invoice_id: int, reason: str, ip: str | None = None) -> 
         object_type="invoice",
         object_id=inv.pk,
         before=before,
-        after={"status": inv.status},
+        after={
+            "status": inv.status,
+            "number": inv.number,
+            "total_pt": inv.total_pt,
+            "paid_pt": 0,
+            "remaining_pt": 0,
+        },
         reason=inv.void_reason,
         ip=ip,
     )

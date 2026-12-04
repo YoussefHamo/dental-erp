@@ -1,6 +1,7 @@
 """Payments and refunds (MONEY-RULES 10-14).
 
-Lock order is always: shifts by id, then the invoice."""
+Lock order is always: shifts by id, then the invoice (see common.lock_shifts for why both
+locks matter)."""
 
 from __future__ import annotations
 
@@ -32,6 +33,15 @@ def _snapshot(p: Payment) -> dict:
         "invoice": p.invoice_id,
         "shift": p.shift_id,
         "late_collection": p.late_collection,
+    }
+
+
+def _money_state(inv: Invoice) -> dict:
+    paid = net_paid(inv.pk)
+    return {
+        "invoice_total_pt": inv.total_pt,
+        "invoice_paid_pt": paid,
+        "invoice_remaining_pt": inv.total_pt - paid,
     }
 
 
@@ -102,7 +112,7 @@ def take_payment(
         branch=inv.branch,
         object_type="payment",
         object_id=pay.pk,
-        after=_snapshot(pay),
+        after=_snapshot(pay) | _money_state(inv),
         ip=ip,
     )
     return pay
@@ -145,6 +155,7 @@ def refund(
         amount_pt=amount_pt,
         reference=orig.reference,
         refund_of=orig,
+        late_collection=locked[orig.invoice.shift_id].closed_at is not None,
         reason=reason.strip(),
         payer_name=orig.payer_name,
         received_at=timezone.now(),
@@ -156,7 +167,7 @@ def refund(
         branch=inv.branch,
         object_type="payment",
         object_id=row.pk,
-        after=_snapshot(row) | {"refund_of": orig.pk},
+        after=_snapshot(row) | {"refund_of": orig.pk} | _money_state(inv),
         reason=row.reason,
         ip=ip,
     )

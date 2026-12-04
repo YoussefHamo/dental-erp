@@ -24,7 +24,13 @@ def shift_totals(shift: Shift) -> dict:
     for v in by_method.values():
         v["net_pt"] = v["payments_pt"] - v["refunds_pt"]
     cash = by_method[PaymentMethod.CASH]
-    late = rows.filter(late_collection=True).aggregate(n=Count("id"), total=Sum("amount_pt"))
+    late_rows = rows.filter(late_collection=True)
+    late = late_rows.filter(kind=PaymentKind.PAYMENT).aggregate(
+        n=Count("id"), total=Sum("amount_pt")
+    )
+    late_back = late_rows.filter(kind=PaymentKind.REFUND).aggregate(
+        n=Count("id"), total=Sum("amount_pt")
+    )
     invoices = Invoice.objects.filter(shift=shift)
     expected = int(shift.opening_float_pt) + cash["net_pt"]
     return {
@@ -34,6 +40,7 @@ def shift_totals(shift: Shift) -> dict:
         "expected_cash_pt": expected,
         "by_method": by_method,
         "late_collections": {"count": late["n"], "total_pt": int(late["total"] or 0)},
+        "late_refunds": {"count": late_back["n"], "total_pt": int(late_back["total"] or 0)},
         "invoices_issued": invoices.filter(status=InvoiceStatus.ISSUED).count(),
         "invoices_void": invoices.filter(status=InvoiceStatus.VOID).count(),
         "drafts": invoices.filter(status=InvoiceStatus.DRAFT).count(),

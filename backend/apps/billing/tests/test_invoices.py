@@ -347,3 +347,43 @@ def test_9_a_void_keeps_every_row_and_is_audited(world):
         .status_code
         == 409
     )
+
+
+def test_2_a_draft_has_no_number_and_a_deleted_draft_leaves_no_gap(world):
+    from apps.billing.models import Invoice
+    from apps.billing.tests.helpers import draft, issued, open_shift
+
+    open_shift(world)
+    c = world["c"]["reception"]
+    d1 = draft(world).json()
+    assert d1["number"] is None
+    assert c.delete(f"/api/v1/invoices/{d1['id']}/").status_code == 204
+    assert not Invoice.objects.filter(pk=d1["id"]).exists()
+    assert issued(world)["number"] == "INV-MI-000001"
+    d2 = draft(world).json()
+    assert c.delete(f"/api/v1/invoices/{d2['id']}/").status_code == 204
+    assert issued(world)["number"] == "INV-MI-000002"
+
+
+def test_2_an_issued_invoice_cannot_be_deleted_and_a_draft_cannot_be_voided(world):
+    from apps.billing.tests.helpers import code_of, draft, issued, open_shift
+
+    open_shift(world)
+    m = world["c"]["manager"]
+    inv = issued(world)
+    r = world["c"]["reception"].delete(f"/api/v1/invoices/{inv['id']}/")
+    assert r.status_code == 409 and code_of(r) == "invoice_not_draft"
+    d = draft(world).json()
+    r = m.post(f"/api/v1/invoices/{d['id']}/void/", {"reason": "test reason"}, format="json")
+    assert r.status_code == 409 and code_of(r) == "invoice_is_draft"
+
+
+def test_2_the_delete_leaves_an_audit_row(world):
+    from apps.billing.tests.helpers import draft, open_shift
+    from apps.core.models import AuditLog
+
+    open_shift(world)
+    d = draft(world).json()
+    world["c"]["reception"].delete(f"/api/v1/invoices/{d['id']}/")
+    row = AuditLog.objects.filter(object_type="invoice", object_id=d["id"], action="soft_delete")
+    assert row.count() == 1 and row.first().before["status"] == "draft"

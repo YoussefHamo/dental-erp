@@ -43,6 +43,7 @@ class P:
     INVOICES_VOID = "invoices.void"
     PAYMENTS_TAKE = "payments.take"
     PAYMENTS_REFUND = "payments.refund"
+    INSTALLMENTS_MANAGE = "installments.manage"  # set or replace a part-payment plan
     SHIFTS_MANAGE = "shifts.manage"  # open and close your own shift
     SHIFTS_REVIEW = "shifts.review"
     PRICING_MANAGE = "pricing.manage"
@@ -84,6 +85,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.INVOICES_DISCOUNT,
             P.INVOICES_VOID,
             P.PAYMENTS_TAKE,
+            P.INSTALLMENTS_MANAGE,
             P.SHIFTS_MANAGE,
             P.SHIFTS_REVIEW,
         }
@@ -108,6 +110,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.INVOICES_READ,
             P.INVOICES_WRITE,
             P.PAYMENTS_TAKE,
+            P.INSTALLMENTS_MANAGE,
             P.SHIFTS_MANAGE,
         }
     ),
@@ -117,6 +120,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.PATIENTS_READ,
             P.INVOICES_READ,
             P.PAYMENTS_REFUND,
+            P.INSTALLMENTS_MANAGE,
             P.SHIFTS_MANAGE,
             P.SHIFTS_REVIEW,
         }

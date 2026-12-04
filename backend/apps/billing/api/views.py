@@ -11,7 +11,7 @@ from apps.billing.money import fmt_egp
 from apps.billing.services import installments, invoices, payments, pricing, shifts
 from apps.billing.services.common import today_cairo
 from apps.core.api.exception_handler import client_ip
-from apps.core.errors import NotFoundInBranch
+from apps.core.errors import InvariantViolation, NotFoundInBranch
 from apps.core.permissions import RolePermission
 from apps.core.permissions_registry import P
 from apps.patients.services.patients import get_patient_for_user
@@ -123,7 +123,7 @@ class InvoiceListCreateView(GenericAPIView):
 
 class InvoiceDetailView(GenericAPIView):
     permission_classes = [RolePermission]
-    permission_map = {"GET": P.INVOICES_READ, "PUT": P.INVOICES_WRITE}
+    permission_map = {"GET": P.INVOICES_READ, "PUT": P.INVOICES_WRITE, "DELETE": P.INVOICES_WRITE}
     serializer_class = s.InvoiceWriteSerializer
 
     def get(self, request, pk):
@@ -144,6 +144,10 @@ class InvoiceDetailView(GenericAPIView):
             ip=client_ip(request),
         )
         return _out(request, pk)
+
+    def delete(self, request, pk):
+        invoices.delete_draft(user=request.user, invoice_id=pk, ip=client_ip(request))
+        return Response(status=204)
 
 
 class InvoiceIssueView(GenericAPIView):
@@ -197,7 +201,7 @@ class InvoicePaymentView(GenericAPIView):
 
 class InvoiceInstallmentsView(GenericAPIView):
     permission_classes = [RolePermission]
-    permission_map = {"PUT": P.PAYMENTS_TAKE}
+    permission_map = {"PUT": P.INSTALLMENTS_MANAGE}
     serializer_class = s.PlanSerializer
 
     def put(self, request, pk):
@@ -243,7 +247,9 @@ class ReceiptView(GenericAPIView):
             )
             if pay is None:
                 raise NotFoundInBranch("Not found.")
-        elif inv.status != InvoiceStatus.DRAFT:
+        elif inv.status == InvoiceStatus.DRAFT:
+            raise InvariantViolation("A draft has no receipt yet.", code="invoice_not_issued")
+        else:
             pay = inv.payments.select_related("created_by").order_by("-received_at", "-id").first()
         return Response(s.receipt_out(inv, pay, request.user))
 

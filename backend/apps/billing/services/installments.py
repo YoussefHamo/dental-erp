@@ -94,7 +94,15 @@ def plan_status(inv: Invoice) -> dict | None:
                 "outstanding_pt": 0 if settled else min(part.amount_pt, running - covered),
             }
         )
+    # The parts must cover exactly what is still owed. A refund of money paid before the plan
+    # was made raises the debt without reopening any part: say so, never look paid-up.
+    remaining = inv.total_pt - net_paid(inv.pk)
+    uncovered = remaining - sum(p["outstanding_pt"] for p in out)
+    if uncovered > 0:
+        follow_up = today
     return {
+        "needs_replan": uncovered > 0,
+        "uncovered_pt": max(0, uncovered),
         "parts": out,
         "follow_up_date": follow_up,
         "overdue": any(p["overdue"] for p in out),

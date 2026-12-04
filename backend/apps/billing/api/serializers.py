@@ -175,6 +175,8 @@ def plan_out(inv: Invoice) -> dict | None:
         return None
     return {
         "follow_up_date": _iso_date(st["follow_up_date"]),
+        "needs_replan": st["needs_replan"],
+        "uncovered_amount": fmt_egp(st["uncovered_pt"]),
         "overdue": st["overdue"],
         "overdue_amount": fmt_egp(st["overdue_pt"]),
         "parts": [
@@ -257,6 +259,10 @@ def shift_out(shift: Shift, totals: dict | None = None) -> dict:
         "late_collections": {
             "count": t["late_collections"]["count"],
             "total": fmt_egp(t["late_collections"]["total_pt"]),
+        },
+        "late_refunds": {
+            "count": t["late_refunds"]["count"],
+            "total": fmt_egp(t["late_refunds"]["total_pt"]),
         },
         "invoices_issued": t["invoices_issued"],
         "invoices_void": t["invoices_void"],
