@@ -7,6 +7,7 @@ import re
 from django.db import transaction
 from django.utils import timezone
 
+from apps.billing.models import DoctorBilling
 from apps.billing.services.pricing import grade_of, price_for
 from apps.chart.models import (
     Dentition,
@@ -22,7 +23,7 @@ from apps.chart.models import (
 )
 from apps.core.errors import InvariantViolation, PermissionDeniedForRole, ValidationFailed
 from apps.core.models import User
-from apps.core.permissions_registry import P, RoleCode
+from apps.core.permissions_registry import P
 from apps.core.services.audit import record_audit
 from apps.insurance.models import CompanyKind
 from apps.patients.models import Patient
@@ -45,9 +46,17 @@ def check_tooth(dentition: str, tooth: str) -> str:
     return tooth
 
 
+def _treating_doctor(user: User) -> User | None:
+    """Who the procedure belongs to as its doctor: whoever has a billing row (MONEY-RULES 27).
+
+    A doctor is a person the center bills by grade, not a role name: a manager set up as a billing
+    doctor who records or completes a procedure is its doctor, and nobody else is."""
+    return user if DoctorBilling.objects.filter(doctor_id=user.pk).exists() else None
+
+
 def _require_doctor_for_completion(user: User) -> None:
-    """Spec 04: only the doctor marks a procedure Completed."""
-    if not user.has_permission_code(P.CHART_COMPLETE) or user.role.code != RoleCode.DOCTOR:
+    """Spec 04: completing a procedure is a permission, held by the doctor role by default."""
+    if not user.has_permission_code(P.CHART_COMPLETE):
         raise PermissionDeniedForRole("Only the doctor marks a procedure completed.")
 
 
@@ -91,9 +100,9 @@ def record_entry(
         procedure_type=procedure_type,
         surface=surface,
         status=status,
-        # The treating doctor is recorded when a doctor records it; an owner or manager planning
-        # a procedure does not become its doctor.
-        doctor=user if user.role.code == RoleCode.DOCTOR else None,
+        # The treating doctor is recorded when the person recording is a billing doctor; an owner
+        # or manager planning a procedure does not become its doctor.
+        doctor=_treating_doctor(user),
         plan=plan,
         note=note[:300],
         created_by=user,
@@ -254,6 +263,10 @@ def _freeze_price(entry: ToothEntry, user: User) -> None:
     company = patient.company if patient.payer_type == "corporate" else None
     # Completion is doctor-only: the completing user's grade is the one that prices it (rule 27).
     grade = grade_of(user.pk)
+    # MONEY-RULES 27: a procedure with no doctor yet belongs to whoever completes it, when that
+    # person is a billing doctor. A doctor already recorded is never overwritten.
+    if entry.doctor_id is None:
+        entry.doctor = _treating_doctor(user)
     today = timezone.localdate()
     company_percent = None
     coverage = None
@@ -290,6 +303,7 @@ def _freeze_price(entry: ToothEntry, user: User) -> None:
     entry.save(
         update_fields=[
             "completed_by",
+            "doctor",
             "gross_pt",
             "discount_pt",
             "coverage_percent_bp",
@@ -320,8 +334,8 @@ def _freeze_price(entry: ToothEntry, user: User) -> None:
 
 
 def _require_doctor(user: User) -> None:
-    """Spec 04: the doctor writes the treatment plan; nobody else does."""
-    if not user.has_permission_code(P.PLANS_WRITE) or user.role.code != RoleCode.DOCTOR:
+    """Spec 04: writing the treatment plan is a permission, held by the doctor role by default."""
+    if not user.has_permission_code(P.PLANS_WRITE):
         raise PermissionDeniedForRole("Only the doctor writes a treatment plan.")
 
 
@@ -334,7 +348,7 @@ def create_plan(
         branch_id=patient.branch_id,
         title=title[:120],
         note=note[:300],
-        doctor=user if user.role.code == RoleCode.DOCTOR else None,
+        doctor=_treating_doctor(user),
         created_by=user,
         updated_by=user,
     )

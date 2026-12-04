@@ -116,12 +116,16 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
 
 27. The chart is where money starts. A procedure type carries a link to a billing procedure; a
     type with no link cannot be marked Completed (400 `type_not_priced`) instead of completing at
-    zero. Only the doctor marks a procedure Completed (spec 04), and the grade the price is read at
-    is the grade of the doctor who completes, since completion is doctor-only; that doctor is
-    remembered on the entry (`completed_by`) and is the doctor an invoice line carries, even when
-    someone else recorded the procedure; an entry completed before that column existed has no
-    completer and falls back to the doctor recorded on it, and an invoice header names the completer
-    of its first procedure (the lines carry the right doctor either way). Only Completed
+    zero. Completing a procedure is the `chart.complete` permission, which the doctor role holds by
+    default and the owner may grant to anyone (spec 03-roles); the grade the price is read at is the
+    grade of the person who completes, so a completer with no billing row is refused (409
+    `no_grade`) rather than completing at no grade; that person is remembered on the entry
+    (`completed_by`) and is the doctor an invoice line carries, even when someone else recorded the
+    procedure; an entry completed before that column existed has no completer and falls back to the
+    doctor recorded on it, and an invoice header names the completer of its first procedure (the
+    lines carry the right doctor either way). The entry's own `doctor` is whoever recorded or
+    completed it while holding a billing row, whatever their role name, so a granted manager set up
+    as a billing doctor is attributed instead of the entry losing its doctor. Only Completed
     carries money: `completed_outside` is recorded with no price, is not billable and does not move
     the balance.
 28. The price and the split are frozen on the entry at the moment it is Completed: `gross_pt`,
