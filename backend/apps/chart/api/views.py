@@ -1,0 +1,134 @@
+from __future__ import annotations
+
+from rest_framework.generics import GenericAPIView
+from rest_framework.response import Response
+
+from apps.chart import selectors, services
+from apps.chart.api.serializers import (
+    EntryCreateSerializer,
+    EntryStatusSerializer,
+    ToothConditionSerializer,
+    condition_out,
+    entry_out,
+    type_out,
+)
+from apps.chart.models import Dentition, ProcedureStatus, Surface, ToothCondition, ToothEntry
+from apps.core.api.exception_handler import client_ip
+from apps.core.errors import NotFoundInBranch
+from apps.core.permissions import BranchScopedPermission, RolePermission
+from apps.core.permissions_registry import P
+from apps.core.selectors import for_user
+from apps.patients.services.patients import get_patient_for_user
+
+
+def _entry_for_user(user, pk: int) -> ToothEntry:
+    qs = ToothEntry.objects.select_related("procedure_type", "doctor", "branch")
+    entry = for_user(qs, user).filter(pk=pk).first()
+    if entry is None:
+        raise NotFoundInBranch("Not found.")
+    return entry
+
+
+class PatientChartView(GenericAPIView):
+    """The whole chart of one patient: entries, tooth states and the type colours to draw."""
+
+    permission_classes = [RolePermission, BranchScopedPermission]
+    permission_map = {"GET": P.CHART_READ}
+    branch_attr = "branch_id"
+
+    def get(self, request, pk):
+        patient = get_patient_for_user(request.user, pk)
+        self.check_object_permissions(request, patient)
+        dentition = request.query_params.get("dentition") or None
+        entries = selectors.entries_for_patient(request.user, patient.pk, dentition)
+        conditions = selectors.conditions_for_patient(request.user, patient.pk)
+        if dentition in Dentition.values:
+            conditions = conditions.filter(dentition=dentition)
+        return Response(
+            {
+                "patient": patient.pk,
+                "dentition": dentition,
+                "entries": [entry_out(e) for e in entries],
+                "tooth_conditions": [condition_out(c) for c in conditions],
+                "procedure_types": [type_out(t) for t in selectors.active_procedure_types()],
+                "choices": {
+                    "dentitions": [
+                        {"value": v, "label": str(label)} for v, label in Dentition.choices
+                    ],
+                    "statuses": [
+                        {"value": v, "label": str(label)} for v, label in ProcedureStatus.choices
+                    ],
+                    "surfaces": [{"value": v, "label": str(label)} for v, label in Surface.choices],
+                    "conditions": [
+                        {"value": v, "label": str(label)} for v, label in ToothCondition.choices
+                    ],
+                },
+            }
+        )
+
+
+class ChartEntryCreateView(GenericAPIView):
+    permission_classes = [RolePermission, BranchScopedPermission]
+    permission_map = {"POST": P.CHART_WRITE}
+    serializer_class = EntryCreateSerializer
+
+    def post(self, request, pk):
+        patient = get_patient_for_user(request.user, pk)
+        self.check_object_permissions(request, patient)
+        data = EntryCreateSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        v = data.validated_data
+        entry = services.record_entry(
+            user=request.user,
+            patient=patient,
+            dentition=v["dentition"],
+            tooth=v["tooth"],
+            procedure_type_id=v["procedure_type"],
+            surface=v.get("surface", Surface.WHOLE),
+            status=v.get("status", ProcedureStatus.PLANNED),
+            note=v.get("note", ""),
+            ip=client_ip(request),
+        )
+        entry = ToothEntry.objects.select_related("procedure_type", "doctor").get(pk=entry.pk)
+        return Response(entry_out(entry), status=201)
+
+
+class ChartEntryStatusView(GenericAPIView):
+    permission_classes = [RolePermission, BranchScopedPermission]
+    permission_map = {"PATCH": P.CHART_WRITE}
+    serializer_class = EntryStatusSerializer
+
+    def patch(self, request, pk):
+        entry = _entry_for_user(request.user, pk)
+        self.check_object_permissions(request, entry)
+        data = EntryStatusSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        entry = services.set_entry_status(
+            user=request.user,
+            entry=entry,
+            status=data.validated_data["status"],
+            ip=client_ip(request),
+        )
+        return Response(entry_out(entry))
+
+
+class ToothConditionView(GenericAPIView):
+    permission_classes = [RolePermission, BranchScopedPermission]
+    permission_map = {"PUT": P.CHART_WRITE}
+    serializer_class = ToothConditionSerializer
+
+    def put(self, request, pk):
+        patient = get_patient_for_user(request.user, pk)
+        self.check_object_permissions(request, patient)
+        data = ToothConditionSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        v = data.validated_data
+        row = services.set_tooth_condition(
+            user=request.user,
+            patient=patient,
+            dentition=v["dentition"],
+            tooth=v["tooth"],
+            condition=v.get("condition", ""),
+            ip=client_ip(request),
+        )
+        return Response({"condition": condition_out(row) if row else None})

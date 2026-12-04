@@ -108,10 +108,10 @@ function PriceList({ company, canAdd }: { company: Company; canAdd: boolean }) {
           {rows.map((r) => (
             <tr key={r.id}>
               <td>{r.procedure.name_ar}</td>
-              <td className="num ltr">{r.branch.code}</td>
+              <td><span className="num ltr">{r.branch.code}</span></td>
               <td>{t(`co.price.grade.${r.grade}` as never)}</td>
               <td className="cell-num">{formatEgp(r.amount)}</td>
-              <td className="num">{isoToDmy(r.effective_from)}</td>
+              <td><span className="num">{isoToDmy(r.effective_from)}</span></td>
             </tr>
           ))}
         </tbody>
@@ -173,7 +173,7 @@ export function CompaniesPage() {
             {companies.map((c) => (
               <tr key={c.id} aria-selected={selected === c.id}>
                 <td><b>{c.name}</b></td>
-                <td className="num">{c.contract_start || c.contract_end ? `${isoToDmy(c.contract_start) || "…"} - ${isoToDmy(c.contract_end) || "…"}` : t("co.open_ended")}</td>
+                <td><span className="num">{c.contract_start || c.contract_end ? `${isoToDmy(c.contract_start) || "…"} - ${isoToDmy(c.contract_end) || "…"}` : t("co.open_ended")}</span></td>
                 <td>{c.contact || "—"}</td>
                 <td><span className={`pill ${c.is_active ? "pill--success" : "pill--neutral"}`}><span className="pill__dot" />{c.is_active ? t("co.active") : t("co.inactive")}</span></td>
                 <td><button className="btn btn--secondary btn--sm" type="button" onClick={() => setSelected(c.id)}>{canManage ? t("co.edit") : t("co.prices")}</button></td>

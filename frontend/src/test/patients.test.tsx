@@ -130,7 +130,7 @@ describe("patient file", () => {
     renderApp("/patients/7");
     expect(await screen.findByText("MI-000007")).toBeInTheDocument();
     expect(screen.getAllByRole("tab")).toHaveLength(11);
-    await userEvent.click(screen.getByRole("tab", { name: ar["patients.tab.chart"] }));
+    await userEvent.click(screen.getByRole("tab", { name: ar["patients.tab.xray"] }));
     expect(screen.getByText(ar["patients.stub.title"])).toBeInTheDocument();
   });
 
@@ -198,6 +198,25 @@ describe("patient file: appointments and invoices tabs", () => {
     expect(screen.getByText("01/11/2026")).toBeInTheDocument();
     expect(screen.getAllByText("10:00 - 10:30")).toHaveLength(2);
     expect(screen.getByText(ar["status.done"])).toBeInTheDocument();
+  });
+
+  it("shows the branch of each visit for an owner working across branches", async () => {
+    const ownerMe = { ...meAll, role: { ...meAll.role, all_branches: true } };
+    server.use(http.get("/api/v1/patients/7/balance/", () => HttpResponse.json({ balance: "0.00" })), http.get("/api/v1/auth/me/", () => HttpResponse.json(ownerMe)), http.get("/api/v1/patients/7/", () => HttpResponse.json(patient)),
+      http.get("/api/v1/patients/7/appointments/", () => HttpResponse.json({ count: 1, limit: 200, results: [appt(1, "2026-11-01T10:00:00+02:00", "done")] })));
+    renderApp("/patients/7");
+    await userEvent.click(await screen.findByRole("tab", { name: ar["patients.tab.appts"] }));
+    expect(await screen.findByRole("columnheader", { name: ar["pt.appts.branch"] })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "MI" })).toBeInTheDocument();
+  });
+
+  it("hides the branch column for a single-branch user", async () => {
+    server.use(http.get("/api/v1/patients/7/balance/", () => HttpResponse.json({ balance: "0.00" })), http.get("/api/v1/auth/me/", () => HttpResponse.json(meAll)), http.get("/api/v1/patients/7/", () => HttpResponse.json(patient)),
+      http.get("/api/v1/patients/7/appointments/", () => HttpResponse.json({ count: 1, limit: 200, results: [appt(1, "2026-11-01T10:00:00+02:00", "done")] })));
+    renderApp("/patients/7");
+    await userEvent.click(await screen.findByRole("tab", { name: ar["patients.tab.appts"] }));
+    expect(await screen.findByText("01/11/2026")).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: ar["pt.appts.branch"] })).not.toBeInTheDocument();
   });
 
   it("says plainly when the history is longer than the page", async () => {

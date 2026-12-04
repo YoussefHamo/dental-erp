@@ -30,7 +30,7 @@ export function InvoiceListPage() {
                 <td><Link className="ltr num" to={`/invoices/${r.id}`}>{r.number ?? t("bill.no_number")}</Link></td>
                 <td>{r.patient.full_name} <span className="muted num ltr">{r.patient.file_number}</span></td>
                 <td>{r.doctor.full_name}</td>
-                <td className="num">{isoToDmy(r.invoice_date)}</td>
+                <td><span className="num">{isoToDmy(r.invoice_date)}</span></td>
                 <td className="cell-num">{formatEgp(r.total)}</td>
                 <td className="cell-num">{formatEgp(r.paid)}</td>
                 <td>{t((r.status === "draft" ? "bill.status.draft" : r.status === "void" ? "bill.status.void" : `bill.state.${r.paid_state}`) as MessageKey)}</td>

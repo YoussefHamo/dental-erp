@@ -7,6 +7,7 @@ import { ApiError } from "../../../lib/http";
 import { useMe } from "../../auth/hooks";
 import { AppointmentsTab } from "../components/AppointmentsTab";
 import { MoneyTab } from "../components/MoneyTab";
+import { ChartTab } from "../../chart/components/ChartTab";
 import { DemographicsTab } from "../components/DemographicsTab";
 import { MedicalTab } from "../components/MedicalTab";
 import { NotesTab } from "../components/NotesTab";
@@ -80,10 +81,11 @@ export function PatientFilePage() {
         <div id="pt-panel" role="tabpanel" aria-labelledby={`tab-${active.id}`} className="pt-panel">
           {tab === "overview" && <DemographicsTab patient={p} canWrite={canWrite} />}
           {tab === "medical" && <MedicalTab patient={p} canWrite={canWrite} />}
+          {tab === "chart" && <ChartTab patient={p} />}
           {tab === "notes" && <NotesTab patient={p} canWrite={canWrite} />}
           {tab === "appts" && <AppointmentsTab patient={p} />}
           {tab === "money" && <MoneyTab patient={p} />}
-          {!["overview", "medical", "notes", "appts", "money"].includes(tab) && <StubTab icon={active.icon} />}
+          {!["overview", "medical", "chart", "notes", "appts", "money"].includes(tab) && <StubTab icon={active.icon} />}
         </div>
       </section>
     </>
