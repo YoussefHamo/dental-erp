@@ -1,8 +1,12 @@
 /** Mirrors apps/insurance/api (company_out, prices). Full fields need companies.read. */
+export type CompanyKind = "percent" | "price_list";
+
 export interface Company {
   id: number;
   name: string;
   is_active: boolean;
+  kind?: CompanyKind;
+  share_percent?: string | null;
   contract_start?: string | null;
   contract_end?: string | null;
   contact?: string;
@@ -20,6 +24,8 @@ export interface CompanyPriceRow {
 export interface CompanyBody {
   name?: string;
   is_active?: boolean;
+  kind?: CompanyKind;
+  share_percent?: string | null;
   contract_start?: string | null;
   contract_end?: string | null;
   contact?: string;

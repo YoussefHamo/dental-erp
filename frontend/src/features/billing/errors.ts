@@ -24,6 +24,15 @@ const KNOWN: Record<string, MessageKey> = {
   nothing_due: "bill.err.nothing_due",
   permission_denied: "bill.err.forbidden",
   shift_has_drafts: "shift.err.shift_has_drafts",
+  type_not_priced: "bill.err.type_not_priced",
+  entry_not_completed: "bill.err.entry_not_completed",
+  entry_already_invoiced: "bill.err.entry_already_invoiced",
+  entry_nothing_to_pay: "bill.err.entry_nothing_to_pay",
+  entry_not_priced: "bill.err.entry_not_priced",
+  entry_invoiced: "bill.err.entry_invoiced",
+  company_has_prices: "bill.err.company_has_prices",
+  percent_company_has_no_price_list: "bill.err.percent_company_has_no_price_list",
+  no_entries: "bill.err.no_entries",
   shift_already_open: "shift.err.shift_already_open",
 };
 

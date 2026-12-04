@@ -130,3 +130,50 @@ def test_rule23_owner_and_manager_add_company_prices(clients, make_user):
     assert dup.status_code == 409 and dup.json()["error"]["code"] == "price_exists"
     rows = clients["accountant"].get(f"/api/v1/companies/{cid}/prices/").json()
     assert {r["amount"] for r in rows} == {"500.00", "510.00"} and rows[0]["grade"] == "specialist"
+
+
+def test_a_percent_company_is_created_and_read_through_the_api(clients):
+    """Youssef, voice 58900725: a company is exactly one kind, and the kind is explicit."""
+    r = new_company(clients["owner"], name="أكسا", kind="percent", share_percent="20.00")
+    assert r.status_code == 201, r.json()
+    body = r.json()
+    assert body["kind"] == "percent" and body["share_percent"] == "20.00"
+    read = clients["accountant"].get(f"/api/v1/companies/{body['id']}/")
+    assert read.json()["kind"] == "percent" and read.json()["share_percent"] == "20.00"
+
+
+def test_a_percent_company_needs_its_percent_and_a_price_list_one_keeps_none(clients):
+    missing = new_company(clients["owner"], name="بلا نسبة", kind="percent")
+    assert missing.status_code == 400
+    listed = new_company(clients["owner"], name="قائمة", kind="price_list", share_percent="20.00")
+    assert listed.status_code == 201, listed.json()
+    assert listed.json()["share_percent"] is None
+
+
+def test_switching_a_company_to_percent_is_refused_while_it_has_prices(clients):
+    from datetime import date
+
+    from apps.billing.models import DoctorGrade, Procedure, ProcedurePrice
+    from apps.core.models import Branch
+
+    branch = Branch.objects.get(code="MI")
+    grade, _ = DoctorGrade.objects.get_or_create(
+        code="specialist", defaults={"name_ar": "أخصائي", "sort": 0}
+    )
+    procedure = Procedure.objects.create(code="CHK", name_ar="كشف", category="كشف")
+    company_id = new_company(clients["owner"], name="قائمة أسعار").json()["id"]
+    ProcedurePrice.objects.create(
+        procedure=procedure,
+        branch=branch,
+        grade=grade,
+        company_id=company_id,
+        amount_pt=10_000,
+        effective_from=date(2026, 1, 1),
+    )
+    refused = clients["owner"].patch(
+        f"/api/v1/companies/{company_id}/",
+        {"kind": "percent", "share_percent": "20.00"},
+        format="json",
+    )
+    assert refused.status_code == 400
+    assert refused.json()["error"]["code"] == "company_has_prices"

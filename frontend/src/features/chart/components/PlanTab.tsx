@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { t } from "../../../i18n";
+import { billError } from "../../billing/errors";
 import { useMe } from "../../auth/hooks";
 import type { Patient } from "../../patients/types";
 import { useAcceptPlan, useCreatePlan, usePlans } from "../hooks";
@@ -36,7 +37,7 @@ export function PlanTab({ patient }: { patient: Patient }) {
       <div className="card">
         <div className="card__head"><div className="card__title">{t("pt.plan.title")}</div></div>
         {create.isError && <p className="lock-note" role="alert">{t("pt.plan.error")}</p>}
-        {accept.isError && <p className="lock-note" role="alert">{t("pt.plan.accept_error")}</p>}
+        {accept.isError && <p className="lock-note" role="alert">{billError(accept.error)}</p>}
 
         {canWrite && (
           <div className="chart__tools">
