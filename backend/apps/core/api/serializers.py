@@ -116,6 +116,19 @@ class OverrideSerializer(StrictSerializer):
     effect = serializers.ChoiceField(choices=UserPermission.Effect.choices)
 
 
+class StaffUpdateSerializer(StrictSerializer):
+    """One person's role and the branches they work in."""
+
+    role = serializers.IntegerField(required=False)
+    branches = serializers.ListField(child=serializers.IntegerField(), required=False)
+    reason = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
+
+    def validate(self, attrs):
+        if "role" not in attrs and "branches" not in attrs:
+            raise serializers.ValidationError("Nothing to change.")
+        return attrs
+
+
 class StaffPermissionSerializer(StrictSerializer):
     """The whole override set for one person: what is not listed is not overridden."""
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 from django.db import transaction
 
 from apps.core.errors import InvariantViolation, NotFoundInBranch, ValidationFailed
-from apps.core.models import User, UserPermission
+from apps.core.models import Branch, Role, User, UserPermission
 from apps.core.permissions_registry import ALL_PERMISSIONS, P, RoleCode
 from apps.core.services.audit import record_audit
 
@@ -73,6 +73,8 @@ def set_overrides(*, user: User, staff_id: int, overrides, ip: str | None = None
         raise InvariantViolation(
             "The owner already holds every permission.", code="owner_permissions"
         )
+    if not staff.is_active:
+        raise InvariantViolation("This person is deactivated.", code="inactive_staff")
     wanted = _checked(overrides)
     before = dict(staff.permission_overrides.values_list("codename", "effect"))
     if before == wanted:
@@ -87,6 +89,86 @@ def set_overrides(*, user: User, staff_id: int, overrides, ip: str | None = None
         object_id=staff.pk,
         before={"overrides": before},
         after={"overrides": wanted},
+        ip=ip,
+    )
+    return staff
+
+
+def _assignment(user: User) -> dict:
+    """What the audit compares: the role, the branches, and the person's own overrides."""
+    return {
+        "role": user.role.code,
+        "branches": sorted(user.branches.values_list("code", flat=True)),
+        "overrides": dict(user.permission_overrides.values_list("codename", "effect")),
+    }
+
+
+@transaction.atomic
+def assign(
+    *, user: User, staff_id: int, changes: dict, ip: str | None = None, reason: str = ""
+) -> User:
+    """Give one person a role and the branches they work in. The owner does this (spec 03-roles).
+
+    Refused: changing your own role, a second owner, touching the owner's row, and branches on a
+    role that already sees every branch."""
+    staff = User.objects.select_for_update().select_related("role").filter(pk=staff_id).first()
+    if staff is None:
+        raise NotFoundInBranch("Not found.")
+    if staff.role.code == OWNER:
+        raise InvariantViolation(
+            "The owner keeps the owner role and every branch.", code="owner_staff"
+        )
+    if not staff.is_active:
+        raise InvariantViolation("This person is deactivated.", code="inactive_staff")
+    role = staff.role
+    if "role" in changes:
+        if staff.pk == user.pk:
+            raise InvariantViolation("You cannot change your own role.", code="own_role")
+        role = Role.objects.filter(pk=changes["role"], is_deleted=False).first()
+        if role is None:
+            raise ValidationFailed(
+                "Unknown role.",
+                code="unknown_role",
+                field_errors={"role": ["Unknown role."]},
+            )
+        if role.code == OWNER:
+            raise InvariantViolation("There is one owner.", code="owner_role")
+    branches: list[Branch] | None = None
+    if "branches" in changes:
+        wanted = list(dict.fromkeys(changes["branches"]))
+        branches = list(Branch.objects.filter(pk__in=wanted, is_deleted=False))
+        if len(branches) != len(wanted):
+            raise ValidationFailed(
+                "Unknown branch.",
+                code="unknown_branch",
+                field_errors={"branches": ["Unknown branch."]},
+            )
+        if role.all_branches and branches:
+            raise ValidationFailed(
+                "This role sees every branch already.",
+                code="all_branches_role",
+                field_errors={"branches": ["Not needed: the role sees every branch."]},
+            )
+    before = _assignment(staff)
+    role_changed = staff.role_id != role.pk
+    staff.role = role
+    staff.save(update_fields=["role"])
+    if role_changed:
+        # A new role is a new start: the overrides were set against the old one.
+        staff.permission_overrides.all().delete()
+    if branches is not None:
+        staff.branches.set(branches)
+    after = _assignment(staff)
+    if before == after:
+        return staff
+    record_audit(
+        action="staff.update",
+        actor=user,
+        object_type="core.User",
+        object_id=staff.pk,
+        before=before,
+        after=after,
+        reason=reason,
         ip=ip,
     )
     return staff

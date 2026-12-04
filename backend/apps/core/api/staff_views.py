@@ -46,6 +46,33 @@ class StaffListView(GenericAPIView):
         return Response([staff_out(user) for user in service.staff_list()])
 
 
+class StaffDetailView(GenericAPIView):
+    """One person: read the row, or set their role and branches."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.ROLES_MANAGE, "PATCH": P.ROLES_MANAGE}
+    serializer_class = s.StaffUpdateSerializer
+
+    def get(self, request, pk):
+        staff = service.staff_by_id(pk)
+        if staff is None:
+            raise NotFoundInBranch("Not found.")
+        return Response(staff_out(staff))
+
+    def patch(self, request, pk):
+        d = s.StaffUpdateSerializer(data=request.data)
+        d.is_valid(raise_exception=True)
+        values = d.validated_data
+        staff = service.assign(
+            user=request.user,
+            staff_id=pk,
+            changes={k: v for k, v in values.items() if k != "reason"},
+            reason=values.get("reason", ""),
+            ip=client_ip(request),
+        )
+        return Response(staff_out(staff))
+
+
 class StaffPermissionView(GenericAPIView):
     """One person's own overrides: read them, or replace the set."""
 
