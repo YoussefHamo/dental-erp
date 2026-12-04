@@ -58,7 +58,7 @@ class PatientListCreateView(GenericAPIView):
             shared_phone_confirmed=confirmed,
             ip=client_ip(request),
         )
-        return Response(patient_out(patient), status=201)
+        return Response(patient_out(patient, request.user), status=201)
 
 
 class PatientDetailView(GenericAPIView):
@@ -76,7 +76,7 @@ class PatientDetailView(GenericAPIView):
         return patient
 
     def get(self, request, pk):
-        return Response(patient_out(self.get_object()))
+        return Response(patient_out(self.get_object(), request.user))
 
     def patch(self, request, pk):
         patient = self.get_object()
@@ -91,7 +91,7 @@ class PatientDetailView(GenericAPIView):
             shared_phone_confirmed=confirmed,
             ip=client_ip(request),
         )
-        return Response(patient_out(patient))
+        return Response(patient_out(patient, request.user))
 
     def delete(self, request, pk):
         patient = self.get_object()

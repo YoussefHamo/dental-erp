@@ -16,6 +16,7 @@ from apps.core.errors import (
     ValidationFailed,
 )
 from apps.core.models import AuditAction, Branch, User
+from apps.core.permissions_registry import P
 from apps.core.selectors import allowed_branch_ids
 from apps.core.services.audit import record_audit
 from apps.patients.models import Patient, PatientFileCounter
@@ -46,6 +47,14 @@ EDITABLE_FIELDS = (
     "is_smoker",
     "medical_notes",
     "notes",
+)
+MEDICAL_WRITE_FIELDS = (
+    "allergies",
+    "chronic_conditions",
+    "current_medication",
+    "is_pregnant",
+    "is_smoker",
+    "medical_notes",
 )
 AUDITED_FIELDS = EDITABLE_FIELDS + ("phone", "phone2")
 
@@ -222,6 +231,7 @@ def _create_patient(
     ip: str | None = None,
 ) -> Patient:
     branch = _resolve_branch(user, branch)
+    _require_medical_rights(user, data)
     clean = _check(data)
     _lock_creation()
     visible, hidden, id_match = find_duplicates(
@@ -264,6 +274,29 @@ def _create_patient(
     return patient
 
 
+def _lock_patient(user: User, pk: int) -> Patient:
+    """Re-read a patient for writing, inside the caller's allowed branches. A row that vanished
+    or sits in another branch is the same 404 as any missing patient."""
+    patient = patients_for_user(user).select_for_update(of=("self",)).filter(pk=pk).first()
+    if patient is None:
+        raise NotFoundInBranch("Not found.")
+    return patient
+
+
+def _require_medical_rights(user: User, data: dict[str, Any], *, current: Patient | None = None):
+    """Writing the medical file needs patients.medical, not just patients.write."""
+    if user.has_permission_code(P.PATIENTS_MEDICAL):
+        return
+    for field in MEDICAL_WRITE_FIELDS:
+        if field not in data:
+            continue
+        old = getattr(current, field) if current is not None else None
+        if (data[field] or None) != (old or None):
+            raise PermissionDeniedForRole(
+                "Editing the medical file needs medical access.", code="medical_not_allowed"
+            )
+
+
 def get_patient_for_user(user: User, pk: int) -> Patient:
     """A patient in the user's branches, or the same 404 as a patient that does not exist."""
     patient = patients_for_user(user).filter(pk=pk).first()
@@ -281,8 +314,9 @@ def update_patient(
     shared_phone_confirmed: bool = False,
     ip: str | None = None,
 ) -> Patient:
-    patient = Patient.objects.select_for_update().select_related("branch").get(pk=patient.pk)
+    patient = _lock_patient(user, patient.pk)
     before = snapshot(patient)
+    _require_medical_rights(user, changes, current=patient)
     merged = {f: getattr(patient, f) for f in EDITABLE_FIELDS if f != "family_of_id"}
     merged.update({k: v for k, v in changes.items() if k in merged})
     clean = _check(merged)
@@ -348,7 +382,7 @@ def delete_patient(*, user: User, patient: Patient, reason: str, ip: str | None 
             code="reason_required",
             field_errors={"reason": ["Required."]},
         )
-    patient = Patient.objects.select_for_update().select_related("branch").get(pk=patient.pk)
+    patient = _lock_patient(user, patient.pk)
     before = snapshot(patient)
     patient.is_deleted = True
     patient.deleted_at = timezone.now()

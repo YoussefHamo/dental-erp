@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+from django.core.exceptions import ObjectDoesNotExist
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.http import Http404
 from rest_framework import exceptions as drf
@@ -50,6 +51,8 @@ def api_exception_handler(exc, context):
             _body(http_request, exc.code, exc.message, exc.field_errors, exc.details),
             status=exc.status_code,
         )
+    if isinstance(exc, ObjectDoesNotExist):  # a row vanished under us (delete racing a write)
+        return Response(_body(http_request, "not_found", "Not found."), status=404)
     if isinstance(exc, drf.ValidationError):
         return Response(
             _body(http_request, "validation_error", "Invalid input.", _flatten(exc.detail)),

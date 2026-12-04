@@ -289,7 +289,7 @@ def test_existing_patients_of_a_closed_branch_stay_editable(make_user):
 
 # --- update, delete, audit ------------------------------------------------------------------------
 def test_update_changes_only_sent_fields_and_audits_before_and_after(make_user):
-    client = client_for(make_user)
+    client = client_for(make_user, "doctor")
     pid = create(client).json()["id"]
     response = client.patch(
         f"{URL}{pid}/",
