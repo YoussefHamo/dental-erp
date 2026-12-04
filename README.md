@@ -64,12 +64,13 @@ overrides the docs: the docs are the rules, the skills are how to apply them wel
 Docker (full stack, serves the app on http://localhost:8080):
 
 ```
-cp .env.example .env      # then edit the secrets
-make up                   # docker compose up --build -d
+make up          # creates .env with generated secrets, builds, starts, seeds centre/branches/roles
+make seed-demo   # optional, local only: EMP-1042 reception, EMP-2001 manager, EMP-9001 owner
 ```
 
-Seeded demo users (only when `DEMO_USERS_ENABLED=1`, password from `DEMO_USER_PASSWORD`):
-`EMP-1042` reception (Miami), `EMP-2001` branch manager (Smouha + Nadi Smouha), `EMP-9001` owner (all six).
+The demo password is the generated `DEMO_USER_PASSWORD` in `.env`. Nothing seeds on container start.
+`.env.example` ships no secrets; the app refuses to boot in production with a short or placeholder key.
+`TLS_ENABLED` defaults to 1 (HTTPS-only cookies and redirect); `.env.example` sets 0 for localhost.
 
 Native: `make setup`, point `DATABASE_URL` at a Postgres, then `cd backend && python manage.py migrate && python manage.py seed_core`,
 `python manage.py runserver`, and `cd frontend && npm run dev` (Vite proxies `/api` to `127.0.0.1:8000`).

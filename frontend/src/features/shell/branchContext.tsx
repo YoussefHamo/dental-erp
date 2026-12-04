@@ -13,7 +13,15 @@ const KEY = "dental.branch";
 
 /** UI-only state: which of the user's permitted branches is shown. Authorisation stays on the
  *  server; this list comes from /auth/me/ and a stored id outside it is ignored. */
-export function BranchProvider({ branches, children }: { branches: Branch[]; children: ReactNode }) {
+export function BranchProvider({
+  branches: permitted,
+  children,
+}: {
+  branches: Branch[];
+  children: ReactNode;
+}) {
+  // Inactive branches stay readable on the server (history) but are not a place to work in.
+  const branches = useMemo(() => permitted.filter((b) => b.is_active), [permitted]);
   const [selectedId, setSelectedId] = useState<number | null>(() => {
     const raw = window.sessionStorage.getItem(KEY);
     return raw ? Number(raw) : null;

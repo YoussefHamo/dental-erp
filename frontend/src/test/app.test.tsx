@@ -92,4 +92,17 @@ describe("shell", () => {
     const nav = await screen.findByRole("navigation", { name: ar["nav.main"] });
     expect(within(nav).getByText(ar["nav.patients"]).closest("[aria-disabled]")).toHaveAttribute("aria-disabled", "true");
   });
+
+  it("hides inactive branches from the switcher", async () => {
+    const me = {
+      ...managerMe,
+      branches: [...managerMe.branches, { ...managerMe.branches[0]!, id: 9, code: "HV", name_ar: "هانوفيل", is_active: false }],
+    };
+    server.use(signedIn(me));
+    renderApp("/");
+    await userEvent.click(await screen.findByRole("button", { name: ar["shell.branch_switch"] }));
+    const codes = within(screen.getByRole("listbox")).getAllByRole("option").map((o) => o.textContent);
+    expect(codes).toHaveLength(2);
+    expect(codes.join("")).not.toContain("HV");
+  });
 });

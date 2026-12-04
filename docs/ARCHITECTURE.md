@@ -229,5 +229,29 @@ Rules:
 - **Background jobs:** Celery is deferred; nothing in this slice needs it.
 - **Branch switcher state:** the selected branch is UI-only (sessionStorage). It is never trusted by the
   API; every query is scoped server-side from the user's grants.
-- **Not built:** MFA, password reset, the audit-log database grant (INSERT/SELECT only for the app role,
-  a deploy-time step), mypy, any feature screen.
+- **Centre model:** one `Center` per deployment. Resale means a separate deployment per centre, so
+  `create_branch` requires exactly one centre and refuses otherwise, and an owner's "all branches"
+  scope is all branches of that one centre. A multi-centre deployment would need centre-scoped
+  `allowed_branch_ids` first.
+- **Inactive branches:** history stays reachable. An inactive branch remains in `allowed_branch_ids`
+  and in `/auth/me/` (flagged `is_active: false`) so its records and audit rows can be read, and the
+  switcher hides it. Services that create new records must refuse an inactive branch (rule for the
+  first feature module). Deactivating needs a reason, stored in the audit row.
+- **Login refusals:** unknown, inactive, wrong-password and locked accounts all return the same 401
+  `invalid_credentials`; the audit log keeps the real reason. The lock check, password check, counter
+  and success audit run in one transaction under a row lock.
+- **Throttling:** DRF throttles and the "20 failed logins per IP per hour" budget use the Django cache,
+  which is the database cache by default so every gunicorn worker and container shares it (a Redis
+  cache can replace it later). The client IP is read from the right of `X-Forwarded-For` using
+  `NUM_PROXIES` (2 in compose: nginx plus an optional TLS terminator; with one hop it falls back to
+  the only entry). nginx appends to the header and passes the terminator's `X-Forwarded-Proto`.
+- **Mobile tokens:** access token 10 minutes; refresh rotates and blacklists the old one; a session
+  ends 30 days after the password login however often it is refreshed (`session_start` claim);
+  refresh is refused for a deactivated or locked user; `POST /auth/token/logout/` blacklists the
+  refresh token. Issuing a token and its audit row commit in one transaction.
+- **Open items (not done here):** a Content-Security-Policy and HSTS on the nginx static responses
+  (HSTS is set by Django for API responses only); the database-level append-only grant on the audit
+  table (INSERT/SELECT only for the app role, a deploy-time step); MFA; password reset; a Redis cache
+  if the DB cache becomes a bottleneck; Dependabot and a weekly `pip-audit`/`npm audit` run are in
+  `.github/`.
+- **Not built:** MFA, password reset, mypy, any feature screen.
