@@ -6,6 +6,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
+from apps.billing.services.pricing import ensure_billing_row
 from apps.core.models import Branch, Role, User
 
 # (employee id, full name, role, branch codes). Local demo accounts only.
@@ -51,6 +52,9 @@ class Command(BaseCommand):
             user.set_password(password)
             user.save()
             user.branches.set(Branch.objects.filter(code__in=codes))
+            if role_code == "doctor":
+                # Without a billing row a doctor cannot complete or price (MONEY-RULES 27).
+                ensure_billing_row(user)
             self.stdout.write(
                 f"{'created' if created else 'reset password of'} {employee_id} ({role_code})"
             )

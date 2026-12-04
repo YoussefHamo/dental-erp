@@ -10,6 +10,7 @@ import "./styles/patient.css";
 import "./styles/booking.css";
 import "./styles/invoice.css";
 import "./styles/chart.css";
+import "./styles/permissions.css";
 import "./styles/app.css";
 import { App } from "./App";
 

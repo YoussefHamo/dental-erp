@@ -12,6 +12,7 @@ import { InvoiceListPage } from "./features/billing/pages/InvoiceListPage";
 import { InvoicePage } from "./features/billing/pages/InvoicePage";
 import { ShiftPage } from "./features/billing/pages/ShiftPage";
 import { HomePage } from "./pages/HomePage";
+import { PermissionsPage } from "./features/settings/pages/PermissionsPage";
 
 export const routes: RouteObject[] = [
   { path: "/login", element: <LoginPage /> },
@@ -25,6 +26,7 @@ export const routes: RouteObject[] = [
       { path: "invoices/:id", element: <InvoicePage /> },
       { path: "shift", element: <ShiftPage /> },
       { path: "settings/companies", element: <CompaniesPage /> },
+      { path: "settings/permissions", element: <PermissionsPage /> },
       { path: "patients/:id", element: <PatientFilePage /> },
     ],
   },

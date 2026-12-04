@@ -20,6 +20,26 @@ def grade_of(doctor_id: int) -> DoctorGrade:
     return row.grade
 
 
+def ensure_billing_row(user: User, grade_code: str = "specialist") -> DoctorBilling:
+    """Give a doctor-role user the billing row that prices their procedures (MONEY-RULES 27).
+
+    Every path that creates a doctor calls this: without a grade the person cannot complete a
+    procedure and any procedure they record carries no doctor. An existing row is left alone, so
+    a grade the owner set is never overwritten."""
+    row = DoctorBilling.objects.filter(doctor=user).first()
+    if row is not None:
+        return row
+    grade = (
+        DoctorGrade.objects.filter(code=grade_code).first()
+        or DoctorGrade.objects.order_by("sort", "code").first()
+    )
+    if grade is None:
+        raise InvariantViolation(
+            "No doctor grade exists, so this doctor cannot be given one.", code="no_grade"
+        )
+    return DoctorBilling.objects.create(doctor=user, grade=grade)
+
+
 def price_for(
     procedure: Procedure, branch_id: int, grade: DoctorGrade, on: date, company=None
 ) -> ProcedurePrice:

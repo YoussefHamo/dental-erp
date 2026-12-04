@@ -219,12 +219,13 @@
   cursor: pointer;
 }
 .check input:checked { background: var(--color-brand-deep); border-color: var(--color-brand-deep); }
+/* A real checkmark, drawn with a mask so it never mirrors in RTL. */
 .check input:checked::after {
   content: "";
-  width: 8px; height: 5px;
-  border-inline-start: 2px solid var(--color-brand-mint);
-  border-block-end: 2px solid var(--color-brand-mint);
-  transform: rotate(-45deg) translateY(-1px);
+  width: 9px; height: 9px;
+  background: var(--color-brand-mint);
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'><path d='M1.5 6.5 4.6 9.6 10.5 2.4' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>") center / contain no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'><path d='M1.5 6.5 4.6 9.6 10.5 2.4' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>") center / contain no-repeat;
 }
 
 /* ---------- Segmented control ----------------------------------------- */

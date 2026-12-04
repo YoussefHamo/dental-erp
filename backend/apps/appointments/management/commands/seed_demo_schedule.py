@@ -8,6 +8,7 @@ from django.db import transaction
 
 from apps.appointments.models import Appointment, DoctorException, DoctorHours
 from apps.appointments.services.schedule import CAIRO
+from apps.billing.services.pricing import ensure_billing_row
 from apps.core.models import Branch, Role, User
 from apps.patients.models import Patient
 
@@ -50,6 +51,8 @@ class Command(BaseCommand):
                 doctor.set_unusable_password()
                 doctor.save()
             doctor.branches.add(branch)
+            # A doctor without a billing row cannot complete or price a procedure (MONEY-RULES 27).
+            ensure_billing_row(doctor)
             docs.append((doctor, clinic))
             for weekday in range(7):
                 DoctorHours.objects.get_or_create(
