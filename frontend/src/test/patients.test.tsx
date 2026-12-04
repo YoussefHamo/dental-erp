@@ -130,7 +130,7 @@ describe("patient file", () => {
     renderApp("/patients/7");
     expect(await screen.findByText("MI-000007")).toBeInTheDocument();
     expect(screen.getAllByRole("tab")).toHaveLength(11);
-    await userEvent.click(screen.getByRole("tab", { name: ar["patients.tab.chart"] }));
+    await userEvent.click(screen.getByRole("tab", { name: ar["patients.tab.xray"] }));
     expect(screen.getByText(ar["patients.stub.title"])).toBeInTheDocument();
   });
 

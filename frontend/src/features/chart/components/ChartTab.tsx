@@ -78,7 +78,7 @@ export function ChartTab({ patient }: { patient: Patient }) {
     const fdi = `${quadrant}${n}`;
     const mirror = MIRROR_QUADRANT[quadrant];
     const source = mirror ? `${mirror}${n}` : fdi;
-    const src = `/teeth/${dentition}/${source}-${view}.png`;
+    const src = `/teeth/${dentition === "permanent" ? "perm" : "primary"}/${source}-${view}.png`;
     const entry = painted.get(fdi);
     const color = entry?.procedure_type.color;
     const st = entry?.status;

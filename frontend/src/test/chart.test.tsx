@@ -44,15 +44,15 @@ describe("dental chart", () => {
     await openChart();
     const right = await screen.findByTestId("tooth-16");
     const rightImg = right.querySelector("img")!;
-    expect(rightImg.getAttribute("src")).toBe("/teeth/permanent/16-side.png");
+    expect(rightImg.getAttribute("src")).toBe("/teeth/perm/16-side.png");
     expect(rightImg.style.transform).toBe("");
     const left = screen.getByTestId("tooth-26");
     const leftImg = left.querySelector("img")!;
-    expect(leftImg.getAttribute("src")).toBe("/teeth/permanent/16-side.png");
+    expect(leftImg.getAttribute("src")).toBe("/teeth/perm/16-side.png");
     expect(leftImg.style.transform).toBe("scaleX(-1)");
     // the lower jaw uses the lower-right crops, mirrored for the lower-left
-    expect(screen.getByTestId("tooth-46").querySelector("img")!.getAttribute("src")).toBe("/teeth/permanent/46-side.png");
-    expect(screen.getByTestId("tooth-36").querySelector("img")!.getAttribute("src")).toBe("/teeth/permanent/46-side.png");
+    expect(screen.getByTestId("tooth-46").querySelector("img")!.getAttribute("src")).toBe("/teeth/perm/46-side.png");
+    expect(screen.getByTestId("tooth-36").querySelector("img")!.getAttribute("src")).toBe("/teeth/perm/46-side.png");
   });
 
   it("records a procedure by clicking the tooth, with no form", async () => {

@@ -85,7 +85,7 @@ export function PatientFilePage() {
           {tab === "notes" && <NotesTab patient={p} canWrite={canWrite} />}
           {tab === "appts" && <AppointmentsTab patient={p} />}
           {tab === "money" && <MoneyTab patient={p} />}
-          {!["overview", "medical", "notes", "appts", "money"].includes(tab) && <StubTab icon={active.icon} />}
+          {!["overview", "medical", "chart", "notes", "appts", "money"].includes(tab) && <StubTab icon={active.icon} />}
         </div>
       </section>
     </>
