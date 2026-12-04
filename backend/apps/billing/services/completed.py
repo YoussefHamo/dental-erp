@@ -36,6 +36,12 @@ def patient_share_pt(entry: ToothEntry) -> int:
     return entry.patient_share_pt + delta
 
 
+def company_share_pt(entry: ToothEntry) -> int:
+    """What the company carries: the frozen share plus any later adjustment (MONEY-RULES 35)."""
+    delta = entry.adjustments.aggregate(t=Sum("company_share_delta_pt"))["t"] or 0
+    return entry.company_share_pt + delta
+
+
 def billable_entries(patient) -> list[ToothEntry]:
     """Completed, priced, patient-billable and not yet on an invoice."""
     return list(

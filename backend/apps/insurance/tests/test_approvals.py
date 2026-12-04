@@ -345,3 +345,21 @@ def test_cancelling_a_re_ask_keeps_the_earlier_partial_decision(world, priced_ty
     assert entry.coverage_percent_bp == 6_000
     assert entry.company_share_pt == 150_000
     assert entry.patient_share_pt == 100_000
+
+
+def test_a_rejection_needs_the_reason_the_company_gave(world, priced_type, reviewer):
+    """Spec 04 records the reason with the rejection, so a bare rejection is refused."""
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    request_id = ask(world, entry).json()["id"]
+
+    r = decide(reviewer, request_id, status=ApprovalStatus.REJECTED)
+    assert r.status_code == 400, r.json()
+    assert r.json()["error"]["code"] == "reject_reason_required"
+    assert r.json()["error"]["field_errors"]["reason"] == ["Required."]
+
+    # the request is still waiting, so the reason can be given in a second call
+    r = decide(reviewer, request_id, status=ApprovalStatus.REJECTED, reason="مش مغطاة في العقد")
+    assert r.status_code == 200, r.json()
+    assert r.json()["status"] == ApprovalStatus.REJECTED
+    assert r.json()["reason"] == "مش مغطاة في العقد"
