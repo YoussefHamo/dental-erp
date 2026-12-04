@@ -32,7 +32,29 @@ const LABEL: Record<ClaimBatchStatus, Parameters<typeof t>[0]> = {
   late: "claims.status.late",
 };
 
+const CLAIM_PILL: Record<string, string> = {
+  requested: "pill--info",
+  partial: "pill--warn",
+  approved: "pill--success",
+  rejected: "pill--danger",
+};
+
 const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "—");
+
+/** The months a batch can be opened for: this month and the eleven before it, newest first. */
+const recentMonths = () => {
+  const out: { value: string; label: string }[] = [];
+  const now = new Date();
+  for (let back = 0; back < 12; back += 1) {
+    const d = new Date(now.getFullYear(), now.getMonth() - back, 1);
+    const value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    out.push({
+      value,
+      label: new Intl.DateTimeFormat("ar-EG", { month: "long", year: "numeric" }).format(d),
+    });
+  }
+  return out;
+};
 const monthOf = (iso: string) => iso.slice(0, 7);
 
 function errorText(err: unknown): string {
@@ -103,13 +125,19 @@ function NewBatchForm({ onDone }: { onDone: (id: number) => void }) {
         <label className="field__label" htmlFor="claim-month">
           {t("claims.month")}
         </label>
-        <input
-          className="input input--num"
+        <select
+          className="input"
           id="claim-month"
-          type="month"
           value={month}
           onChange={(e) => setMonth(e.target.value)}
-        />
+        >
+          <option value="">{t("claims.pick_month")}</option>
+          {recentMonths().map((m) => (
+            <option key={m.value} value={m.value}>
+              {m.label}
+            </option>
+          ))}
+        </select>
       </div>
       {msg && (
         <p className="field__error" role="alert">
@@ -194,6 +222,7 @@ function BatchDetail({
             <th>{t("claims.tooth")}</th>
             <th>{t("claims.procedure")}</th>
             <th>{t("claims.amount")}</th>
+            <th>{t("claims.claim_status")}</th>
           </tr>
         </thead>
         <tbody>
@@ -206,6 +235,15 @@ function BatchDetail({
               <td>{line.procedure}</td>
               <td>
                 <span className="num">{line.amount}</span>
+              </td>
+              <td>
+                {line.claim_status && CLAIM_PILL[line.claim_status] ? (
+                  <span className={`pill ${CLAIM_PILL[line.claim_status]}`}>
+                    {t(`claims.claim.${line.claim_status}` as Parameters<typeof t>[0])}
+                  </span>
+                ) : (
+                  <span className="muted">—</span>
+                )}
               </td>
             </tr>
           ))}

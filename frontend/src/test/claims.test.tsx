@@ -92,7 +92,7 @@ describe("claims", () => {
     await user.click(await screen.findByRole("button", { name: ar["claims.new_batch"] }));
     const panel = await screen.findByRole("dialog");
     await user.selectOptions(within(panel).getByLabelText(ar["claims.company"]), "3");
-    await user.type(within(panel).getByLabelText(ar["claims.month"]), "2026-09");
+    await user.selectOptions(within(panel).getByLabelText(ar["claims.month"]), "2026-09");
     await user.click(within(panel).getByRole("button", { name: ar["claims.open_batch"] }));
     await waitFor(() => expect(body).toEqual({ company: 3, month: "2026-09-01" }));
   });
