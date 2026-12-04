@@ -31,11 +31,11 @@ const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "—");
 function errorText(err: unknown): string {
   if (err instanceof ApiError) {
     const known: Record<string, string> = {
-      approval_open: "approvals.err.open",
-      approval_decided: "approvals.err.decided",
-      not_corporate: "approvals.err.not_corporate",
-      no_company: "approvals.err.no_company",
-      reason_required: "approvals.err.reason",
+      reask_reason_required: "approvals.err.reask_reason",
+      reject_reason_required: "approvals.err.reject_reason",
+      not_a_company_patient: "approvals.err.not_company_patient",
+      approval_answered: "approvals.err.answered",
+      approval_percent_required: "approvals.err.percent_required",
     };
     const key = known[err.code];
     if (key) return t(key as Parameters<typeof t>[0]);
@@ -388,6 +388,12 @@ export function ApprovalsPage() {
           </table>
         )}
       </div>
+
+      {rows.length >= 200 && (
+        <p className="perm-note" role="status">
+          {t("approvals.capped")}
+        </p>
+      )}
 
       {open && (
         <Panel title={t("approvals.detail")} onClose={() => setOpenId(null)}>

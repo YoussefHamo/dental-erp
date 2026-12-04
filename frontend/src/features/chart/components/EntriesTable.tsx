@@ -18,10 +18,11 @@ interface Props {
 function errorText(err: unknown): string {
   if (err instanceof ApiError) {
     const known: Record<string, string> = {
-      approval_open: "approvals.err.open",
-      not_corporate: "approvals.err.not_corporate",
-      no_company: "approvals.err.no_company",
-      reason_required: "approvals.err.reason",
+      reask_reason_required: "approvals.err.reask_reason",
+      reject_reason_required: "approvals.err.reject_reason",
+      not_a_company_patient: "approvals.err.not_company_patient",
+      approval_answered: "approvals.err.answered",
+      approval_percent_required: "approvals.err.percent_required",
     };
     const key = known[err.code];
     if (key) return t(key as Parameters<typeof t>[0]);
@@ -31,9 +32,11 @@ function errorText(err: unknown): string {
   return t("common.generic_error");
 }
 
+/** The answer that stands: a cancelled request is not one, which is how the backend reads it. */
 const latestByEntry = (rows: ApprovalRow[]) => {
   const map = new Map<number, ApprovalRow>();
   for (const row of rows) {
+    if (row.status === "canceled") continue;
     const seen = map.get(row.entry);
     if (!seen || seen.id < row.id) map.set(row.entry, row);
   }

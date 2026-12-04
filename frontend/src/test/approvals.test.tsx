@@ -198,7 +198,19 @@ describe("approvals", () => {
           procedure_types: types,
         }),
       ),
-      http.get("/api/v1/approvals/", () => HttpResponse.json([APPROVALS[1]])),
+      http.get("/api/v1/approvals/", () =>
+        HttpResponse.json([
+          APPROVALS[1],
+          {
+            ...APPROVALS[1],
+            id: 12,
+            status: "canceled",
+            reason: "",
+            decided_at: null,
+            decided_by: null,
+          },
+        ]),
+      ),
       http.post("/api/v1/patients/7/chart/entries/", () => HttpResponse.json({})),
       http.post("/api/v1/chart/entries/500/approval/", async ({ request }) => {
         asked = await request.json();
@@ -214,6 +226,7 @@ describe("approvals", () => {
     // and the procedures table keeps the reason and the date visible
     const table = await screen.findByText(ar["pt.chart.entries"]);
     expect(table).toBeInTheDocument();
+    // a later cancelled request must not hide the rejection it followed
     const row = (await screen.findByText("مش مغطاة في العقد", { exact: false })).closest("tr") as HTMLElement;
     expect(row.className).toContain("is-rejected");
     await user.click(within(row).getByRole("button", { name: ar["pt.chart.ask_again"] }));
