@@ -19,9 +19,9 @@ interface Props {
 
 interface Drag {
   id: number; mode: "move" | "resize"; x0: number; y0: number; grabY: number;
-  doc0: number; start0: number; dur0: number; started: boolean;
+  name: string; doc0: number; start0: number; dur0: number; started: boolean;
 }
-interface Ghost { doctor: number; start: number; dur: number }
+interface Ghost { doctor: number; start: number; dur: number; x: number; y: number; name: string }
 
 const MOVABLE = new Set<Status>(["booked", "confirmed"]);
 const initials = (name: string) => name.replace(/^د\.\s*/, "").split(/\s+/).slice(0, 2).map((w) => w[0]).join("");
@@ -71,9 +71,9 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
     if (!col || !doc) return null;
     const rect = col.getBoundingClientRect();
     if (d.mode === "move") {
-      return { doctor: doc.id, start: snapStart(e.clientY - rect.top - d.grabY, rect.height, d.dur0), dur: d.dur0 };
+      return { doctor: doc.id, start: snapStart(e.clientY - rect.top - d.grabY, rect.height, d.dur0), dur: d.dur0, x: e.clientX, y: e.clientY, name: d.name };
     }
-    return { doctor: doc.id, start: d.start0, dur: resizeDuration(e.clientY - rect.top, rect.height, d.start0) };
+    return { doctor: doc.id, start: d.start0, dur: resizeDuration(e.clientY - rect.top, rect.height, d.start0), x: e.clientX, y: e.clientY, name: d.name };
   };
 
   const begin = (e: React.PointerEvent, a: Appointment, mode: "move" | "resize") => {
@@ -82,7 +82,7 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
     const dur0 = cairoMinutes(a.end) - start0;
     const block = (e.currentTarget as HTMLElement).closest(".appt") as HTMLElement;
     const top = block.getBoundingClientRect().top;
-    const d: Drag = { id: a.id, mode, x0: e.clientX, y0: e.clientY, grabY: e.clientY - top, doc0: a.doctor.id, start0, dur0, started: false };
+    const d: Drag = { id: a.id, mode, x0: e.clientX, y0: e.clientY, grabY: e.clientY - top, name: a.patient.full_name, doc0: a.doctor.id, start0, dur0, started: false };
     drag.current = d;
     e.stopPropagation();
 
@@ -155,6 +155,12 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
           );
         })}
       </div>
+      {ghost && (
+        <div className="appt-ghost" style={{ left: ghost.x, top: ghost.y }}>
+          <span className="num">{hhmm(ghost.start)}–{hhmm(ghost.start + ghost.dur)}</span>
+          <span>{ghost.name}</span>
+        </div>
+      )}
       <div className="cal__body scroll-area" data-testid="cal-body">
         <div className="cal__gutter">
           {hours.map((h) => (
@@ -218,12 +224,12 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
               })}
             {ghost && ghost.doctor === d.id && (
               <div
-                className="appt appt-ghost"
+                className="drop-zone"
                 data-testid="ghost"
+                data-start={hhmm(ghost.start)}
+                data-dur={ghost.dur}
                 style={{ "--start": (ghost.start - DAY_START) / STEP, "--span": ghost.dur / STEP } as React.CSSProperties}
-              >
-                <span className="num">{hhmm(ghost.start)}–{hhmm(ghost.start + ghost.dur)}</span>
-              </div>
+              />
             )}
           </div>
         ))}
