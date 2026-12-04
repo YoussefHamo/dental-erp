@@ -1,5 +1,12 @@
 import { http } from "../../lib/http";
-import type { Company, CompanyBody, CompanyPriceBody, CompanyPriceRow } from "./types";
+import type {
+  ApprovalDecisionBody,
+  ApprovalRow,
+  Company,
+  CompanyBody,
+  CompanyPriceBody,
+  CompanyPriceRow,
+} from "./types";
 
 export const companyKeys = {
   all: ["companies"] as const,
@@ -12,3 +19,20 @@ export const updateCompany = (id: number, body: CompanyBody) => http.patch<Compa
 export const fetchCompanyPrices = (id: number) => http.get<CompanyPriceRow[]>(`/companies/${id}/prices/`);
 export const addCompanyPrice = (id: number, body: CompanyPriceBody) =>
   http.post<{ id: number; amount: string }>(`/companies/${id}/prices/`, body);
+
+export const approvalKeys = {
+  all: ["approvals"] as const,
+  list: (status: string | undefined) => ["approvals", status ?? "all"] as const,
+};
+
+export const fetchApprovals = (status?: string) =>
+  http.get<ApprovalRow[]>(status ? `/approvals/?status=${status}` : "/approvals/");
+
+export const requestApproval = (entry: number, body: { reason?: string } = {}) =>
+  http.post<ApprovalRow>(`/chart/entries/${entry}/approval/`, body);
+
+export const decideApproval = (id: number, body: ApprovalDecisionBody) =>
+  http.post<ApprovalRow>(`/approvals/${id}/decide/`, body);
+
+export const cancelApproval = (id: number, body: { reason?: string } = {}) =>
+  http.post<ApprovalRow>(`/approvals/${id}/cancel/`, body);

@@ -38,3 +38,32 @@ export interface CompanyPriceBody {
   amount: string;
   effective_from: string;
 }
+
+/** ApprovalStatus: spec 04's claim colours, blue waiting, yellow partial, green yes, red no. */
+export type ApprovalStatus = "requested" | "approved" | "partial" | "rejected" | "canceled";
+
+export interface ApprovalRow {
+  id: number;
+  entry: number;
+  patient: number;
+  patient_name: string;
+  tooth: string;
+  procedure: string;
+  company: { id: number; name: string };
+  status: ApprovalStatus;
+  requested_amount: string;
+  approved_percent: string | null;
+  approved_amount: string | null;
+  reason: string;
+  sent_at: string;
+  decided_at: string | null;
+  decided_by: { id: number; full_name: string } | null;
+  reask_reason: string;
+  previous_rejection: { reason: string; decided_at: string | null } | null;
+}
+
+export interface ApprovalDecisionBody {
+  status: "approved" | "partial" | "rejected";
+  approved_percent?: string | null;
+  reason?: string;
+}
