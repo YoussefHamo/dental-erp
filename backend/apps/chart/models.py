@@ -35,6 +35,11 @@ class Surface(models.TextChoices):
     LINGUAL = "lingual", "داخلي"
 
 
+class PriceSource(models.TextChoices):
+    CASH = "cash", "سعر المركز"
+    COMPANY = "company", "قائمة أسعار الشركة"
+
+
 class ToothCondition(models.TextChoices):
     """The state of the tooth itself, apart from any procedure on it."""
 
@@ -129,6 +134,17 @@ class ToothEntry(BranchScopedModel):
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
     note = models.CharField(max_length=300, blank=True, default="")
+    # Frozen at completion (MONEY-RULES 28): what this procedure cost and who carries it. Null
+    # until the doctor marks it completed; never recomputed afterwards.
+    gross_pt = models.BigIntegerField(null=True, blank=True)
+    discount_pt = models.BigIntegerField(default=0)
+    coverage_percent_bp = models.PositiveIntegerField(null=True, blank=True)
+    company_share_pt = models.BigIntegerField(default=0)
+    patient_share_pt = models.BigIntegerField(default=0)
+    price_source = models.CharField(
+        max_length=8, choices=PriceSource.choices, blank=True, default=""
+    )
+    priced_at = models.DateTimeField(null=True, blank=True)
     # The plan this procedure belongs to. The visit link comes with the slice that uses it.
     plan = models.ForeignKey(
         TreatmentPlan, null=True, blank=True, on_delete=models.PROTECT, related_name="entries"
@@ -136,6 +152,12 @@ class ToothEntry(BranchScopedModel):
 
     class Meta:
         indexes = [models.Index(fields=["patient", "dentition"], name="tooth_patient_set")]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(patient_share_pt__gte=0) & models.Q(company_share_pt__gte=0),
+                name="tooth_shares_not_negative",
+            ),
+        ]
 
 
 class ToothConditionRow(BranchScopedModel):

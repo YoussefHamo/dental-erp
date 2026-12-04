@@ -91,6 +91,12 @@ def add_price(
         company = Company.objects.filter(pk=company_id).first()
         if company is None:
             raise ValidationFailed("Unknown company.")
+        if company.kind == "percent":
+            # A percent company takes a share of the center price; it has no list of its own.
+            raise ValidationFailed(
+                "This company takes a percent of the center price, so it has no price list.",
+                code="percent_company_has_no_price_list",
+            )
     if procedure is None or grade is None or branch is None:
         raise ValidationFailed("Unknown procedure, grade or branch.")
     try:

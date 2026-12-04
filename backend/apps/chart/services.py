@@ -7,9 +7,11 @@ import re
 from django.db import transaction
 from django.utils import timezone
 
+from apps.billing.services.pricing import grade_of, price_for
 from apps.chart.models import (
     Dentition,
     PlanStatus,
+    PriceSource,
     ProcedureStatus,
     ProcedureType,
     Surface,
@@ -22,6 +24,7 @@ from apps.core.errors import PermissionDeniedForRole, ValidationFailed
 from apps.core.models import User
 from apps.core.permissions_registry import P, RoleCode
 from apps.core.services.audit import record_audit
+from apps.insurance.models import CompanyKind
 from apps.patients.models import Patient
 
 # Teeth per quadrant: permanent 1-8, primary A-E (5).
@@ -96,6 +99,8 @@ def record_entry(
         created_by=user,
         updated_by=user,
     )
+    if entry.status in (ProcedureStatus.COMPLETED, ProcedureStatus.COMPLETED_OUTSIDE):
+        _freeze_price(entry, user)
     record_audit(
         action="chart.entry.create",
         actor=user,
@@ -134,6 +139,8 @@ def set_entry_status(
     entry.status = status
     entry.updated_by = user
     entry.save(update_fields=["status", "updated_by", "updated_at"])
+    if status in (ProcedureStatus.COMPLETED, ProcedureStatus.COMPLETED_OUTSIDE):
+        _freeze_price(entry, user)
     record_audit(
         action="chart.entry.status",
         actor=user,
@@ -208,6 +215,72 @@ def set_tooth_condition(
 
 
 @transaction.atomic
+def _freeze_price(entry: ToothEntry, user: User) -> None:
+    """MONEY-RULES 28: the price and both shares are frozen when the doctor completes it.
+
+    A percent company carries its percent of the center price and the patient the rest; a
+    price-list company is priced from its own list and carries all of it (no copay yet).
+    """
+    procedure = entry.procedure_type.billing_procedure
+    if procedure is None:
+        raise ValidationFailed(
+            "This procedure type has no priced procedure linked to it yet.",
+            code="type_not_priced",
+        )
+    patient = entry.patient
+    company = patient.company if patient.payer_type == "corporate" else None
+    grade = grade_of(entry.doctor_id or user.pk)
+    today = timezone.localdate()
+    percent_bp = None
+    if company is not None and company.kind == CompanyKind.PERCENT:
+        gross = price_for(procedure, entry.branch_id, grade, today, company=None).amount_pt
+        percent_bp = company.share_percent_bp or 0
+        company_share = gross * percent_bp // 10_000
+        patient_share = gross - company_share
+        source = PriceSource.CASH
+    elif company is not None:
+        gross = price_for(procedure, entry.branch_id, grade, today, company=company).amount_pt
+        company_share, patient_share = gross, 0
+        source = PriceSource.COMPANY
+    else:
+        gross = price_for(procedure, entry.branch_id, grade, today, company=None).amount_pt
+        company_share, patient_share = 0, gross
+        source = PriceSource.CASH
+    entry.gross_pt = gross
+    entry.discount_pt = 0
+    entry.coverage_percent_bp = percent_bp
+    entry.company_share_pt = company_share
+    entry.patient_share_pt = patient_share
+    entry.price_source = source
+    entry.priced_at = timezone.now()
+    entry.save(
+        update_fields=[
+            "gross_pt",
+            "discount_pt",
+            "coverage_percent_bp",
+            "company_share_pt",
+            "patient_share_pt",
+            "price_source",
+            "priced_at",
+            "updated_at",
+        ]
+    )
+    record_audit(
+        action="chart.entry.price",
+        actor=user,
+        branch=entry.branch,
+        object_type="chart.ToothEntry",
+        object_id=entry.pk,
+        after={
+            "gross_pt": gross,
+            "company_share_pt": company_share,
+            "patient_share_pt": patient_share,
+            "coverage_percent_bp": percent_bp,
+            "price_source": source,
+        },
+    )
+
+
 def _require_doctor(user: User) -> None:
     """Spec 04: the doctor writes the treatment plan; nobody else does."""
     if not user.has_permission_code(P.PLANS_WRITE) or user.role.code != RoleCode.DOCTOR:

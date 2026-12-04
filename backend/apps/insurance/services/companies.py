@@ -13,7 +13,25 @@ from apps.core.models import AuditAction, User
 from apps.core.services.audit import record_audit
 from apps.insurance.models import Company
 
-FIELDS = ("name", "is_active", "contract_start", "contract_end", "contact")
+FIELDS = (
+    "name",
+    "is_active",
+    "kind",
+    "share_percent_bp",
+    "contract_start",
+    "contract_end",
+    "contact",
+)
+
+
+def _refuse_percent_with_a_price_list(company_id: int) -> None:
+    from apps.billing.models import ProcedurePrice
+
+    if ProcedurePrice.objects.filter(company_id=company_id).exists():
+        raise ValidationFailed(
+            "This company has its own price list, so it cannot be a percent company.",
+            code="company_has_prices",
+        )
 
 
 def snapshot(c: Company) -> dict[str, Any]:
@@ -36,6 +54,23 @@ def _clean(values: dict[str, Any]) -> dict[str, Any]:
             field_errors={"contract_end": ["Before the start date."]},
         )
     out["contact"] = str(out.get("contact") or "").strip()
+    kind = out.get("kind") or "price_list"
+    percent = out.get("share_percent_bp")
+    if kind == "percent":
+        if percent in (None, ""):
+            raise ValidationFailed(
+                "Enter the company's share percent.",
+                field_errors={"share_percent_bp": ["Required."]},
+            )
+        out["share_percent_bp"] = int(percent)
+        if not 1 <= out["share_percent_bp"] <= 10000:
+            raise ValidationFailed(
+                "The percent must be between 0.01% and 100%.",
+                field_errors={"share_percent_bp": ["Out of range."]},
+            )
+    else:
+        out["share_percent_bp"] = None
+    out["kind"] = kind
     return out
 
 
@@ -84,6 +119,8 @@ def update_company(
         changes["contract_end"] if "contract_end" in changes else company.contract_end
     )
     clean = _clean(merged)
+    if clean["kind"] == "percent":
+        _refuse_percent_with_a_price_list(company.pk)
     for f in FIELDS:
         setattr(company, f, clean[f])
     after = snapshot(company)
