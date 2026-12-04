@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { t } from "../../../i18n";
+import { appointmentsCount, minutesText, percentText, rangeText } from "../../../lib/plural";
 import { cairoMinutes, DAY_END, DAY_START, hhmm, isLate, parseHhmm, resizeDuration, slotAt, snapStart, STEP } from "../time";
 import type { Appointment, DoctorColumn, Status } from "../types";
 
@@ -141,15 +142,15 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
                   <div className="doc-head__name">{d.full_name}</div>
                   <div className="doc-head__spec">
                     {d.hours
-                      ? `${t("booking.clinic")} ${d.hours.clinic_number ?? "-"} · ${d.hours.start}–${d.hours.end}`
+                      ? `${t("booking.clinic")} ${d.hours.clinic_number ?? "-"} · ${rangeText(d.hours.start, d.hours.end)}`
                       : t("booking.day_off")}
                   </div>
                 </div>
               </div>
               <div className="doc-head__stats">
-                <span>{mine.length} {t("booking.appts_short")}</span>
+                <span>{appointmentsCount(mine.length)}</span>
                 <span className="doc-head__bar"><i className={pct >= 70 ? "is-full" : ""} style={{ "--fill": `${Math.min(pct, 100)}%` } as React.CSSProperties} /></span>
-                <span>{pct}%</span>
+                <span title={t("booking.occupancy")}>{t("booking.occupancy_short")} {percentText(pct)}</span>
               </div>
             </div>
           );
@@ -157,7 +158,7 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
       </div>
       {ghost && (
         <div className="appt-ghost" style={{ left: ghost.x, top: ghost.y }}>
-          <span className="num">{hhmm(ghost.start)}–{hhmm(ghost.start + ghost.dur)}</span>
+          <span className="num">{rangeText(hhmm(ghost.start), hhmm(ghost.start + ghost.dur))}</span>
           <span>{ghost.name}</span>
         </div>
       )}
@@ -213,7 +214,7 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
                       <span className="appt__name">{a.patient.full_name}</span>
                     </div>
                     <div className="appt__proc">
-                      {a.reason ? `${a.reason} · ` : ""}{len} {t("booking.min")}
+                      {a.reason ? `${a.reason} · ` : ""}{minutesText(len)}
                       {late && <> · <span className="appt__late">{t("booking.late")}</span></>}
                     </div>
                     {movable && (

@@ -1,0 +1,24 @@
+/** Arabic counted nouns. Number and noun agree by range: 1, 2, 3-10, 11+ (and 0). Written so
+ *  the doctor count reads right whatever the doctors' gender: أطباء, not دكاترة. */
+export interface Forms { zero: string; one: string; two: string; few: string; many: string }
+
+export function countAr(n: number, f: Forms): string {
+  if (n === 0) return f.zero;
+  if (n === 1) return f.one;
+  if (n === 2) return f.two;
+  const r = n % 100;
+  if (r >= 3 && r <= 10) return `${n} ${f.few}`;
+  return `${n} ${f.many}`;
+}
+
+export const doctorsCount = (n: number) =>
+  countAr(n, { zero: "لا أطباء", one: "طبيب واحد", two: "طبيبان", few: "أطباء", many: "طبيبًا" });
+export const appointmentsCount = (n: number) =>
+  countAr(n, { zero: "لا مواعيد", one: "موعد واحد", two: "موعدان", few: "مواعيد", many: "موعدًا" });
+
+/** Bidi isolates so a number and its unit keep their order inside any surrounding text:
+ *  "30 د" reads number first, then the unit, right to left. Time ranges stay left to right. */
+const RLI = "\u2067", LRI = "\u2066", PDI = "\u2069";
+export const minutesText = (n: number) => `${RLI}${n} د${PDI}`;
+export const rangeText = (a: string, b: string) => `${LRI}${a}–${b}${PDI}`;
+export const percentText = (n: number) => `${LRI}${n}%${PDI}`;

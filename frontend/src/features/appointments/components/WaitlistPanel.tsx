@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { Icon } from "../../../design-system/Icon";
 import { t } from "../../../i18n";
+import { minutesText } from "../../../lib/plural";
 import { Field } from "../../patients/components/Field";
 import type { PatientRow } from "../../patients/types";
 import { formatPhone } from "../../patients/validation";
@@ -110,7 +111,7 @@ export function WaitlistPanel({ day, branchId, count, waiting, doctors, late, ca
               <div className="u-min0">
                 <div className="wl-head">
                   <span className="wl-name">{w.patient.full_name}</span>
-                  <span className={`wl-wait-tag${wait >= 40 ? " wl-wait--late" : ""}`}>{wait} {t("booking.min_short")}</span>
+                  <span className={`wl-wait-tag${wait >= 40 ? " wl-wait--late" : ""}`}>{minutesText(wait)}</span>
                 </div>
                 <div className="wl-meta">
                   <span className="num ltr">{formatPhone(w.patient.phone)}</span>
@@ -119,7 +120,7 @@ export function WaitlistPanel({ day, branchId, count, waiting, doctors, late, ca
               </div>
               <div className="wl-actions">
                 <button className="wl-wa" type="button" aria-label={`${t("waitlist.promote")} ${w.patient.full_name}`} onClick={() => setPromoting(w)}>
-                  <Icon name="calendar" />
+                  <Icon name="clock" />
                 </button>
                 <button className="icon-btn icon-btn--sm" type="button" aria-label={`${t("waitlist.remove")} ${w.patient.full_name}`} disabled={remove.isPending} onClick={() => remove.mutate(w.id)}>
                   <Icon name="x" />

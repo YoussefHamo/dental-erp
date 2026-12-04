@@ -1,4 +1,5 @@
 import { t } from "../../../i18n";
+import { minutesText } from "../../../lib/plural";
 import { Field } from "../../patients/components/Field";
 import { DAY_END, DAY_START, DURATIONS, hhmm, parseHhmm, STEP } from "../time";
 import type { DoctorColumn } from "../types";
@@ -23,7 +24,7 @@ export function SlotFields({ idp, doctors, value, onChange }: { idp: string; doc
         </Field>
         <Field id={`${idp}-dur`} label={t("booking.duration")} required>
           <select id={`${idp}-dur`} className="select" value={value.dur} onChange={(e) => onChange({ ...value, dur: Number(e.target.value) })}>
-            {DURATIONS.map((d) => <option key={d} value={d}>{d} {t("booking.min")}</option>)}
+            {DURATIONS.map((d) => <option key={d} value={d}>{minutesText(d)}</option>)}
           </select>
         </Field>
       </div>
