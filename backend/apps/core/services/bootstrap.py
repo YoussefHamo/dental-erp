@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from django.db import transaction
 
-from apps.core.models import Branch, Center, Role, RolePermission
-from apps.core.permissions_registry import ALL_BRANCH_ROLES, ROLE_LABELS, ROLE_MATRIX
+from apps.core import permissions_registry as registry
+from apps.core.models import Branch, Center, Role, RolePermission, SeededPermission
 
 CENTER_NAME_AR = "الجوهرة لطب الأسنان"
 CENTER_NAME_EN = "Aljawhara Dental Center"
@@ -35,17 +35,30 @@ def ensure_center_and_branches() -> Center:
 
 @transaction.atomic
 def sync_roles() -> None:
-    """Make the DB match ROLE_MATRIX. Adds missing roles and permissions; never removes a
-    permission an owner granted later, because roles are editable (spec 03-roles)."""
-    for code, codenames in ROLE_MATRIX.items():
-        name_ar, name_en = ROLE_LABELS[code]
-        role, _ = Role.all_objects.get_or_create(
+    """Seed the eight system roles from ROLE_MATRIX.
+
+    The owner always holds every permission, so a release that adds one never locks the owner out.
+    For the other roles a codename is granted the first time this system sees it and never again:
+    after that the role belongs to the owner (spec 03-roles), so a permission they removed stays
+    removed while a permission new to the release still lands."""
+    for code, codenames in registry.ROLE_MATRIX.items():
+        name_ar, name_en = registry.ROLE_LABELS[code]
+        role, created = Role.all_objects.get_or_create(
             code=code,
             defaults={
                 "name_ar": name_ar,
                 "name_en": name_en,
-                "all_branches": code in ALL_BRANCH_ROLES,
+                "all_branches": code in registry.ALL_BRANCH_ROLES,
+                "is_system": True,
             },
         )
+        if code == registry.RoleCode.OWNER.value:
+            for codename in registry.ALL_PERMISSIONS:
+                RolePermission.objects.get_or_create(role=role, codename=codename)
+            continue
         for codename in codenames:
+            if not created and SeededPermission.objects.filter(codename=codename).exists():
+                continue
             RolePermission.objects.get_or_create(role=role, codename=codename)
+    for codename in registry.ALL_PERMISSIONS:
+        SeededPermission.objects.get_or_create(codename=codename)

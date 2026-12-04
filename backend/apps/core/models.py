@@ -14,7 +14,6 @@ from django.db.models.functions import Lower
 from django.utils import timezone
 
 from apps.core.errors import InvariantViolation
-from apps.core.permissions_registry import RoleCode
 
 
 class SoftDeleteQuerySet(models.QuerySet):
@@ -133,18 +132,38 @@ class BranchScopedModel(BaseModel):
 
 
 class Role(BaseModel):
-    code = models.CharField(max_length=32, choices=RoleCode.choices)
+    # Free-form: the owner may add roles beyond the eight in spec 03-roles. The system ones are
+    # seeded from ROLE_MATRIX, carry is_system and cannot be deleted.
+    code = models.SlugField(max_length=32)
     name_ar = models.CharField(max_length=60)
     name_en = models.CharField(max_length=60)
     # Owner sees every branch; everyone else sees only the branches assigned to them.
     all_branches = models.BooleanField(default=False)
+    is_system = models.BooleanField(default=False)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["code"], name="uniq_role_code")]
+        constraints = [
+            # Live only: the code of a role the owner deleted is free again.
+            models.UniqueConstraint(
+                fields=["code"], condition=models.Q(is_deleted=False), name="uniq_live_role_code"
+            )
+        ]
         ordering = ["code"]
 
     def __str__(self) -> str:
         return self.code
+
+
+class SeededPermission(models.Model):
+    """A permission codename the seeder has already handed to the roles that hold it by default.
+
+    Without it seeding cannot tell a permission new to the release from one the owner took away,
+    and would either miss the new one or undo the removal (spec 03-roles)."""
+
+    codename = models.CharField(max_length=64, unique=True)
+
+    def __str__(self) -> str:
+        return self.codename
 
 
 class RolePermission(models.Model):

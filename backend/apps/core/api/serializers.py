@@ -90,3 +90,22 @@ class BranchUpdateInSerializer(StrictSerializer):
         if not {"name_ar", "name_en", "is_active"} & set(attrs):
             raise serializers.ValidationError("Nothing to change.")
         return attrs
+
+
+class RoleCreateSerializer(StrictSerializer):
+    """A role the owner invents: a code, two names and what it holds."""
+
+    code = serializers.SlugField(max_length=32)
+    name_ar = serializers.CharField(max_length=60)
+    name_en = serializers.CharField(max_length=60)
+    permissions = serializers.ListField(
+        child=serializers.CharField(max_length=64), required=False, default=list
+    )
+    all_branches = serializers.BooleanField(required=False, default=False)
+
+
+class RoleUpdateSerializer(StrictSerializer):
+    name_ar = serializers.CharField(max_length=60, required=False)
+    name_en = serializers.CharField(max_length=60, required=False)
+    permissions = serializers.ListField(child=serializers.CharField(max_length=64), required=False)
+    all_branches = serializers.BooleanField(required=False)

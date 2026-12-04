@@ -1,6 +1,6 @@
 from django.urls import path
 
-from apps.core.api import audit_views, branch_views, views
+from apps.core.api import audit_views, branch_views, role_views, views
 
 urlpatterns = [
     path("health/", views.HealthView.as_view(), name="health"),
@@ -14,4 +14,11 @@ urlpatterns = [
     path("branches/", branch_views.BranchListCreateView.as_view(), name="branch-list"),
     path("branches/<int:pk>/", branch_views.BranchDetailView.as_view(), name="branch-detail"),
     path("audit-logs/", audit_views.AuditLogListView.as_view(), name="audit-log-list"),
+    path("roles/", role_views.RoleListCreateView.as_view(), name="role-list"),
+    path("roles/<int:pk>/", role_views.RoleDetailView.as_view(), name="role-detail"),
+    path(
+        "permissions/",
+        role_views.PermissionCatalogueView.as_view(),
+        name="permission-catalogue",
+    ),
 ]
