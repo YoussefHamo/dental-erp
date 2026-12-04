@@ -42,13 +42,14 @@ def _filter_for_query(q: str) -> Q | None:
     if compact.isdigit():
         if len(compact) == 14:
             return Q(national_id=compact)
+        sequence = Q(file_number__endswith=f"-{int(compact):06d}") if len(compact) <= 6 else Q()
+        if len(compact) < 4 or (compact.startswith("00") and len(compact) <= 6):
+            return sequence  # 3 or 000003: a file sequence number, too short to be a phone
         fragment = _phone_fragment(compact)
         cond = Q(phone__contains=fragment) | Q(phone2__contains=fragment)
         if len(compact) >= 6:
             cond |= Q(national_id__startswith=compact)
-        if len(compact) <= 6:  # a bare sequence number such as 123 or 000123
-            cond |= Q(file_number__endswith=f"-{int(compact):06d}")
-        return cond
+        return cond | sequence if sequence else cond
     cond = Q()
     for token in normalize_name(text).split():
         cond &= Q(name_search__contains=token)

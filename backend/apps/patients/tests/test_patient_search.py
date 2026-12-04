@@ -52,6 +52,7 @@ def test_file_number_search_full_and_loose(mi):
     assert names(mi, "mi 3") == ["فاطمة الزهراء عادل"]
     assert names(mi, "mi000003") == ["فاطمة الزهراء عادل"]
     assert names(mi, "000003") == ["فاطمة الزهراء عادل"]
+    assert names(mi, "3") == ["فاطمة الزهراء عادل"]
 
 
 def test_national_id_search(make_user):
