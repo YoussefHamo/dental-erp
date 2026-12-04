@@ -1,4 +1,5 @@
 import { ApprovalsPage } from "./features/insurance/pages/ApprovalsPage";
+import { ClaimsPage } from "./features/insurance/pages/ClaimsPage";
 import { CompaniesPage } from "./features/insurance/pages/CompaniesPage";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createBrowserRouter, RouterProvider, type RouteObject } from "react-router-dom";
@@ -27,6 +28,7 @@ export const routes: RouteObject[] = [
       { path: "invoices/:id", element: <InvoicePage /> },
       { path: "shift", element: <ShiftPage /> },
       { path: "approvals", element: <ApprovalsPage /> },
+      { path: "claims", element: <ClaimsPage /> },
       { path: "settings/companies", element: <CompaniesPage /> },
       { path: "settings/permissions", element: <PermissionsPage /> },
       { path: "patients/:id", element: <PatientFilePage /> },
