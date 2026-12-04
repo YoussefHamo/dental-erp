@@ -14,6 +14,7 @@ from django.db.models.functions import Lower
 from django.utils import timezone
 
 from apps.core.errors import InvariantViolation
+from apps.core.permissions_registry import ALL_PERMISSIONS, RoleCode
 
 
 class SoftDeleteQuerySet(models.QuerySet):
@@ -257,9 +258,13 @@ class User(AbstractBaseUser):
     def permission_codes(self) -> frozenset[str]:
         """What this person may do: the role's permissions, with their own overrides applied.
 
-        A deny takes one away, a grant adds one; a deny wins over a grant."""
+        A deny takes one away, a grant adds one; a deny wins over a grant. The owner holds every
+        permission whatever the rows say, so the system can never be locked out."""
         cached = getattr(self, "_permission_codes", None)
         if cached is None:
+            if self.role.code == RoleCode.OWNER.value:
+                self._permission_codes = ALL_PERMISSIONS
+                return self._permission_codes
             held = set(self.role.permissions.values_list("codename", flat=True))
             overrides = dict(self.permission_overrides.values_list("codename", "effect"))
             held = {code for code in held if overrides.get(code) != "deny"}

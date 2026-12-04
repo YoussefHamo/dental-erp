@@ -15,6 +15,7 @@ urlpatterns = [
     path("branches/<int:pk>/", branch_views.BranchDetailView.as_view(), name="branch-detail"),
     path("audit-logs/", audit_views.AuditLogListView.as_view(), name="audit-log-list"),
     path("staff/", staff_views.StaffListView.as_view(), name="staff-list"),
+    path("staff/<int:pk>/", staff_views.StaffDetailView.as_view(), name="staff-detail"),
     path(
         "staff/<int:pk>/permissions/",
         staff_views.StaffPermissionView.as_view(),
