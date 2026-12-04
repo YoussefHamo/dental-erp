@@ -85,6 +85,15 @@ describe("booking page", () => {
     expect(screen.getByTestId("waiting-count")).toHaveTextContent("3");
   });
 
+  it("a failed remove is shown and the person stays on the list", async () => {
+    server.use(http.delete("/api/v1/waitlist/2/", () => authError("server_error", 500)));
+    renderApp("/appointments");
+    await loaded();
+    await user().click(screen.getByRole("button", { name: /^إزالة.*منتظر 2/ }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByText("منتظر 2")).toBeInTheDocument();
+  });
+
   it("adding to the waitlist needs a patient first", async () => {
     renderApp("/appointments");
     await loaded();

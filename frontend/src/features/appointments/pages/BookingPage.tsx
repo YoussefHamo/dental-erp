@@ -106,6 +106,7 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
             day={day} doctors={data.doctors} appointments={data.appointments} filter={filter} now={tick}
             isToday={day === today} canEdit={canWrite}
             onMove={onMove}
+            onRefuse={() => setMoveError(t("booking.err.outside_hours"))}
             onBook={(doctor, start) => setBooking({ doctor, start, dur: 30 })}
             onOpen={(a) => setOpen(a.id)}
           />

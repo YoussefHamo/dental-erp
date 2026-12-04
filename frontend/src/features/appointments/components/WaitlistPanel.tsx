@@ -73,6 +73,7 @@ export function WaitlistPanel({ day, branchId, count, waiting, doctors, late, ca
   const [adding, setAdding] = useState(false);
   const [promoting, setPromoting] = useState<WaitEntry | null>(null);
   const remove = useRemoveWaiting();
+  const [removeError, setRemoveError] = useState("");
   return (
     <aside className="waitlist" id="waitlist" aria-label={t("waitlist.title")}>
       <div className="waitlist__head">
@@ -122,7 +123,7 @@ export function WaitlistPanel({ day, branchId, count, waiting, doctors, late, ca
                 <button className="wl-wa" type="button" aria-label={`${t("waitlist.promote")} ${w.patient.full_name}`} onClick={() => setPromoting(w)}>
                   <Icon name="clock" />
                 </button>
-                <button className="icon-btn icon-btn--sm" type="button" aria-label={`${t("waitlist.remove")} ${w.patient.full_name}`} disabled={remove.isPending} onClick={() => remove.mutate(w.id)}>
+                <button className="icon-btn icon-btn--sm" type="button" aria-label={`${t("waitlist.remove")} ${w.patient.full_name}`} disabled={remove.isPending} onClick={() => { setRemoveError(""); remove.mutate(w.id, { onError: (e) => setRemoveError(bookingError(e)) }); }}>
                   <Icon name="x" />
                 </button>
               </div>
@@ -130,6 +131,7 @@ export function WaitlistPanel({ day, branchId, count, waiting, doctors, late, ca
           );
         })}
       </div>
+      {removeError && <div className="err-banner" role="alert" style={{ margin: 8 }}>{removeError}</div>}
       {canWrite && (
         <div className="waitlist__foot">
           <button className="btn btn--secondary btn--block" type="button" onClick={() => setAdding(true)}>

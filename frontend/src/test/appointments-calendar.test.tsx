@@ -96,12 +96,34 @@ describe("day calendar", () => {
     expect(p.onMove).not.toHaveBeenCalled();
   });
 
-  it("a drop past closing time is held inside the day", () => {
-    const p = setup();
+  it("a drop past closing time is held inside the day, then refused: the doctor works until 17:00", () => {
+    const onRefuse = vi.fn();
+    const p = setup({ onRefuse });
     down(block(1), 150, 85);
     ptr("pointermove", 150, 4000);
     ptr("pointerup", 150, 4000);
-    expect(p.onMove).toHaveBeenCalledWith(expect.anything(), 10, 22 * 60 + 30, 30);
+    expect(p.onMove).not.toHaveBeenCalled();
+    expect(onRefuse).toHaveBeenCalledTimes(1);
+  });
+
+  it("a drop onto a doctor with no hours that day is refused in the browser", () => {
+    const onRefuse = vi.fn();
+    const p = setup({ onRefuse });
+    down(block(1), 150, 85);
+    ptr("pointermove", 750, 85 + 176); // third column, no hours
+    ptr("pointerup", 750, 85 + 176);
+    expect(p.onMove).not.toHaveBeenCalled();
+    expect(onRefuse).toHaveBeenCalledTimes(1);
+  });
+
+  it("a drop into the break is refused", () => {
+    const onRefuse = vi.fn();
+    const p = setup({ onRefuse });
+    down(block(1), 150, 85);
+    ptr("pointermove", 150, 85 + 80 * 2 + 80); // 13:00-ish
+    ptr("pointerup", 150, 85 + 80 * 2 + 80);
+    expect(p.onMove).not.toHaveBeenCalled();
+    expect(onRefuse).toHaveBeenCalled();
   });
 
   it("resizing by the bottom edge changes the duration to an allowed value", () => {

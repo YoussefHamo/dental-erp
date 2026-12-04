@@ -1,4 +1,4 @@
-import { addDays, cairoDay, cairoIso, cairoMinutes, DURATIONS, hhmm, isLate, resizeDuration, slotAt, snapStart } from "../features/appointments/time";
+import { addDays, cairoDay, cairoIso, cairoMinutes, DURATIONS, fitsHours, hhmm, isLate, resizeDuration, slotAt, snapStart } from "../features/appointments/time";
 
 describe("clinic time (Africa/Cairo, whatever the browser zone is)", () => {
   it("reads minutes and day in Cairo from an instant", () => {
@@ -52,5 +52,21 @@ describe("late is derived from the clock, never a status", () => {
     for (const s of ["arrived", "progress", "done", "noshow", "cancelled", "postponed"]) {
       expect(isLate(s, "2026-12-07T08:00:00Z", now)).toBe(false);
     }
+  });
+});
+
+describe("fitsHours", () => {
+  const h = { start: "09:00", end: "17:00", break_start: "13:00", break_end: "14:00" };
+  it("allows a slot inside the hours and clear of the break", () => {
+    expect(fitsHours(h, 9 * 60, 9 * 60 + 30)).toBe(true);
+    expect(fitsHours(h, 12 * 60 + 30, 13 * 60)).toBe(true);
+    expect(fitsHours(h, 16 * 60 + 30, 17 * 60)).toBe(true);
+  });
+  it("refuses no hours, outside hours and the break", () => {
+    expect(fitsHours(null, 600, 630)).toBe(false);
+    expect(fitsHours(h, 16 * 60 + 45, 17 * 60 + 15)).toBe(false);
+    expect(fitsHours(h, 8 * 60 + 45, 9 * 60 + 15)).toBe(false);
+    expect(fitsHours(h, 12 * 60 + 45, 13 * 60 + 15)).toBe(false);
+    expect(fitsHours(h, 13 * 60 + 30, 14 * 60)).toBe(false);
   });
 });

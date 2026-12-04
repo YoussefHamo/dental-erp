@@ -77,3 +77,15 @@ export const LATE_STATUSES = new Set(["booked", "confirmed"]);
 export function isLate(status: string, startIso: string, now: Date): boolean {
   return LATE_STATUSES.has(status) && new Date(startIso).getTime() <= now.getTime();
 }
+
+/** Does [start, end) sit inside the doctor's hours and clear of the break? Same rule the server enforces. */
+export function fitsHours(
+  h: { start: string; end: string; break_start?: string | null; break_end?: string | null } | null,
+  start: number,
+  end: number,
+): boolean {
+  if (!h) return false;
+  if (start < parseHhmm(h.start) || end > parseHhmm(h.end)) return false;
+  if (h.break_start && h.break_end && start < parseHhmm(h.break_end) && end > parseHhmm(h.break_start)) return false;
+  return true;
+}

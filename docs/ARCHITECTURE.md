@@ -306,6 +306,15 @@ Rules:
   status change to postponed on its own is refused. Starting and finishing a visit
   (`appointments.complete`) belongs to the clinical team; reception moves the rest. Reception is
   scoped to its branch, a doctor sees only their own schedule and gets the waitlist as a count.
+- **Appointments, one live visit per patient visit:** postponing stores `postponed_to` (the
+  replacement) on the old row. Moving a postponed visit back to booked is refused with
+  `replacement_is_live` (409) unless the replacement was cancelled or marked no-show, so a patient
+  never holds two live appointments. Rows with no pointer (seed data) can still be reopened.
+  Creating a booking, by hand or by promotion, closes the same patient's waiting entry for the same
+  branch and local day in the same transaction (audited). Another day or branch is untouched.
+- **Not built, appointments:** cancel and postpone notify nobody; there is no notification plumbing
+  and it belongs with the WhatsApp slice. Open spec question: should the doctor's board list the
+  waiting patients rather than only a count? Today it is a count.
 - **Open item, appointments:** doctor hours and exceptions have models, seed data and enforcement
   but no editing screen or API yet. The WhatsApp offer to the waitlist is not built, so the panel
   promotes by hand. New permissions need `seed_core` on deploy.

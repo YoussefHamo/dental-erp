@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { t } from "../../../i18n";
 import { appointmentsCount, minutesText, percentText, rangeText } from "../../../lib/plural";
-import { cairoMinutes, DAY_END, DAY_START, hhmm, isLate, parseHhmm, resizeDuration, slotAt, snapStart, STEP } from "../time";
+import { cairoMinutes, DAY_END, DAY_START, fitsHours, hhmm, isLate, parseHhmm, resizeDuration, slotAt, snapStart, STEP } from "../time";
 import type { Appointment, DoctorColumn, Status } from "../types";
 
 interface Props {
@@ -14,6 +14,8 @@ interface Props {
   isToday: boolean;
   canEdit: boolean;
   onMove: (a: Appointment, doctorId: number, startMin: number, durMin: number) => void;
+  /** A drop the doctor's hours rule out; the page says why. */
+  onRefuse?: () => void;
   onBook: (doctorId: number, startMin: number) => void;
   onOpen: (a: Appointment) => void;
 }
@@ -38,15 +40,15 @@ function closedBands(h: DoctorColumn["hours"]): { from: number; len: number }[] 
   return bands;
 }
 
-export function DayCalendar({ doctors, appointments, filter, now, isToday, canEdit, onMove, onBook, onOpen }: Props) {
+export function DayCalendar({ doctors, appointments, filter, now, isToday, canEdit, onMove, onRefuse, onBook, onOpen }: Props) {
   const cols = useRef<(HTMLDivElement | null)[]>([]);
   const drag = useRef<Drag | null>(null);
   const suppressClick = useRef(false);
   const [ghost, setGhost] = useState<Ghost | null>(null);
   const [dragId, setDragId] = useState<number | null>(null);
-  const live = useRef({ doctors, appointments, onMove, onOpen });
+  const live = useRef({ doctors, appointments, onMove, onRefuse, onOpen });
   useEffect(() => {
-    live.current = { doctors, appointments, onMove, onOpen };
+    live.current = { doctors, appointments, onMove, onRefuse, onOpen };
   });
 
   useEffect(() => () => void (drag.current = null), []);
@@ -111,7 +113,9 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
       const g = compute(d, ev);
       const appt = live.current.appointments.find((x) => x.id === d.id);
       if (g && appt && (g.doctor !== d.doc0 || g.start !== d.start0 || g.dur !== d.dur0)) {
-        live.current.onMove(appt, g.doctor, g.start, g.dur);
+        const col = live.current.doctors.find((x) => x.id === g.doctor);
+        if (!fitsHours(col?.hours ?? null, g.start, g.start + g.dur)) live.current.onRefuse?.();
+        else live.current.onMove(appt, g.doctor, g.start, g.dur);
       }
     };
     const up = (ev: PointerEvent) => finish(ev, false);
