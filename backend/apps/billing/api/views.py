@@ -1,0 +1,357 @@
+from __future__ import annotations
+
+from rest_framework.generics import GenericAPIView
+from rest_framework.response import Response
+
+from apps.appointments.services.schedule import CAIRO  # noqa: F401
+from apps.billing import selectors
+from apps.billing.api import serializers as s
+from apps.billing.models import InvoiceStatus
+from apps.billing.money import fmt_egp
+from apps.billing.services import installments, invoices, payments, pricing, shifts
+from apps.billing.services.common import today_cairo
+from apps.core.api.exception_handler import client_ip
+from apps.core.errors import InvariantViolation, NotFoundInBranch
+from apps.core.permissions import RolePermission
+from apps.core.permissions_registry import P
+from apps.patients.services.patients import get_patient_for_user
+
+
+def _invoice(request, pk):
+    inv = selectors.invoices_for_user(request.user).filter(pk=pk).first()
+    if inv is None:
+        raise NotFoundInBranch("Not found.")
+    return inv
+
+
+def _out(request, pk):
+    return Response(s.invoice_out(_invoice(request, pk), request.user))
+
+
+class CatalogueView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.INVOICES_READ}
+    serializer_class = s.CatalogueQuerySerializer
+
+    def get(self, request):
+        q = s.CatalogueQuerySerializer(data=request.query_params)
+        q.is_valid(raise_exception=True)
+        from apps.core.selectors import allowed_branch_ids
+
+        if q.validated_data["branch"] not in allowed_branch_ids(request.user):
+            raise NotFoundInBranch("Not found.")
+        rows = selectors.catalogue(
+            request.user, q.validated_data["branch"], q.validated_data["doctor"], today_cairo()
+        )
+        for r in rows:
+            pt = r.pop("unit_price_pt")
+            r["unit_price"] = None if pt is None else fmt_egp(pt)
+        return Response(rows)
+
+
+class ProcedureCreateView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"POST": P.PRICING_MANAGE}
+    serializer_class = s.ProcedureCreateSerializer
+
+    def post(self, request):
+        d = s.ProcedureCreateSerializer(data=request.data)
+        d.is_valid(raise_exception=True)
+        proc = pricing.create_procedure(
+            user=request.user, ip=client_ip(request), **d.validated_data
+        )
+        return Response({"id": proc.pk, "code": proc.code, "name_ar": proc.name_ar}, status=201)
+
+
+class PriceCreateView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"POST": P.PRICING_MANAGE}
+    serializer_class = s.PriceCreateSerializer
+
+    def post(self, request):
+        d = s.PriceCreateSerializer(data=request.data)
+        d.is_valid(raise_exception=True)
+        v = d.validated_data
+        price = pricing.add_price(
+            user=request.user,
+            procedure_id=v["procedure"],
+            branch_id=v["branch"],
+            grade_code=v["grade"],
+            amount_pt=v["amount"],
+            effective_from=v["effective_from"],
+            ip=client_ip(request),
+        )
+        return Response({"id": price.pk, "amount": fmt_egp(price.amount_pt)}, status=201)
+
+
+class InvoiceListCreateView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.INVOICES_READ, "POST": P.INVOICES_WRITE}
+    serializer_class = s.InvoiceCreateSerializer
+
+    def get(self, request):
+        q = s.ListQuerySerializer(data=request.query_params)
+        q.is_valid(raise_exception=True)
+        v = q.validated_data
+        qs = selectors.invoices_for_user(request.user)
+        if "branch" in v:
+            qs = qs.filter(branch_id=v["branch"])
+        if "patient" in v:
+            qs = qs.filter(patient_id=v["patient"])
+        if "status" in v:
+            qs = qs.filter(status=v["status"])
+        return Response([s.invoice_row(i) for i in qs[: v["limit"]]])
+
+    def post(self, request):
+        d = s.InvoiceCreateSerializer(data=request.data)
+        d.is_valid(raise_exception=True)
+        v = d.validated_data
+        patient = get_patient_for_user(request.user, v["patient"])
+        inv = invoices.create_draft(
+            user=request.user,
+            patient=patient,
+            doctor_id=v["doctor"],
+            lines=d.line_inputs(),
+            invoice_discount_pt=v["invoice_discount"],
+            discount_reason=v["discount_reason"],
+            notes=v["notes"],
+            appointment_id=v["appointment"],
+            ip=client_ip(request),
+        )
+        return Response(s.invoice_out(_invoice(request, inv.pk), request.user), status=201)
+
+
+class InvoiceDetailView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.INVOICES_READ, "PUT": P.INVOICES_WRITE, "DELETE": P.INVOICES_WRITE}
+    serializer_class = s.InvoiceWriteSerializer
+
+    def get(self, request, pk):
+        return _out(request, pk)
+
+    def put(self, request, pk):
+        d = s.InvoiceWriteSerializer(data=request.data)
+        d.is_valid(raise_exception=True)
+        v = d.validated_data
+        invoices.update_draft(
+            user=request.user,
+            invoice_id=pk,
+            doctor_id=v["doctor"],
+            lines=d.line_inputs(),
+            invoice_discount_pt=v["invoice_discount"],
+            discount_reason=v["discount_reason"],
+            notes=v["notes"],
+            ip=client_ip(request),
+        )
+        return _out(request, pk)
+
+    def delete(self, request, pk):
+        invoices.delete_draft(user=request.user, invoice_id=pk, ip=client_ip(request))
+        return Response(status=204)
+
+
+class InvoiceIssueView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"POST": P.INVOICES_WRITE}
+    serializer_class = s.VoidSerializer
+
+    def post(self, request, pk):
+        invoices.issue(user=request.user, invoice_id=pk, ip=client_ip(request))
+        return _out(request, pk)
+
+
+class InvoiceVoidView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"POST": P.INVOICES_VOID}
+    serializer_class = s.VoidSerializer
+
+    def post(self, request, pk):
+        d = s.VoidSerializer(data=request.data)
+        d.is_valid(raise_exception=True)
+        invoices.void(
+            user=request.user,
+            invoice_id=pk,
+            reason=d.validated_data["reason"],
+            ip=client_ip(request),
+        )
+        return _out(request, pk)
+
+
+class InvoicePaymentView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"POST": P.PAYMENTS_TAKE}
+    serializer_class = s.PaymentCreateSerializer
+
+    def post(self, request, pk):
+        d = s.PaymentCreateSerializer(data=request.data)
+        d.is_valid(raise_exception=True)
+        v = d.validated_data
+        payments.take_payment(
+            user=request.user,
+            invoice_id=pk,
+            method=v["method"],
+            amount_pt=v["amount"],
+            reference=v["reference"],
+            payer_name=v["payer_name"],
+            note=v["note"],
+            ip=client_ip(request),
+        )
+        return Response(s.invoice_out(_invoice(request, pk), request.user), status=201)
+
+
+class InvoiceInstallmentsView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"PUT": P.INSTALLMENTS_MANAGE}
+    serializer_class = s.PlanSerializer
+
+    def put(self, request, pk):
+        d = s.PlanSerializer(data=request.data)
+        d.is_valid(raise_exception=True)
+        parts = [(p["due_date"], p["amount"]) for p in d.validated_data["parts"]]
+        installments.set_plan(user=request.user, invoice_id=pk, parts=parts, ip=client_ip(request))
+        return _out(request, pk)
+
+
+class PaymentRefundView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"POST": P.PAYMENTS_REFUND}
+    serializer_class = s.RefundSerializer
+
+    def post(self, request, pk):
+        d = s.RefundSerializer(data=request.data)
+        d.is_valid(raise_exception=True)
+        row = payments.refund(
+            user=request.user,
+            payment_id=pk,
+            amount_pt=d.validated_data["amount"],
+            reason=d.validated_data["reason"],
+            ip=client_ip(request),
+        )
+        return Response(s.invoice_out(_invoice(request, row.invoice_id), request.user), status=201)
+
+
+class ReceiptView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.INVOICES_READ}
+    serializer_class = s.RefundSerializer
+
+    def get(self, request, pk):
+        inv = _invoice(request, pk)
+        pay_id = request.query_params.get("payment")
+        pay = None
+        if pay_id and pay_id.isdigit():
+            pay = (
+                selectors.payments_for_user(request.user)
+                .filter(pk=int(pay_id), invoice=inv)
+                .first()
+            )
+            if pay is None:
+                raise NotFoundInBranch("Not found.")
+        elif inv.status == InvoiceStatus.DRAFT:
+            raise InvariantViolation("A draft has no receipt yet.", code="invoice_not_issued")
+        else:
+            pay = inv.payments.select_related("created_by").order_by("-received_at", "-id").first()
+        return Response(s.receipt_out(inv, pay, request.user))
+
+
+class ShiftListCreateView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.SHIFTS_MANAGE, "POST": P.SHIFTS_MANAGE}
+    serializer_class = s.ShiftOpenSerializer
+
+    def get(self, request):
+        """Own shifts. Reviewers (manager, accountant, owner) list their branch's."""
+        qs = selectors.shifts_for_user(request.user)
+        if not request.user.has_permission_code(P.SHIFTS_REVIEW):
+            qs = qs.filter(user=request.user)
+        branch = request.query_params.get("branch")
+        if branch and branch.isdigit():
+            qs = qs.filter(branch_id=int(branch))
+        return Response([s.shift_out(x) for x in qs[:60]])
+
+    def post(self, request):
+        d = s.ShiftOpenSerializer(data=request.data)
+        d.is_valid(raise_exception=True)
+        shift = shifts.open_shift(
+            user=request.user,
+            branch_id=d.validated_data["branch"],
+            opening_float_pt=d.validated_data["opening_float"],
+            ip=client_ip(request),
+        )
+        return Response(
+            s.shift_out(selectors.shifts_for_user(request.user).get(pk=shift.pk)), status=201
+        )
+
+
+class ShiftCurrentView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.SHIFTS_MANAGE}
+    serializer_class = s.ShiftOpenSerializer
+
+    def get(self, request):
+        qs = selectors.shifts_for_user(request.user).filter(
+            user=request.user, closed_at__isnull=True
+        )
+        branch = request.query_params.get("branch")
+        if branch and branch.isdigit():
+            qs = qs.filter(branch_id=int(branch))
+        shift = qs.first()
+        return Response(s.shift_out(shift) if shift else None)
+
+
+class ShiftDetailView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.SHIFTS_MANAGE}
+    serializer_class = s.ShiftOpenSerializer
+
+    def get(self, request, pk):
+        shift = selectors.shifts_for_user(request.user).filter(pk=pk).first()
+        if shift is None or (
+            shift.user_id != request.user.pk
+            and not request.user.has_permission_code(P.SHIFTS_REVIEW)
+        ):
+            raise NotFoundInBranch("Not found.")
+        return Response(s.shift_out(shift))
+
+
+class ShiftCloseView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"POST": P.SHIFTS_MANAGE}
+    serializer_class = s.ShiftCloseSerializer
+
+    def post(self, request, pk):
+        d = s.ShiftCloseSerializer(data=request.data)
+        d.is_valid(raise_exception=True)
+        shifts.close_shift(
+            user=request.user,
+            shift_id=pk,
+            counted_cash_pt=d.validated_data["counted_cash"],
+            note=d.validated_data["note"],
+            ip=client_ip(request),
+        )
+        return Response(s.shift_out(selectors.shifts_for_user(request.user).get(pk=pk)))
+
+
+class ShiftReviewView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"POST": P.SHIFTS_REVIEW}
+    serializer_class = s.ShiftCloseSerializer
+
+    def post(self, request, pk):
+        shifts.review_shift(user=request.user, shift_id=pk, ip=client_ip(request))
+        return Response(s.shift_out(selectors.shifts_for_user(request.user).get(pk=pk)))
+
+
+class PatientBalanceView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.INVOICES_READ}
+    serializer_class = s.ShiftCloseSerializer
+
+    def get(self, request, pk):
+        patient = get_patient_for_user(request.user, pk)
+        return Response(
+            {
+                "patient": patient.pk,
+                "balance": fmt_egp(selectors.patient_balance_pt(request.user, patient.pk)),
+            }
+        )

@@ -1,0 +1,178 @@
+"""MONEY-RULES 11, 14, 17 under real parallel transactions: real threads, real Postgres."""
+
+from __future__ import annotations
+
+import threading
+
+import pytest
+from django.db import connection
+
+from apps.billing.models import Invoice, Payment, Shift
+from apps.billing.services import invoices, payments, shifts
+from apps.billing.services.common import net_paid
+from apps.billing.tests.helpers import issued, line, open_shift, pay
+from apps.core.errors import DomainError
+
+pytestmark = pytest.mark.django_db(transaction=True)
+
+
+def run_parallel(jobs):
+    """Run every callable at the same instant. Returns [(ok, value_or_code)] in job order."""
+    barrier = threading.Barrier(len(jobs))
+    out: list = [None] * len(jobs)
+
+    def worker(i, job):
+        try:
+            barrier.wait(timeout=10)
+            out[i] = (True, job())
+        except DomainError as exc:
+            out[i] = (False, exc.code)
+        except Exception as exc:  # a deadlock or integrity error must fail the test loudly
+            out[i] = (False, f"CRASH {type(exc).__name__}: {exc}")
+        finally:
+            connection.close()
+
+    threads = [threading.Thread(target=worker, args=(i, j)) for i, j in enumerate(jobs)]
+    [t.start() for t in threads]
+    [t.join(timeout=30) for t in threads]
+    assert all(o is not None for o in out), "a worker hung"
+    assert not [o for o in out if not o[0] and str(o[1]).startswith("CRASH")], out
+    return out
+
+
+def pay_job(user, invoice_id, amount_pt, **kw):
+    return lambda: payments.take_payment(
+        user=user, invoice_id=invoice_id, method="cash", amount_pt=amount_pt, **kw
+    )
+
+
+def test_11_two_cashiers_paying_the_same_invoice_never_overpay(world):
+    open_shift(world, "reception")
+    open_shift(world, "reception2")
+    inv = issued(world)  # 850.00
+    u1, u2 = world["users"]["reception"], world["users"]["reception2"]
+    out = run_parallel([pay_job(u1, inv["id"], 50_000), pay_job(u2, inv["id"], 50_000)])
+    assert sorted(o[0] for o in out) == [False, True], out
+    assert [o[1] for o in out if not o[0]] == ["overpayment"]
+    assert net_paid(inv["id"]) == 50_000 and Payment.objects.count() == 1
+
+
+def test_11_many_parallel_payments_add_up_to_exactly_the_total(world):
+    open_shift(world, "reception")
+    open_shift(world, "reception2")
+    open_shift(world, "manager")
+    inv = issued(world, lines=[line(world, "EXAM", 4)])  # 600.00
+    users = [world["users"][k] for k in ("reception", "reception2", "manager")]
+    jobs = [pay_job(users[i % 3], inv["id"], 10_000) for i in range(10)]
+    out = run_parallel(jobs)
+    assert sum(1 for o in out if o[0]) == 6, out
+    assert {o[1] for o in out if not o[0]} == {"overpayment"}
+    assert net_paid(inv["id"]) == Invoice.objects.get(pk=inv["id"]).total_pt == 60_000
+
+
+def test_11_the_same_payment_posted_twice_at_once_is_two_payments_only_if_it_fits(world):
+    """No idempotency key exists, so a double click is two payments: the cap is the protection."""
+    open_shift(world)
+    inv = issued(world)  # 850.00
+    u = world["users"]["reception"]
+    out = run_parallel([pay_job(u, inv["id"], 85_000), pay_job(u, inv["id"], 85_000)])
+    assert sum(1 for o in out if o[0]) == 1 and net_paid(inv["id"]) == 85_000
+
+
+def test_14_parallel_refunds_cannot_refund_more_than_the_payment(world):
+    open_shift(world, "reception")
+    open_shift(world, "accountant")
+    inv = issued(world)
+    pay(world, inv["id"], 30_000)
+    pid = Payment.objects.get().pk
+    acct = world["users"]["accountant"]
+    jobs = [
+        (lambda: payments.refund(user=acct, payment_id=pid, amount_pt=10_000, reason="سبب"))
+        for _ in range(6)
+    ]
+    out = run_parallel(jobs)
+    assert sum(1 for o in out if o[0]) == 3 and {o[1] for o in out if not o[0]} == {
+        "refund_too_big"
+    }
+    assert net_paid(inv["id"]) == 0 and Payment.objects.filter(kind="refund").count() == 3
+
+
+@pytest.mark.parametrize("round_", range(12))
+def test_17_a_payment_and_a_shift_close_in_flight_never_lose_money(world, round_):
+    s = open_shift(world, "reception", float_pt=10_000)
+    inv = issued(world)
+    u = world["users"]["reception"]
+    out = run_parallel(
+        [
+            pay_job(u, inv["id"], 10_000),
+            lambda: shifts.close_shift(user=u, shift_id=s["id"], counted_cash_pt=0),
+        ]
+    )
+    shift = Shift.objects.get(pk=s["id"])
+    assert shift.closed_at is not None, out  # the close itself always succeeds
+    in_shift = list(Payment.objects.filter(shift=shift))
+    paid_ok, why = out[0]
+    if paid_ok:
+        assert len(in_shift) == 1 and in_shift[0].received_at <= shift.closed_at
+        assert shift.expected_cash_pt == 10_000 + 10_000, "the close dropped a payment"
+    else:
+        assert why == "no_open_shift" and in_shift == []
+        assert shift.expected_cash_pt == 10_000 and net_paid(inv["id"]) == 0
+    assert shift.variance_pt == shift.counted_cash_pt - shift.expected_cash_pt
+    assert shift.totals["cash_collected_pt"] == sum(p.amount_pt for p in in_shift)
+
+
+@pytest.mark.parametrize("round_", range(6))
+def test_17_a_late_collection_racing_the_close_of_the_invoices_shift_is_never_in_the_closed_shift(
+    world, round_
+):
+    s1 = open_shift(world, "reception")
+    s2 = open_shift(world, "reception2")
+    inv = issued(world, "reception")
+    u1, u2 = world["users"]["reception"], world["users"]["reception2"]
+    out = run_parallel(
+        [
+            pay_job(u2, inv["id"], 10_000),
+            lambda: shifts.close_shift(user=u1, shift_id=s1["id"], counted_cash_pt=0),
+        ]
+    )
+    assert out[0][0], out  # the payment goes through either way: it is in shift 2
+    row = Payment.objects.get()
+    assert row.shift_id == s2["id"]
+    closed = Shift.objects.get(pk=s1["id"])
+    assert closed.totals["cash_collected_pt"] == 0
+    # flagged late exactly when the close won the race
+    assert row.late_collection == (row.received_at > closed.closed_at)
+
+
+@pytest.mark.parametrize("round_", range(8))
+def test_15_cashiers_paying_into_each_others_shifts_do_not_deadlock(world, round_):
+    open_shift(world, "reception")
+    open_shift(world, "reception2")
+    a = issued(world, "reception")
+    b = issued(world, "reception2")
+    u1, u2 = world["users"]["reception"], world["users"]["reception2"]
+    out = run_parallel([pay_job(u1, b["id"], 10_000), pay_job(u2, a["id"], 10_000)])
+    assert all(o[0] for o in out), out
+
+
+def test_invoice_numbers_are_unique_and_gap_free_under_parallel_creation(world):
+    from apps.patients.models import Patient
+
+    open_shift(world)
+    u = world["users"]["reception"]
+    patient = Patient.objects.get(pk=world["patient"])
+
+    def make():
+        d = invoices.create_draft(
+            user=u,
+            patient=patient,
+            doctor_id=world["doctor"].pk,
+            lines=[invoices.LineIn(procedure_id=world["procs"]["EXAM"])],
+        )
+        assert d.number is None  # a draft has no number
+        return invoices.issue(user=u, invoice_id=d.pk).number
+
+    out = run_parallel([make for _ in range(8)])
+    numbers = sorted(o[1] for o in out if o[0])
+    assert numbers == [f"INV-MI-{i:06d}" for i in range(1, 9)], out

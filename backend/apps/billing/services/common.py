@@ -1,0 +1,70 @@
+"""Helpers shared by the money services."""
+
+from __future__ import annotations
+
+from datetime import date
+
+from django.db.models import Q, Sum
+from django.utils import timezone
+
+from apps.appointments.services.schedule import CAIRO
+from apps.billing.models import Invoice, Payment, PaymentKind, Shift
+from apps.core.errors import InvariantViolation, NotFoundInBranch
+from apps.core.models import User
+from apps.core.selectors import for_user
+
+
+def today_cairo() -> date:
+    return timezone.now().astimezone(CAIRO).date()
+
+
+def net_paid(invoice_id: int) -> int:
+    """Payments minus refunds, in piasters. Call it under the invoice row lock when it decides."""
+    agg = Payment.objects.filter(invoice_id=invoice_id).aggregate(
+        paid=Sum("amount_pt", filter=Q(kind=PaymentKind.PAYMENT)),
+        back=Sum("amount_pt", filter=Q(kind=PaymentKind.REFUND)),
+    )
+    return int(agg["paid"] or 0) - int(agg["back"] or 0)
+
+
+def open_shift_of(user: User, branch_id: int) -> Shift | None:
+    return Shift.objects.filter(user=user, branch_id=branch_id, closed_at__isnull=True).first()
+
+
+def lock_shifts(user: User, ids: set[int]) -> dict[int, Shift]:
+    """Lock shift rows in id order, always.
+
+    THE LOCK ORDER, everywhere in this app: shifts by id, then the invoice, then (only at issue)
+    the number counter. The invoice lock is not redundant with the shift locks: a payment locks
+    {its cashier's shift, the invoice's shift}, so a shift row serialises only the payments that
+    touch it. Two payments on one invoice from different shifts share just the invoice row, and
+    that row is what makes them queue. Do not delete it, and never take it before the shifts."""
+    rows = for_user(Shift.objects.select_for_update(of=("self",)), user).filter(pk__in=ids)
+    return {s.pk: s for s in rows.order_by("pk")}
+
+
+def require_open_shift(user: User, branch_id: int) -> Shift:
+    shift = open_shift_of(user, branch_id)
+    if shift is None:
+        raise InvariantViolation("Open your shift before taking money.", code="no_open_shift")
+    return shift
+
+
+def not_found() -> NotFoundInBranch:
+    return NotFoundInBranch("Not found.")
+
+
+def lock_invoice_in_order(user: User, invoice_id: int) -> tuple[Invoice, Shift | None]:
+    """Lock the invoice's shift, then the invoice. Use this for every write that locks both."""
+    probe = for_user(Invoice.objects, user).filter(pk=invoice_id).first()
+    if probe is None:
+        raise not_found()
+    shifts = lock_shifts(user, {probe.shift_id})
+    inv = (
+        for_user(Invoice.objects.select_for_update(of=("self",)), user)
+        .filter(pk=invoice_id)
+        .first()
+    )
+    if inv is None:
+        raise not_found()
+    return inv, shifts.get(inv.shift_id)

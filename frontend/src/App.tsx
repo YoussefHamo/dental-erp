@@ -7,6 +7,9 @@ import { NewPatientPage } from "./features/patients/pages/NewPatientPage";
 import { PatientFilePage } from "./features/patients/pages/PatientFilePage";
 import { PatientSearchPage } from "./features/patients/pages/PatientSearchPage";
 import { BookingPage } from "./features/appointments/pages/BookingPage";
+import { InvoiceListPage } from "./features/billing/pages/InvoiceListPage";
+import { InvoicePage } from "./features/billing/pages/InvoicePage";
+import { ShiftPage } from "./features/billing/pages/ShiftPage";
 import { HomePage } from "./pages/HomePage";
 
 export const routes: RouteObject[] = [
@@ -16,6 +19,10 @@ export const routes: RouteObject[] = [
       { path: "appointments", element: <BookingPage /> },
       { path: "patients", element: <PatientSearchPage /> },
       { path: "patients/new", element: <NewPatientPage /> },
+      { path: "invoices", element: <InvoiceListPage /> },
+      { path: "invoices/new", element: <InvoicePage /> },
+      { path: "invoices/:id", element: <InvoicePage /> },
+      { path: "shift", element: <ShiftPage /> },
       { path: "patients/:id", element: <PatientFilePage /> },
     ],
   },

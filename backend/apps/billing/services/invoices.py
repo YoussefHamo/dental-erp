@@ -1,0 +1,377 @@
+"""Invoices: draft, price, discount, issue, void (MONEY-RULES 3-9)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from django.db import transaction
+from django.utils import timezone
+
+from apps.appointments.models import Appointment
+from apps.billing.models import (
+    BillingSettings,
+    InstallmentPlan,
+    Invoice,
+    InvoiceCounter,
+    InvoiceLine,
+    InvoiceStatus,
+    Procedure,
+)
+from apps.billing.services.common import (
+    lock_invoice_in_order,
+    lock_shifts,
+    net_paid,
+    not_found,
+    require_open_shift,
+    today_cairo,
+)
+from apps.billing.services.pricing import grade_of, price_for
+from apps.core.errors import InvariantViolation, PermissionDeniedForRole, ValidationFailed
+from apps.core.models import AuditAction, Center, User
+from apps.core.permissions_registry import P
+from apps.core.selectors import for_user
+from apps.core.services.audit import record_audit
+from apps.patients.models import Patient
+
+MAX_LINES = 40
+MAX_QUANTITY = 99
+MIN_REASON = 3
+
+
+@dataclass
+class LineIn:
+    procedure_id: int
+    quantity: int = 1
+    tooth: str = ""
+    doctor_id: int | None = None
+    discount_pt: int = 0
+    discount_reason: str = ""
+
+
+def manager_limit_bp() -> int:
+    center = Center.objects.first()
+    row, _ = BillingSettings.objects.get_or_create(center=center)
+    return row.manager_discount_limit_bp
+
+
+def compute_totals(lines: list[tuple[int, int, int]], invoice_discount_pt: int) -> dict[str, int]:
+    """lines: (quantity, unit_price_pt, line_discount_pt). The one place totals are made."""
+    gross = sum(q * u for q, u, _ in lines)
+    line_discounts = sum(d for _, _, d in lines)
+    line_totals = sum(q * u - d for q, u, d in lines)
+    if any(d < 0 or d > q * u for q, u, d in lines):
+        raise InvariantViolation("A line discount cannot exceed the line.", code="discount_too_big")
+    if invoice_discount_pt < 0 or invoice_discount_pt > line_totals:
+        raise InvariantViolation(
+            "The invoice discount cannot exceed what is left of the lines.", code="discount_too_big"
+        )
+    return {
+        "gross_pt": gross,
+        "discount_pt": line_discounts + invoice_discount_pt,
+        "total_pt": gross - line_discounts - invoice_discount_pt,
+    }
+
+
+def _check_discount_rights(user: User, totals: dict[str, int]) -> None:
+    if totals["discount_pt"] == 0:
+        return
+    if not user.has_permission_code(P.INVOICES_DISCOUNT):
+        raise PermissionDeniedForRole("You cannot give a discount.", code="discount_not_allowed")
+    over = totals["discount_pt"] * 10_000 > totals["gross_pt"] * manager_limit_bp()
+    if over and not user.has_permission_code(P.INVOICES_DISCOUNT_UNLIMITED):
+        raise PermissionDeniedForRole(
+            "This discount is above your limit. The owner has to give it.",
+            code="discount_above_limit",
+        )
+
+
+def _check_reasons(lines: list[LineIn], invoice_discount_pt: int, reason: str) -> None:
+    for i, ln in enumerate(lines):
+        if ln.discount_pt and len(ln.discount_reason.strip()) < MIN_REASON:
+            raise ValidationFailed(
+                "A discount needs a reason.",
+                field_errors={f"lines.{i}.discount_reason": ["required"]},
+            )
+    if invoice_discount_pt and len(reason.strip()) < MIN_REASON:
+        raise ValidationFailed(
+            "A discount needs a reason.", field_errors={"discount_reason": ["required"]}
+        )
+
+
+def _next_number(branch) -> str:
+    counter, _ = InvoiceCounter.objects.select_for_update().get_or_create(branch=branch)
+    counter.last += 1
+    counter.save()
+    return f"INV-{branch.code}-{counter.last:06d}"
+
+
+def _snapshot(inv: Invoice) -> dict:
+    return {
+        "status": inv.status,
+        "gross_pt": inv.gross_pt,
+        "discount_pt": inv.discount_pt,
+        "invoice_discount_pt": inv.invoice_discount_pt,
+        "total_pt": inv.total_pt,
+        "discount_reason": inv.discount_reason,
+        "lines": [
+            {
+                "procedure": ln.procedure.code,
+                "quantity": ln.quantity,
+                "unit_price_pt": ln.unit_price_pt,
+                "discount_pt": ln.discount_pt,
+                "discount_reason": ln.discount_reason,
+                "total_pt": ln.total_pt,
+            }
+            for ln in inv.lines.select_related("procedure").order_by("position")
+        ],
+    }
+
+
+def _write_lines(
+    inv: Invoice, lines: list[LineIn], invoice_discount_pt: int, reason: str, user: User
+):
+    if not lines or len(lines) > MAX_LINES:
+        raise ValidationFailed("An invoice needs between 1 and 40 lines.", code="bad_lines")
+    _check_reasons(lines, invoice_discount_pt, reason)
+    grade_cache: dict[int, object] = {}
+    built = []
+    for ln in lines:
+        if not 1 <= ln.quantity <= MAX_QUANTITY:
+            raise ValidationFailed("Quantity must be 1 to 99.", code="bad_quantity")
+        proc = Procedure.objects.filter(pk=ln.procedure_id, is_active=True).first()
+        if proc is None:
+            raise ValidationFailed("Unknown procedure.", code="unknown_procedure")
+        doctor_id = ln.doctor_id or inv.doctor_id
+        grade = grade_cache.get(doctor_id) or grade_of(doctor_id)
+        grade_cache[doctor_id] = grade
+        price = price_for(proc, inv.branch_id, grade, inv.invoice_date)
+        built.append((ln, proc, doctor_id, price))
+    totals = compute_totals(
+        [(ln.quantity, p.amount_pt, ln.discount_pt) for ln, _, _, p in built], invoice_discount_pt
+    )
+    _check_discount_rights(user, totals)
+    existing = list(InvoiceLine.all_objects.filter(invoice=inv))
+    top = max([x.position for x in existing], default=0)
+    for old in existing:
+        if not old.is_deleted:
+            old.delete()  # soft: the draft's history stays
+    for i, (ln, proc, doctor_id, price) in enumerate(built, start=1):
+        InvoiceLine.objects.create(
+            invoice=inv,
+            position=top + i,
+            procedure=proc,
+            name_ar=proc.name_ar,
+            tooth=ln.tooth.strip()[:4],
+            doctor_id=doctor_id,
+            price=price,
+            quantity=ln.quantity,
+            unit_price_pt=price.amount_pt,
+            discount_pt=ln.discount_pt,
+            discount_reason=ln.discount_reason.strip(),
+            total_pt=ln.quantity * price.amount_pt - ln.discount_pt,
+        )
+    inv.gross_pt = totals["gross_pt"]
+    inv.discount_pt = totals["discount_pt"]
+    inv.total_pt = totals["total_pt"]
+    inv.invoice_discount_pt = invoice_discount_pt
+    inv.discount_reason = reason.strip()
+    inv.save()
+
+
+def _lock_invoice(user: User, pk: int) -> Invoice:
+    inv = for_user(Invoice.objects.select_for_update(of=("self",)), user).filter(pk=pk).first()
+    if inv is None:
+        raise not_found()
+    return inv
+
+
+@transaction.atomic
+def create_draft(
+    *,
+    user: User,
+    patient: Patient,
+    doctor_id: int,
+    lines: list[LineIn],
+    invoice_discount_pt: int = 0,
+    discount_reason: str = "",
+    notes: str = "",
+    appointment_id: int | None = None,
+    ip: str | None = None,
+) -> Invoice:
+    shift = require_open_shift(user, patient.branch_id)
+    locked = lock_shifts(user, {shift.pk}).get(shift.pk)
+    if locked is None or locked.closed_at is not None:
+        raise InvariantViolation("Open your shift before taking money.", code="no_open_shift")
+    if appointment_id is not None:
+        appt = Appointment.objects.filter(pk=appointment_id).first()
+        if appt is None or appt.patient_id != patient.pk or appt.branch_id != patient.branch_id:
+            raise ValidationFailed(
+                "That appointment is not this patient's.", code="bad_appointment"
+            )
+    inv = Invoice(
+        patient=patient,
+        branch=patient.branch,
+        doctor_id=doctor_id,
+        appointment_id=appointment_id,
+        shift=shift,
+        invoice_date=today_cairo(),
+        notes=notes.strip()[:500],
+        created_by=user,
+    )
+    inv.save()
+    _write_lines(inv, lines, invoice_discount_pt, discount_reason, user)
+    record_audit(
+        action=AuditAction.CREATE,
+        actor=user,
+        branch=inv.branch,
+        object_type="invoice",
+        object_id=inv.pk,
+        after=_snapshot(inv),
+        reason=inv.discount_reason,
+        ip=ip,
+    )
+    return inv
+
+
+@transaction.atomic
+def update_draft(
+    *,
+    user: User,
+    invoice_id: int,
+    doctor_id: int,
+    lines: list[LineIn],
+    invoice_discount_pt: int = 0,
+    discount_reason: str = "",
+    notes: str = "",
+    ip: str | None = None,
+) -> Invoice:
+    inv = _lock_invoice(user, invoice_id)
+    if inv.status != InvoiceStatus.DRAFT:
+        raise InvariantViolation("An issued invoice is never edited.", code="invoice_not_draft")
+    before = _snapshot(inv)
+    inv.doctor_id = doctor_id
+    inv.notes = notes.strip()[:500]
+    _write_lines(inv, lines, invoice_discount_pt, discount_reason, user)
+    after = _snapshot(inv)
+    record_audit(
+        action=AuditAction.UPDATE,
+        actor=user,
+        branch=inv.branch,
+        object_type="invoice",
+        object_id=inv.pk,
+        before=before,
+        after=after,
+        reason=inv.discount_reason,
+        ip=ip,
+    )
+    return inv
+
+
+@transaction.atomic
+def issue(*, user: User, invoice_id: int, ip: str | None = None) -> Invoice:
+    inv, shift = lock_invoice_in_order(user, invoice_id)  # shifts first, then the invoice
+    if inv.status != InvoiceStatus.DRAFT:
+        raise InvariantViolation("Already issued.", code="invoice_not_draft")
+    if inv.total_pt <= 0:
+        raise InvariantViolation(
+            "An invoice with nothing to pay cannot be issued.", code="empty_invoice"
+        )
+    if shift is None or shift.closed_at is not None:
+        raise InvariantViolation("This invoice's shift is closed.", code="shift_closed")
+    before = {"status": inv.status, "number": None}
+    # The number is taken last, inside this transaction: a refusal above rolls the counter back,
+    # so the series has no gaps (e-invoicing needs an unbroken sequence).
+    inv.number = _next_number(inv.branch)
+    inv.status = InvoiceStatus.ISSUED
+    inv.issued_at = timezone.now()
+    inv.save()
+    record_audit(
+        action=AuditAction.UPDATE,
+        actor=user,
+        branch=inv.branch,
+        object_type="invoice",
+        object_id=inv.pk,
+        before=before,
+        after={
+            "status": inv.status,
+            "number": inv.number,
+            "shift": inv.shift_id,
+            "gross_pt": inv.gross_pt,
+            "discount_pt": inv.discount_pt,
+            "invoice_discount_pt": inv.invoice_discount_pt,
+            "total_pt": inv.total_pt,
+            "paid_pt": 0,
+            "remaining_pt": inv.total_pt,
+        },
+        ip=ip,
+    )
+    return inv
+
+
+@transaction.atomic
+def delete_draft(*, user: User, invoice_id: int, ip: str | None = None) -> None:
+    """A draft never had a number and never took money, so discarding it leaves no trace in the
+    series. The row is soft-deleted (hard delete is disabled app-wide) and the audit row stays."""
+    inv, shift = lock_invoice_in_order(user, invoice_id)
+    if inv.status != InvoiceStatus.DRAFT:
+        raise InvariantViolation(
+            "Only a draft is deleted. Void or refund an issued invoice.", code="invoice_not_draft"
+        )
+    if shift is None or shift.closed_at is not None:
+        raise InvariantViolation("This invoice's shift is closed.", code="shift_closed")
+    before = _snapshot(inv)
+    for ln in InvoiceLine.objects.filter(invoice=inv):
+        ln.delete()
+    inv.delete()
+    record_audit(
+        action=AuditAction.SOFT_DELETE,
+        actor=user,
+        branch=inv.branch,
+        object_type="invoice",
+        object_id=inv.pk,
+        before=before,
+        ip=ip,
+    )
+
+
+@transaction.atomic
+def void(*, user: User, invoice_id: int, reason: str, ip: str | None = None) -> Invoice:
+    if len(reason.strip()) < MIN_REASON:
+        raise ValidationFailed("A void needs a reason.", field_errors={"reason": ["required"]})
+    inv, shift = lock_invoice_in_order(user, invoice_id)  # shifts first, then the invoice
+    if inv.status == InvoiceStatus.VOID:
+        raise InvariantViolation("Already void.", code="invoice_void")
+    if inv.status == InvoiceStatus.DRAFT:
+        raise InvariantViolation("Delete a draft instead of voiding it.", code="invoice_is_draft")
+    if shift is None or shift.closed_at is not None:
+        raise InvariantViolation(
+            "The shift is closed. Correct it with a refund, not an edit.", code="shift_closed"
+        )
+    if net_paid(inv.pk) != 0:
+        raise InvariantViolation("Refund the payments first.", code="invoice_has_payments")
+    before = {"status": inv.status, "total_pt": inv.total_pt}
+    inv.status = InvoiceStatus.VOID
+    inv.voided_at = timezone.now()
+    inv.void_reason = reason.strip()
+    inv.save()
+    for plan in InstallmentPlan.objects.filter(invoice=inv, is_active=True):
+        plan.is_active = False  # a void invoice owes nothing, so it keeps no follow-up
+        plan.save()
+    record_audit(
+        action=AuditAction.UPDATE,
+        actor=user,
+        branch=inv.branch,
+        object_type="invoice",
+        object_id=inv.pk,
+        before=before,
+        after={
+            "status": inv.status,
+            "number": inv.number,
+            "total_pt": inv.total_pt,
+            "paid_pt": 0,
+            "remaining_pt": 0,
+        },
+        reason=inv.void_reason,
+        ip=ip,
+    )
+    return inv

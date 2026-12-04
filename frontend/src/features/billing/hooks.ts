@@ -1,0 +1,28 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import { ApiError } from "../../lib/http";
+import * as api from "./api";
+/** Pages call the API through here so they stay behind the hooks boundary. */
+export const billingApi = api;
+import type { Shift } from "./types";
+
+export const useCatalogue = (branch: number | undefined, doctor: number | undefined) =>
+  useQuery({ queryKey: ["catalogue", branch, doctor], queryFn: () => api.catalogue(branch as number, doctor as number), enabled: !!branch && !!doctor });
+export const useInvoice = (id: number | undefined) =>
+  useQuery({ queryKey: ["invoice", id], queryFn: () => api.getInvoice(id as number), enabled: !!id });
+export const useInvoices = (branch: number | undefined) =>
+  useQuery({ queryKey: ["invoices", branch], queryFn: () => api.listInvoices(branch as number), enabled: !!branch });
+export const useReceipt = (id: number | undefined, payment?: number) =>
+  useQuery({ queryKey: ["receipt", id, payment], queryFn: () => api.getReceipt(id as number, payment), enabled: !!id });
+export const useCurrentShift = (branch: number | undefined) =>
+  useQuery({ queryKey: ["shift", "current", branch], queryFn: () => api.currentShift(branch as number), enabled: !!branch });
+
+export function useShiftActions(branch: number) {
+  const qc = useQueryClient();
+  const done = () => qc.invalidateQueries({ queryKey: ["shift"] });
+  const open = useMutation<Shift, ApiError, string>({ mutationFn: (opening_float) => api.openShift({ branch, opening_float }), onSettled: done });
+  const close = useMutation<Shift, ApiError, { id: number; counted_cash: string; note: string }>({
+    mutationFn: ({ id, ...b }) => api.closeShift(id, b), onSettled: done,
+  });
+  return { open, close };
+}

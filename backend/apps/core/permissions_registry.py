@@ -35,6 +35,18 @@ class P:
     APPOINTMENTS_READ = "appointments.read"
     APPOINTMENTS_WRITE = "appointments.write"  # book, move, cancel, waitlist
     APPOINTMENTS_COMPLETE = "appointments.complete"  # in chair / done: the clinician's call
+    # Money (docs/MONEY-RULES.md s21)
+    INVOICES_READ = "invoices.read"
+    INVOICES_WRITE = "invoices.write"  # create, edit a draft, issue
+    INVOICES_DISCOUNT = "invoices.discount"  # up to the manager limit
+    INVOICES_DISCOUNT_UNLIMITED = "invoices.discount_unlimited"  # above it: owner
+    INVOICES_VOID = "invoices.void"
+    PAYMENTS_TAKE = "payments.take"
+    PAYMENTS_REFUND = "payments.refund"
+    INSTALLMENTS_MANAGE = "installments.manage"  # set or replace a part-payment plan
+    SHIFTS_MANAGE = "shifts.manage"  # open and close your own shift
+    SHIFTS_REVIEW = "shifts.review"
+    PRICING_MANAGE = "pricing.manage"
 
 
 ALL_PERMISSIONS = frozenset(
@@ -68,6 +80,14 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.APPOINTMENTS_READ,
             P.APPOINTMENTS_WRITE,
             P.APPOINTMENTS_COMPLETE,
+            P.INVOICES_READ,
+            P.INVOICES_WRITE,
+            P.INVOICES_DISCOUNT,
+            P.INVOICES_VOID,
+            P.PAYMENTS_TAKE,
+            P.INSTALLMENTS_MANAGE,
+            P.SHIFTS_MANAGE,
+            P.SHIFTS_REVIEW,
         }
     ),
     RoleCode.DOCTOR: frozenset(
@@ -87,9 +107,24 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.PATIENTS_WRITE,
             P.APPOINTMENTS_READ,
             P.APPOINTMENTS_WRITE,
+            P.INVOICES_READ,
+            P.INVOICES_WRITE,
+            P.PAYMENTS_TAKE,
+            P.INSTALLMENTS_MANAGE,
+            P.SHIFTS_MANAGE,
         }
     ),
-    RoleCode.ACCOUNTANT: frozenset({P.BRANCHES_READ, P.PATIENTS_READ}),
+    RoleCode.ACCOUNTANT: frozenset(
+        {
+            P.BRANCHES_READ,
+            P.PATIENTS_READ,
+            P.INVOICES_READ,
+            P.PAYMENTS_REFUND,
+            P.INSTALLMENTS_MANAGE,
+            P.SHIFTS_MANAGE,
+            P.SHIFTS_REVIEW,
+        }
+    ),
     RoleCode.WAREHOUSE: frozenset({P.BRANCHES_READ}),
     RoleCode.HR: frozenset({P.BRANCHES_READ}),
     RoleCode.INSURANCE_AUDITOR: frozenset({P.BRANCHES_READ}),

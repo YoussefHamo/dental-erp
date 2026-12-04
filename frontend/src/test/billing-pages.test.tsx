@@ -1,0 +1,149 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import { ar } from "../i18n/ar";
+import type { Shift } from "../features/billing/types";
+import { http, HttpResponse, receptionMe, server } from "./server";
+import { renderApp } from "./render";
+
+const me = { ...receptionMe, permissions: ["invoices.read", "invoices.write", "payments.take", "shifts.manage"] };
+const zero = { payments: "0.00", refunds: "0.00", net: "0.00" };
+const shift: Shift = {
+  id: 5, branch: { id: 1, code: "MI" }, cashier: { id: 1, full_name: "منى عبد الله" }, opened_at: "2026-12-04T07:00:00Z", closed_at: null,
+  is_open: true, opening_float: "500.00", cash_collected: "2000.00", cash_refunded: "0.00", expected_cash: "2500.00", counted_cash: null, variance: null,
+  by_method: { cash: zero, card: zero, vodafone_cash: zero, instapay: zero, orange_cash: zero }, late_collections: { count: 0, total: "0.00" }, late_refunds: { count: 0, total: "0.00" },
+  invoices_issued: 1, invoices_void: 0, drafts: 0, note: "", reviewed_by: null, reviewed_at: null,
+};
+
+beforeEach(() => server.use(http.get("/api/v1/auth/me/", () => HttpResponse.json(me))));
+
+describe("shift close screen", () => {
+  it("shows the variance live and closes with the counted cash", async () => {
+    let sent: unknown;
+    server.use(
+      http.get("/api/v1/shifts/current/", () => HttpResponse.json(shift)),
+      http.post("/api/v1/shifts/5/close/", async ({ request }) => { sent = await request.json(); return HttpResponse.json({ ...shift, is_open: false, counted_cash: "2400.00", variance: "-100.00" }); }),
+    );
+    renderApp("/shift");
+    expect(await screen.findByTestId("expected")).toHaveTextContent("2,500.00");
+    await userEvent.type(screen.getByLabelText(ar["shift.counted"]), "2400");
+    expect(screen.getByTestId("variance")).toHaveTextContent("-100.00");
+    expect(screen.getByTestId("variance")).toHaveTextContent(ar["shift.short"]);
+    await userEvent.click(screen.getByRole("button", { name: ar["shift.close"] }));
+    await waitFor(() => expect(sent).toEqual({ counted_cash: "2400.00", note: "" }));
+    expect(await screen.findByText(ar["shift.closed"], { exact: false })).toBeInTheDocument();
+  });
+
+  it("says why a close is refused when drafts remain", async () => {
+    server.use(
+      http.get("/api/v1/shifts/current/", () => HttpResponse.json(shift)),
+      http.post("/api/v1/shifts/5/close/", () => HttpResponse.json({ error: { code: "shift_has_drafts", message: "x", field_errors: {}, trace_id: "t" } }, { status: 409 })),
+    );
+    renderApp("/shift");
+    await userEvent.type(await screen.findByLabelText(ar["shift.counted"]), "2500");
+    await userEvent.click(screen.getByRole("button", { name: ar["shift.close"] }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(ar["shift.err.shift_has_drafts"]);
+  });
+});
+
+describe("invoice list", () => {
+  it("lists invoices with server totals", async () => {
+    server.use(http.get("/api/v1/invoices/", () => HttpResponse.json([{
+      id: 9, number: "INV-MI-000009", status: "issued", paid_state: "partial", invoice_date: "2026-12-04", branch: { id: 1, code: "MI" },
+      patient: { id: 3, full_name: "نورهان سيد", file_number: "MI-000123" }, doctor: { id: 7, full_name: "د. أحمد" }, total: "5800.00", paid: "2000.00", remaining: "3800.00",
+    }])));
+    renderApp("/invoices");
+    expect(await screen.findByText("INV-MI-000009")).toBeInTheDocument();
+    expect(screen.getByText("5,800.00")).toBeInTheDocument();
+    expect(screen.getByText(ar["bill.state.partial"])).toBeInTheDocument();
+  });
+});
+
+const err = (code: string, status = 409) => HttpResponse.json({ error: { code, message: "x", field_errors: {}, trace_id: "t" } }, { status });
+const invoiceBase = {
+  id: 9, number: null, status: "draft", paid_state: "unpaid", invoice_date: "2026-12-04", branch: { id: 1, code: "MI" },
+  patient: { id: 3, full_name: "نورهان سيد", file_number: "MI-000123" }, doctor: { id: 7, full_name: "د. أحمد" },
+  total: "850.00", paid: "0.00", remaining: "850.00", appointment: null, shift: 5, notes: "", discount_reason: "", void_reason: "", issued_at: null,
+  gross: "850.00", discount: "0.00", invoice_discount: "0.00", payments: [], installments: null, patient_balance: "850.00",
+  lines: [{ id: 1, procedure: 2, name_ar: "حشو كومبوزيت", tooth: "", doctor: { id: 7, full_name: "د. أحمد" }, quantity: 1, unit_price: "850.00", discount: "0.00", discount_reason: "", total: "850.00" }],
+};
+
+describe("invoice page collect", () => {
+  const common = () => server.use(
+    http.get("/api/v1/shifts/current/", () => HttpResponse.json(shift)),
+    http.get("/api/v1/schedule/", () => HttpResponse.json({ date: "2026-12-04", branch: { id: 1, code: "MI" }, doctors: [{ id: 7, full_name: "د. أحمد", hours: null }], appointments: [], waitlist: [] })),
+    http.get("/api/v1/billing/procedures/", () => HttpResponse.json([])),
+    http.get("/api/v1/patients/3/balance/", () => HttpResponse.json({ patient: 3, balance: "850.00" })),
+  );
+
+  it("never sends a payment above the remaining amount", async () => {
+    let calls = 0;
+    common();
+    server.use(
+      http.get("/api/v1/invoices/9/", () => HttpResponse.json(invoiceBase)),
+      http.put("/api/v1/invoices/9/", () => { calls++; return HttpResponse.json(invoiceBase); }),
+      http.post("/api/v1/invoices/9/issue/", () => { calls++; return HttpResponse.json(invoiceBase); }),
+      http.post("/api/v1/invoices/9/payments/", () => { calls++; return HttpResponse.json(invoiceBase); }),
+    );
+    renderApp("/invoices/9");
+    await userEvent.type(await screen.findByLabelText(ar["bill.amount_now"]), "900");
+    await userEvent.click(screen.getByRole("button", { name: new RegExp(ar["bill.collect"]) }));
+    expect((await screen.findAllByText(ar["bill.err.over_remaining"])).length).toBeGreaterThan(0);
+    expect(calls).toBe(0);
+  });
+
+  it("keeps the issued invoice on screen with the reason when the payment step is refused", async () => {
+    common();
+    let issuedNow = false;
+    server.use(
+      http.get("/api/v1/invoices/9/", () => HttpResponse.json(issuedNow ? { ...invoiceBase, status: "issued", number: "INV-MI-000001" } : invoiceBase)),
+      http.put("/api/v1/invoices/9/", () => HttpResponse.json(invoiceBase)),
+      http.post("/api/v1/invoices/9/issue/", () => { issuedNow = true; return HttpResponse.json({ ...invoiceBase, status: "issued", number: "INV-MI-000001" }); }),
+      http.post("/api/v1/invoices/9/payments/", () => err("overpayment")),
+      http.get("/api/v1/invoices/9/receipt/", () => err("x")),
+    );
+    renderApp("/invoices/9");
+    await userEvent.type(await screen.findByLabelText(ar["bill.amount_now"]), "500");
+    await userEvent.click(screen.getByRole("button", { name: new RegExp(ar["bill.collect"]) }));
+    expect(await screen.findAllByText(ar["bill.err.overpayment"])).not.toHaveLength(0);
+    await waitFor(() => expect(screen.getAllByText("INV-MI-000001").length).toBeGreaterThan(0));
+  });
+
+  it("asks for a reason in a dialog before voiding", async () => {
+    common();
+    let body: unknown;
+    server.use(
+      http.get("/api/v1/invoices/9/", () => HttpResponse.json({ ...invoiceBase, status: "issued", number: "INV-MI-000001" })),
+      http.get("/api/v1/invoices/9/receipt/", () => err("x")),
+      http.post("/api/v1/invoices/9/void/", async ({ request }) => { body = await request.json(); return HttpResponse.json({ ...invoiceBase, status: "void" }); }),
+    );
+    server.use(http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...me, permissions: [...me.permissions, "invoices.void"] })));
+    renderApp("/invoices/9");
+    await userEvent.click(await screen.findByRole("button", { name: ar["bill.void"] }));
+    await userEvent.click(screen.getByRole("button", { name: ar["bill.void_confirm"] }));
+    expect(await screen.findByText(ar["bill.reason_needed"])).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(ar["bill.void_reason"]), "غلط في الفاتورة");
+    await userEvent.click(screen.getByRole("button", { name: ar["bill.void_confirm"] }));
+    await waitFor(() => expect(body).toEqual({ reason: "غلط في الفاتورة" }));
+  });
+
+  it("blocks a refund above what the payment still holds", async () => {
+    common();
+    let calls = 0;
+    const pay = { id: 4, kind: "payment", method: "cash", amount: "300.00", reference: "", payer_name: "", note: "", reason: "", refund_of: null, late_collection: false, received_at: "2026-12-04T09:00:00Z", shift: 5, cashier: null };
+    server.use(
+      http.get("/api/v1/invoices/9/", () => HttpResponse.json({ ...invoiceBase, status: "issued", number: "INV-MI-000001", paid: "300.00", remaining: "550.00", payments: [pay] })),
+      http.get("/api/v1/invoices/9/receipt/", () => err("x")),
+      http.post("/api/v1/payments/4/refund/", () => { calls++; return HttpResponse.json(invoiceBase); }),
+      http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...me, permissions: [...me.permissions, "payments.refund"] })),
+    );
+    renderApp("/invoices/9");
+    await userEvent.click(await screen.findByRole("button", { name: ar["bill.refund"] }));
+    const amt = screen.getByLabelText(ar["bill.refund_amount"]);
+    await userEvent.clear(amt); await userEvent.type(amt, "400");
+    await userEvent.type(screen.getByLabelText(ar["bill.refund_reason"]), "سعر غلط");
+    await userEvent.click(screen.getByRole("button", { name: ar["bill.refund_confirm"] }));
+    expect(await screen.findByText(ar["bill.refund_over"])).toBeInTheDocument();
+    expect(calls).toBe(0);
+  });
+});

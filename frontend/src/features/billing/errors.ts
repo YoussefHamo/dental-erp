@@ -1,0 +1,35 @@
+import { ApiError } from "../../lib/http";
+import { t, type MessageKey } from "../../i18n";
+
+const KNOWN: Record<string, MessageKey> = {
+  no_open_shift: "bill.err.no_open_shift",
+  overpayment: "bill.err.overpayment",
+  no_price: "bill.err.no_price",
+  no_grade: "bill.err.no_grade",
+  discount_not_allowed: "bill.err.discount_not_allowed",
+  discount_above_limit: "bill.err.discount_above_limit",
+  discount_too_big: "bill.err.discount_too_big",
+  shift_closed: "bill.err.shift_closed",
+  invoice_not_draft: "bill.err.invoice_not_draft",
+  plan_sum_mismatch: "bill.err.plan_sum_mismatch",
+  past_due_date: "bill.err.past_due_date",
+  invoice_has_payments: "bill.err.invoice_has_payments",
+  refund_too_big: "bill.err.refund_too_big",
+  invoice_not_payable: "bill.err.invoice_not_payable",
+  invoice_is_draft: "bill.err.invoice_is_draft",
+  empty_invoice: "bill.err.empty_invoice",
+  nothing_due: "bill.err.nothing_due",
+  permission_denied: "bill.err.forbidden",
+  shift_has_drafts: "shift.err.shift_has_drafts",
+  shift_already_open: "shift.err.shift_already_open",
+};
+
+/** A refused money action says why, in words the cashier can act on. */
+export function billError(e: unknown): string {
+  if (e instanceof ApiError) {
+    const key = KNOWN[e.code];
+    if (key) return t(key);
+    if (e.status === 400) return t("bill.err.invalid");
+  }
+  return t("bill.err.generic");
+}

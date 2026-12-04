@@ -1,0 +1,322 @@
+"""Billing wire shapes. Amounts are EGP strings both ways (MONEY-RULES 1); the client never
+sends a total (rule 2): StrictSerializer turns an unknown field into a 400."""
+
+from __future__ import annotations
+
+from rest_framework import serializers
+
+from apps.appointments.services.schedule import CAIRO
+from apps.billing import selectors
+from apps.billing.models import Invoice, InvoiceStatus, Payment, PaymentKind, PaymentMethod, Shift
+from apps.billing.money import fmt_egp, parse_egp
+from apps.billing.services.installments import plan_status
+from apps.billing.services.invoices import LineIn
+from apps.core.api.base import StrictSerializer
+
+
+class EgpField(serializers.CharField):
+    """Takes '850.00', gives piasters. Anything else is a 400, a JSON number included."""
+
+    def to_internal_value(self, data):
+        if not isinstance(data, str):
+            self.fail("invalid")
+        return parse_egp(data, field=self.field_name or "amount")
+
+
+class LineSerializer(StrictSerializer):
+    procedure = serializers.IntegerField()
+    quantity = serializers.IntegerField(default=1)
+    tooth = serializers.CharField(required=False, allow_blank=True, default="", max_length=4)
+    doctor = serializers.IntegerField(required=False, allow_null=True, default=None)
+    discount = EgpField(required=False, default=0)
+    discount_reason = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=300
+    )
+
+
+class InvoiceWriteSerializer(StrictSerializer):
+    doctor = serializers.IntegerField()
+    lines = LineSerializer(many=True)
+    invoice_discount = EgpField(required=False, default=0)
+    discount_reason = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=300
+    )
+    notes = serializers.CharField(required=False, allow_blank=True, default="", max_length=500)
+
+    def line_inputs(self) -> list[LineIn]:
+        return [
+            LineIn(
+                procedure_id=ln["procedure"],
+                quantity=ln["quantity"],
+                tooth=ln["tooth"],
+                doctor_id=ln["doctor"],
+                discount_pt=ln["discount"],
+                discount_reason=ln["discount_reason"],
+            )
+            for ln in self.validated_data["lines"]
+        ]
+
+
+class InvoiceCreateSerializer(InvoiceWriteSerializer):
+    patient = serializers.IntegerField()
+    appointment = serializers.IntegerField(required=False, allow_null=True, default=None)
+
+
+class PaymentCreateSerializer(StrictSerializer):
+    method = serializers.ChoiceField(choices=PaymentMethod.values)
+    amount = EgpField()
+    reference = serializers.CharField(required=False, allow_blank=True, default="", max_length=80)
+    payer_name = serializers.CharField(required=False, allow_blank=True, default="", max_length=120)
+    note = serializers.CharField(required=False, allow_blank=True, default="", max_length=300)
+
+
+class RefundSerializer(StrictSerializer):
+    amount = EgpField()
+    reason = serializers.CharField(max_length=300)
+
+
+class VoidSerializer(StrictSerializer):
+    reason = serializers.CharField(max_length=300)
+
+
+class PartSerializer(StrictSerializer):
+    due_date = serializers.DateField()
+    amount = EgpField()
+
+
+class PlanSerializer(StrictSerializer):
+    parts = PartSerializer(many=True)
+
+
+class ShiftOpenSerializer(StrictSerializer):
+    branch = serializers.IntegerField()
+    opening_float = EgpField(required=False, default=0)
+
+
+class ShiftCloseSerializer(StrictSerializer):
+    counted_cash = EgpField()
+    note = serializers.CharField(required=False, allow_blank=True, default="", max_length=500)
+
+
+class ProcedureCreateSerializer(StrictSerializer):
+    code = serializers.CharField(max_length=30)
+    name_ar = serializers.CharField(max_length=120)
+    category = serializers.CharField(required=False, allow_blank=True, default="", max_length=60)
+
+
+class PriceCreateSerializer(StrictSerializer):
+    procedure = serializers.IntegerField()
+    branch = serializers.IntegerField()
+    grade = serializers.CharField(max_length=20)
+    amount = EgpField()
+    effective_from = serializers.DateField()
+
+
+class CatalogueQuerySerializer(StrictSerializer):
+    branch = serializers.IntegerField()
+    doctor = serializers.IntegerField()
+
+
+class ListQuerySerializer(StrictSerializer):
+    branch = serializers.IntegerField(required=False)
+    patient = serializers.IntegerField(required=False)
+    status = serializers.ChoiceField(choices=InvoiceStatus.values, required=False)
+    limit = serializers.IntegerField(required=False, min_value=1, max_value=200, default=50)
+
+
+def _iso(dt):
+    return dt.isoformat() if dt else None
+
+
+def payment_out(p: Payment) -> dict:
+    return {
+        "id": p.pk,
+        "kind": p.kind,
+        "method": p.method,
+        "amount": fmt_egp(p.amount_pt),
+        "reference": p.reference,
+        "payer_name": p.payer_name,
+        "note": p.note,
+        "reason": p.reason,
+        "refund_of": p.refund_of_id,
+        "late_collection": p.late_collection,
+        "received_at": _iso(p.received_at),
+        "shift": p.shift_id,
+        "cashier": {"id": p.created_by_id, "full_name": p.created_by.full_name}
+        if p.created_by_id
+        else None,
+    }
+
+
+def invoice_row(inv: Invoice) -> dict:
+    m = selectors.invoice_money(inv)
+    return {
+        "id": inv.pk,
+        "number": inv.number,
+        "status": inv.status,
+        "paid_state": m["paid_state"],
+        "invoice_date": inv.invoice_date.isoformat(),
+        "branch": {"id": inv.branch_id, "code": inv.branch.code},
+        "patient": {
+            "id": inv.patient_id,
+            "full_name": inv.patient.full_name,
+            "file_number": inv.patient.file_number,
+        },
+        "doctor": {"id": inv.doctor_id, "full_name": inv.doctor.full_name},
+        "total": fmt_egp(m["total_pt"]),
+        "paid": fmt_egp(m["paid_pt"]),
+        "remaining": fmt_egp(m["remaining_pt"]),
+    }
+
+
+def plan_out(inv: Invoice) -> dict | None:
+    st = plan_status(inv)
+    if st is None:
+        return None
+    return {
+        "follow_up_date": _iso_date(st["follow_up_date"]),
+        "needs_replan": st["needs_replan"],
+        "uncovered_amount": fmt_egp(st["uncovered_pt"]),
+        "overdue": st["overdue"],
+        "overdue_amount": fmt_egp(st["overdue_pt"]),
+        "parts": [
+            {
+                "position": p["position"],
+                "due_date": p["due_date"].isoformat(),
+                "amount": fmt_egp(p["amount_pt"]),
+                "status": p["status"],
+                "overdue": p["overdue"],
+                "outstanding": fmt_egp(p["outstanding_pt"]),
+            }
+            for p in st["parts"]
+        ],
+    }
+
+
+def _iso_date(d):
+    return d.isoformat() if d else None
+
+
+def invoice_out(inv: Invoice, user) -> dict:
+    m = selectors.invoice_money(inv)
+    lines = inv.lines.select_related("doctor").order_by("position")
+    pays = inv.payments.select_related("created_by").order_by("received_at", "id")
+    return invoice_row(inv) | {
+        "appointment": inv.appointment_id,
+        "shift": inv.shift_id,
+        "notes": inv.notes,
+        "discount_reason": inv.discount_reason,
+        "void_reason": inv.void_reason,
+        "issued_at": _iso(inv.issued_at),
+        "lines": [
+            {
+                "id": ln.pk,
+                "procedure": ln.procedure_id,
+                "name_ar": ln.name_ar,
+                "tooth": ln.tooth,
+                "doctor": {"id": ln.doctor_id, "full_name": ln.doctor.full_name},
+                "quantity": ln.quantity,
+                "unit_price": fmt_egp(ln.unit_price_pt),
+                "discount": fmt_egp(ln.discount_pt),
+                "discount_reason": ln.discount_reason,
+                "total": fmt_egp(ln.total_pt),
+            }
+            for ln in lines
+        ],
+        "gross": fmt_egp(m["gross_pt"]),
+        "discount": fmt_egp(m["discount_pt"]),
+        "invoice_discount": fmt_egp(m["invoice_discount_pt"]),
+        "payments": [payment_out(p) for p in pays],
+        "installments": plan_out(inv),
+        "patient_balance": fmt_egp(selectors.patient_balance_pt(user, inv.patient_id)),
+    }
+
+
+def shift_out(shift: Shift, totals: dict | None = None) -> dict:
+    from apps.billing.services.shifts import shift_totals
+
+    t = shift.totals or totals or shift_totals(shift)
+    by = {
+        k: {kk.removesuffix("_pt"): fmt_egp(vv) for kk, vv in v.items()}
+        for k, v in t["by_method"].items()
+    }
+    return {
+        "id": shift.pk,
+        "branch": {"id": shift.branch_id, "code": shift.branch.code},
+        "cashier": {"id": shift.user_id, "full_name": shift.user.full_name},
+        "opened_at": _iso(shift.opened_at),
+        "closed_at": _iso(shift.closed_at),
+        "is_open": shift.closed_at is None,
+        "opening_float": fmt_egp(shift.opening_float_pt),
+        "cash_collected": fmt_egp(t["cash_collected_pt"]),
+        "cash_refunded": fmt_egp(t["cash_refunded_pt"]),
+        "expected_cash": fmt_egp(t["expected_cash_pt"]),
+        "counted_cash": fmt_egp(shift.counted_cash_pt)
+        if shift.counted_cash_pt is not None
+        else None,
+        "variance": fmt_egp(shift.variance_pt) if shift.variance_pt is not None else None,
+        "by_method": by,
+        "late_collections": {
+            "count": t["late_collections"]["count"],
+            "total": fmt_egp(t["late_collections"]["total_pt"]),
+        },
+        "late_refunds": {
+            "count": t["late_refunds"]["count"],
+            "total": fmt_egp(t["late_refunds"]["total_pt"]),
+        },
+        "invoices_issued": t["invoices_issued"],
+        "invoices_void": t["invoices_void"],
+        "drafts": t["drafts"],
+        "note": shift.note,
+        "reviewed_by": shift.reviewed_by.full_name if shift.reviewed_by_id else None,
+        "reviewed_at": _iso(shift.reviewed_at),
+    }
+
+
+def receipt_out(inv: Invoice, payment: Payment | None, user) -> dict:
+    """What the 80 mm receipt prints. Server numbers only (MONEY-RULES 22)."""
+    m = selectors.invoice_money(inv)
+    when = (payment.received_at if payment else inv.issued_at or inv.created_at).astimezone(CAIRO)
+    return {
+        "clinic": {
+            "name_ar": inv.branch.center.name_ar,
+            "name_en": inv.branch.center.name_en,
+            "branch_ar": inv.branch.name_ar,
+            "branch_code": inv.branch.code,
+        },
+        "title": "إيصال استرداد"
+        if payment and payment.kind == PaymentKind.REFUND
+        else "إيصال تحصيل",
+        "number": inv.number,
+        "barcode": inv.number,
+        "status": inv.status,
+        "printed_for": when.isoformat(),
+        "patient": {"full_name": inv.patient.full_name, "file_number": inv.patient.file_number},
+        "lines": [
+            {
+                "name_ar": ln.name_ar,
+                "tooth": ln.tooth,
+                "quantity": ln.quantity,
+                "unit_price": fmt_egp(ln.unit_price_pt),
+                "discount": fmt_egp(ln.discount_pt),
+                "total": fmt_egp(ln.total_pt),
+            }
+            for ln in inv.lines.order_by("position")
+        ],
+        "gross": fmt_egp(m["gross_pt"]),
+        "discount": fmt_egp(m["discount_pt"]),
+        "total": fmt_egp(m["total_pt"]),
+        "paid": fmt_egp(m["paid_pt"]),
+        "remaining": fmt_egp(m["remaining_pt"]),
+        "payment": None
+        if payment is None
+        else {
+            "kind": payment.kind,
+            "method": payment.method,
+            "amount": fmt_egp(payment.amount_pt),
+            "reference": payment.reference,
+            "payer_name": payment.payer_name,
+            "late_collection": payment.late_collection,
+            "cashier": payment.created_by.full_name if payment.created_by_id else "",
+        },
+    }

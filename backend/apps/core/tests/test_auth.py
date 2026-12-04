@@ -24,8 +24,13 @@ def test_login_succeeds_and_returns_me_with_only_permitted_branches(make_user):
         "appointments.read",
         "appointments.write",
         "branches.read",
+        "installments.manage",
+        "invoices.read",
+        "invoices.write",
         "patients.read",
         "patients.write",
+        "payments.take",
+        "shifts.manage",
     ]
     assert "password" not in body
 
