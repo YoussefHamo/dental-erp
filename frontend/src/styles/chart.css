@@ -1,0 +1,49 @@
+/* Dental chart (spec 04): two dentitions, side and top views, upper above lower, left jaw mirrored. */
+
+.chart__switches { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.chart__chips { display: flex; gap: var(--space-1); }
+.chart__tools {
+  display: flex; gap: var(--space-3); flex-wrap: wrap;
+  padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--color-border);
+}
+.chart__field { display: flex; align-items: center; gap: var(--space-2); }
+.chart__field .field__label { margin: 0; }
+
+.chart-arch { padding: var(--space-3) 0 0; }
+.chart-arch__title { font-size: var(--text-small); color: var(--color-text-muted); margin-bottom: var(--space-1); }
+/* The jaws are drawn left to right regardless of the page direction. */
+.chart-arch__row { display: flex; justify-content: center; gap: var(--space-4); direction: ltr; }
+.chart-quadrant { display: flex; align-items: flex-end; gap: 2px; }
+
+.tooth {
+  position: relative; padding: 2px; background: none; border: 2px dashed transparent;
+  border-radius: 8px; cursor: pointer; line-height: 0;
+}
+.tooth:disabled { cursor: default; }
+.tooth:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+.tooth--side { height: 108px; }
+.tooth--top { height: 88px; }
+.tooth--planned, .tooth--in_progress { border-style: dashed; }
+.tooth--completed, .tooth--completed_outside { border-style: solid; border-color: transparent; }
+.tooth--state { background: var(--color-surface-3); }
+.tooth__img { height: 100%; width: auto; display: block; }
+.tooth__fill {
+  position: absolute; inset: 2px; pointer-events: none;
+  mask-size: contain; mask-repeat: no-repeat; mask-position: center;
+  -webkit-mask-size: contain; -webkit-mask-repeat: no-repeat; -webkit-mask-position: center;
+}
+.tooth__fill--completed, .tooth__fill--completed_outside { opacity: 0.9; }
+.tooth__fill--in_progress { opacity: 0.45; }
+.tooth__no {
+  position: absolute; inset-inline-start: 0; bottom: -2px; line-height: 1;
+  font-size: 10px; color: var(--color-text-muted); font-variant-numeric: tabular-nums;
+}
+
+.chart__legend {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
+  padding: var(--space-3); border-top: 1px solid var(--color-border); margin-top: var(--space-3);
+  font-size: var(--text-small); color: var(--color-text-secondary);
+}
+.chart__legend-title { color: var(--color-text-muted); }
+.chart__legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.chart__dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }

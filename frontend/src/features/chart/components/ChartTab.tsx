@@ -1,0 +1,195 @@
+import { useMemo, useState } from "react";
+
+import { t } from "../../../i18n";
+import { useMe } from "../../auth/hooks";
+import type { Patient } from "../../patients/types";
+import { useAddEntry, useChart, useSetToothCondition } from "../hooks";
+import type { ChartView, Dentition, ProcedureType, ToothEntry } from "../types";
+
+/** The right jaw is drawn from the crops; the left jaw is the same crop mirrored in code (spec 04). */
+const MIRROR_QUADRANT: Record<string, string> = { "2": "1", "3": "4", "6": "5", "7": "8" };
+const PER_QUADRANT: Record<Dentition, number> = { permanent: 8, primary: 5 };
+const UPPER: Record<Dentition, [string, string]> = { permanent: ["1", "2"], primary: ["5", "6"] };
+const LOWER: Record<Dentition, [string, string]> = { permanent: ["4", "3"], primary: ["8", "7"] };
+const LETTERS = "ABCDE";
+
+const label = (dentition: Dentition, n: number) =>
+  dentition === "primary" ? LETTERS[n - 1]! : String(n);
+
+/** Outward tooth first, so the right quadrant ends at the midline on screen. */
+function archTeeth(dentition: Dentition, quadrant: string) {
+  const count = PER_QUADRANT[dentition];
+  const numbers = quadrant === UPPER[dentition][0] || quadrant === LOWER[dentition][0]
+    ? Array.from({ length: count }, (_, i) => count - i)
+    : Array.from({ length: count }, (_, i) => i + 1);
+  return numbers;
+}
+
+function latestByTooth(entries: ToothEntry[]): Map<string, ToothEntry> {
+  const map = new Map<string, ToothEntry>();
+  for (const e of entries) {
+    const seen = map.get(e.tooth);
+    if (!seen || seen.created_at < e.created_at) map.set(e.tooth, e);
+  }
+  return map;
+}
+
+export function ChartTab({ patient }: { patient: Patient }) {
+  const me = useMe().data;
+  const canRead = me?.permissions.includes("chart.read") ?? false;
+  const canWrite = me?.permissions.includes("chart.write") ?? false;
+  const isDoctor = me?.role.code === "doctor";
+  const [dentition, setDentition] = useState<Dentition>("permanent");
+  const [view, setView] = useState<ChartView>("side");
+  const [typeId, setTypeId] = useState<number | null>(null);
+  const [status, setStatus] = useState("planned");
+  const [condition, setCondition] = useState("");
+
+  const q = useChart(patient.id, dentition, canRead);
+  const addEntry = useAddEntry(patient.id);
+  const saveCondition = useSetToothCondition(patient.id);
+
+  const types = q.data?.procedure_types ?? [];
+  // The first type is selected until the user picks another one; no effect needed.
+  const selectedType = types.find((x) => x.id === typeId) ?? types[0] ?? null;
+
+  const painted = useMemo(() => latestByTooth(q.data?.entries ?? []), [q.data]);
+  const conditions = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const c of q.data?.tooth_conditions ?? []) m.set(c.tooth, c.condition);
+    return m;
+  }, [q.data]);
+
+  if (!canRead) return <p className="pt-pad" role="status">{t("pt.chart.denied")}</p>;
+  if (q.isPending) return <p className="pt-pad" role="status">{t("common.loading")}</p>;
+  if (q.isError) return <p className="pt-pad" role="alert">{t("common.generic_error")}</p>;
+
+  async function onTooth(tooth: string) {
+    if (!canWrite) return;
+    if (condition) {
+      await saveCondition.mutateAsync({ dentition, tooth, condition });
+      return;
+    }
+    if (!selectedType) return;
+    await addEntry.mutateAsync({ dentition, tooth, procedure_type: selectedType.id, status });
+  }
+
+  const cell = (quadrant: string, n: number) => {
+    const fdi = `${quadrant}${n}`;
+    const mirror = MIRROR_QUADRANT[quadrant];
+    const source = mirror ? `${mirror}${n}` : fdi;
+    const src = `/teeth/${dentition}/${source}-${view}.png`;
+    const entry = painted.get(fdi);
+    const color = entry?.procedure_type.color;
+    const st = entry?.status;
+    return (
+      <button
+        key={fdi}
+        type="button"
+        className={`tooth tooth--${view}${st ? ` tooth--${st}` : ""}${conditions.get(fdi) ? " tooth--state" : ""}`}
+        style={color && st !== "completed" && st !== "completed_outside" ? { borderColor: color } : undefined}
+        aria-label={`${t("pt.chart.tooth")} ${label(dentition, n)} ${fdi}`}
+        data-testid={`tooth-${fdi}`}
+        disabled={!canWrite || (!condition && !selectedType)}
+        onClick={() => void onTooth(fdi)}
+      >
+        <img className="tooth__img" src={src} alt="" style={mirror ? { transform: "scaleX(-1)" } : undefined} />
+        {color && (st === "completed" || st === "completed_outside" || st === "in_progress") && (
+          <span
+            className={`tooth__fill tooth__fill--${st}`}
+            style={{
+              background: color,
+              maskImage: `url(${src})`,
+              WebkitMaskImage: `url(${src})`,
+            }}
+          />
+        )}
+        <span className="tooth__no">{label(dentition, n)}</span>
+      </button>
+    );
+  };
+
+  const arch = (quadrants: [string, string], title: string) => (
+    <div className="chart-arch">
+      <div className="chart-arch__title">{title}</div>
+      <div className="chart-arch__row">
+        {quadrants.map((qd) => (
+          <div className="chart-quadrant" key={qd}>
+            {archTeeth(dentition, qd).map((n) => cell(qd, n))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="pt-body pt-body--scroll pt-body--single">
+      <div className="card chart">
+        <div className="card__head">
+          <div className="card__title">{t("pt.chart.title")}</div>
+          <div className="chart__switches">
+            <div className="chart__chips" role="group" aria-label={t("pt.chart.dentition")}>
+              {(["permanent", "primary"] as Dentition[]).map((d) => (
+                <button key={d} type="button" className="filter-chip" aria-pressed={dentition === d} onClick={() => setDentition(d)}>
+                  {t(d === "permanent" ? "pt.chart.permanent" : "pt.chart.primary")}
+                </button>
+              ))}
+            </div>
+            <div className="chart__chips" role="group" aria-label={t("pt.chart.view")}>
+              {(["side", "top"] as ChartView[]).map((v) => (
+                <button key={v} type="button" className="filter-chip" aria-pressed={view === v} onClick={() => setView(v)}>
+                  {t(v === "side" ? "pt.chart.side" : "pt.chart.top")}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {!canWrite && <p className="lock-note" role="status">{t("pt.chart.readonly")}</p>}
+        {addEntry.isError && <p className="lock-note" role="alert">{t("pt.chart.error")}</p>}
+
+        <div className="chart__tools">
+          <label className="chart__field">
+            <span className="field__label">{t("pt.chart.type")}</span>
+            <select className="input" value={selectedType?.id ?? ""} onChange={(e) => setTypeId(Number(e.target.value))} disabled={!canWrite}>
+              {types.map((x) => (
+                <option key={x.id} value={x.id}>{x.name_ar}</option>
+              ))}
+            </select>
+          </label>
+          <label className="chart__field">
+            <span className="field__label">{t("pt.chart.status")}</span>
+            <select className="input" value={status} onChange={(e) => setStatus(e.target.value)} disabled={!canWrite}>
+              <option value="planned">{t("chart.status.planned")}</option>
+              <option value="in_progress">{t("chart.status.in_progress")}</option>
+              {isDoctor && <option value="completed">{t("chart.status.completed")}</option>}
+              {isDoctor && <option value="completed_outside">{t("chart.status.completed_outside")}</option>}
+            </select>
+          </label>
+          <label className="chart__field">
+            <span className="field__label">{t("pt.chart.condition")}</span>
+            <select className="input" value={condition} onChange={(e) => setCondition(e.target.value)} disabled={!canWrite}>
+              <option value="">{t("pt.chart.condition_none")}</option>
+              <option value="missing">{t("chart.condition.missing")}</option>
+              <option value="crown">{t("chart.condition.crown")}</option>
+              <option value="implant">{t("chart.condition.implant")}</option>
+            </select>
+          </label>
+        </div>
+
+        {arch(UPPER[dentition], t("pt.chart.upper"))}
+        {arch(LOWER[dentition], t("pt.chart.lower"))}
+
+        <div className="chart__legend">
+          <span className="chart__legend-title">{t("pt.chart.legend")}</span>
+          {types.map((x: ProcedureType) => (
+            <span className="chart__legend-item" key={x.id}>
+              <span className="chart__dot" style={{ background: x.color }} />
+              {x.name_ar}
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
