@@ -312,3 +312,47 @@
 .pt-card .card__head { min-height: 38px; padding-block: var(--space-2); }
 .pt-body { padding: var(--space-2); }
 .pt-card .tabs { padding-inline: var(--space-3); }
+
+/* ---- the medical file's clinical documents (x-rays, prescriptions, consents, audit) ---- */
+.row-actions { display: flex; align-items: center; gap: var(--space-2); margin-block-start: var(--space-2); }
+.rx-block { border-block-start: 1px solid var(--color-border); padding-block: var(--space-2); }
+.rx-block:first-of-type { border-block-start: 0; }
+.rx-block__head { display: flex; align-items: center; gap: var(--space-2); padding-inline: var(--space-3); }
+.rx-drug { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); margin-block: var(--space-1); }
+
+/* ---- A4 print: one prescription or consent per page, clinic header, black on white ----
+   The sheet is portalled to <body>, so the app layout cannot leak blank pages into the print,
+   and it prints on its own named page: invoice.css owns the unnamed @page for the 80mm receipt. */
+.print-sheet { display: none; }
+@media print {
+  @page clinic-a4 { size: A4; margin: 12mm; }
+  body > *:not(.print-sheet) { display: none !important; }
+  .print-sheet {
+    page: clinic-a4;
+    display: block;
+    width: 186mm; padding: 0; background: #fff; color: #000;
+    font-size: 12pt; line-height: 1.6;
+  }
+  .print-sheet * { color: #000 !important; background: transparent !important; }
+  .print-sheet__head {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    border-block-end: 2px solid #000; padding-block-end: 3mm; margin-block-end: 6mm;
+  }
+  .print-sheet__clinic { font-size: 16pt; font-weight: 700; }
+  .print-sheet__sub { font-size: 9pt; }
+  .print-sheet__logo { font-size: 14pt; font-weight: 700; border: 1px solid #000; padding: 2mm 4mm; }
+  .print-sheet__title { font-size: 15pt; font-weight: 700; margin-block: 0 4mm; }
+  .print-sheet__meta { display: flex; gap: 8mm; font-size: 10.5pt; margin-block-end: 5mm; }
+  .print-sheet__body { font-size: 11.5pt; margin-block-end: 6mm; }
+  .print-sheet__notes { font-size: 11pt; margin-block-end: 4mm; }
+  .print-sheet__table { width: 100%; border-collapse: collapse; }
+  .print-sheet__table th, .print-sheet__table td {
+    border: 1px solid #000; padding: 2mm; text-align: start; font-size: 11pt;
+  }
+  .print-sheet__foot {
+    display: flex; justify-content: space-between; margin-block-start: 18mm; font-size: 11pt;
+  }
+  .print-sheet__sign { min-width: 60mm; }
+  .print-sheet__sig { display: block; max-height: 16mm; max-width: 50mm; margin-block-end: 1mm; }
+  .print-sheet__sig-label { display: block; border-block-start: 1px solid #000; padding-block-start: 2mm; }
+}

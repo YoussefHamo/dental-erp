@@ -67,6 +67,10 @@ def consent_out(consent) -> dict:
         "taken_by": consent.taken_by.full_name,
         "version": consent.version,
         "supersedes": consent.supersedes_id,
+        # The print view shows the stored signature; the bytes come from the authenticated view.
+        "signature_url": (
+            f"/api/v1/patients/{consent.patient_id}/consents/{consent.pk}/signature/"
+        ),
     }
 
 
@@ -235,6 +239,28 @@ class ConsentListCreateView(PatientScopedView):
             ip=client_ip(request),
         )
         return Response(consent_out(consent), status=201)
+
+
+class ConsentSignatureView(PatientScopedView):
+    """The signature image on a signed consent. Authenticated and branch-scoped, like the x-ray."""
+
+    permission_map = {"GET": P.PATIENTS_READ}
+
+    def get(self, request, pk, consent_id):
+        from django.http import FileResponse
+
+        from apps.core.errors import NotFoundInBranch
+
+        patient = self.patient(request, pk)
+        consent = (
+            selectors.consents_for_user(request.user).filter(patient=patient, pk=consent_id).first()
+        )
+        if consent is None or not consent.signature:
+            raise NotFoundInBranch("Not found.")
+        response = FileResponse(consent.signature.open("rb"), content_type=consent.signature_mime)
+        response["Content-Disposition"] = f'inline; filename="{consent.pk}.{consent.signature_ext}"'
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
 
 
 class PatientAuditView(PatientScopedView):

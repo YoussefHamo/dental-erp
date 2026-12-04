@@ -126,12 +126,18 @@ describe("new patient form", () => {
 
 describe("patient file", () => {
   it("shows the header, all 11 tabs and honest empty states", async () => {
-    server.use(signedIn(), http.get("/api/v1/patients/7/", () => HttpResponse.json(patient)));
+    server.use(
+      signedIn(),
+      http.get("/api/v1/patients/7/", () => HttpResponse.json(patient)),
+      http.get("/api/v1/patients/7/xrays/", () =>
+        HttpResponse.json({ results: [], next: null, previous: null }),
+      ),
+    );
     renderApp("/patients/7");
     expect(await screen.findByText("MI-000007")).toBeInTheDocument();
     expect(screen.getAllByRole("tab")).toHaveLength(11);
     await userEvent.click(screen.getByRole("tab", { name: ar["patients.tab.xray"] }));
-    expect(screen.getByText(ar["patients.stub.title"])).toBeInTheDocument();
+    expect(await screen.findByText(ar["patients.xray.empty"])).toBeInTheDocument();
   });
 
   it("saves only the changed demographic field and maps a server field error", async () => {

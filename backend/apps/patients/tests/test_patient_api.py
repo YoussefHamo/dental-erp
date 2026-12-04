@@ -355,7 +355,17 @@ def test_a_patient_can_keep_their_own_phone_on_update(make_user):
 def test_the_real_routes_are_registered_and_guarded(make_user):
     from apps.patients.api import urls
 
-    assert {p.name for p in urls.urlpatterns} == {"patient-list", "patient-detail"}
+    names = {p.name for p in urls.urlpatterns}
+    assert {"patient-list", "patient-detail"} <= names
+    assert {
+        "patient-xrays",
+        "patient-xray-file",
+        "patient-xray-delete",
+        "patient-prescriptions",
+        "patient-consents",
+        "patient-consent-signature",
+        "patient-audit",
+    } <= names
 
 
 # --- concurrency through the real create path -------------------------------------------------

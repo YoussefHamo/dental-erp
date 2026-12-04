@@ -13,7 +13,10 @@ import { DemographicsTab } from "../components/DemographicsTab";
 import { MedicalTab } from "../components/MedicalTab";
 import { NotesTab } from "../components/NotesTab";
 import { PatientBanner } from "../components/PatientBanner";
-import { StubTab } from "../components/StubTab";
+import { AuditTab } from "../components/AuditTab";
+import { ConsentTab } from "../components/ConsentTab";
+import { PrescriptionTab } from "../components/PrescriptionTab";
+import { XrayTab } from "../components/XrayTab";
 import { usePatient } from "../hooks";
 
 type TabId = "overview" | "medical" | "plan" | "chart" | "xray" | "rx" | "appts" | "money" | "consent" | "notes" | "audit";
@@ -39,6 +42,8 @@ export function PatientFilePage() {
   const me = useMe().data;
   const [tab, setTab] = useState<TabId>("overview");
   const canWrite = me?.permissions.includes("patients.write") ?? false;
+  // The clinical documents (x-rays, prescriptions, consents) are the medical file's writes.
+  const canMedical = me?.permissions.includes("patients.medical") ?? false;
 
   if (Number.isNaN(id)) return <p role="alert" className="pt-pad">{t("patients.not_found")}</p>;
   if (patient.isPending) return <div className="page" role="status">{t("common.loading")}</div>;
@@ -87,7 +92,10 @@ export function PatientFilePage() {
           {tab === "notes" && <NotesTab patient={p} canWrite={canWrite} />}
           {tab === "appts" && <AppointmentsTab patient={p} />}
           {tab === "money" && <MoneyTab patient={p} />}
-          {!["overview", "medical", "plan", "chart", "notes", "appts", "money"].includes(tab) && <StubTab icon={active.icon} />}
+          {tab === "xray" && <XrayTab patient={p.id} canWrite={canMedical} />}
+          {tab === "rx" && <PrescriptionTab patient={p.id} canWrite={canMedical} />}
+          {tab === "consent" && <ConsentTab patient={p.id} canWrite={canMedical} />}
+          {tab === "audit" && <AuditTab patient={p.id} />}
         </div>
       </section>
     </>

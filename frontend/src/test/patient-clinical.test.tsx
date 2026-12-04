@@ -1,0 +1,211 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import type { Patient } from "../features/patients/types";
+import { ar } from "../i18n/ar";
+import { renderApp } from "./render";
+import { http, HttpResponse, receptionMe, server } from "./server";
+
+const patient: Patient = {
+  id: 7, file_number: "MI-000007", full_name: "نورهان سيد عبد الحميد", branch: { id: 1, code: "MI" },
+  phone: "+201002748815", phone_raw: "0100 274 8815", phone2: "", phone2_raw: "", age: 34, gender: "female",
+  national_id: null, birth_date: "1992-11-02", has_medical_alerts: false, can_read_medical: true, address: "", source: "", family_of: null,
+  payer_type: "cash", company: null, medical_card_number: "", coverage_percent: "100.00", company_name: null,
+  allergies: "", chronic_conditions: "", current_medication: "", is_pregnant: null, is_smoker: false,
+  medical_notes: "", notes: "", created_at: "2026-12-04T07:00:00Z", updated_at: "2026-12-04T07:00:00Z",
+};
+
+const me = {
+  ...receptionMe,
+  role: { code: "doctor", name_ar: "دكتور", name_en: "Doctor", all_branches: false },
+  permissions: ["patients.read", "patients.write", "patients.medical", "branches.read"],
+};
+
+const page = <T,>(results: T[]) => ({ results, next: null, previous: null });
+
+const base = [
+  http.get("/api/v1/auth/me/", () => HttpResponse.json(me)),
+  http.get("/api/v1/patients/7/", () => HttpResponse.json(patient)),
+  http.get("/api/v1/patients/7/balance/", () => HttpResponse.json({ balance: "0.00" })),
+];
+
+async function openTab(key: string) {
+  renderApp("/patients/7");
+  await userEvent.click(await screen.findByRole("tab", { name: ar[key as keyof typeof ar] }));
+}
+
+describe("the medical file's clinical documents", () => {
+  it("lists the x-rays and opens one through the authenticated endpoint", async () => {
+    server.use(
+      ...base,
+      http.get("/api/v1/patients/7/xrays/", () =>
+        HttpResponse.json(
+          page([
+            {
+              id: 5, name: "بانوراما.jpg", mime_type: "image/jpeg", size_bytes: 204800,
+              taken_on: "2026-12-01", note: "", uploaded_by: "د. أحمد سمير",
+              uploaded_at: "2026-12-02T09:00:00Z",
+            },
+          ]),
+        ),
+      ),
+    );
+    await openTab("patients.tab.xray");
+    const link = await screen.findByRole("link", { name: "بانوراما.jpg" });
+    expect(link).toHaveAttribute("href", "/api/v1/patients/7/xrays/5/file/");
+    expect(screen.getByText("د. أحمد سمير")).toBeInTheDocument();
+  });
+
+  it("says why a refused upload was refused", async () => {
+    server.use(
+      ...base,
+      http.get("/api/v1/patients/7/xrays/", () => HttpResponse.json(page([]))),
+      http.post("/api/v1/patients/7/xrays/", () =>
+        HttpResponse.json(
+          { error: { code: "unsupported_file_type", message: "Unsupported file type." } },
+          { status: 400 },
+        ),
+      ),
+    );
+    await openTab("patients.tab.xray");
+    const input = await screen.findByLabelText(ar["patients.xray.upload"]);
+    await userEvent.upload(input, new File(["PK"], "scan.png", { type: "image/png" }));
+    expect(await screen.findByText(ar["patients.xray.err.type"])).toBeInTheDocument();
+  });
+
+  it("writes a prescription with its drugs", async () => {
+    let sent: unknown;
+    server.use(
+      ...base,
+      http.get("/api/v1/patients/7/prescriptions/", () => HttpResponse.json(page([]))),
+      http.post("/api/v1/patients/7/prescriptions/", async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json(
+          {
+            id: 3, patient: 7, patient_name: patient.full_name, file_number: "MI-000007",
+            issued_on: "2026-12-04", doctor: "د. أحمد سمير", notes: "",
+            drugs: [{ name: "أوجمنتين", dose: "1 جم", frequency: "كل 12 ساعة", duration: "5 أيام", instructions: "" }],
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    await openTab("patients.tab.rx");
+    await userEvent.click(await screen.findByRole("button", { name: ar["patients.rx.new"] }));
+    const panel = await screen.findByRole("dialog", { name: ar["patients.rx.new"] });
+    await userEvent.type(within(panel).getByLabelText(ar["patients.rx.drug"]), "أوجمنتين");
+    await userEvent.type(within(panel).getByLabelText(ar["patients.rx.dose"]), "1 جم");
+    await userEvent.click(within(panel).getByRole("button", { name: ar["patients.rx.save"] }));
+    await waitFor(() => expect(sent).toMatchObject({ issued_on: expect.any(String) }));
+    expect((sent as { drugs: { name: string }[] }).drugs[0]?.name).toBe("أوجمنتين");
+  });
+
+  it("prints a prescription on the A4 sheet", async () => {
+    server.use(
+      ...base,
+      http.get("/api/v1/patients/7/prescriptions/", () =>
+        HttpResponse.json(
+          page([
+            {
+              id: 3, patient: 7, patient_name: patient.full_name, file_number: "MI-000007",
+              issued_on: "2026-12-04", doctor: "د. أحمد سمير", notes: "بعد الأكل",
+              drugs: [{ name: "بروفين", dose: "400 مجم", frequency: "عند اللزوم", duration: "3 أيام", instructions: "" }],
+            },
+          ]),
+        ),
+      ),
+    );
+    await openTab("patients.tab.rx");
+    await userEvent.click(await screen.findByRole("button", { name: ar["patients.rx.print"] }));
+    const sheet = await screen.findByRole("document", { name: ar["print.clinic"] });
+    expect(within(sheet).getByText(ar["print.clinic"])).toBeInTheDocument();
+    expect(within(sheet).getByText("بروفين")).toBeInTheDocument();
+  });
+
+  it("records a signed consent with its signature image", async () => {
+    let form: FormData | null = null;
+    server.use(
+      ...base,
+      http.get("/api/v1/patients/7/consents/", () => HttpResponse.json(page([]))),
+      http.post("/api/v1/patients/7/consents/", async ({ request }) => {
+        form = await request.formData();
+        return HttpResponse.json(
+          {
+            id: 4, patient: 7, procedure: "علاج عصب", text_agreed: "أوافق",
+            signed_on: "2026-12-04", taken_by: "د. أحمد سمير", version: 1, supersedes: null,
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    await openTab("patients.tab.consent");
+    await userEvent.click(await screen.findByRole("button", { name: ar["patients.consent.new"] }));
+    const panel = await screen.findByRole("dialog", { name: ar["patients.consent.new"] });
+    await userEvent.type(within(panel).getByLabelText(ar["patients.consent.procedure"]), "علاج عصب");
+    await userEvent.type(within(panel).getByLabelText(ar["patients.consent.text"]), "أوافق على العلاج");
+    await userEvent.upload(
+      within(panel).getByLabelText(ar["patients.consent.signature"]),
+      new File(["png"], "sign.png", { type: "image/png" }),
+    );
+    await userEvent.click(within(panel).getByRole("button", { name: ar["patients.consent.save"] }));
+    await waitFor(() => expect(form).not.toBeNull());
+    expect((form as unknown as FormData).get("procedure")).toBe("علاج عصب");
+    expect((form as unknown as FormData).get("signature")).toBeTruthy();
+  });
+
+  it("prints a consent with the signature the patient actually signed", async () => {
+    server.use(
+      ...base,
+      http.get("/api/v1/patients/7/consents/", () =>
+        HttpResponse.json(
+          page([
+            {
+              id: 5, patient: 7, procedure: "علاج عصب - ضرس 26",
+              text_agreed: "أوافق على علاج العصب والمضاعفات المحتملة.", signed_on: "2026-12-04",
+              taken_by: "منى عبد الله", version: 1, supersedes: null,
+              signature_url: "/api/v1/patients/7/consents/5/signature/",
+            },
+          ]),
+        ),
+      ),
+    );
+    await openTab("patients.tab.consent");
+    await userEvent.click(
+      await screen.findByRole("button", { name: ar["patients.consent.print"] }),
+    );
+    const sheet = await screen.findByRole("document", { name: ar["print.clinic"] });
+    expect(within(sheet).getByText(/علاج عصب - ضرس 26/)).toBeInTheDocument();
+    const signature = sheet.querySelector("img");
+    expect(signature).toHaveAttribute("src", "/api/v1/patients/7/consents/5/signature/");
+  });
+
+  it("shows the patient audit with the entity in Arabic, newest first", async () => {
+    server.use(
+      ...base,
+      http.get("/api/v1/patients/7/audit/", () =>
+        HttpResponse.json(
+          page([
+            {
+              id: 12, timestamp: "2026-12-04T10:00:00Z", actor_employee_id: "EMP-2001",
+              actor_name: "د. أحمد سمير", role_at_time: "doctor", role_name: "دكتور", branch_code: "MI", action: "create",
+              object_type: "patient_document", object_id: "5", before: null,
+              after: { name: "بانوراما.jpg" }, reason: "",
+            },
+            {
+              id: 11, timestamp: "2026-12-03T09:00:00Z", actor_employee_id: "EMP-1042",
+              actor_name: "منى عبد الله", role_at_time: "reception", role_name: "استقبال", branch_code: "MI", action: "update",
+              object_type: "patient", object_id: "7", before: { phone_raw: "0100" },
+              after: { phone_raw: "0111" }, reason: "",
+            },
+          ]),
+        ),
+      ),
+    );
+    await openTab("patients.tab.audit");
+    expect(await screen.findByText(ar["patients.audit.entity.document"])).toBeInTheDocument();
+    expect(screen.getByText(ar["patients.audit.entity.patient"])).toBeInTheDocument();
+    expect(screen.getByText(ar["patients.audit.action.create"])).toBeInTheDocument();
+    const rows = screen.getAllByRole("row").slice(1);
+    expect(within(rows[0] as HTMLElement).getByText(/د\. أحمد سمير/)).toBeInTheDocument();
+  });
+});

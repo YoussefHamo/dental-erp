@@ -263,3 +263,38 @@ def test_the_patient_audit_reads_the_one_audit_store_newest_first(make_user):
     assert all(r["object_id"] != str(other_id) for r in rows if r["object_type"] == "patient")
     stamps = [r["timestamp"] for r in rows]
     assert stamps == sorted(stamps, reverse=True)
+
+
+def test_a_consent_signature_is_readable_only_through_the_authenticated_endpoint(make_user):
+    doctor = client_for(make_user, "doctor", ("MI",))
+    patient_id = make_patient(doctor)
+    created = doctor.post(
+        f"/api/v1/patients/{patient_id}/consents/",
+        {**consent_body(), "signature": SimpleUploadedFile("sign.png", PNG)},
+        format="multipart",
+    )
+    assert created.status_code == 201, created.json()
+    consent_id = created.json()["id"]
+    assert created.json()["signature_url"].endswith(f"/consents/{consent_id}/signature/")
+
+    response = doctor.get(f"/api/v1/patients/{patient_id}/consents/{consent_id}/signature/")
+    assert response.status_code == 200
+    assert response["Content-Type"] == "image/png"
+    assert response["X-Content-Type-Options"] == "nosniff"
+    assert b"".join(response.streaming_content) == PNG
+
+    # The signature is part of the patient file: another branch is a 404, not a 403.
+    other = client_for(make_user, "doctor", ("SM",))
+    assert (
+        other.get(f"/api/v1/patients/{patient_id}/consents/{consent_id}/signature/").status_code
+        == 404
+    )
+
+
+def test_the_patient_audit_names_the_role_in_arabic(make_user):
+    doctor = client_for(make_user, "doctor")
+    patient_id = make_patient(doctor)
+    doctor.patch(f"/api/v1/patients/{patient_id}/", {"notes": "ملاحظة"}, format="json")
+    row = doctor.get(f"/api/v1/patients/{patient_id}/audit/").json()["results"][0]
+    assert row["role_at_time"] == "doctor"
+    assert row["role_name"] and row["role_name"] != "doctor"

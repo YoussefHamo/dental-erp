@@ -28,5 +28,10 @@ urlpatterns = [
         clinical.ConsentListCreateView.as_view(),
         name="patient-consents",
     ),
+    path(
+        "patients/<int:pk>/consents/<int:consent_id>/signature/",
+        clinical.ConsentSignatureView.as_view(),
+        name="patient-consent-signature",
+    ),
     path("patients/<int:pk>/audit/", clinical.PatientAuditView.as_view(), name="patient-audit"),
 ]

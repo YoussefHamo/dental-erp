@@ -47,7 +47,22 @@ class MeOutSerializer(serializers.ModelSerializer):
 
 class AuditLogOutSerializer(serializers.ModelSerializer):
     actor_employee_id = serializers.CharField(source="actor.employee_id", default=None)
+    actor_name = serializers.CharField(source="actor.full_name", default=None)
+    role_name = serializers.SerializerMethodField()
     branch_code = serializers.CharField(source="branch.code", default=None)
+
+    def get_role_name(self, obj) -> str:
+        """The Arabic name of the role held at the time, from the one role catalogue."""
+        cache = self.context.setdefault("_role_names", {})
+        code = obj.role_at_time
+        if not code:
+            return ""
+        if code not in cache:
+            from apps.core.models import Role
+
+            role = Role.objects.filter(code=code).values_list("name_ar", flat=True).first()
+            cache[code] = role or code
+        return cache[code]
 
     class Meta:
         model = AuditLog
@@ -55,7 +70,9 @@ class AuditLogOutSerializer(serializers.ModelSerializer):
             "id",
             "timestamp",
             "actor_employee_id",
+            "actor_name",
             "role_at_time",
+            "role_name",
             "branch_code",
             "action",
             "object_type",
