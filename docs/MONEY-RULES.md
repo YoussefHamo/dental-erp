@@ -119,7 +119,9 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     zero. Only the doctor marks a procedure Completed (spec 04), and the grade the price is read at
     is the grade of the doctor who completes, since completion is doctor-only; that doctor is
     remembered on the entry (`completed_by`) and is the doctor an invoice line carries, even when
-    someone else recorded the procedure. Only Completed
+    someone else recorded the procedure; an entry completed before that column existed has no
+    completer and falls back to the doctor recorded on it, and an invoice header names the completer
+    of its first procedure (the lines carry the right doctor either way). Only Completed
     carries money: `completed_outside` is recorded with no price, is not billable and does not move
     the balance.
 28. The price and the split are frozen on the entry at the moment it is Completed: `gross_pt`,
@@ -129,11 +131,13 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     same procedure again never re-prices it: the freeze happens only while the gross is empty.
 29. A company is exactly one kind, chosen explicitly in settings and through the API (`kind` plus
     `share_percent`, spoken as a percent and stored in basis points). `price_list` companies have
-    their own price rows and the whole
-    price is theirs for now (patient share 0). `percent` companies have no price rows of their own:
+    their own price rows and carry their coverage of them: the whole listed price unless the card
+    covers less (rule 33), the patient paying the rest. `percent` companies have no price rows:
     the percent is taken from the CENTER price (3000 at 20% -> company 600, patient 2400), and the
     billing price list refuses to give a percent company a row (`percent_company_has_no_price_list`).
-    A cash patient carries the whole price. The percent is stored in basis points.
+    A cash patient carries the whole price. The percent is stored in basis points, and the entry
+    keeps it apart from the coverage used: `company_share_percent_bp` is a percent company's own
+    percent, `coverage_percent_bp` is the share of the gross the company carried (rule 33).
 30. An invoice is made from selected completed procedures of one patient
     (`create_draft_from_entries`). Each line carries that entry's `patient_share_pt` at the price row
     frozen on the entry, so the invoice adds up to what the patient owes and never re-prices. The
@@ -164,11 +168,12 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     10000 by default, which is the usual case - the company carries the whole listed price and the
     patient nothing (Youssef, voice 59382664). Reception records it from the physical card, speaks
     it as a percent (`coverage_percent`, 0 to 100) and the patient file shows it. A cash patient is
-    never covered and keeps 100%. Coverage is recorded here and the freeze reads it in the next
-    slice (PR 2 of slice 5); changing it is a payer change (rule 26): it needs a reason, is audited
-    with it, and is refused while a draft invoice is open. It never moves money already frozen on a
-    completed procedure. Per-service-group overrides for one patient are the extension after this,
-    not part of it.
+    never covered and keeps 100%. The freeze reads it: the company carries its coverage of the gross
+    and the patient the rest, so a card covering 80% of a 2500.00 listed price leaves the patient
+    500.00. Changing the coverage is a payer change (rule 26): it needs a reason, is audited with it,
+    and is refused while a draft invoice is open. It never moves money already frozen on a completed
+    procedure. Per-service-group overrides for one patient are the extension after this, not part of
+    it.
 
 ## Not built here (recorded)
 Per-patient service-group overrides, the approval and claim cycle, monthly company

@@ -68,6 +68,7 @@ def test_a_percent_company_carries_its_percent_of_the_center_price(world, ctype)
     entry = complete(world, corporate_patient(world, company), ctype)
     assert entry.gross_pt == 300_000
     assert entry.coverage_percent_bp == 2000
+    assert entry.company_share_percent_bp == 2000
     assert entry.company_share_pt == 60_000
     assert entry.patient_share_pt == 240_000
     assert entry.price_source == "cash"
@@ -89,7 +90,8 @@ def test_a_price_list_company_pays_its_own_listed_price(world, ctype):
     assert entry.gross_pt == 250_000
     assert entry.company_share_pt == 250_000
     assert entry.patient_share_pt == 0
-    assert entry.coverage_percent_bp is None
+    assert entry.coverage_percent_bp == 10_000  # the card covers the whole listed price
+    assert entry.company_share_percent_bp is None  # a price-list company has no percent of its own
     assert entry.price_source == "company"
 
 
@@ -99,6 +101,8 @@ def test_a_cash_patient_pays_the_whole_price(world, ctype):
     assert entry.gross_pt == 300_000
     assert entry.company_share_pt == 0
     assert entry.patient_share_pt == 300_000
+    assert entry.coverage_percent_bp is None  # a cash patient is covered by nobody
+    assert entry.company_share_percent_bp is None
 
 
 def test_the_price_is_frozen_when_the_list_changes_later(world, ctype):
@@ -242,3 +246,66 @@ def test_the_completing_doctor_sets_the_grade_and_is_remembered(world, ctype):
     assert entry.completed_by_id == world["doctor"].pk
     assert entry.gross_pt == 300_000  # the specialist row, not the consultant's 4000.00
     assert entry.patient_share_pt == 300_000
+
+
+def test_a_card_covering_eighty_percent_leaves_the_patient_the_rest(world, ctype):
+    """Rule 33: coverage applies to the company's listed price; the patient pays the rest."""
+    from apps.billing.services.completed import create_draft_from_entries
+    from apps.billing.services.shifts import open_shift
+    from apps.patients.models import Patient
+
+    procedure = link(world, ctype, amount_pt=300_000)
+    company = Company.objects.create(name="شركة الدلتا", kind=CompanyKind.PRICE_LIST)
+    ProcedurePrice.objects.create(
+        procedure=procedure,
+        branch=world["branch"],
+        grade=world["doctor"].billing.grade,
+        company=company,
+        amount_pt=250_000,
+        effective_from=date(2026, 1, 1),
+    )
+    patient_id = corporate_patient(world, company, card="NC-2026-0101")
+    card = world["c"]["reception"].patch(
+        f"/api/v1/patients/{patient_id}/",
+        {"coverage_percent": "80.00", "payer_change_reason": "خطاب الشركة"},
+        format="json",
+    )
+    assert card.status_code == 200, card.content
+    entry = complete(world, patient_id, ctype)
+    assert entry.gross_pt == 250_000  # the company's listed price
+    assert entry.coverage_percent_bp == 8_000
+    assert entry.company_share_pt == 200_000
+    assert entry.patient_share_pt == 50_000
+    open_shift(user=world["users"]["reception"], branch_id=world["branch"].pk, opening_float_pt=0)
+    inv = create_draft_from_entries(
+        user=world["users"]["reception"],
+        patient=Patient.objects.get(pk=patient_id),
+        entry_ids=[entry.pk],
+    )
+    assert inv.lines.get().total_pt == 50_000
+    assert inv.total_pt == 50_000
+
+
+def test_changing_the_card_later_never_moves_a_frozen_price(world, ctype):
+    procedure = link(world, ctype, amount_pt=300_000)
+    company = Company.objects.create(name="شركة النيل", kind=CompanyKind.PRICE_LIST)
+    ProcedurePrice.objects.create(
+        procedure=procedure,
+        branch=world["branch"],
+        grade=world["doctor"].billing.grade,
+        company=company,
+        amount_pt=250_000,
+        effective_from=date(2026, 1, 1),
+    )
+    patient_id = corporate_patient(world, company, card="NC-2026-0102")
+    entry = complete(world, patient_id, ctype)
+    assert (entry.company_share_pt, entry.patient_share_pt) == (250_000, 0)
+    later = world["c"]["reception"].patch(
+        f"/api/v1/patients/{patient_id}/",
+        {"coverage_percent": "50.00", "payer_change_reason": "خطاب الشركة"},
+        format="json",
+    )
+    assert later.status_code == 200, later.content
+    entry.refresh_from_db()
+    assert (entry.company_share_pt, entry.patient_share_pt) == (250_000, 0)
+    assert entry.coverage_percent_bp == 10_000

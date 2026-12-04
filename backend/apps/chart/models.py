@@ -147,7 +147,13 @@ class ToothEntry(BranchScopedModel):
     # until the doctor marks it completed; never recomputed afterwards.
     gross_pt = models.BigIntegerField(null=True, blank=True)
     discount_pt = models.BigIntegerField(default=0)
+    # The share of the gross the company carries (MONEY-RULES 27, 29, 33): a percent company's own
+    # percent of the center price, or the patient card's coverage of the company's listed price.
+    # Null for a cash patient, who is covered by nobody.
     coverage_percent_bp = models.PositiveIntegerField(null=True, blank=True)
+    # A percent company's own percent, kept apart from the coverage used above so the two percents
+    # never get confused. Null for a price-list company and for a cash patient.
+    company_share_percent_bp = models.PositiveIntegerField(null=True, blank=True)
     company_share_pt = models.BigIntegerField(default=0)
     patient_share_pt = models.BigIntegerField(default=0)
     price_source = models.CharField(
