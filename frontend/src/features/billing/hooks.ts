@@ -45,7 +45,7 @@ export function useMoneyActions(patient: number) {
   const fromChart = useMutation<import("./types").Invoice, ApiError, { entries: number[]; notes?: string }>({
     mutationFn: ({ entries, notes }) => api.invoiceFromCompleted(patient, entries, notes), onSettled: done,
   });
-  const deposit = useMutation<import("./types").Advance, ApiError, { method: import("./types").Method; amount: string; reference?: string }>({
+  const deposit = useMutation<import("./types").Advance, ApiError, { method: import("./types").Method; amount: string; reference?: string; note?: string }>({
     mutationFn: (b) => api.takeAdvance({ patient, ...b }), onSettled: done,
   });
   return { fromChart, deposit };

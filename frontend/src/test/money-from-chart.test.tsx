@@ -105,7 +105,10 @@ describe("money from the chart", () => {
     );
     await openMoney();
     await userEvent.type(await screen.findByLabelText(ar["pt.money.deposit_amount"]), "1000");
+    await userEvent.type(screen.getByLabelText(ar["bill.note"]), "دفعة مقدمة");
     await userEvent.click(screen.getByRole("button", { name: ar["pt.money.deposit_action"] }));
-    await waitFor(() => expect(sent).toEqual({ patient: 7, method: "cash", amount: "1000.00", reference: "" }));
+    await waitFor(() =>
+      expect(sent).toEqual({ patient: 7, method: "cash", amount: "1000.00", reference: "", note: "دفعة مقدمة" }),
+    );
   });
 });

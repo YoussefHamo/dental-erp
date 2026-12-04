@@ -17,6 +17,7 @@ export function DepositPanel({ patientId }: { patientId: number }) {
   const [method, setMethod] = useState<Method>("cash");
   const [amount, setAmount] = useState("");
   const [reference, setReference] = useState("");
+  const [note, setNote] = useState("");
   if (!perms.includes("invoices.read")) return null;
   const rows = q.data ?? [];
   const clean = parseAmountInput(amount);
@@ -100,6 +101,16 @@ export function DepositPanel({ patientId }: { patientId: number }) {
               />
             </div>
           )}
+          <div className="field">
+            <label className="field__label" htmlFor="dep-note">{t("bill.note")}</label>
+            <input
+              className="input"
+              id="dep-note"
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </div>
           <div className="pt-pad">
             <button
               type="button"
@@ -107,8 +118,8 @@ export function DepositPanel({ patientId }: { patientId: number }) {
               disabled={!clean || needsReference || deposit.isPending}
               onClick={() =>
                 deposit.mutate(
-                  { method, amount: clean as string, reference: reference.trim() },
-                  { onSuccess: () => { setAmount(""); setReference(""); } },
+                  { method, amount: clean as string, reference: reference.trim(), note: note.trim() },
+                  { onSuccess: () => { setAmount(""); setReference(""); setNote(""); } },
                 )
               }
             >
