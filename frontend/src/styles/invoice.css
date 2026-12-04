@@ -327,18 +327,6 @@
 .receipt__sum .v { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
 .receipt__sum .strong { font-weight: var(--weight-bold); font-size: 10.5px; }
 .receipt__foot { text-align: center; font-size: 8.8px; color: var(--color-text-secondary); line-height: 1.5; }
-.receipt__barcode {
-  height: 12px;
-  margin-block-start: 4px;
-  border-block: 1px solid var(--color-text-primary);
-  background: repeating-linear-gradient(
-    90deg,
-    var(--color-text-primary) 0 2px,
-    transparent 2px 4px,
-    var(--color-text-primary) 4px 5px,
-    transparent 5px 9px
-  );
-}
 .receipt__code {
   text-align: center;
   font-size: 8px;
@@ -356,7 +344,7 @@
 }
 
 /* ---- receipt barcode (real Code 128, replaces the prototype's striped placeholder) ---- */
-.receipt__barcode { display: block; max-width: 100%; margin: 6px auto 0; border: 0; background: none; }
+.receipt__barcode { display: block; max-width: 100%; margin: 6px auto 0; border: 0; }
 
 /* ---- print: only the receipt, on an 80 mm roll, black on white ---- */
 @page { size: 80mm 297mm; margin: 0; } /* Chrome rejects "auto" heights; thermal drivers trim to the content */
