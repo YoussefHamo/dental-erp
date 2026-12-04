@@ -1,17 +1,16 @@
-.PHONY: help setup up down logs test lint backend-test frontend-test audit seed-demo
+.PHONY: help setup up down logs test lint backend-test frontend-test audit seed-demo demo
 PY ?= python3
 
 help:
 	@echo "make setup     - venv + npm ci (needs Postgres: see backend/config/settings/test.py env)"
 	@echo "make up/down   - docker compose stack (copy .env.example to .env first)"
+	@echo "make demo      - up, then seed synthetic demo data (localhost only)"
 	@echo "make test      - backend and frontend tests"
 	@echo "make lint      - ruff, eslint, tsc"
 	@echo "make audit     - pip-audit and npm audit"
 
 .env:
-	cp .env.example .env
-	$(PY) scripts/fill_env.py .env
-	@echo "Created .env with generated secrets."
+	docker compose -f docker-compose.setup.yml run --rm setup
 
 setup:
 	$(PY) -m venv .venv
@@ -19,12 +18,18 @@ setup:
 	cd frontend && npm ci
 
 up: .env
-	docker compose up --build -d --wait
+	docker compose up --build -d --wait --wait-timeout 300
 	docker compose exec api python manage.py seed_core
 
 # Explicit, local only: needs DEMO_USERS_ENABLED=1 and DEMO_USER_PASSWORD in .env.
 seed-demo:
 	docker compose exec -e DEMO_USERS_ENABLED=1 -e DEMO_USER_PASSWORD="$$(grep ^DEMO_USER_PASSWORD= .env | cut -d= -f2)" api python manage.py seed_demo_users
+
+# One command for a click-through: start the stack, then seed synthetic demo data. Localhost only.
+demo: .env
+	docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build -d --wait --wait-timeout 300
+	docker compose exec -e DEMO_USERS_ENABLED=1 api python manage.py seed_demo
+	@echo "Open http://localhost:8080 . The password is DEMO_USER_PASSWORD in the .env file."
 
 down:
 	docker compose down

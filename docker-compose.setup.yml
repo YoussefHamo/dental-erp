@@ -1,0 +1,9 @@
+# Creates .env (with random secrets) using only Docker: no make, python or shell needed on the host.
+#   docker compose -f docker-compose.setup.yml run --rm setup
+services:
+  setup:
+    image: python:3.12-alpine
+    working_dir: /w
+    volumes:
+      - .:/w
+    command: ["python", "scripts/fill_env.py", ".env", "--create"]

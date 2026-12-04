@@ -1,0 +1,7 @@
+# Demo only: hands DEMO_USER_PASSWORD from .env to the api container so the seed command can read it.
+# Used as: docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build -d --wait
+# The seed command still refuses to run unless DEMO_USERS_ENABLED=1 is given on that command.
+services:
+  api:
+    environment:
+      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:-}

@@ -28,6 +28,10 @@ class Command(BaseCommand):
         if os.environ.get("DEMO_USERS_ENABLED") != "1":
             raise CommandError("Set DEMO_USERS_ENABLED=1 (never in production).")
         branch = Branch.objects.get(code="MI")
+        for code, name in (("specialist", "أخصائي"), ("consultant", "استشاري")):
+            DoctorGrade.objects.get_or_create(
+                code=code, defaults={"name_ar": name}
+            )  # also in migration 0002
         grades = {g.code: g for g in DoctorGrade.objects.all()}
         for i, doctor in enumerate(User.objects.filter(role__code="doctor").order_by("pk")):
             grade = "consultant" if i % 2 else "specialist"

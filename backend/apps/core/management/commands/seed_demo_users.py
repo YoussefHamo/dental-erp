@@ -11,9 +11,25 @@ from apps.core.models import Branch, Role, User
 # (employee id, full name, role, branch codes). Local demo accounts only.
 DEMO_USERS = [
     ("EMP-1042", "منى عبد الله", "reception", ["MI"]),
-    ("EMP-2001", "كريم سامي", "branch_manager", ["SM", "NS"]),
+    ("EMP-2001", "كريم سامي", "branch_manager", ["MI", "SM", "NS"]),
     ("EMP-9001", "يوسف محمد", "owner", []),
+    ("EMP-3001", "هبة محمود", "accountant", ["MI"]),
+    ("EMP-4001", "د. أحمد سمير", "doctor", ["MI"]),
+    ("EMP-4002", "د. سلمى حسن", "doctor", ["MI"]),
 ]
+
+
+def check_demo_allowed() -> str:
+    """Shared demo guard: a refused seed_demo writes nothing. Returns the password."""
+    if os.environ.get("DEMO_USERS_ENABLED") != "1":
+        raise CommandError("Set DEMO_USERS_ENABLED=1 to create demo users (never in production).")
+    if os.environ.get("TLS_ENABLED", "1") == "1" and os.environ.get(
+        "DJANGO_SETTINGS_MODULE", ""
+    ).endswith(".prod"):
+        raise CommandError("Refusing to create demo users on a TLS (production-like) setup.")
+    password = os.environ.get("DEMO_USER_PASSWORD", "")
+    validate_password(password)
+    return password
 
 
 class Command(BaseCommand):
@@ -24,23 +40,17 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
-        if os.environ.get("DEMO_USERS_ENABLED") != "1":
-            raise CommandError(
-                "Set DEMO_USERS_ENABLED=1 to create demo users (never in production)."
-            )
-        if os.environ.get("TLS_ENABLED", "1") == "1" and os.environ.get(
-            "DJANGO_SETTINGS_MODULE", ""
-        ).endswith(".prod"):
-            raise CommandError("Refusing to create demo users on a TLS (production-like) setup.")
-        password = os.environ.get("DEMO_USER_PASSWORD", "")
-        validate_password(password)
+        password = check_demo_allowed()
         for employee_id, name, role_code, codes in DEMO_USERS:
             user, created = User.objects.get_or_create(
                 employee_id=employee_id,
                 defaults={"full_name": name, "role": Role.objects.get(code=role_code)},
             )
-            if created:
-                user.set_password(password)
-                user.save()
+            # Demo accounts always get the current DEMO_USER_PASSWORD, so a re-created .env
+            # never leaves a password nobody knows. The demo guard above makes this safe.
+            user.set_password(password)
+            user.save()
             user.branches.set(Branch.objects.filter(code__in=codes))
-            self.stdout.write(f"{'created' if created else 'kept'} {employee_id} ({role_code})")
+            self.stdout.write(
+                f"{'created' if created else 'reset password of'} {employee_id} ({role_code})"
+            )

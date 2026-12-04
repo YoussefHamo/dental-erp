@@ -43,7 +43,7 @@ def test_demo_users_get_only_their_branches(seeded, monkeypatch):
     monkeypatch.setenv("DEMO_USER_PASSWORD", "local-demo-passphrase-1")
     call_command("seed_demo_users")
     call_command("seed_demo_users")
-    assert User.objects.count() == 3
+    assert User.objects.count() == 6
     reception = User.objects.get(employee_id="EMP-1042")
     assert list(reception.branches.values_list("code", flat=True)) == ["MI"]
     assert reception.check_password("local-demo-passphrase-1")
@@ -102,3 +102,39 @@ def test_no_wildcard_cors_or_csrf_exempt_in_the_codebase():
         if "csrf_exempt" in text or "CORS_ALLOW_ALL_ORIGINS" in text or ".raw(" in text:
             offenders.append(str(path))
     assert offenders == []
+
+
+def test_seed_demo_builds_a_full_demo_and_is_repeatable(seeded, monkeypatch):
+    from apps.billing.models import Invoice, Shift
+    from apps.patients.models import Patient
+
+    monkeypatch.setenv("DEMO_USERS_ENABLED", "1")
+    monkeypatch.setenv("DEMO_USER_PASSWORD", "local-demo-passphrase-1")
+    call_command("seed_demo")
+    call_command("seed_demo")
+    assert Patient.objects.count() == 6
+    assert Invoice.objects.count() == 1 and Invoice.objects.get().number
+    assert Shift.objects.filter(closed_at__isnull=True).count() == 1
+    assert {"accountant", "doctor"} <= set(User.objects.values_list("role__code", flat=True))
+
+
+def test_seed_demo_refuses_unless_enabled_and_writes_nothing(db, monkeypatch):
+    monkeypatch.delenv("DEMO_USERS_ENABLED", raising=False)
+    with pytest.raises(CommandError):
+        call_command("seed_demo")
+    assert not User.objects.exists() and not Branch.objects.exists()
+
+
+def test_demo_rerun_resets_passwords_and_marks_patients(seeded, monkeypatch):
+    from apps.patients.models import Patient
+
+    monkeypatch.setenv("DEMO_USERS_ENABLED", "1")
+    monkeypatch.setenv("DEMO_USER_PASSWORD", "first-demo-passphrase-1")
+    call_command("seed_demo")
+    monkeypatch.setenv("DEMO_USER_PASSWORD", "second-demo-passphrase-2")
+    call_command("seed_demo")
+    for u in User.objects.all():
+        assert u.check_password("second-demo-passphrase-2")
+    assert set(Patient.objects.values_list("source", flat=True)) == {"DEMO"}
+    manager = User.objects.get(employee_id="EMP-2001")
+    assert set(manager.branches.values_list("code", flat=True)) == {"MI", "SM", "NS"}
