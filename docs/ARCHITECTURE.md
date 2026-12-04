@@ -212,3 +212,58 @@ Rules:
    `api.ts` for the calls, `components/` for the parts. Shared look comes from
    `src/design-system/` only.
 5. Before merging anything: run the checklist in `docs/CODE_REVIEW.md`.
+
+
+## 10. Decisions recorded while building the foundation slice
+
+- **Styling:** the approved prototype's CSS (`tokens.css`, `base.css`, `components.css`, `shell.css`,
+  `login.css`) is ported unchanged as global files under `frontend/src/styles/`, plus a small
+  `app.css` for pieces the prototype did not need as real components. Fonts, logo and login ad are
+  copied unchanged. No CSS Modules or utility layer yet.
+- **i18n:** a single typed Arabic dictionary (`src/i18n/ar.ts`) behind `t()`. English plugs in later.
+- **Web auth:** Django session cookie plus CSRF token, same-origin through the Vite proxy (dev) or
+  nginx (compose). **Mobile auth:** JWT access and refresh tokens at `/api/v1/auth/token/` (SECURITY s2).
+- **Login deviations from the prototype:** no "remember this device" checkbox (SECURITY s2), no branch
+  picker on the login form (the user's branches come from the server and the top-bar switcher chooses
+  among them), no "last login" line (not tracked yet).
+- **Background jobs:** Celery is deferred; nothing in this slice needs it.
+- **Branch switcher state:** the selected branch is UI-only (sessionStorage). It is never trusted by the
+  API; every query is scoped server-side from the user's grants.
+- **Centre model:** one `Center` per deployment. Resale means a separate deployment per centre, so
+  `create_branch` requires exactly one centre and refuses otherwise, and an owner's "all branches"
+  scope is all branches of that one centre. A multi-centre deployment would need centre-scoped
+  `allowed_branch_ids` first.
+- **Inactive branches:** history stays reachable. An inactive branch remains in `allowed_branch_ids`
+  and in `/auth/me/` (flagged `is_active: false`) so its records and audit rows can be read, and the
+  switcher hides it. Services that create new records must refuse an inactive branch (rule for the
+  first feature module). Deactivating needs a reason, stored in the audit row.
+- **Login refusals:** unknown, inactive, wrong-password and locked accounts all return the same 401
+  `invalid_credentials`; the audit log keeps the real reason. The lock check, password check, counter
+  and success audit run in one transaction under a row lock.
+- **Throttling:** DRF throttles use the Django cache, which is the database cache by default so every gunicorn worker and container shares it (a Redis
+  cache can replace it later). The client IP is read from the right of `X-Forwarded-For` using
+  `NUM_PROXIES`, which is 1 in compose (nginx is the only trusted hop; it appends the real peer
+  address, so entries a client forges on the left are ignored). It becomes 2 only if a TLS
+  terminator or load balancer is added in front of nginx; a value above the real hop count would
+  let the client choose its address. The derived address is validated with `ipaddress` before it
+  reaches the audit log or a throttle key; a malformed one falls back to the socket peer, then
+  `None`. The per-IP failure budget is a database row per address with a fixed one-hour window and
+  atomic increments (`LoginFailureWindow`), not a cache entry, because `DatabaseCache` has no
+  atomic increment. nginx passes the terminator's `X-Forwarded-Proto`.
+- **Inactive branches and the Center:** new records in a deactivated branch are refused in the
+  model layer (`BranchScopedModel.save` and its manager's `bulk_create`), and a guard test fails if a
+  branch-scoped model drops that. Existing rows stay editable. A partial unique constraint allows at
+  most one live Center; a soft-deleted Center does not block bootstrap or branch creation.
+- **Mobile tokens:** access token 10 minutes; refresh rotates and blacklists the old one; a session
+  ends 30 days after the password login however often it is refreshed (`session_start` claim);
+  refresh is refused for a deactivated or locked user; `POST /auth/token/logout/` blacklists the
+  refresh token. Issuing a token and its audit row commit in one transaction.
+- **Open item for the first business model:** `QuerySet.update()` and `bulk_update()` bypass
+  `save`, so they can move existing rows into an inactive branch. Services must not do that; add a
+  guard (or a queryset method) when the first branch-scoped model lands.
+- **Open items (not done here):** a Content-Security-Policy and HSTS on the nginx static responses
+  (HSTS is set by Django for API responses only); the database-level append-only grant on the audit
+  table (INSERT/SELECT only for the app role, a deploy-time step); MFA; password reset; a Redis cache
+  if the DB cache becomes a bottleneck; Dependabot and a weekly `pip-audit`/`npm audit` run are in
+  `.github/`.
+- **Not built:** MFA, password reset, mypy, any feature screen.

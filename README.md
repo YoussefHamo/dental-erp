@@ -5,8 +5,8 @@ This pack is the engineering layer of the product. The product spec lives in Not
 the product is built and reviewed. When a rule here and the Notion spec disagree about
 what the product does, the Notion spec wins and this pack is updated.
 
-**Status:** foundation only. No design, no code has been produced yet. Nothing in this
-pack claims any part of the product is built, tested, or ready.
+**Status:** foundation slice built (auth, branches, roles, audit log, login, app shell).
+No feature module exists yet. See "Running it" below and `docs/ARCHITECTURE.md` s10.
 
 ## Stack (already decided)
 
@@ -57,3 +57,21 @@ overrides the docs: the docs are the rules, the skills are how to apply them wel
 5. Soft delete and audit fields on every business record.
 6. Arabic-first UI, full RTL. English is optional and never a reason to break RTL.
 7. A phase is not done until the definition of done in `docs/TESTING.md` passes.
+
+
+## Running it
+
+Docker (full stack, serves the app on http://localhost:8080):
+
+```
+make up          # creates .env with generated secrets, builds, starts, seeds centre/branches/roles
+make seed-demo   # optional, local only: EMP-1042 reception, EMP-2001 manager, EMP-9001 owner
+```
+
+The demo password is the generated `DEMO_USER_PASSWORD` in `.env`. Nothing seeds on container start.
+`.env.example` ships no secrets; the app refuses to boot in production with a short or placeholder key.
+`TLS_ENABLED` defaults to 1 (HTTPS-only cookies and redirect); `.env.example` sets 0 for localhost.
+
+Native: `make setup`, point `DATABASE_URL` at a Postgres, then `cd backend && python manage.py migrate && python manage.py seed_core`,
+`python manage.py runserver`, and `cd frontend && npm run dev` (Vite proxies `/api` to `127.0.0.1:8000`).
+Tests: `make test`. Lint: `make lint`. Audits: `make audit`.

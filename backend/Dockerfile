@@ -1,0 +1,12 @@
+FROM python:3.12-slim AS base
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
+WORKDIR /app
+COPY requirements/base.txt requirements/base.txt
+RUN pip install --require-hashes -r requirements/base.txt
+COPY . .
+RUN useradd --system --uid 10001 app && chown -R app /app
+USER app
+EXPOSE 8000
+# Migrate and create the cache table, then serve. Reference data and demo users are explicit
+# commands (make seed / make seed-demo), never run on start-up.
+CMD ["sh", "-c", "python manage.py migrate --noinput && python manage.py createcachetable && exec gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3 --access-logfile -"]

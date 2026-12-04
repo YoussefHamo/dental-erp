@@ -1,0 +1,10 @@
+target-version = "py310"
+line-length = 100
+extend-exclude = ["migrations"]
+
+[lint]
+select = ["E", "F", "W", "I", "B", "S", "DJ", "UP"]
+ignore = ["S101"]  # assert is how pytest tests are written
+
+[lint.per-file-ignores]
+"**/tests/**" = ["S105", "S106"]

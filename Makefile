@@ -1,0 +1,49 @@
+.PHONY: help setup up down logs test lint backend-test frontend-test audit seed-demo
+PY ?= python3
+
+help:
+	@echo "make setup     - venv + npm ci (needs Postgres: see backend/config/settings/test.py env)"
+	@echo "make up/down   - docker compose stack (copy .env.example to .env first)"
+	@echo "make test      - backend and frontend tests"
+	@echo "make lint      - ruff, eslint, tsc"
+	@echo "make audit     - pip-audit and npm audit"
+
+.env:
+	cp .env.example .env
+	$(PY) scripts/fill_env.py .env
+	@echo "Created .env with generated secrets."
+
+setup:
+	$(PY) -m venv .venv
+	.venv/bin/pip install --require-hashes -r backend/requirements/dev.txt
+	cd frontend && npm ci
+
+up: .env
+	docker compose up --build -d --wait
+	docker compose exec api python manage.py seed_core
+
+# Explicit, local only: needs DEMO_USERS_ENABLED=1 and DEMO_USER_PASSWORD in .env.
+seed-demo:
+	docker compose exec -e DEMO_USERS_ENABLED=1 -e DEMO_USER_PASSWORD="$$(grep ^DEMO_USER_PASSWORD= .env | cut -d= -f2)" api python manage.py seed_demo_users
+
+down:
+	docker compose down
+
+logs:
+	docker compose logs -f
+
+backend-test:
+	cd backend && ../.venv/bin/pytest
+
+frontend-test:
+	cd frontend && npm test
+
+test: backend-test frontend-test
+
+lint:
+	cd backend && ../.venv/bin/ruff check . && ../.venv/bin/ruff format --check .
+	cd frontend && npm run lint && npm run typecheck
+
+audit:
+	.venv/bin/pip-audit -r backend/requirements/base.txt --require-hashes
+	cd frontend && npm audit --audit-level=high

@@ -1,0 +1,6 @@
+Django~=5.2.0
+djangorestframework~=3.16
+djangorestframework-simplejwt~=5.5
+psycopg[binary]~=3.2
+argon2-cffi~=25.1
+gunicorn~=23.0

@@ -1,0 +1,147 @@
+/* ==========================================================================
+   Screen 1 - Login (employee gate, not a marketing page)
+   ========================================================================== */
+
+.login-body {
+  background:
+    radial-gradient(1100px 620px at 78% -12%, var(--color-surface-1) 0%, transparent 62%),
+    radial-gradient(900px 520px at 8% 108%, var(--color-surface-3) 0%, transparent 58%),
+    var(--color-brand-mint);
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: var(--space-6);
+}
+
+.login {
+  width: min(960px, 100%);
+  display: grid;
+  grid-template-columns: 424px 1fr;
+  background: var(--color-surface-1);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-overlay);
+  overflow: hidden;
+}
+
+/* ---- form side (inline-start in RTL) --------------------------------- */
+.login__form {
+  padding: var(--space-6) var(--space-7) var(--space-5);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.login__env {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 11px;
+  color: var(--color-text-muted);
+  margin-block-end: var(--space-6);
+}
+.login__env-sep { width: 1px; height: 12px; background: var(--color-border-strong); }
+.login__env .num { color: var(--color-text-secondary); }
+
+.login__title {
+  font-size: var(--text-page);
+  font-weight: var(--weight-bold);
+  line-height: 1.2;
+  margin-block-end: var(--space-1);
+}
+.login__lead {
+  font-size: var(--text-small);
+  color: var(--color-text-secondary);
+  margin-block-end: var(--space-6);
+}
+
+.login__fields { display: flex; flex-direction: column; gap: var(--space-4); }
+
+.login__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-block: var(--space-4) var(--space-5);
+}
+.login__meta a { font-size: var(--text-caption); font-weight: var(--weight-medium); }
+
+.login__submit { height: 44px; font-size: var(--text-body); }
+
+.login__alert {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-caption);
+  margin-block-end: var(--space-4);
+  line-height: 1.45;
+}
+.login__alert .ico { width: 15px; height: 15px; flex: none; margin-block-start: 2px; }
+.login__alert[hidden] { display: none; }
+
+.login__foot {
+  margin-block-start: auto;
+  padding-block-start: var(--space-5);
+  border-block-start: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 11px;
+  color: var(--color-text-muted);
+  line-height: 1.5;
+}
+.login__foot .ico { width: 14px; height: 14px; flex: none; color: var(--color-text-muted); }
+
+/* ---- brand side (inline-end, deep teal, carries the brand ad) -------- */
+.login__brand {
+  position: relative;
+  background: var(--color-brand-deep);
+  color: var(--color-text-on-inverse);
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  text-align: center;
+  overflow: hidden;
+}
+
+.login__poster {
+  margin-block: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  width: 100%;
+}
+
+/* the ad carries its own typography: shown whole, never cropped or stretched */
+.login__ad {
+  margin: 0;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--color-brand-mint);
+  line-height: 0;
+}
+.login__ad img { display: block; width: 100%; height: auto; }
+
+.login__facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+  font-size: 11.5px;
+  color: var(--color-text-on-inverse-dim);
+}
+.login__fact { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.login__fact .ico { width: 13px; height: 13px; flex: none; opacity: 0.9; }
+.login__fact-key { display: flex; align-items: center; gap: var(--space-2); }
+.login__fact-val { color: var(--color-brand-mint); font-weight: var(--weight-medium); }
+
+.login__brand-foot {
+  font-size: 10.5px;
+  color: var(--color-text-on-inverse-dim);
+  line-height: 1.6;
+  padding-block-start: var(--space-4);
+}

@@ -1,0 +1,25 @@
+/** Mirrors MeOutSerializer / BranchOutSerializer / RoleOutSerializer (backend apps/core/api/serializers.py). */
+export interface Branch {
+  id: number;
+  code: string;
+  name_ar: string;
+  name_en: string;
+  is_active: boolean;
+}
+
+export interface Role {
+  code: string;
+  name_ar: string;
+  name_en: string;
+  all_branches: boolean;
+}
+
+export interface Me {
+  id: number;
+  employee_id: string;
+  full_name: string;
+  email: string;
+  role: Role;
+  permissions: string[];
+  branches: Branch[];
+}
