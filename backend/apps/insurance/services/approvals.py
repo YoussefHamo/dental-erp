@@ -162,7 +162,7 @@ def decide_approval(
             field_errors={"approved_percent": ["Between 0 and 100."]},
             code="bad_approval_percent",
         )
-    if status == ApprovalStatus.PARTIAL and not 0 < (approved_percent_bp or 0) < 10_000:
+    if status == ApprovalStatus.PARTIAL and not 100 <= (approved_percent_bp or 0) < 10_000:
         raise ValidationFailed(
             "A partial approval is a percent from 1 to 99; 100 is a full approval.",
             field_errors={"approved_percent": ["Between 1 and 99."]},

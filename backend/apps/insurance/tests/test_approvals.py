@@ -206,21 +206,21 @@ def test_a_partial_decision_is_a_percent_from_1_to_99(world, priced_type, review
     entry = planned(world, priced_type, patient_id)
     request_id = ask(world, entry).json()["id"]
 
-    zero = decide(reviewer, request_id, status="partial", approved_percent="0", reason="جزئي")
-    assert zero.status_code == 400, zero.json()
-    assert zero.json()["error"]["code"] == "bad_approval_percent"
-
-    full = decide(reviewer, request_id, status="partial", approved_percent="100")
-    assert full.status_code == 400, full.json()
-    assert full.json()["error"]["code"] == "bad_approval_percent"
-
-    over = decide(reviewer, request_id, status="partial", approved_percent="120")
-    assert over.status_code == 400, over.json()
-    assert over.json()["error"]["code"] == "bad_approval_percent"
+    for bad in ("0", "100", "120", "0.50"):
+        refused = decide(reviewer, request_id, status="partial", approved_percent=bad)
+        assert refused.status_code == 400, (bad, refused.json())
+        assert refused.json()["error"]["code"] == "bad_approval_percent"
 
     top = decide(reviewer, request_id, status="partial", approved_percent="99")
     assert top.status_code == 200, top.json()
     assert top.json()["approved_percent"] == "99.00"
+
+    # The lowest partial is one percent, on its own request.
+    other = planned(world, priced_type, patient_id)
+    other_id = ask(world, other).json()["id"]
+    lowest = decide(reviewer, other_id, status="partial", approved_percent="1.00")
+    assert lowest.status_code == 200, lowest.json()
+    assert lowest.json()["approved_percent"] == "1.00"
 
 
 def test_a_completed_procedure_takes_the_late_decision(world, priced_type, reviewer):
