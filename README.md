@@ -69,7 +69,7 @@ You need Docker Desktop (or Docker Engine with the compose plugin), started, and
 2. Run these three commands, one at a time. The second builds the images and takes a few minutes the first time.
    ```
    docker compose -f docker-compose.setup.yml run --rm setup
-   docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build -d --wait
+   docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build -d --wait --wait-timeout 300
    docker compose exec -e DEMO_USERS_ENABLED=1 api python manage.py seed_demo
    ```
    (If you have `make`, `make demo` does exactly these three.)
