@@ -356,3 +356,53 @@ def test_the_real_routes_are_registered_and_guarded(make_user):
     from apps.patients.api import urls
 
     assert {p.name for p in urls.urlpatterns} == {"patient-list", "patient-detail"}
+
+
+# --- concurrency through the real create path -------------------------------------------------
+def _as_service_data(data):
+    return {**data, "birth_date": date.fromisoformat(data["birth_date"])}
+
+
+def _run_parallel(user, payloads):
+    import threading
+
+    from apps.core.errors import DomainError
+    from apps.patients.services.patients import create_patient
+
+    results, errors = [], []
+
+    def worker(data):
+        try:
+            results.append(create_patient(user=user, data=_as_service_data(data)).file_number)
+        except DomainError as exc:
+            errors.append(exc)
+        except Exception as exc:  # pragma: no cover - reported by the assertion
+            errors.append(exc)
+        finally:
+            connection.close()
+
+    threads = [threading.Thread(target=worker, args=(d,)) for d in payloads]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    return results, errors
+
+
+@pytest.mark.django_db(transaction=True)
+def test_parallel_creates_with_different_phones_get_distinct_gap_free_numbers(make_user):
+    user = make_user("reception", ["MI"])
+    data = [payload(phone_raw=f"010027488{i:02d}") for i in range(6)]
+    numbers, errors = _run_parallel(user, data)
+    assert not errors, errors
+    assert sorted(numbers) == [f"MI-{i:06d}" for i in range(1, 7)]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_same_phone_submitted_in_parallel_creates_exactly_one_patient(make_user):
+    from apps.core.errors import DomainError
+
+    user = make_user("reception", ["MI"])
+    numbers, errors = _run_parallel(user, [payload() for _ in range(6)])
+    assert len(numbers) == 1, (numbers, errors)
+    assert len(errors) == 5 and all(isinstance(e, DomainError) for e in errors)
+    assert Patient.objects.count() == 1
+    assert PatientFileCounter.objects.get(branch__code="MI").last_number == 1

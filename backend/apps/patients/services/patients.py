@@ -184,6 +184,20 @@ def _raise_duplicate(visible, hidden, id_match):
     )
 
 
+def _lock_creation() -> None:
+    """Serialise patient creation. Phones are not unique in the database (a family may share one),
+    so the duplicate check and the insert must not interleave: the second creator waits here until
+    the first commits, then its check sees the new row. Branch rows are locked in id order, so two
+    creators can never deadlock, and the lock ends with the surrounding transaction. Creation is a
+    few per minute per clinic, so one queue is cheaper than a per-phone lock table."""
+    list(Branch.objects.select_for_update().order_by("id").values_list("id", flat=True))
+
+
+def create_patient(**kwargs: Any) -> Patient:
+    with transaction.atomic():
+        return _create_patient(**kwargs)
+
+
 def _resolve_branch(user: User, branch: Branch | None) -> Branch:
     allowed = allowed_branch_ids(user)
     if branch is None:
@@ -198,7 +212,7 @@ def _resolve_branch(user: User, branch: Branch | None) -> Branch:
 
 
 @transaction.atomic
-def create_patient(
+def _create_patient(
     *,
     user: User,
     data: dict[str, Any],
@@ -209,6 +223,7 @@ def create_patient(
 ) -> Patient:
     branch = _resolve_branch(user, branch)
     clean = _check(data)
+    _lock_creation()
     visible, hidden, id_match = find_duplicates(
         user, phone=clean["phone"], phone2=clean["phone2"], national_id=clean["national_id"]
     )
