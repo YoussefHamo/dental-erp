@@ -212,3 +212,22 @@ Rules:
    `api.ts` for the calls, `components/` for the parts. Shared look comes from
    `src/design-system/` only.
 5. Before merging anything: run the checklist in `docs/CODE_REVIEW.md`.
+
+
+## 10. Decisions recorded while building the foundation slice
+
+- **Styling:** the approved prototype's CSS (`tokens.css`, `base.css`, `components.css`, `shell.css`,
+  `login.css`) is ported unchanged as global files under `frontend/src/styles/`, plus a small
+  `app.css` for pieces the prototype did not need as real components. Fonts, logo and login ad are
+  copied unchanged. No CSS Modules or utility layer yet.
+- **i18n:** a single typed Arabic dictionary (`src/i18n/ar.ts`) behind `t()`. English plugs in later.
+- **Web auth:** Django session cookie plus CSRF token, same-origin through the Vite proxy (dev) or
+  nginx (compose). **Mobile auth:** JWT access and refresh tokens at `/api/v1/auth/token/` (SECURITY s2).
+- **Login deviations from the prototype:** no "remember this device" checkbox (SECURITY s2), no branch
+  picker on the login form (the user's branches come from the server and the top-bar switcher chooses
+  among them), no "last login" line (not tracked yet).
+- **Background jobs:** Celery is deferred; nothing in this slice needs it.
+- **Branch switcher state:** the selected branch is UI-only (sessionStorage). It is never trusted by the
+  API; every query is scoped server-side from the user's grants.
+- **Not built:** MFA, password reset, the audit-log database grant (INSERT/SELECT only for the app role,
+  a deploy-time step), mypy, any feature screen.
