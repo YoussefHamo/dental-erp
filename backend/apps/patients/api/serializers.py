@@ -109,7 +109,12 @@ def patient_out(p, user) -> dict:
         "payer_type": p.payer_type,
         "company": None
         if p.company_id is None
-        else {"id": p.company_id, "name": p.company.name, "is_active": p.company.is_active},
+        else {
+            "id": p.company_id,
+            "name": p.company.name,
+            "is_active": p.company.is_active,
+            "kind": p.company.kind,
+        },
         "medical_card_number": p.medical_card_number,
         "coverage_percent": bp_to_percent(p.coverage_percent_bp),
         "has_medical_alerts": has_medical_alerts(p),

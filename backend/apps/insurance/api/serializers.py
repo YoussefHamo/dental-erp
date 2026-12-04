@@ -66,10 +66,10 @@ def percent_fields(validated: dict) -> dict:
 def company_out(c: Company, user) -> dict:
     """Full record for companies.read; id, name and active flag only for the registration picker
     (companies.pick), so reception never reads contact or contract terms."""
-    row = {"id": c.pk, "name": c.name, "is_active": c.is_active}
+    # The kind is not contract data: reception needs it to know whether the card carries a percent.
+    row = {"id": c.pk, "name": c.name, "is_active": c.is_active, "kind": c.kind}
     if user.has_permission_code(P.COMPANIES_READ):
         row |= {
-            "kind": c.kind,
             "share_percent": bp_to_percent(c.share_percent_bp),
             "contract_start": c.contract_start.isoformat() if c.contract_start else None,
             "contract_end": c.contract_end.isoformat() if c.contract_end else None,

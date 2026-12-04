@@ -172,8 +172,10 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     and the patient the rest, so a card covering 80% of a 2500.00 listed price leaves the patient
     500.00. Changing the coverage is a payer change (rule 26): it needs a reason, is audited with it,
     and is refused while a draft invoice is open. It never moves money already frozen on a completed
-    procedure. Per-service-group overrides for one patient are the extension after this, not part of
-    it.
+    procedure. A percent company's patient has no card coverage at all: the field is hidden, a
+    value other than 100% is refused (`coverage_percent`), and the entry's coverage is the company's
+    own percent of the center price. Per-service-group overrides for one patient are the extension
+    after this, not part of it.
 
 ## Approvals (slice 5)
 

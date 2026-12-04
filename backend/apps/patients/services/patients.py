@@ -191,6 +191,11 @@ def _check_payer(
         out["coverage_percent_bp"] = 10_000  # the card covers the whole listed price by default
     elif not 0 <= int(coverage) <= 10_000:
         errors["coverage_percent"] = ["نسبة التغطية: رقم من 0 إلى 100."]
+    elif company.kind == "percent" and int(coverage) != 10_000:
+        # A percent company takes its share of the center price; the card has no percent of its own.
+        errors["coverage_percent"] = [
+            "شركة النسبة تتحمل حصتها من سعر المركز، فلا نسبة على البطاقة."
+        ]
 
 
 def _card_taken(company_id: int | None, card: str, exclude_pk: int | None = None) -> bool:

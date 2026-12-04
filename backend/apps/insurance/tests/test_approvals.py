@@ -210,3 +210,22 @@ def test_a_completed_procedure_cannot_be_answered_yet(world, priced_type, review
     assert r.status_code == 409, r.json()
     assert r.json()["error"]["code"] == "entry_completed"
     assert ApprovalRequest.objects.get(pk=request_id).status == ApprovalStatus.REQUESTED
+
+
+def test_a_percent_company_patient_carries_no_card_coverage(world, priced_type):
+    """A percent company takes its share of the center price; the card has no percent of its own."""
+    company, patient_id = company_patient(
+        world, coverage="100.00", kind=CompanyKind.PERCENT, percent=2000
+    )
+    r = world["c"]["reception"].patch(
+        f"/api/v1/patients/{patient_id}/",
+        {"coverage_percent": "80.00", "payer_change_reason": "خطاب الشركة"},
+        format="json",
+    )
+    assert r.status_code == 400, r.json()
+    assert "coverage_percent" in r.json()["error"]["field_errors"]
+    entry = planned(world, priced_type, patient_id)
+    set_entry_status(user=world["doctor"], entry=entry, status="completed")
+    entry.refresh_from_db()
+    assert entry.coverage_percent_bp == 2000  # the company's own percent, not the card's
+    assert entry.company_share_percent_bp == 2000
