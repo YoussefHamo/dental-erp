@@ -10,7 +10,12 @@ from apps.chart.models import ProcedureStatus, ToothEntry
 from apps.core.errors import InvariantViolation, NotFoundInBranch, ValidationFailed
 from apps.core.models import AuditAction, User
 from apps.core.services.audit import record_audit
-from apps.insurance.models import ApprovalRequest, ApprovalStatus, CompanyKind
+from apps.insurance.models import (
+    ApprovalRequest,
+    ApprovalStatus,
+    CompanyKind,
+    EntryAdjustment,
+)
 
 
 def _company_of(entry: ToothEntry):
@@ -55,9 +60,17 @@ def request_approval(
         .get(pk=entry.pk)
     )
     company = _company_of(entry)
-    if entry.status not in (ProcedureStatus.PLANNED, ProcedureStatus.IN_PROGRESS):
+    if entry.status not in (
+        ProcedureStatus.PLANNED,
+        ProcedureStatus.IN_PROGRESS,
+        ProcedureStatus.COMPLETED,
+    ):
         raise InvariantViolation(
             "Ask for the approval before the procedure is completed.", code="entry_not_planned"
+        )
+    if entry.status == ProcedureStatus.COMPLETED and entry.gross_pt is None:
+        raise InvariantViolation(
+            "This procedure was completed without a price.", code="entry_not_priced"
         )
     if ApprovalRequest.objects.filter(entry=entry, status=ApprovalStatus.REQUESTED).exists():
         raise InvariantViolation(
@@ -79,7 +92,11 @@ def request_approval(
         patient=entry.patient,
         entry=entry,
         company=company,
-        requested_amount_pt=_expected_company_share(entry, company),
+        requested_amount_pt=(
+            entry.company_share_pt
+            if entry.status == ProcedureStatus.COMPLETED
+            else _expected_company_share(entry, company)
+        ),
         reask_reason=reason.strip()[:300],
         created_by=user,
         updated_by=user,
@@ -127,11 +144,6 @@ def decide_approval(
         raise NotFoundInBranch("Not found.")
     if request.status != ApprovalStatus.REQUESTED:
         raise InvariantViolation("This request was already answered.", code="approval_answered")
-    if request.entry.status in (ProcedureStatus.COMPLETED,):
-        raise InvariantViolation(
-            "This procedure is already completed; the decision cannot move frozen money yet.",
-            code="entry_completed",
-        )
     if status == ApprovalStatus.PARTIAL and approved_percent_bp is None:
         raise ValidationFailed(
             "A partial approval needs the percent the company takes.",
@@ -160,6 +172,12 @@ def decide_approval(
     else:
         request.approved_percent_bp = 0
         request.approved_amount_pt = 0
+    entry = request.entry
+    if entry.status == ProcedureStatus.COMPLETED and entry.gross_pt is not None:
+        # The money is already frozen: it moves in a row beside the snapshot, never inside it.
+        request.approved_amount_pt = _apply_late_decision(
+            request, entry, status, approved_percent_bp, user
+        )
     request.save(
         update_fields=[
             "status",
@@ -255,3 +273,63 @@ def cancel_request(*, user: User, request_id: int, ip: str | None = None) -> App
         ip=ip,
     )
     return request
+
+
+def _apply_late_decision(
+    request: ApprovalRequest,
+    entry,
+    status: str,
+    approved_percent_bp: int | None,
+    user: User,
+) -> int:
+    """Move the frozen share of a completed procedure when the answer arrives late (rule 35).
+
+    The company's share becomes its coverage of the gross under the decision, and the difference
+    against what the entry carries *now* - the freeze plus the adjustments already beside it - goes
+    to the patient in an adjustment row. Reading the frozen share alone would count a second
+    decision twice. Returns the company share the entry comes to.
+    """
+    from django.db.models import Sum
+
+    from apps.insurance.models import ClaimBatchStatus, ClaimLine
+
+    if entry.invoice_line_id is not None:
+        raise InvariantViolation(
+            "This procedure is already on an invoice; the decision cannot move billed money.",
+            code="entry_invoiced",
+        )
+    line = ClaimLine.objects.filter(entry=entry).select_related("batch").first()
+    if line is not None and line.batch.status != ClaimBatchStatus.OPEN:
+        raise InvariantViolation(
+            "This month's claim was already sent to the company.", code="claim_batch_sent"
+        )
+    company = request.company
+    if status == ApprovalStatus.REJECTED:
+        coverage = 0
+    elif status == ApprovalStatus.PARTIAL:
+        coverage = approved_percent_bp or 0
+    elif company.kind == CompanyKind.PERCENT:
+        coverage = company.share_percent_bp or 0
+    else:
+        coverage = entry.patient.coverage_percent_bp
+    company_share = entry.gross_pt * coverage // 10_000
+    carried = entry.company_share_pt + (
+        entry.adjustments.aggregate(t=Sum("company_share_delta_pt"))["t"] or 0
+    )
+    delta = company_share - carried
+    if delta:
+        EntryAdjustment.objects.create(
+            entry=entry,
+            approval=request,
+            company_share_delta_pt=delta,
+            patient_share_delta_pt=-delta,
+            reason=request.reason or "قرار الشركة بعد إتمام الإجراء",
+            applied_by=user,
+            created_by=user,
+            updated_by=user,
+        )
+    # The month's claim follows the decision while the batch is still open (rule 36).
+    from apps.insurance.services.claims import sync_line
+
+    sync_line(entry=entry, user=user)
+    return company_share

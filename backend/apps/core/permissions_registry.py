@@ -68,6 +68,8 @@ class P:
     APPROVALS_REQUEST = "approvals.request"
     APPROVALS_READ = "approvals.read"
     APPROVALS_DECIDE = "approvals.decide"
+    CLAIMS_READ = "claims.read"
+    CLAIMS_MANAGE = "claims.manage"  # build, send and settle a company's month
 
 
 ALL_PERMISSIONS = frozenset(
@@ -169,6 +171,8 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.COMPANIES_READ,
             P.COMPANIES_PICK,
             P.APPROVALS_READ,
+            P.CLAIMS_READ,
+            P.CLAIMS_MANAGE,
         }
     ),
     RoleCode.WAREHOUSE: frozenset({P.BRANCHES_READ}),
@@ -180,6 +184,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.COMPANIES_PICK,
             P.APPROVALS_READ,
             P.APPROVALS_DECIDE,
+            P.CLAIMS_READ,
         }
     ),
 }

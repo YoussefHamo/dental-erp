@@ -15,6 +15,7 @@ from apps.insurance.api import serializers as s
 from apps.insurance.api.serializers import percent_to_bp
 from apps.insurance.models import ApprovalRequest
 from apps.insurance.services import approvals as approval_service
+from apps.insurance.services import claims as claim_service
 from apps.insurance.services import companies as service
 
 
@@ -189,3 +190,72 @@ class ApprovalCancelView(GenericAPIView):
         )
         made = ApprovalRequest.objects.select_related("company", "decided_by").get(pk=made.pk)
         return Response(s.approval_out(made))
+
+
+class ClaimBatchListCreateView(GenericAPIView):
+    """The month's claims to a company: list them, or build this month's batch."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.CLAIMS_READ, "POST": P.CLAIMS_MANAGE}
+    serializer_class = s.ClaimBatchCreateSerializer
+
+    def get(self, request):
+        raw = request.query_params.get("company")
+        rows = selectors.claim_batches(company_id=int(raw) if raw else None)
+        return Response([s.claim_batch_out(b, line_count=b.line_count) for b in rows])
+
+    def post(self, request):
+        d = s.ClaimBatchCreateSerializer(data=request.data)
+        d.is_valid(raise_exception=True)
+        batch = claim_service.open_batch(
+            user=request.user,
+            company_id=d.validated_data["company"],
+            month=d.validated_data["month"],
+            ip=client_ip(request),
+        )
+        return Response(s.claim_batch_out(batch), status=201)
+
+
+class ClaimBatchDetailView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.CLAIMS_READ}
+    serializer_class = s.ClaimBatchCreateSerializer
+
+    def get(self, request, pk):
+        batch = selectors.claim_batch_by_id(pk)
+        if batch is None:
+            raise NotFoundInBranch("Not found.")
+        lines = list(batch.lines.all())
+        data = s.claim_batch_out(batch, line_count=len(lines))
+        data["lines"] = [s.claim_line_out(line) for line in lines]
+        return Response(data)
+
+
+class ClaimBatchSubmitView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"POST": P.CLAIMS_MANAGE}
+    serializer_class = s.ClaimBatchCreateSerializer
+
+    def post(self, request, pk):
+        batch = claim_service.submit_batch(user=request.user, batch_id=pk, ip=client_ip(request))
+        return Response(s.claim_batch_out(batch))
+
+
+class ClaimBatchSettleView(GenericAPIView):
+    """Record what the company paid: the whole claim, part of it, or nothing (late)."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"POST": P.CLAIMS_MANAGE}
+    serializer_class = s.ClaimBatchSettleSerializer
+
+    def post(self, request, pk):
+        d = s.ClaimBatchSettleSerializer(data=request.data)
+        d.is_valid(raise_exception=True)
+        batch = claim_service.settle_batch(
+            user=request.user,
+            batch_id=pk,
+            paid_pt=d.validated_data["paid"],
+            notes=d.validated_data.get("notes", ""),
+            ip=client_ip(request),
+        )
+        return Response(s.claim_batch_out(batch))

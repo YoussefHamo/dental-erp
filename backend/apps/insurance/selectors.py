@@ -55,3 +55,31 @@ def entry_for_user(user, pk: int):
         ToothEntry.objects.select_related("patient", "branch").filter(pk=pk, is_deleted=False),
         user,
     ).first()
+
+
+def claim_batches(*, company_id: int | None = None) -> QuerySet:
+    """Every company's batches, newest month first, with how many procedures each carries."""
+    from django.db.models import Count
+
+    from apps.insurance.models import ClaimBatch
+
+    rows = (
+        ClaimBatch.objects.filter(is_deleted=False)
+        .select_related("company")
+        .annotate(line_count=Count("lines"))
+        .order_by("-month", "-pk")
+    )
+    if company_id:
+        rows = rows.filter(company_id=company_id)
+    return rows
+
+
+def claim_batch_by_id(pk: int):
+    from apps.insurance.models import ClaimBatch
+
+    return (
+        ClaimBatch.objects.filter(pk=pk, is_deleted=False)
+        .select_related("company")
+        .prefetch_related("lines__entry__patient", "lines__entry__procedure_type")
+        .first()
+    )

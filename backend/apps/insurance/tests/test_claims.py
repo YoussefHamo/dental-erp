@@ -1,0 +1,330 @@
+"""The late decision and the month's claim batch (spec 04, MONEY-RULES 35-36).
+
+A company that answers after the procedure is completed moves the money in a row beside the
+freeze, never inside it. The only way in is a second ask: the freeze refuses to complete a
+procedure whose request is still open (rule 35), so a late answer arrives on a re-ask. The month's
+batch carries the company share of the decided procedures and tracks how the company settled it.
+"""
+
+# ruff: noqa: F811  (fixtures reused from test_approvals are also test arguments)
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+from django.utils import timezone
+
+from apps.billing.selectors import patient_balance_pt
+from apps.billing.services.completed import create_draft_from_entries, patient_share_pt
+from apps.billing.tests.conftest import world as billing_world  # noqa: F401
+from apps.billing.tests.helpers import open_shift
+from apps.chart.services import record_entry, set_entry_status
+from apps.core.tests.helpers import logged_in_client
+from apps.insurance.models import (
+    ApprovalRequest,
+    ClaimBatch,
+    ClaimBatchStatus,
+    ClaimLine,
+    EntryAdjustment,
+)
+from apps.insurance.services import claims as claim_service
+from apps.insurance.tests.test_approvals import (  # noqa: F401  (reused fixtures)
+    ask,
+    company_patient,
+    decide,
+    priced_type,
+    reviewer,
+    world,
+)
+from apps.patients.models import Patient
+
+pytestmark = pytest.mark.django_db
+
+
+def planned_on(world, priced_type, patient_id, tooth="16"):
+    return record_entry(
+        user=world["doctor"],
+        patient=Patient.objects.get(pk=patient_id),
+        dentition="permanent",
+        tooth=tooth,
+        procedure_type_id=priced_type.pk,
+        status="planned",
+    )
+
+
+def asked_again(world, entry, reason="طلب تاني من الشركة"):
+    """A second ask on the same procedure; it carries the reason rule 35 asks for."""
+    return world["c"]["reception"].post(
+        f"/api/v1/chart/entries/{entry.pk}/approval/", {"reason": reason}, format="json"
+    )
+
+
+def completed_entry(world, reviewer, priced_type, patient_id, tooth="16", **answer):
+    """Planned, asked, answered and completed: the freeze is in place and nothing is pending."""
+    entry = planned_on(world, priced_type, patient_id, tooth)
+    request_id = ask(world, entry).json()["id"]
+    decided = decide(reviewer, request_id, **answer)
+    assert decided.status_code == 200, decided.json()
+    set_entry_status(user=world["doctor"], entry=entry, status="completed")
+    entry.refresh_from_db()
+    return entry
+
+
+def late_ask(world, entry):
+    made = asked_again(world, entry)
+    assert made.status_code == 201, made.json()
+    return made.json()["id"]
+
+
+def month_start() -> date:
+    return timezone.localdate().replace(day=1)
+
+
+def test_a_decision_after_completion_moves_the_money_beside_the_freeze(
+    world, priced_type, reviewer
+):
+    """The freeze stays the only place the amounts are written; the decision lands next to it."""
+    _, patient_id = company_patient(world)
+    entry = completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    assert (entry.gross_pt, entry.company_share_pt, entry.patient_share_pt) == (
+        250_000,
+        250_000,
+        0,
+    )
+    r = decide(reviewer, late_ask(world, entry), status="rejected", reason="غير مغطى")
+    assert r.status_code == 200, r.json()
+    entry.refresh_from_db()
+    assert (entry.company_share_pt, entry.patient_share_pt) == (250_000, 0)  # untouched
+    row = EntryAdjustment.objects.get(entry=entry)
+    assert (row.company_share_delta_pt, row.patient_share_delta_pt) == (-250_000, 250_000)
+    assert row.reason == "غير مغطى"
+    assert ApprovalRequest.objects.filter(entry=entry, status="rejected").count() == 1
+
+
+def test_the_balance_and_the_invoice_read_the_adjustment(world, priced_type, reviewer):
+    _, patient_id = company_patient(world)
+    owner = world["users"]["owner"]
+    entry = completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    before = patient_balance_pt(owner, patient_id)
+    decide(reviewer, late_ask(world, entry), status="rejected", reason="غير مغطى")
+    entry.refresh_from_db()
+    assert patient_share_pt(entry) == 250_000  # what the invoice line carries
+    assert patient_balance_pt(owner, patient_id) == before + 250_000
+
+
+def test_a_partial_decision_after_completion_keeps_the_approved_part(world, priced_type, reviewer):
+    _, patient_id = company_patient(world)
+    entry = completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    r = decide(
+        reviewer, late_ask(world, entry), status="partial", approved_percent="60.00", reason="جزئي"
+    )
+    assert r.status_code == 200, r.json()
+    entry.refresh_from_db()
+    row = EntryAdjustment.objects.get(entry=entry)
+    assert row.company_share_delta_pt == 150_000 - 250_000
+    assert patient_share_pt(entry) == 100_000
+    assert ApprovalRequest.objects.filter(entry=entry, status="partial").count() == 1
+
+
+def test_the_batch_collects_the_decided_procedures_of_the_month(world, priced_type, reviewer):
+    company, patient_id = company_patient(world)
+    approved = completed_entry(world, reviewer, priced_type, patient_id, "16", status="approved")
+    partial = completed_entry(
+        world, reviewer, priced_type, patient_id, "17", status="partial", approved_percent="60.00"
+    )
+    completed_entry(world, reviewer, priced_type, patient_id, "18", status="rejected")
+    # Nobody asked the company about this one, so it is not a claim.
+    unasked = planned_on(world, priced_type, patient_id, "26")
+    set_entry_status(user=world["doctor"], entry=unasked, status="completed")
+
+    r = world["c"]["reception"].post(
+        "/api/v1/claims/",
+        {"company": company.pk, "month": month_start().isoformat()},
+        format="json",
+    )
+    assert r.status_code == 403, r.json()  # reception reads claims, it does not build them
+
+    r = world["c"]["accountant"].post(
+        "/api/v1/claims/",
+        {"company": company.pk, "month": month_start().isoformat()},
+        format="json",
+    )
+    assert r.status_code == 201, r.json()
+    batch = ClaimBatch.objects.get(pk=r.json()["id"])
+    assert sorted(batch.lines.values_list("entry_id", flat=True)) == [approved.pk, partial.pk]
+    assert batch.claimed_pt == 250_000 + 150_000
+    assert r.json()["lines_count"] == 2
+
+
+def test_one_batch_per_company_and_month(world, priced_type, reviewer):
+    company, patient_id = company_patient(world)
+    entry = completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    body = {"company": company.pk, "month": month_start().isoformat()}
+    first = world["c"]["accountant"].post("/api/v1/claims/", body, format="json")
+    second = world["c"]["accountant"].post("/api/v1/claims/", body, format="json")
+    assert first.status_code == 201, first.json()
+    assert second.json()["id"] == first.json()["id"]
+    assert ClaimLine.objects.filter(entry=entry).count() == 1
+    assert ClaimBatch.objects.count() == 1
+
+
+def test_a_sent_batch_is_not_rebuilt(world, priced_type, reviewer):
+    company, patient_id = company_patient(world)
+    completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    body = {"company": company.pk, "month": month_start().isoformat()}
+    batch_id = world["c"]["accountant"].post("/api/v1/claims/", body, format="json").json()["id"]
+    assert world["c"]["accountant"].post(f"/api/v1/claims/{batch_id}/submit/").status_code == 200
+    again = world["c"]["accountant"].post("/api/v1/claims/", body, format="json")
+    assert again.status_code == 409, again.json()
+    assert again.json()["error"]["code"] == "claim_batch_closed"
+
+
+def test_the_company_settles_paid_partial_or_late(world, priced_type, reviewer):
+    company, patient_id = company_patient(world)
+    completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    body = {"company": company.pk, "month": month_start().isoformat()}
+    batch_id = world["c"]["accountant"].post("/api/v1/claims/", body, format="json").json()["id"]
+
+    early = world["c"]["accountant"].post(
+        f"/api/v1/claims/{batch_id}/settle/", {"paid": "1000.00"}, format="json"
+    )
+    assert early.status_code == 409, early.json()  # send it before settling it
+
+    world["c"]["accountant"].post(f"/api/v1/claims/{batch_id}/submit/")
+    part = world["c"]["accountant"].post(
+        f"/api/v1/claims/{batch_id}/settle/", {"paid": "1000.00"}, format="json"
+    )
+    assert part.status_code == 200, part.json()
+    assert part.json()["status"] == ClaimBatchStatus.PARTIAL
+    assert part.json()["paid"] == "1000.00"
+
+    too_much = world["c"]["accountant"].post(
+        f"/api/v1/claims/{batch_id}/settle/", {"paid": "5000.00"}, format="json"
+    )
+    assert too_much.status_code == 400, too_much.json()
+
+    nothing = world["c"]["accountant"].post(
+        f"/api/v1/claims/{batch_id}/settle/", {"paid": "0"}, format="json"
+    )
+    assert nothing.json()["status"] == ClaimBatchStatus.LATE
+
+    paid = world["c"]["accountant"].post(
+        f"/api/v1/claims/{batch_id}/settle/", {"paid": "2500.00"}, format="json"
+    )
+    assert paid.json()["status"] == ClaimBatchStatus.PAID
+    assert paid.json()["settled_at"] is not None
+
+
+def test_a_rejection_takes_the_procedure_out_of_an_open_batch(world, priced_type, reviewer):
+    """A late rejection drops the line while the month is still open."""
+    company, patient_id = company_patient(world)
+    entry = completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    batch = claim_service.open_batch(
+        user=world["users"]["owner"], company_id=company.pk, month=month_start()
+    )
+    assert batch.lines.count() == 1
+    assert ClaimBatch.objects.get(pk=batch.pk).claimed_pt == 250_000
+    decide(reviewer, late_ask(world, entry), status="rejected", reason="غير مغطى")
+    assert ClaimLine.objects.filter(entry=entry).count() == 0
+    assert ClaimBatch.objects.get(pk=batch.pk).claimed_pt == 0
+
+
+def test_a_repeated_late_decision_writes_nothing_new(world, priced_type, reviewer):
+    """The second decision is measured against the share the entry carries now (rule 35)."""
+    _, patient_id = company_patient(world)
+    entry = completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    decide(reviewer, late_ask(world, entry), status="partial", approved_percent="60.00")
+    entry.refresh_from_db()
+    assert claim_service.company_share_pt(entry) == 150_000
+    decide(reviewer, late_ask(world, entry), status="partial", approved_percent="60.00")
+    entry.refresh_from_db()
+    assert claim_service.company_share_pt(entry) == 150_000
+    assert patient_share_pt(entry) == 100_000
+    assert EntryAdjustment.objects.filter(entry=entry).count() == 1
+
+
+def test_a_late_approval_after_a_late_rejection_restores_the_company_share(
+    world, priced_type, reviewer
+):
+    _, patient_id = company_patient(world)
+    entry = completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    decide(reviewer, late_ask(world, entry), status="rejected", reason="غير مغطى")
+    entry.refresh_from_db()
+    assert claim_service.company_share_pt(entry) == 0
+    decide(reviewer, late_ask(world, entry), status="approved")
+    entry.refresh_from_db()
+    assert claim_service.company_share_pt(entry) == 250_000
+    assert patient_share_pt(entry) == 0
+
+
+def test_a_late_decision_on_an_invoiced_procedure_is_refused(world, priced_type, reviewer):
+    _, patient_id = company_patient(world)
+    entry = completed_entry(
+        world, reviewer, priced_type, patient_id, status="partial", approved_percent="60.00"
+    )
+    open_shift(world)
+    create_draft_from_entries(
+        user=world["users"]["reception"],
+        patient=Patient.objects.get(pk=patient_id),
+        entry_ids=[entry.pk],
+    )
+    r = decide(reviewer, late_ask(world, entry), status="rejected", reason="غير مغطى")
+    assert r.status_code == 409, r.json()
+    assert r.json()["error"]["code"] == "entry_invoiced"
+
+
+def test_an_open_batch_line_follows_a_later_decision(world, priced_type, reviewer):
+    company, patient_id = company_patient(world)
+    entry = completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    batch = claim_service.open_batch(
+        user=world["users"]["owner"], company_id=company.pk, month=month_start()
+    )
+    assert ClaimLine.objects.get(entry=entry).amount_pt == 250_000
+    decide(reviewer, late_ask(world, entry), status="partial", approved_percent="60.00")
+    assert ClaimLine.objects.get(entry=entry).amount_pt == 150_000
+    assert ClaimBatch.objects.get(pk=batch.pk).claimed_pt == 150_000
+
+
+def test_a_late_decision_after_the_batch_is_sent_is_refused(world, priced_type, reviewer):
+    company, patient_id = company_patient(world)
+    entry = completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    batch = claim_service.open_batch(
+        user=world["users"]["owner"], company_id=company.pk, month=month_start()
+    )
+    claim_service.submit_batch(user=world["users"]["owner"], batch_id=batch.pk)
+    r = decide(reviewer, late_ask(world, entry), status="rejected", reason="غير مغطى")
+    assert r.status_code == 409, r.json()
+    assert r.json()["error"]["code"] == "claim_batch_sent"
+
+
+def test_claims_are_centre_wide_and_closed_to_reception_and_doctors(world, priced_type, reviewer):
+    company, patient_id = company_patient(world)
+    completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    world["c"]["accountant"].post(
+        "/api/v1/claims/",
+        {"company": company.pk, "month": month_start().isoformat()},
+        format="json",
+    )
+    assert reviewer.get("/api/v1/claims/").status_code == 200
+    assert world["c"]["reception"].get("/api/v1/claims/").status_code == 403
+    assert logged_in_client(world["doctor"]).get("/api/v1/claims/").status_code == 403
+
+
+def test_a_branch_manager_has_no_claim_access_at_all(world, priced_type, reviewer, make_user):
+    """Claims are centre-wide, so a manager's branch grants nothing: 403 on list, detail, create."""
+    company, patient_id = company_patient(world)
+    completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    batch = claim_service.open_batch(
+        user=world["users"]["owner"], company_id=company.pk, month=month_start()
+    )
+    manager = logged_in_client(make_user("branch_manager", ["SM"]))
+    assert manager.get("/api/v1/claims/").status_code == 403
+    assert manager.get(f"/api/v1/claims/{batch.pk}/").status_code == 403
+    created = manager.post(
+        "/api/v1/claims/",
+        {"company": company.pk, "month": month_start().isoformat()},
+        format="json",
+    )
+    assert created.status_code == 403, created.json()
+    assert manager.post(f"/api/v1/claims/{batch.pk}/submit/").status_code == 403

@@ -12,11 +12,11 @@ import pytest
 
 from apps.billing.models import Procedure, ProcedurePrice
 from apps.billing.tests.conftest import world as billing_world  # noqa: F401  (reused fixtures)
-from apps.chart.models import ProcedureType, ToothEntry
+from apps.chart.models import ProcedureType
 from apps.chart.services import record_entry, set_entry_status
 from apps.core.errors import InvariantViolation
 from apps.core.tests.helpers import logged_in_client
-from apps.insurance.models import ApprovalRequest, ApprovalStatus, Company, CompanyKind
+from apps.insurance.models import ApprovalStatus, Company, CompanyKind
 from apps.patients.models import Patient
 from apps.patients.tests.helpers import payload
 
@@ -201,16 +201,27 @@ def test_a_partial_decision_needs_its_percent(world, priced_type, reviewer):
     assert r.json()["error"]["code"] == "approval_percent_required"
 
 
-def test_a_completed_procedure_cannot_be_answered_yet(world, priced_type, reviewer):
-    """The freeze now refuses the completion, so only old data reaches this state."""
+def test_a_completed_procedure_takes_the_late_decision(world, priced_type, reviewer):
+    """A second ask answered after the freeze moves the money beside it (MONEY-RULES 35)."""
+    from apps.insurance.models import EntryAdjustment
+
     _, patient_id = company_patient(world)
     entry = planned(world, priced_type, patient_id)
-    request_id = ask(world, entry).json()["id"]
-    ToothEntry.objects.filter(pk=entry.pk).update(status="completed")
-    r = decide(reviewer, request_id, status="rejected", reason="غير مغطى")
-    assert r.status_code == 409, r.json()
-    assert r.json()["error"]["code"] == "entry_completed"
-    assert ApprovalRequest.objects.get(pk=request_id).status == ApprovalStatus.REQUESTED
+    first = ask(world, entry).json()["id"]
+    decide(reviewer, first, status="approved")
+    set_entry_status(user=world["doctor"], entry=entry, status="completed")
+    entry.refresh_from_db()
+    assert entry.company_share_pt == 250_000
+    again = world["c"]["reception"].post(
+        f"/api/v1/chart/entries/{entry.pk}/approval/",
+        {"reason": "مراجعة تانية"},
+        format="json",
+    )
+    r = decide(reviewer, again.json()["id"], status="rejected", reason="غير مغطى")
+    assert r.status_code == 200, r.json()
+    entry.refresh_from_db()
+    assert entry.company_share_pt == 250_000  # the freeze is untouched
+    assert EntryAdjustment.objects.filter(entry=entry).count() == 1
 
 
 def test_every_approval_endpoint_is_branch_scoped(world, priced_type, reviewer, make_user):

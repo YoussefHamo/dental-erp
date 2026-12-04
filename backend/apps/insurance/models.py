@@ -120,3 +120,109 @@ class ApprovalRequest(BaseModel):
 
     def __str__(self) -> str:
         return f"{self.entry_id}: {self.status}"
+
+
+class EntryAdjustment(BaseModel):
+    """A decision that lands after the procedure was completed (MONEY-RULES 35).
+
+    The frozen snapshot is never rewritten; the money moves in a row beside it, and the balance and
+    the invoice read snapshot plus adjustments. The two deltas cancel out: what the company gives up
+    the patient carries.
+    """
+
+    entry = models.ForeignKey(
+        "chart.ToothEntry", on_delete=models.PROTECT, related_name="adjustments"
+    )
+    approval = models.ForeignKey(
+        ApprovalRequest, null=True, blank=True, on_delete=models.PROTECT, related_name="adjustments"
+    )
+    company_share_delta_pt = models.BigIntegerField()
+    patient_share_delta_pt = models.BigIntegerField()
+    reason = models.CharField(max_length=300, blank=True, default="")
+    applied_at = models.DateTimeField(default=timezone.now)
+    applied_by = models.ForeignKey(
+        "core.User", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+
+    class Meta:
+        ordering = ["-applied_at", "-pk"]
+        constraints = [
+            # The money only moves between the company and the patient.
+            models.CheckConstraint(
+                condition=Q(company_share_delta_pt=-1 * models.F("patient_share_delta_pt")),
+                name="adjustment_moves_between_the_two",
+            ),
+        ]
+
+
+class ClaimBatchStatus(models.TextChoices):
+    """How the company settled the month (spec 04: مدفوعة، جزئية، أو متأخرة)."""
+
+    OPEN = "open", "مفتوحة"
+    SUBMITTED = "submitted", "مرسلة"
+    PAID = "paid", "مدفوعة"
+    PARTIAL = "partial", "جزئية"
+    LATE = "late", "متأخرة"
+
+
+class ClaimBatch(BaseModel):
+    """The month's claims sent to one company (MONEY-RULES 36).
+
+    The batch is the company's side of the money: the share it carries on every decided procedure
+    completed in the month. A rejected procedure never enters it. Settlement - paid, partial or
+    late - is tracked here, not as a colour on the procedure.
+    """
+
+    company = models.ForeignKey(Company, on_delete=models.PROTECT, related_name="claim_batches")
+    # The first day of the month the procedures were completed in.
+    month = models.DateField()
+    status = models.CharField(
+        max_length=9, choices=ClaimBatchStatus.choices, default=ClaimBatchStatus.OPEN
+    )
+    claimed_pt = models.BigIntegerField(default=0)
+    paid_pt = models.BigIntegerField(default=0)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    settled_at = models.DateTimeField(null=True, blank=True)
+    notes = models.CharField(max_length=300, blank=True, default="")
+
+    class Meta:
+        ordering = ["-month", "-pk"]
+        constraints = [
+            # One batch per company per month: a second one would claim the same money twice.
+            models.UniqueConstraint(
+                fields=["company", "month"],
+                condition=Q(is_deleted=False),
+                name="uniq_claim_batch",
+            ),
+            models.CheckConstraint(
+                condition=Q(paid_pt__gte=0) & Q(claimed_pt__gte=0),
+                name="claim_batch_amounts_not_negative",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.company_id} {self.month:%Y-%m}: {self.status}"
+
+
+class ClaimLine(BaseModel):
+    """One completed procedure inside a month's claim (MONEY-RULES 36).
+
+    The amount is the company share as it stands when the batch is built, adjustment rows
+    included, so a batch always adds up to what the company owes for the month."""
+
+    batch = models.ForeignKey(ClaimBatch, on_delete=models.CASCADE, related_name="lines")
+    entry = models.OneToOneField(
+        "chart.ToothEntry", on_delete=models.PROTECT, related_name="claim_line"
+    )
+    amount_pt = models.BigIntegerField()
+
+    class Meta:
+        ordering = ["pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(amount_pt__gte=0), name="claim_line_amount_not_negative"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.entry_id}: {self.amount_pt}"
