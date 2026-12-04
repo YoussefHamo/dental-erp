@@ -13,7 +13,7 @@ const owner = {
   permissions: ["patients.read", "patients.write", "branches.read", "companies.read", "companies.pick", "companies.manage", "pricing.manage", "invoices.read"],
 };
 const reception = { ...receptionMe, permissions: ["patients.read", "patients.write", "branches.read", "companies.pick"] };
-const signedIn = (me: unknown) => http.get("/api/v1/auth/me/", () => HttpResponse.json(me));
+const signedIn = (me: typeof receptionMe) => http.get("/api/v1/auth/me/", () => HttpResponse.json(me));
 const pickList = [{ id: 3, name: "شركة النيل للتأمين الطبي", is_active: true }, { id: 4, name: "مجموعة الدلتا الصحية", is_active: true }];
 
 describe("card number rules (MONEY-RULES 24)", () => {
@@ -80,7 +80,7 @@ describe("Settings > Companies", () => {
       http.get("/api/v1/companies/3/prices/", () => HttpResponse.json([{ id: 1, procedure: { id: 1, name_ar: "كشف واستشارة" }, branch: { id: 1, code: "MI" }, grade: "specialist", amount: "120.00", effective_from: "2026-01-01" }])),
       http.get("/api/v1/billing/procedures/", () => HttpResponse.json([{ id: 1, code: "CONS", name_ar: "كشف واستشارة", category: "x", unit_price: null }])));
     renderApp("/settings/companies");
-    expect(await screen.findByText(full[0].name)).toBeInTheDocument();
+    expect(await screen.findByText(full[0]!.name)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: ar["co.edit"] }));
     expect(await screen.findByText("120.00", { exact: false })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: ar["co.price.add"] })).toBeInTheDocument();
