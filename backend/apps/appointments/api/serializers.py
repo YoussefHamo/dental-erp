@@ -1,0 +1,117 @@
+from __future__ import annotations
+
+from rest_framework import serializers
+
+from apps.appointments.models import Status
+from apps.core.api.base import StrictSerializer
+
+
+class ScheduleQuerySerializer(StrictSerializer):
+    date = serializers.DateField()
+    branch = serializers.IntegerField(required=False)
+
+
+class AppointmentCreateSerializer(StrictSerializer):
+    patient = serializers.IntegerField()
+    doctor = serializers.IntegerField()
+    start = serializers.DateTimeField()
+    end = serializers.DateTimeField()
+    reason = serializers.CharField(max_length=120, required=False, allow_blank=True, default="")
+    notes = serializers.CharField(max_length=1000, required=False, allow_blank=True, default="")
+
+
+class AppointmentUpdateSerializer(StrictSerializer):
+    doctor = serializers.IntegerField(required=False)
+    start = serializers.DateTimeField(required=False)
+    end = serializers.DateTimeField(required=False)
+    reason = serializers.CharField(max_length=120, required=False, allow_blank=True)
+    notes = serializers.CharField(max_length=1000, required=False, allow_blank=True)
+
+
+class StatusSerializer(StrictSerializer):
+    status = serializers.ChoiceField(choices=Status.choices)
+
+
+class PostponeSerializer(StrictSerializer):
+    start = serializers.DateTimeField()
+    end = serializers.DateTimeField()
+    doctor = serializers.IntegerField(required=False)
+
+
+class WaitlistCreateSerializer(StrictSerializer):
+    patient = serializers.IntegerField()
+    date = serializers.DateField()
+    preferred_doctor = serializers.IntegerField(required=False, allow_null=True)
+    note = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+
+
+class PromoteSerializer(StrictSerializer):
+    doctor = serializers.IntegerField()
+    start = serializers.DateTimeField()
+    end = serializers.DateTimeField()
+    reason = serializers.CharField(max_length=120, required=False, allow_blank=True, default="")
+
+
+def hhmm(t) -> str | None:
+    return t.strftime("%H:%M") if t else None
+
+
+def appointment_out(a) -> dict:
+    return {
+        "id": a.pk,
+        "patient": {
+            "id": a.patient_id,
+            "full_name": a.patient.full_name,
+            "file_number": a.patient.file_number,
+            "phone": a.patient.phone,
+        },
+        "doctor": {"id": a.doctor_id, "full_name": a.doctor.full_name},
+        "branch": {"id": a.branch_id, "code": a.branch.code},
+        "start": a.start.isoformat(),
+        "end": a.end.isoformat(),
+        "reason": a.reason,
+        "status": a.status,
+        "notes": a.notes,
+    }
+
+
+def waitlist_out(e, position: int) -> dict:
+    return {
+        "id": e.pk,
+        "position": position,
+        "patient": {
+            "id": e.patient_id,
+            "full_name": e.patient.full_name,
+            "file_number": e.patient.file_number,
+            "phone": e.patient.phone,
+        },
+        "preferred_doctor": e.preferred_doctor_id,
+        "note": e.note,
+        "since": e.created_at.isoformat(),
+    }
+
+
+def schedule_out(branch, day, data: dict) -> dict:
+    return {
+        "date": day.isoformat(),
+        "branch": {"id": branch.pk, "code": branch.code},
+        "doctors": [
+            {
+                "id": d.pk,
+                "full_name": d.full_name,
+                "hours": None
+                if h is None
+                else {
+                    "start": hhmm(h["start"]),
+                    "end": hhmm(h["end"]),
+                    "break_start": hhmm(h["break_start"]),
+                    "break_end": hhmm(h["break_end"]),
+                    "clinic_number": h["clinic_number"],
+                },
+            }
+            for d, h in data["doctors"]
+        ],
+        "appointments": [appointment_out(a) for a in data["appointments"]],
+        "waiting_count": data["waiting_count"],
+        "waiting": [waitlist_out(e, i + 1) for i, e in enumerate(data["waiting"])],
+    }

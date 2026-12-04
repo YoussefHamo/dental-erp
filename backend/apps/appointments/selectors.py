@@ -1,0 +1,67 @@
+from __future__ import annotations
+
+from datetime import date
+
+from django.db.models import QuerySet
+
+from apps.appointments.models import Appointment, WaitlistEntry, WaitlistStatus
+from apps.appointments.services.schedule import day_bounds, hours_on
+from apps.core.models import Branch, User
+from apps.core.permissions_registry import P
+from apps.core.selectors import allowed_branch_ids, for_user
+
+
+def appointments_for_user(user: User) -> QuerySet[Appointment]:
+    """The user's branches; a doctor (no booking right) sees only their own schedule."""
+    qs = for_user(Appointment.objects.select_related("patient", "doctor", "branch"), user)
+    if not user.has_permission_code(P.APPOINTMENTS_WRITE):
+        qs = qs.filter(doctor=user)
+    return qs
+
+
+def waitlist_for_user(user: User) -> QuerySet[WaitlistEntry]:
+    return for_user(WaitlistEntry.objects.select_related("patient", "branch"), user)
+
+
+def branch_for_schedule(user: User, branch_id: int | None) -> Branch | None:
+    allowed = allowed_branch_ids(user)
+    if branch_id is None:
+        if len(allowed) != 1:
+            return None
+        branch_id = next(iter(allowed))
+    if branch_id not in allowed:
+        return None
+    return Branch.objects.filter(pk=branch_id).first()
+
+
+def doctors_of(branch: Branch, user: User) -> QuerySet[User]:
+    qs = (
+        User.objects.filter(is_active=True, role__code="doctor", branches__id=branch.pk)
+        .distinct()
+        .order_by("full_name")
+    )
+    if not user.has_permission_code(P.APPOINTMENTS_WRITE):
+        qs = qs.filter(pk=user.pk)
+    return qs
+
+
+def day_schedule(user: User, branch: Branch, day: date) -> dict:
+    start, end = day_bounds(day)
+    doctors = list(doctors_of(branch, user))
+    appts = list(
+        appointments_for_user(user)
+        .filter(branch=branch, start__gte=start, start__lt=end)
+        .order_by("start", "id")
+    )
+    waiting = (
+        waitlist_for_user(user)
+        .filter(branch=branch, date=day, status=WaitlistStatus.WAITING)
+        .order_by("created_at", "id")
+    )
+    can_see_list = user.has_permission_code(P.APPOINTMENTS_WRITE)
+    return {
+        "doctors": [(d, hours_on(d.pk, branch.pk, day)) for d in doctors],
+        "appointments": appts,
+        "waiting_count": waiting.count(),
+        "waiting": list(waiting) if can_see_list else [],
+    }

@@ -118,3 +118,71 @@ def test_object_does_not_exist_maps_to_404(monkeypatch, make_user, patient_id):
         f"{URL}{patient_id}/", {"address": "x"}, format="json"
     )
     assert response.status_code == 404 and response.json()["error"]["code"] == "not_found"
+
+
+# --- review leftovers --------------------------------------------------------------------------
+@pytest.mark.parametrize("field", ["is_pregnant", "is_smoker"])
+def test_false_is_not_the_same_as_unset_for_a_role_without_medical_access(make_user, field):
+    client = client_for(make_user, "reception")
+    created = client.post(URL, payload(), format="json").json()["id"]
+    patched = client.patch(f"{URL}{created}/", {field: False}, format="json")
+    assert patched.status_code == 403
+    assert (
+        client.post(
+            URL, payload(phone_raw="01223334445", **{field: False}), format="json"
+        ).status_code
+        == 403
+    )
+    # An empty value on an unset field is still fine.
+    assert (
+        client.patch(f"{URL}{created}/", {field: None, "allergies": ""}, format="json").status_code
+        == 200
+    )
+
+
+def test_a_medical_refusal_is_audited_as_a_permission_denial(make_user, patient_id):
+    from apps.core.models import AuditLog
+
+    client_for(make_user, "reception").patch(
+        f"{URL}{patient_id}/", {"allergies": "x"}, format="json"
+    )
+    assert AuditLog.objects.filter(action="permission_denied").count() == 1
+
+
+def test_audit_readers_without_medical_access_get_no_clinical_keys(make_user, patient_id):
+    from apps.core.audit_redaction import GUARDED_FIELDS, redact
+    from apps.core.models import AuditLog
+
+    row = AuditLog.objects.filter(object_type="patient", action="create").get()
+    assert row.after["allergies"] == "بنسلين"  # stored in full
+    guarded = GUARDED_FIELDS["patient"][1]
+    accountant = make_user("accountant", ["MI"])
+    doctor = make_user("doctor", ["MI"])
+    assert not guarded & set(redact("patient", row.after, accountant))
+    assert guarded <= set(redact("patient", row.after, doctor))
+    assert redact("patient", None, accountant) is None
+    assert redact("branch", {"allergies": "kept"}, accountant) == {"allergies": "kept"}
+
+
+def test_the_audit_endpoint_applies_the_redaction(make_user, patient_id, monkeypatch):
+    from apps.core import audit_redaction
+
+    def rows(role, branches):
+        body = client_for(make_user, role, branches).get(
+            "/api/v1/audit-logs/", {"object_type": "patient"}
+        )
+        return next(r for r in body.json()["results"] if r["action"] == "create")
+
+    assert "allergies" in rows("owner", ())["after"]
+    # Make the guard demand a permission the branch manager lacks: the same endpoint now redacts.
+    guarded = audit_redaction.GUARDED_FIELDS["patient"][1]
+    monkeypatch.setitem(audit_redaction.GUARDED_FIELDS, "patient", ("branches.manage", guarded))
+    assert not guarded & set(rows("branch_manager", ("MI",))["after"])
+
+
+def test_medication_alone_raises_the_alert_flag(make_user):
+    doctor = client_for(make_user, "doctor")
+    pid = doctor.post(URL, payload(current_medication="وارفارين"), format="json").json()["id"]
+    assert (
+        client_for(make_user, "accountant").get(f"{URL}{pid}/").json()["has_medical_alerts"] is True
+    )

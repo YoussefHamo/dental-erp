@@ -68,8 +68,10 @@ MEDICAL_FIELDS = (
 
 def has_medical_alerts(p) -> bool:
     """A single flag for people who may not read the medical file: something is on record that
-    the clinical team should see. It carries no content."""
-    return bool(p.allergies or p.chronic_conditions or p.is_pregnant)
+    the clinical team should see: allergies, chronic conditions, current medication (an
+    anticoagulant changes what is safe), pregnancy. Smoking is left out on purpose: it is a
+    lifestyle fact for the medical tab, not something that stops a procedure. No content."""
+    return bool(p.allergies or p.chronic_conditions or p.current_medication or p.is_pregnant)
 
 
 def mask_national_id(value: str | None) -> str | None:

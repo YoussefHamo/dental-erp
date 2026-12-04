@@ -3,6 +3,7 @@ from __future__ import annotations
 from rest_framework import serializers
 
 from apps.core.api.base import StrictSerializer
+from apps.core.audit_redaction import redact
 from apps.core.models import AuditLog, Branch, Role, User
 
 
@@ -64,6 +65,13 @@ class AuditLogOutSerializer(serializers.ModelSerializer):
             "reason",
         ]
         read_only_fields = fields
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        user = self.context["request"].user
+        for key in ("before", "after"):
+            data[key] = redact(instance.object_type, data[key], user)
+        return data
 
 
 class BranchCreateInSerializer(StrictSerializer):

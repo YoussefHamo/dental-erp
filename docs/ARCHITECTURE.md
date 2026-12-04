@@ -290,6 +290,34 @@ Rules:
   `create_patient` is unguarded. The duplicate list shows at most 20 matches.
 - **Open item, patients:** the rule for a branch or the owner sharing a patient file with another
   branch is not decided. Today a patient found elsewhere is a hint only.
+- **Appointments (slice 2):** `apps/appointments`. The statuses are the spec's eight (booked,
+  confirmed, arrived, in progress, done, no-show, cancelled, postponed). The waitlist is its own
+  table, one list per branch per day, ordered by entry time only; its counter is the number
+  waiting. "Late" is never stored: the UI derives it from the clock for booked or confirmed visits
+  whose time has passed.
+  No double booking is a database rule, not a check in code: each active appointment owns one
+  `AppointmentSlot` row per 15 minutes, and `(doctor, slot_start)` is unique. A parallel booking of
+  the same time loses on the constraint and returns 409 `slot_taken`. This was chosen over an
+  exclusion constraint because it needs no Postgres extension. Cancelled, no-show and postponed
+  visits give their slots back. A time outside the doctor's hours, inside the break, or on a day
+  off is a 409 `outside_working_hours` (not a 400; the request is well formed). A bad grid or
+  duration is a 400.
+  Postponing needs the new date and time and books the replacement in the same transaction; a
+  status change to postponed on its own is refused. Starting and finishing a visit
+  (`appointments.complete`) belongs to the clinical team; reception moves the rest. Reception is
+  scoped to its branch, a doctor sees only their own schedule and gets the waitlist as a count.
+- **Appointments, one live visit per patient visit:** postponing stores `postponed_to` (the
+  replacement) on the old row. Moving a postponed visit back to booked is refused with
+  `replacement_is_live` (409) unless the replacement was cancelled or marked no-show, so a patient
+  never holds two live appointments. Rows with no pointer (seed data) can still be reopened.
+  Creating a booking, by hand or by promotion, closes the same patient's waiting entry for the same
+  branch and local day in the same transaction (audited). Another day or branch is untouched.
+- **Not built, appointments:** cancel and postpone notify nobody; there is no notification plumbing
+  and it belongs with the WhatsApp slice. Open spec question: should the doctor's board list the
+  waiting patients rather than only a count? Today it is a count.
+- **Open item, appointments:** doctor hours and exceptions have models, seed data and enforcement
+  but no editing screen or API yet. The WhatsApp offer to the waitlist is not built, so the panel
+  promotes by hand. New permissions need `seed_core` on deploy.
 - **Open item for the first business model:** `QuerySet.update()` and `bulk_update()` bypass
   `save`, so they can move existing rows into an inactive branch. Services must not do that; add a
   guard (or a queryset method) when the first branch-scoped model lands.

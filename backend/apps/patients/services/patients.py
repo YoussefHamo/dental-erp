@@ -291,7 +291,7 @@ def _require_medical_rights(user: User, data: dict[str, Any], *, current: Patien
         if field not in data:
             continue
         old = getattr(current, field) if current is not None else None
-        if (data[field] or None) != (old or None):
+        if data[field] != old and not (data[field] in ("", None) and old in ("", None)):
             raise PermissionDeniedForRole(
                 "Editing the medical file needs medical access.", code="medical_not_allowed"
             )

@@ -6,12 +6,14 @@ import { AppShell } from "./features/shell/components/AppShell";
 import { NewPatientPage } from "./features/patients/pages/NewPatientPage";
 import { PatientFilePage } from "./features/patients/pages/PatientFilePage";
 import { PatientSearchPage } from "./features/patients/pages/PatientSearchPage";
+import { BookingPage } from "./features/appointments/pages/BookingPage";
 import { HomePage } from "./pages/HomePage";
 
 export const routes: RouteObject[] = [
   { path: "/login", element: <LoginPage /> },
   { path: "/", element: <AppShell />, children: [
       { index: true, element: <HomePage /> },
+      { path: "appointments", element: <BookingPage /> },
       { path: "patients", element: <PatientSearchPage /> },
       { path: "patients/new", element: <NewPatientPage /> },
       { path: "patients/:id", element: <PatientFilePage /> },

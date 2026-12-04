@@ -14,7 +14,7 @@ interface Item {
 const GROUPS: { label: MessageKey; items: Item[] }[] = [
   { label: "nav.group.daily", items: [
     { label: "nav.home", icon: "grid", to: "/" },
-    { label: "nav.appointments", icon: "calendar" },
+    { label: "nav.appointments", icon: "calendar", to: "/appointments", needs: "appointments.read" },
     { label: "nav.patients", icon: "users", to: "/patients", needs: "patients.read" },
   ] },
   { label: "nav.group.accounts", items: [{ label: "nav.invoices", icon: "receipt" }] },
