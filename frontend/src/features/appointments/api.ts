@@ -1,0 +1,20 @@
+import { http } from "../../lib/http";
+import type { Appointment, DaySchedule, SlotBody, Status } from "./types";
+
+export const scheduleKey = (branch: number, day: string) => ["schedule", branch, day] as const;
+
+export const fetchSchedule = (branch: number, day: string) =>
+  http.get<DaySchedule>(`/schedule/?date=${day}&branch=${branch}`);
+export const createAppointment = (b: SlotBody & { patient: number; reason: string; notes?: string }) =>
+  http.post<Appointment>("/appointments/", b);
+export const updateAppointment = (id: number, b: Partial<SlotBody> & { reason?: string; notes?: string }) =>
+  http.patch<Appointment>(`/appointments/${id}/`, b);
+export const setStatus = (id: number, status: Status) =>
+  http.post<Appointment>(`/appointments/${id}/status/`, { status });
+export const postponeAppointment = (id: number, b: { start: string; end: string; doctor?: number }) =>
+  http.post<{ postponed: Appointment; replacement: Appointment }>(`/appointments/${id}/postpone/`, b);
+export const addWaiting = (b: { patient: number; date: string; note?: string }) =>
+  http.post<unknown>("/waitlist/", b);
+export const removeWaiting = (id: number) => http.delete<void>(`/waitlist/${id}/`);
+export const promoteWaiting = (id: number, b: SlotBody & { reason?: string }) =>
+  http.post<Appointment>(`/waitlist/${id}/promote/`, b);

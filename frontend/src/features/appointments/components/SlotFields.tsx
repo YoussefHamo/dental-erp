@@ -1,0 +1,32 @@
+import { t } from "../../../i18n";
+import { Field } from "../../patients/components/Field";
+import { DAY_END, DAY_START, DURATIONS, hhmm, parseHhmm, STEP } from "../time";
+import type { DoctorColumn } from "../types";
+
+export interface SlotValue { doctor: number; start: number; dur: number }
+
+const TIMES = Array.from({ length: (DAY_END - DAY_START) / STEP }, (_, i) => hhmm(DAY_START + i * STEP));
+
+export function SlotFields({ idp, doctors, value, onChange }: { idp: string; doctors: DoctorColumn[]; value: SlotValue; onChange: (v: SlotValue) => void }) {
+  return (
+    <>
+      <Field id={`${idp}-doc`} label={t("booking.doctor")} required>
+        <select id={`${idp}-doc`} className="select" value={value.doctor} onChange={(e) => onChange({ ...value, doctor: Number(e.target.value) })}>
+          {doctors.map((d) => <option key={d.id} value={d.id}>{d.full_name}</option>)}
+        </select>
+      </Field>
+      <div className="dlg__row">
+        <Field id={`${idp}-time`} label={t("booking.time")} required>
+          <select id={`${idp}-time`} className="select" value={hhmm(value.start)} onChange={(e) => onChange({ ...value, start: parseHhmm(e.target.value) })}>
+            {TIMES.map((x) => <option key={x} value={x}>{x}</option>)}
+          </select>
+        </Field>
+        <Field id={`${idp}-dur`} label={t("booking.duration")} required>
+          <select id={`${idp}-dur`} className="select" value={value.dur} onChange={(e) => onChange({ ...value, dur: Number(e.target.value) })}>
+            {DURATIONS.map((d) => <option key={d} value={d}>{d} {t("booking.min")}</option>)}
+          </select>
+        </Field>
+      </div>
+    </>
+  );
+}

@@ -1,0 +1,79 @@
+/** Clinic-day arithmetic. Everything is minutes since midnight in Africa/Cairo (the centre's clock). */
+export const DAY_START = 9 * 60;
+export const DAY_END = 23 * 60;
+export const STEP = 15;
+export const SLOTS = (DAY_END - DAY_START) / STEP; // 56
+export const DURATIONS = [15, 30, 45, 60, 90, 120] as const;
+
+const parts = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+
+function cairoParts(d: Date) {
+  const o: Record<string, string> = {};
+  for (const p of parts.formatToParts(d)) o[p.type] = p.value;
+  return { day: `${o.year}-${o.month}-${o.day}`, minutes: Number(o.hour) * 60 + Number(o.minute) };
+}
+
+export const cairoDay = (iso: string) => cairoParts(new Date(iso)).day;
+export const cairoMinutes = (iso: string) => cairoParts(new Date(iso)).minutes;
+export const cairoToday = (now = new Date()) => cairoParts(now).day;
+
+/** ISO instant (with offset) for a Cairo wall-clock day and minute of day. */
+export function cairoIso(day: string, minutes: number): string {
+  const [y = 0, m = 1, d = 1] = day.split("-").map(Number);
+  let utc = Date.UTC(y, m - 1, d, 0, minutes) - 2 * 3_600_000; // first guess: UTC+2
+  const seen = cairoParts(new Date(utc));
+  const want = Date.UTC(y, m - 1, d, 0, minutes);
+  const got = Date.UTC(+seen.day.slice(0, 4), +seen.day.slice(5, 7) - 1, +seen.day.slice(8, 10), 0, seen.minutes);
+  utc += want - got;
+  return new Date(utc).toISOString();
+}
+
+export function addDays(day: string, n: number): string {
+  const [y = 0, m = 1, d = 1] = day.split("-").map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d + n));
+  return t.toISOString().slice(0, 10);
+}
+
+export function hhmm(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+export function parseHhmm(text: string): number {
+  const [h = 0, m = 0] = text.split(":").map(Number);
+  return h * 60 + m;
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/** Pointer y inside a column to a snapped start minute, keeping the whole visit inside the day. */
+export function snapStart(y: number, colHeight: number, durationMin: number): number {
+  const raw = DAY_START + (y / colHeight) * (DAY_END - DAY_START);
+  const snapped = Math.round(raw / STEP) * STEP;
+  return clamp(snapped, DAY_START, DAY_END - durationMin);
+}
+
+/** Click on an empty column: the slot under the pointer (floor, not round). */
+export function slotAt(y: number, colHeight: number): number {
+  const raw = DAY_START + (y / colHeight) * (DAY_END - DAY_START);
+  return clamp(Math.floor(raw / STEP) * STEP, DAY_START, DAY_END - STEP);
+}
+
+/** Dragging the bottom edge: the nearest allowed duration, never past closing time. */
+export function resizeDuration(endY: number, colHeight: number, startMin: number): number {
+  const endRaw = DAY_START + (endY / colHeight) * (DAY_END - DAY_START);
+  const want = endRaw - startMin;
+  let best: number = DURATIONS[0];
+  for (const d of DURATIONS) {
+    if (startMin + d > DAY_END) break;
+    if (Math.abs(d - want) < Math.abs(best - want)) best = d;
+  }
+  return best;
+}
+
+export const LATE_STATUSES = new Set(["booked", "confirmed"]);
+/** "Late" is never stored: a booked or confirmed visit whose time has passed without arrival. */
+export function isLate(status: string, startIso: string, now: Date): boolean {
+  return LATE_STATUSES.has(status) && new Date(startIso).getTime() <= now.getTime();
+}

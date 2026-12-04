@@ -1,0 +1,26 @@
+import { useEffect, type ReactNode } from "react";
+
+import { Icon } from "../../../design-system/Icon";
+import { t } from "../../../i18n";
+
+export function Dialog({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="dlg-back" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="dlg" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="dlg__head">
+          <h2 className="dlg__title">{title}</h2>
+          <button className="icon-btn icon-btn--sm" type="button" aria-label={t("common.close")} onClick={onClose}>
+            <Icon name="x" />
+          </button>
+        </div>
+        <div className="dlg__body">{children}</div>
+        {footer && <div className="dlg__foot">{footer}</div>}
+      </div>
+    </div>
+  );
+}

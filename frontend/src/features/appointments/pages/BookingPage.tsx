@@ -1,0 +1,128 @@
+import { useEffect, useMemo, useState } from "react";
+
+import { Icon } from "../../../design-system/Icon";
+import { t, type MessageKey } from "../../../i18n";
+import { isoToDmy } from "../../patients/validation";
+import { useMe } from "../../auth/hooks";
+import { useBranch } from "../../shell/branchContext";
+import { AppointmentDialog } from "../components/AppointmentDialog";
+import { BookingDialog } from "../components/BookingDialog";
+import { bookingError } from "../components/errors";
+import { DayCalendar } from "../components/DayCalendar";
+import { WaitlistPanel } from "../components/WaitlistPanel";
+import { useMove, useSchedule } from "../hooks";
+import { addDays, cairoIso, cairoToday, isLate } from "../time";
+import { STATUSES, type Appointment, type Status } from "../types";
+import type { SlotValue } from "../components/SlotFields";
+
+const WEEKDAYS = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+const weekday = (day: string) => WEEKDAYS[new Date(`${day}T12:00:00Z`).getUTCDay()];
+
+export function BookingPage({ clock }: { clock?: () => Date }) {
+  const { current } = useBranch();
+  const perms = useMe().data?.permissions ?? [];
+  const canWrite = perms.includes("appointments.write");
+  const canComplete = perms.includes("appointments.complete");
+  const [tick, setTick] = useState(() => (clock ? clock() : new Date()));
+  useEffect(() => {
+    const id = window.setInterval(() => setTick(clock ? clock() : new Date()), 30_000);
+    return () => window.clearInterval(id);
+  }, [clock]);
+  const today = cairoToday(tick);
+  const [day, setDay] = useState(today);
+  const [filter, setFilter] = useState<Status | "all">("all");
+  const [booking, setBooking] = useState<SlotValue | null>(null);
+  const [open, setOpen] = useState<number | null>(null);
+  const [moveError, setMoveError] = useState("");
+  const q = useSchedule(current?.id, day);
+  const move = useMove(current?.id ?? 0, day);
+  const data = q.data;
+
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { all: data?.appointments.length ?? 0 };
+    STATUSES.forEach((s) => (c[s] = 0));
+    data?.appointments.forEach((a) => (c[a.status] = (c[a.status] ?? 0) + 1));
+    return c;
+  }, [data]);
+  const late = useMemo(
+    () => (day === today ? (data?.appointments ?? []).filter((a) => isLate(a.status, a.start, tick)).sort((a, b) => a.start.localeCompare(b.start)) : []),
+    [data, day, today, tick],
+  );
+  const opened = data?.appointments.find((a) => a.id === open) ?? null;
+
+  if (!current) return <div className="page" role="status">{t("branch.none")}</div>;
+
+  const onMove = (a: Appointment, doctorId: number, startMin: number, dur: number) => {
+    setMoveError("");
+    move.mutate(
+      { id: a.id, doctor: doctorId, start: cairoIso(day, startMin), end: cairoIso(day, startMin + dur) },
+      { onError: (e) => setMoveError(bookingError(e)) },
+    );
+  };
+  const firstDoctor = data?.doctors.find((d) => d.hours) ?? data?.doctors[0];
+
+  return (
+    <>
+      <div className="page-head">
+        <div className="grow">
+          <h1 className="page-head__title">
+            {t("booking.title")}
+            <span className="pill pill--neutral"><Icon name="calendar" /> {weekday(day)} <span className="num">{isoToDmy(day)}</span></span>
+          </h1>
+          <div className="page-head__sub">
+            {t("shell.branch_label")} {current.name_ar} · <span className="num">{data?.doctors.length ?? 0}</span> {t("booking.doctors")} · <span className="num">{counts.all}</span> {t("booking.appts_short")} · <span className="num">{data?.waiting_count ?? 0}</span> {t("booking.in_waitlist")}
+          </div>
+        </div>
+        <div className="page-head__actions">
+          <div className="segmented" role="group" aria-label={t("booking.nav_days")}>
+            <button className="segmented__item" type="button" aria-label={t("booking.prev_day")} onClick={() => setDay(addDays(day, -1))}><Icon name="chevron" className="flip-rtl" /></button>
+            <button className={`segmented__item${day === today ? " is-active" : ""}`} type="button" onClick={() => setDay(today)}>{t("booking.today")}</button>
+            <button className="segmented__item" type="button" aria-label={t("booking.next_day")} onClick={() => setDay(addDays(day, 1))}><Icon name="chevron" /></button>
+          </div>
+          {canWrite && firstDoctor && (
+            <button className="btn btn--glass" type="button" onClick={() => setBooking({ doctor: firstDoctor.id, start: 9 * 60, dur: 30 })}>
+              <Icon name="plus" /><span>{t("booking.new")}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="toolbar" role="group" aria-label={t("booking.legend")}>
+        <button className="filter-chip" type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>{t("booking.all")} <span className="num">{counts.all}</span></button>
+        {STATUSES.map((s) => (
+          <button key={s} className="filter-chip" type="button" aria-pressed={filter === s} onClick={() => setFilter(filter === s ? "all" : s)}>
+            <span className={`filter-chip__dot dot--${s}`} />{t(`status.${s}` as MessageKey)} <span className="num">{counts[s]}</span>
+          </button>
+        ))}
+      </div>
+
+      {moveError && <div className="err-banner" role="alert" style={{ marginBlockEnd: 8 }}>{moveError}</div>}
+      {q.isError && <div className="err-banner" role="alert">{t("session.loading_error")}</div>}
+
+      <div className="booking">
+        {data ? (
+          <DayCalendar
+            day={day} doctors={data.doctors} appointments={data.appointments} filter={filter} now={tick}
+            isToday={day === today} canEdit={canWrite}
+            onMove={onMove}
+            onBook={(doctor, start) => setBooking({ doctor, start, dur: 30 })}
+            onOpen={(a) => setOpen(a.id)}
+          />
+        ) : (
+          <section className="cal" role="status"><div className="cal__empty">{t("common.loading")}</div></section>
+        )}
+        <WaitlistPanel
+          day={day} branchId={current.id} count={data?.waiting_count ?? 0} waiting={data?.waiting ?? []}
+          doctors={data?.doctors ?? []} late={late} canWrite={canWrite} now={tick} onOpen={(a) => setOpen(a.id)}
+        />
+      </div>
+
+      {booking && data && (
+        <BookingDialog day={day} branchId={current.id} doctors={data.doctors} initial={booking} onClose={() => setBooking(null)} />
+      )}
+      {opened && data && (
+        <AppointmentDialog appt={opened} doctors={data.doctors} canWrite={canWrite} canComplete={canComplete} onClose={() => setOpen(null)} />
+      )}
+    </>
+  );
+}
