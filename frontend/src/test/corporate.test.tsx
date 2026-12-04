@@ -10,7 +10,7 @@ import { renderApp } from "./render";
 
 const owner = {
   ...receptionMe, employee_id: "EMP-9001",
-  permissions: ["patients.read", "patients.write", "branches.read", "companies.read", "companies.pick", "companies.manage", "pricing.manage", "invoices.read"],
+  permissions: ["patients.read", "patients.write", "branches.read", "companies.read", "companies.pick", "companies.manage", "companies.prices.manage", "invoices.read"],
 };
 const reception = { ...receptionMe, permissions: ["patients.read", "patients.write", "branches.read", "companies.pick"] };
 const signedIn = (me: typeof receptionMe) => http.get("/api/v1/auth/me/", () => HttpResponse.json(me));

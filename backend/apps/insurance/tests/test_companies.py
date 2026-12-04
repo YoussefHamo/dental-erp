@@ -87,7 +87,7 @@ def test_rule26_company_changes_are_audited(clients):
     assert rows[1].before == {"is_active": True} and rows[1].after == {"is_active": False}
 
 
-def test_rule23_only_the_owner_adds_company_prices(clients, make_user):
+def test_rule23_owner_and_manager_add_company_prices(clients, make_user):
     from datetime import date
 
     from apps.billing.models import DoctorGrade, Procedure
@@ -103,13 +103,30 @@ def test_rule23_only_the_owner_adds_company_prices(clients, make_user):
         "amount": "500.00",
         "effective_from": date(2026, 1, 1).isoformat(),
     }
+    for who in ("reception", "accountant", "auditor", "doctor"):
+        assert (
+            clients[who].post(f"/api/v1/companies/{cid}/prices/", body, format="json").status_code
+            == 403
+        )
+    # A manager adds prices for their own branch only; the cash list is still owner-only (rule 21).
+    mine = clients["manager"].post(f"/api/v1/companies/{cid}/prices/", body, format="json")
+    assert mine.status_code == 201
+    other = {**body, "branch": Branch.objects.exclude(code="MI").first().pk}
     assert (
-        clients["manager"].post(f"/api/v1/companies/{cid}/prices/", body, format="json").status_code
-        == 403
+        clients["manager"]
+        .post(f"/api/v1/companies/{cid}/prices/", other, format="json")
+        .status_code
+        == 404
     )
+    assert clients["manager"].post("/api/v1/billing/prices/", body, format="json").status_code in (
+        403,
+        404,
+        405,
+    )
+    body = {**body, "amount": "510.00", "effective_from": date(2026, 2, 1).isoformat()}
     ok = clients["owner"].post(f"/api/v1/companies/{cid}/prices/", body, format="json")
     assert ok.status_code == 201
     dup = clients["owner"].post(f"/api/v1/companies/{cid}/prices/", body, format="json")
     assert dup.status_code == 409 and dup.json()["error"]["code"] == "price_exists"
     rows = clients["accountant"].get(f"/api/v1/companies/{cid}/prices/").json()
-    assert rows[0]["amount"] == "500.00" and rows[0]["grade"] == "specialist"
+    assert {r["amount"] for r in rows} == {"500.00", "510.00"} and rows[0]["grade"] == "specialist"

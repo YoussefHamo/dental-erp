@@ -196,7 +196,7 @@ export function CompaniesPage() {
               <div className="card__body"><CompanyForm key={company.id + (company.contact ?? "") + company.is_active} company={company} onDone={() => undefined} /></div>
             </div>
           )}
-          <PriceList company={company} canAdd={perms.includes("pricing.manage")} />
+          <PriceList company={company} canAdd={perms.includes("companies.prices.manage")} />
         </>
       )}
     </main>

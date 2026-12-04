@@ -85,8 +85,10 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
 ## Corporate patients (companies)
 23. A contracted company (`insurance.Company`: name, active, optional contract dates, contact) has its
     own price list: `ProcedurePrice` rows with `company` set, per branch and doctor grade, effective-dated
-    and never edited, exactly like the cash list (`company` NULL). There is no second price table. Only
-    the owner adds company prices (`pricing.manage`, rule 21). Company records are created and edited by
+    and never edited, exactly like the cash list (`company` NULL). There is no second price table. Owner and
+    branch manager add company prices (`companies.prices.manage`; Youssef, 4 Dec 2026: this overrides
+    rule 21 for company lists only, the cash list stays owner-only). A manager adds prices only for their
+    own branches (other branch: 404). Company records are created and edited by
     owner and branch manager (`companies.manage`), read in full by accountant and insurance auditor
     (`companies.read`); reception sees only id and name of active companies (`companies.pick`).
 24. A patient is `cash` or `corporate`. Corporate needs a company and a medical card number

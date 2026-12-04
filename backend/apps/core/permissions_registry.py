@@ -47,10 +47,12 @@ class P:
     SHIFTS_MANAGE = "shifts.manage"  # open and close your own shift
     SHIFTS_REVIEW = "shifts.review"
     PRICING_MANAGE = "pricing.manage"
-    # Contracted companies (MONEY-RULES 23-26). Their price rows need PRICING_MANAGE (owner only).
+    # Contracted companies (MONEY-RULES 23-26). Company price rows need COMPANY_PRICES_MANAGE
+    # (owner and branch manager); the cash list stays PRICING_MANAGE (owner only, rule 21).
     COMPANIES_READ = "companies.read"  # full record: contact and contract terms
     COMPANIES_PICK = "companies.pick"  # id and name of active companies, for registration
     COMPANIES_MANAGE = "companies.manage"  # create and edit company records
+    COMPANY_PRICES_MANAGE = "companies.prices.manage"  # add rows to a company price list
 
 
 ALL_PERMISSIONS = frozenset(
@@ -95,6 +97,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.COMPANIES_READ,
             P.COMPANIES_PICK,
             P.COMPANIES_MANAGE,
+            P.COMPANY_PRICES_MANAGE,
         }
     ),
     RoleCode.DOCTOR: frozenset(

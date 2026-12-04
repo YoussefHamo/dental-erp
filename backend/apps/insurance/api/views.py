@@ -64,7 +64,7 @@ class CompanyDetailView(GenericAPIView):
 
 class CompanyPricesView(GenericAPIView):
     permission_classes = [RolePermission]
-    permission_map = {"GET": P.COMPANIES_READ, "POST": P.PRICING_MANAGE}
+    permission_map = {"GET": P.COMPANIES_READ, "POST": P.COMPANY_PRICES_MANAGE}
     serializer_class = s.CompanyPriceSerializer
 
     def get(self, request, pk):

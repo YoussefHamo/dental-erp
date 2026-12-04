@@ -418,7 +418,7 @@ export const ar = {
   "co.price.amount": "السعر",
   "co.price.from": "يسري من",
   "co.price.add": "إضافة سعر",
-  "co.price.owner_only": "إضافة الأسعار للمالك فقط.",
+  "co.price.owner_only": "إضافة الأسعار للمالك ومدير الفرع فقط.",
   "co.price.err": "تعذّر إضافة السعر. قد يكون موجودًا بنفس التاريخ.",
   "co.price.grade.specialist": "أخصائي",
   "co.price.grade.consultant": "استشاري",
