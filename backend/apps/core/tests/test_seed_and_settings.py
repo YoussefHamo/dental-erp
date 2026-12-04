@@ -1,0 +1,105 @@
+import importlib
+import io
+
+import pytest
+from django.core.exceptions import ImproperlyConfigured
+from django.core.management import call_command
+from django.core.management.base import CommandError
+
+from apps.core.models import Branch, User
+
+
+def run(name, **env):
+    out = io.StringIO()
+    call_command(name, stdout=out)
+    return out.getvalue()
+
+
+def test_seed_core_is_repeatable(db):
+    run("seed_core")
+    run("seed_core")
+    assert Branch.objects.count() == 6
+
+
+def test_demo_users_refuse_to_run_unless_enabled(seeded, monkeypatch):
+    monkeypatch.delenv("DEMO_USERS_ENABLED", raising=False)
+    with pytest.raises(CommandError):
+        call_command("seed_demo_users")
+    assert not User.objects.exists()
+
+
+def test_demo_users_refuse_a_weak_password(seeded, monkeypatch):
+    monkeypatch.setenv("DEMO_USERS_ENABLED", "1")
+    monkeypatch.setenv("DEMO_USER_PASSWORD", "short")
+    with pytest.raises(Exception, match="short|too common|at least 10"):
+        call_command("seed_demo_users")
+    assert not User.objects.exists()
+
+
+def test_demo_users_get_only_their_branches(seeded, monkeypatch):
+    monkeypatch.setenv("DEMO_USERS_ENABLED", "1")
+    monkeypatch.setenv("DEMO_USER_PASSWORD", "local-demo-passphrase-1")
+    call_command("seed_demo_users")
+    call_command("seed_demo_users")
+    assert User.objects.count() == 3
+    reception = User.objects.get(employee_id="EMP-1042")
+    assert list(reception.branches.values_list("code", flat=True)) == ["MI"]
+    assert reception.check_password("local-demo-passphrase-1")
+    assert User.objects.get(employee_id="EMP-9001").role.all_branches
+
+
+# --- production settings checklist (SECURITY.md s11) ------------------------------------------
+def load_prod(monkeypatch, **env):
+    base = {
+        "DJANGO_SECRET_KEY": "p" * 60,
+        "DATABASE_URL": "postgres://u:p@db:5432/x",
+        "DJANGO_ALLOWED_HOSTS": "erp.example.test",
+    }
+    for key, value in {**base, **env}.items():
+        monkeypatch.setenv(key, value)
+    import config.settings.base as base_mod
+    import config.settings.prod as prod_mod
+
+    importlib.reload(base_mod)
+    return importlib.reload(prod_mod)
+
+
+def test_prod_settings_enforce_https_and_cookie_flags(monkeypatch):
+    s = load_prod(monkeypatch)
+    assert s.DEBUG is False
+    assert s.SECURE_SSL_REDIRECT is True
+    assert s.SECURE_HSTS_SECONDS >= 31536000
+    assert s.SESSION_COOKIE_SECURE and s.CSRF_COOKIE_SECURE
+    assert s.SESSION_COOKIE_HTTPONLY and s.SESSION_COOKIE_SAMESITE == "Lax"
+    assert s.X_FRAME_OPTIONS == "DENY" and s.SECURE_CONTENT_TYPE_NOSNIFF
+    assert s.ALLOWED_HOSTS == ["erp.example.test"]
+    assert s.PASSWORD_HASHERS == ["django.contrib.auth.hashers.Argon2PasswordHasher"]
+
+
+def test_prod_refuses_to_start_without_a_secret_key(monkeypatch):
+    monkeypatch.delenv("DJANGO_SECRET_KEY", raising=False)
+    monkeypatch.setenv("DATABASE_URL", "postgres://u:p@db/x")
+    monkeypatch.setenv("DJANGO_ALLOWED_HOSTS", "erp.example.test")
+    import config.settings.base as base_mod
+
+    with pytest.raises(ImproperlyConfigured):
+        importlib.reload(base_mod)
+
+
+def test_prod_refuses_to_start_without_allowed_hosts(monkeypatch):
+    with pytest.raises(ImproperlyConfigured):
+        load_prod(monkeypatch, DJANGO_ALLOWED_HOSTS="")
+
+
+def test_no_wildcard_cors_or_csrf_exempt_in_the_codebase():
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[3]
+    offenders = []
+    for path in root.rglob("*.py"):
+        if "tests" in path.parts or "venv" in path.parts:
+            continue
+        text = path.read_text()
+        if "csrf_exempt" in text or "CORS_ALLOW_ALL_ORIGINS" in text or ".raw(" in text:
+            offenders.append(str(path))
+    assert offenders == []
