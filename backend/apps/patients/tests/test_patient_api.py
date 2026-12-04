@@ -1,0 +1,358 @@
+from datetime import date
+
+import pytest
+from django.db import IntegrityError, connection, transaction
+
+from apps.core.models import AuditLog, Branch
+from apps.patients.models import Patient, PatientFileCounter
+from apps.patients.services.patients import next_file_number
+from apps.patients.tests.helpers import client_for, national_id, payload
+
+URL = "/api/v1/patients/"
+
+
+def create(client, **over):
+    return client.post(URL, payload(**over), format="json")
+
+
+# --- create, file number ----------------------------------------------------------------------
+def test_create_assigns_a_branch_prefixed_file_number_and_canonical_phone(make_user):
+    client = client_for(make_user)
+    response = create(client)
+    assert response.status_code == 201, response.json()
+    body = response.json()
+    assert body["file_number"] == "MI-000001"
+    assert body["branch"]["code"] == "MI"
+    assert body["phone"] == "+201002748815" and body["phone_raw"] == "0100 274 8815"
+    assert body["age"] is not None
+    second = create(client, full_name="كريم سيد عبد الحميد", phone_raw="01112223334").json()
+    assert second["file_number"] == "MI-000002"
+
+
+def test_numbers_are_per_branch_and_never_reused_after_a_delete(make_user):
+    owner = client_for(make_user, "owner", ())
+    sm = Branch.objects.get(code="SM").pk
+    mi = Branch.objects.get(code="MI").pk
+    a = create(owner, branch=mi).json()
+    b = create(owner, branch=sm, full_name="سارة محمد علي", phone_raw="01112223334").json()
+    assert (a["file_number"], b["file_number"]) == ("MI-000001", "SM-000001")
+    assert (
+        owner.delete(f"{URL}{a['id']}/", {"reason": "duplicate entry"}, format="json").status_code
+        == 204
+    )
+    c = create(owner, branch=mi, full_name="هدى فتحي السيد", phone_raw="01223334445").json()
+    assert c["file_number"] == "MI-000002"
+
+
+def test_file_number_and_branch_cannot_be_changed_through_the_api_or_the_model(make_user):
+    client = client_for(make_user)
+    pid = create(client).json()["id"]
+    assert (
+        client.patch(f"{URL}{pid}/", {"file_number": "MI-999999"}, format="json").status_code == 400
+    )
+    assert client.patch(f"{URL}{pid}/", {"branch": 2}, format="json").status_code == 400
+    patient = Patient.objects.get(pk=pid)
+    patient.file_number = "MI-999999"
+    with pytest.raises(Exception, match="cannot change"):
+        patient.save()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_creators_never_get_the_same_number(make_user):
+    """Eight threads take numbers at once; every number is unique and gap-free."""
+    import threading
+
+    branch = Branch.objects.get(code="MI")
+    numbers, errors = [], []
+
+    def worker():
+        try:
+            with transaction.atomic():
+                numbers.append(next_file_number(branch))
+        except Exception as exc:  # pragma: no cover - reported below
+            errors.append(exc)
+        finally:
+            connection.close()
+
+    threads = [threading.Thread(target=worker) for _ in range(8)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert not errors
+    assert sorted(numbers) == [f"MI-{i:06d}" for i in range(1, 9)]
+    assert PatientFileCounter.objects.get(branch=branch).last_number == 8
+
+
+def test_max_sequence_is_refused_not_wrapped(make_user):
+    from apps.core.errors import InvariantViolation
+
+    branch = Branch.objects.get(code="MI")
+    PatientFileCounter.objects.create(branch=branch, last_number=999_999)
+    with pytest.raises(InvariantViolation):
+        next_file_number(branch)
+
+
+# --- validation -------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("over", "field"),
+    [
+        ({"phone_raw": "12345"}, "phone_raw"),
+        ({"phone_raw": "+441002748815"}, "phone_raw"),
+        ({"full_name": "نورهان"}, "full_name"),
+        ({"phone2_raw": "0100 274 8815"}, "phone2_raw"),
+        ({"birth_date": "2999-01-01"}, "birth_date"),
+        ({"birth_date": "1850-01-01"}, "birth_date"),
+        ({"national_id": "123"}, "national_id"),
+        (
+            {
+                "national_id": national_id(date(1992, 11, 2), female=True),
+                "birth_date": "1990-01-01",
+            },
+            "birth_date",
+        ),
+        ({"national_id": national_id(date(1992, 11, 2)), "gender": "female"}, "gender"),
+    ],
+)
+def test_wrong_values_are_rejected_with_the_field_named(make_user, over, field):
+    response = create(client_for(make_user), **over)
+    assert response.status_code == 400
+    assert field in response.json()["error"]["field_errors"]
+    assert Patient.objects.count() == 0
+
+
+def test_missing_required_fields_and_unknown_keys_are_rejected(make_user):
+    client = client_for(make_user)
+    assert client.post(URL, {"full_name": "x y z"}, format="json").status_code == 400
+    assert create(client, hacker="1").status_code == 400
+    assert create(client, is_deleted=True).status_code == 400
+
+
+def test_a_valid_national_id_matching_birth_date_and_gender_is_accepted(make_user):
+    nid = national_id(date(1992, 11, 2), female=True)
+    response = create(client_for(make_user), national_id=nid)
+    assert response.status_code == 201
+    assert response.json()["national_id"] == nid
+
+
+# --- duplicate guard ----------------------------------------------------------------------------
+def test_same_phone_in_any_format_is_a_409_with_the_matching_file(make_user):
+    client = client_for(make_user)
+    first = create(client).json()
+    response = create(client, full_name="كريم سيد عبد الحميد", phone_raw="+20 100 274 8815")
+    assert response.status_code == 409
+    error = response.json()["error"]
+    assert error["code"] == "duplicate_patient"
+    match = error["details"]["matches"][0]
+    assert match["id"] == first["id"] and match["file_number"] == "MI-000001"
+    assert match["matched_on"] == ["phone"] and error["details"]["can_override"] is True
+    assert Patient.objects.count() == 1
+
+
+def test_a_family_member_can_share_a_phone_when_confirmed(make_user):
+    client = client_for(make_user)
+    first = create(client).json()
+    ok = create(client, full_name="كريم سيد عبد الحميد", gender="male", family_of=first["id"])
+    assert ok.status_code == 201 and ok.json()["family_of"] == first["id"]
+    third = create(client, full_name="ليلى سيد عبد الحميد", shared_phone_confirmed=True)
+    assert third.status_code == 201 and third.json()["family_of"] is None
+
+
+def test_a_second_phone_that_matches_is_also_caught(make_user):
+    client = client_for(make_user)
+    create(client)
+    response = create(
+        client, full_name="مها حسن علي", phone_raw="01112223334", phone2_raw="01002748815"
+    )
+    assert response.status_code == 409
+
+
+def test_same_national_id_is_always_a_409_and_cannot_be_overridden(make_user):
+    client = client_for(make_user)
+    nid = national_id(date(1992, 11, 2), female=True)
+    create(client, national_id=nid)
+    response = create(
+        client, full_name="نورهان سيد عبد الحميد", phone_raw="01223334445", national_id=nid,
+        shared_phone_confirmed=True,
+    )  # fmt: skip
+    assert response.status_code == 409
+    details = response.json()["error"]["details"]
+    assert details["can_override"] is False and details["matches"][0]["matched_on"] == [
+        "national_id"
+    ]
+
+
+def test_a_duplicate_in_another_branch_is_a_hint_without_identity(make_user):
+    sm_client = client_for(make_user, "reception", ("SM",))
+    create(sm_client)
+    mi_client = client_for(make_user, "reception", ("MI",))
+    response = create(mi_client, full_name="شخص آخر تماما", phone_raw="01002748815")
+    assert response.status_code == 409
+    details = response.json()["error"]["details"]
+    assert details["matches"] == []
+    assert details["found_in_other_branches"] == [{"branch": "SM", "matched_on": ["phone"]}]
+    assert "MI-" not in str(details) and "SM-000001" not in str(details)
+
+
+def test_soft_deleted_patients_do_not_block_the_same_phone_or_id(make_user):
+    owner = client_for(make_user, "owner", ())
+    mi = Branch.objects.get(code="MI").pk
+    nid = national_id(date(1992, 11, 2), female=True)
+    pid = create(owner, branch=mi, national_id=nid).json()["id"]
+    owner.delete(f"{URL}{pid}/", {"reason": "entered twice"}, format="json")
+    assert create(owner, branch=mi, national_id=nid).status_code == 201
+
+
+def test_the_database_itself_refuses_a_second_live_file_for_one_national_id(make_user):
+    nid = national_id(date(1992, 11, 2), female=True)
+    branch = Branch.objects.get(code="MI")
+    kw = dict(branch=branch, full_name="a b c", phone_raw="1", phone="+201", gender="male")
+    Patient.objects.create(file_number="MI-000001", national_id=nid, **kw)
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Patient.objects.create(file_number="MI-000002", national_id=nid, **kw)
+
+
+# --- scoping, permissions -----------------------------------------------------------------------
+def test_reception_cannot_read_update_or_delete_a_patient_of_another_branch(make_user):
+    sm = client_for(make_user, "reception", ("SM",))
+    pid = create(sm).json()["id"]
+    mi = client_for(make_user, "reception", ("MI",))
+    assert mi.get(f"{URL}{pid}/").status_code == 404
+    assert mi.patch(f"{URL}{pid}/", {"notes": "x"}, format="json").status_code == 404
+    manager = client_for(make_user, "branch_manager", ("MI",))
+    assert manager.delete(f"{URL}{pid}/", {"reason": "x"}, format="json").status_code == 404
+    assert mi.get(URL).json()["results"] == []
+
+
+def test_creating_for_another_branch_is_refused(make_user):
+    mi = client_for(make_user, "reception", ("MI",))
+    response = create(mi, branch=Branch.objects.get(code="SM").pk)
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "branch_not_allowed"
+    assert Patient.objects.count() == 0
+
+
+def test_a_user_with_several_branches_must_choose_one(make_user):
+    client = client_for(make_user, "branch_manager", ("MI", "SM"))
+    response = create(client)
+    assert response.status_code == 400 and response.json()["error"]["code"] == "branch_required"
+
+
+def test_owner_sees_every_branch(make_user):
+    sm = client_for(make_user, "reception", ("SM",))
+    create(sm)
+    owner = client_for(make_user, "owner", ())
+    assert len(owner.get(URL).json()["results"]) == 1
+
+
+def test_roles_without_the_permission_are_refused(make_user):
+    client = client_for(make_user, "warehouse", ("MI",))
+    assert client.get(URL).status_code == 403
+    assert create(client).status_code == 403
+    accountant = client_for(make_user, "accountant", ("MI",))
+    assert accountant.get(URL).status_code == 200
+    assert create(accountant).status_code == 403
+
+
+def test_only_manager_and_owner_can_delete(make_user):
+    reception = client_for(make_user)
+    pid = create(reception).json()["id"]
+    assert reception.delete(f"{URL}{pid}/", {"reason": "x"}, format="json").status_code == 403
+    manager = client_for(make_user, "branch_manager", ("MI",))
+    assert manager.delete(f"{URL}{pid}/", {}, format="json").status_code == 400  # reason needed
+    assert (
+        manager.delete(f"{URL}{pid}/", {"reason": "duplicate file"}, format="json").status_code
+        == 204
+    )
+    assert manager.get(f"{URL}{pid}/").status_code == 404
+
+
+def test_new_patients_are_refused_in_an_inactive_or_deleted_branch(make_user):
+    owner = client_for(make_user, "owner", ())
+    hv = Branch.objects.get(code="HV")
+    Branch.objects.filter(pk=hv.pk).update(is_active=False)
+    response = create(owner, branch=hv.pk)
+    assert response.status_code == 409 and response.json()["error"]["code"] == "branch_inactive"
+    assert (
+        Patient.objects.count() == 0 and not PatientFileCounter.objects.filter(branch=hv).exists()
+    )
+    Branch.objects.filter(pk=hv.pk).update(is_active=True)
+    Branch.objects.get(pk=hv.pk).delete()
+    assert create(owner, branch=hv.pk).status_code in (403, 409)
+
+
+def test_existing_patients_of_a_closed_branch_stay_editable(make_user):
+    owner = client_for(make_user, "owner", ())
+    mi = Branch.objects.get(code="MI")
+    pid = create(owner, branch=mi.pk).json()["id"]
+    Branch.objects.filter(pk=mi.pk).update(is_active=False)
+    assert owner.patch(f"{URL}{pid}/", {"notes": "closing note"}, format="json").status_code == 200
+
+
+# --- update, delete, audit ------------------------------------------------------------------------
+def test_update_changes_only_sent_fields_and_audits_before_and_after(make_user):
+    client = client_for(make_user)
+    pid = create(client).json()["id"]
+    response = client.patch(
+        f"{URL}{pid}/",
+        {"allergies": "بنسلين", "is_smoker": False, "phone_raw": "01223334445"},
+        format="json",
+    )
+    assert response.status_code == 200, response.json()
+    body = response.json()
+    assert body["allergies"] == "بنسلين" and body["phone"] == "+201223334445"
+    assert body["full_name"] == "نورهان سيد عبد الحميد"
+    log = AuditLog.objects.filter(object_type="patient", action="update").get()
+    assert log.before["allergies"] == "" and log.after["allergies"] == "بنسلين"
+    assert log.before["phone"] == "+201002748815" and log.after["phone"] == "+201223334445"
+    assert "full_name" not in log.after  # only what changed
+    assert log.branch.code == "MI" and log.actor is not None
+
+
+def test_a_no_op_update_writes_no_audit_row(make_user):
+    client = client_for(make_user)
+    pid = create(client).json()["id"]
+    before = AuditLog.objects.count()
+    client.patch(f"{URL}{pid}/", {"notes": ""}, format="json")
+    assert AuditLog.objects.count() == before
+
+
+def test_create_and_delete_are_audited(make_user):
+    manager = client_for(make_user, "branch_manager", ("MI",))
+    pid = create(manager).json()["id"]
+    created = AuditLog.objects.get(object_type="patient", action="create")
+    assert created.after["file_number"] == "MI-000001" and created.object_id == str(pid)
+    manager.delete(f"{URL}{pid}/", {"reason": "entered by mistake"}, format="json")
+    deleted = AuditLog.objects.get(object_type="patient", action="soft_delete")
+    assert deleted.reason == "entered by mistake" and deleted.before["file_number"] == "MI-000001"
+    row = Patient.all_objects.get(pk=pid)
+    assert row.is_deleted and row.deleted_by is not None and row.deleted_at is not None
+
+
+def test_updating_to_another_patients_phone_or_id_is_a_409(make_user):
+    client = client_for(make_user)
+    create(client)
+    other = create(client, full_name="كريم سيد عبد الحميد", phone_raw="01112223334").json()["id"]
+    assert (
+        client.patch(f"{URL}{other}/", {"phone_raw": "01002748815"}, format="json").status_code
+        == 409
+    )
+    ok = client.patch(
+        f"{URL}{other}/",
+        {"phone_raw": "01002748815", "shared_phone_confirmed": True},
+        format="json",
+    )
+    assert ok.status_code == 200
+
+
+def test_a_patient_can_keep_their_own_phone_on_update(make_user):
+    client = client_for(make_user)
+    pid = create(client).json()["id"]
+    assert (
+        client.patch(f"{URL}{pid}/", {"phone_raw": "+201002748815"}, format="json").status_code
+        == 200
+    )
+
+
+def test_the_real_routes_are_registered_and_guarded(make_user):
+    from apps.patients.api import urls
+
+    assert {p.name for p in urls.urlpatterns} == {"patient-list", "patient-detail"}

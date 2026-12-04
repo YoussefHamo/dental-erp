@@ -258,6 +258,25 @@ Rules:
   ends 30 days after the password login however often it is refreshed (`session_start` claim);
   refresh is refused for a deactivated or locked user; `POST /auth/token/logout/` blacklists the
   refresh token. Issuing a token and its audit row commit in one transaction.
+- **Patients (wave 1, slice 1):** `apps/patients`. A patient belongs to the branch that created
+  the file and is visible to that branch and to the owner (`BranchScopedModel`, so inactive and
+  soft-deleted branches refuse new files). The file number is `<BRANCH>-<6 digits>`, taken from a
+  per-branch counter row locked for the duration of the create transaction (never `max(id)+1`),
+  unique in the database, never reused, and immutable (a `pre_save` receiver refuses a change,
+  because `BranchScopedModel` subclasses may not override `save`). Phones are stored as typed
+  (`phone_raw`) and as canonical `+20...` (`phone`); names also get a normalised search form.
+  Search is one query over the user's branches (trigram indexes on name and phone, exact match on
+  file number and national ID), paginated. Duplicates: the same national ID is always a 409 and
+  cannot be overridden (a partial unique index backs it); the same phone is a 409 listing the
+  matching files, and can be overridden for a family member (`family_of`) or a shared number
+  (`shared_phone_confirmed`), as the spec's "same patient or family member" choice requires.
+  Matches in branches the caller cannot see come back as a branch code only. A search by exact
+  file number, national ID or full phone adds `other_branches` (branch codes, no names) so the
+  receptionist learns the patient exists elsewhere; a name search never does.
+  National ID: 14 digits, century digit, real date, known governorate code, and it must agree
+  with the birth date and gender given. The check digit is not verified (algorithm not public).
+- **Open item, patients:** the rule for a branch or the owner sharing a patient file with another
+  branch is not decided. Today a patient found elsewhere is a hint only.
 - **Open item for the first business model:** `QuerySet.update()` and `bulk_update()` bypass
   `save`, so they can move existing rows into an inactive branch. Services must not do that; add a
   guard (or a queryset method) when the first branch-scoped model lands.
