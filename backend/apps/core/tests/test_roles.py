@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from apps.core import permissions_registry as registry
 from apps.core.models import AuditLog, Role, RolePermission
 from apps.core.permissions_registry import (
     ALL_PERMISSIONS,
@@ -145,3 +146,59 @@ def test_seeding_does_not_restore_a_permission_the_owner_removed(owner):
     RolePermission.objects.filter(role=role, codename="patients.read").delete()
     sync_roles()
     assert not role.permissions.filter(codename="patients.read").exists()
+
+
+def test_the_owner_holds_every_permission_even_after_a_removal(seeded):
+    """The owner is the way back in, so seeding always restores the whole catalogue to it."""
+    role = Role.objects.get(code="owner")
+    RolePermission.objects.filter(role=role, codename="claims.read").delete()
+    sync_roles()
+    assert set(role.permissions.values_list("codename", flat=True)) == ALL_PERMISSIONS
+
+
+def test_a_new_permission_lands_and_an_owner_removal_stays(seeded, monkeypatch):
+    """A codename new to the release reaches its roles once; a removed one never comes back."""
+    reception = Role.objects.get(code="reception")
+    RolePermission.objects.filter(role=reception, codename="patients.read").delete()
+    monkeypatch.setitem(
+        registry.ROLE_MATRIX,
+        "reception",
+        registry.ROLE_MATRIX["reception"] | {"reports.read"},
+    )
+    monkeypatch.setattr(registry, "ALL_PERMISSIONS", registry.ALL_PERMISSIONS | {"reports.read"})
+    sync_roles()
+    held = set(reception.permissions.values_list("codename", flat=True))
+    assert "patients.read" not in held
+    assert "reports.read" in held
+    owner = set(Role.objects.get(code="owner").permissions.values_list("codename", flat=True))
+    assert "reports.read" in owner
+
+
+def test_roles_manage_is_the_owners_alone(owner):
+    made = owner.post(
+        "/api/v1/roles/",
+        {"code": "boss", "name_ar": "مدير", "name_en": "Boss", "permissions": ["roles.manage"]},
+        format="json",
+    )
+    assert made.status_code == 400, made.json()
+    assert made.json()["error"]["code"] == "roles_manage_owner_only"
+    role = Role.objects.get(code="reception")
+    wanted = sorted(set(role.permissions.values_list("codename", flat=True)) | {"roles.manage"})
+    patched = owner.patch(f"/api/v1/roles/{role.pk}/", {"permissions": wanted}, format="json")
+    assert patched.status_code == 400, patched.json()
+    assert patched.json()["error"]["code"] == "roles_manage_owner_only"
+
+
+def test_a_deleted_role_code_can_be_used_again(owner):
+    first = new_role(owner).json()["id"]
+    assert owner.delete(f"/api/v1/roles/{first}/").status_code == 204
+    again = new_role(owner)
+    assert again.status_code == 201, again.json()
+
+
+def test_a_patch_with_no_changes_writes_no_audit_row(owner):
+    role = Role.objects.get(code="reception")
+    before = AuditLog.objects.filter(object_type="core.Role").count()
+    r = owner.patch(f"/api/v1/roles/{role.pk}/", {}, format="json")
+    assert r.status_code == 200, r.json()
+    assert AuditLog.objects.filter(object_type="core.Role").count() == before

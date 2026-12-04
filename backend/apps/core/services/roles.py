@@ -11,7 +11,7 @@ from django.db import transaction
 
 from apps.core.errors import InvariantViolation, NotFoundInBranch, ValidationFailed
 from apps.core.models import Role, RolePermission, User
-from apps.core.permissions_registry import ALL_PERMISSIONS, SYSTEM_ROLE_CODES, RoleCode
+from apps.core.permissions_registry import ALL_PERMISSIONS, SYSTEM_ROLE_CODES, P, RoleCode
 from apps.core.services.audit import record_audit
 
 OWNER = RoleCode.OWNER.value
@@ -36,6 +36,13 @@ def _checked(codenames) -> list[str]:
             "Unknown permission.",
             field_errors={"permissions": [f"Unknown: {', '.join(unknown)}"]},
             code="unknown_permission",
+        )
+    if P.ROLES_MANAGE in wanted:
+        # Only the owner manages roles. Handing it out would make a second owner.
+        raise ValidationFailed(
+            "Only the owner manages roles and permissions.",
+            field_errors={"permissions": ["Reserved for the owner."]},
+            code="roles_manage_owner_only",
         )
     return wanted
 
@@ -63,7 +70,7 @@ def create_role(
             field_errors={"code": ["Taken."]},
             code="role_code_taken",
         )
-    if Role.all_objects.filter(code=code).exists():
+    if Role.objects.filter(code=code).exists():
         raise ValidationFailed(
             "That code is taken.", field_errors={"code": ["Taken."]}, code="role_code_taken"
         )
@@ -114,13 +121,16 @@ def update_role(*, user: User, role_id: int, changes: dict, ip: str | None = Non
         for codename in sorted(wanted - held):
             RolePermission.objects.create(role=role, codename=codename)
         role.permissions.filter(codename__in=held - wanted).delete()
+    after = _snapshot(role)
+    if after == before:
+        return role
     record_audit(
         action="roles.update",
         actor=user,
         object_type="core.Role",
         object_id=role.pk,
         before=before,
-        after=_snapshot(role),
+        after=after,
         ip=ip,
     )
     return role
