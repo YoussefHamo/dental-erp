@@ -5,6 +5,9 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:?set in .env}
       POSTGRES_USER: ${POSTGRES_USER:?set in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      # Arabic search needs a UTF-8 ctype: under the C locale pg_trgm yields no trigrams for Arabic
+      # and the name index matches every row. Only applies when the volume is first created.
+      POSTGRES_INITDB_ARGS: "--lc-collate=C.UTF-8 --lc-ctype=C.UTF-8"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:

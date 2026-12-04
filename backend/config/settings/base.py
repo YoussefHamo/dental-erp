@@ -46,10 +46,12 @@ CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
 INSTALLED_APPS = [
     "django.contrib.auth",
     "django.contrib.contenttypes",
+    "django.contrib.postgres",
     "django.contrib.sessions",
     "rest_framework",
     "rest_framework_simplejwt.token_blacklist",
     "apps.core",
+    "apps.patients",
 ]
 
 MIDDLEWARE = [

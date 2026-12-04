@@ -1,3 +1,6 @@
+import { useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
+
 import { Icon } from "../../../design-system/Icon";
 import { t } from "../../../i18n";
 import { formatLongDate } from "../../../lib/format";
@@ -11,9 +14,29 @@ function initials(name: string): string {
 export function TopBar() {
   const me = useMe().data;
   const logout = useLogout();
+  const navigate = useNavigate();
+  const [q, setQ] = useState("");
+  const canSearch = me?.permissions.includes("patients.read") ?? false;
+  const search = (e: FormEvent) => {
+    e.preventDefault();
+    navigate(q.trim() ? `/patients?q=${encodeURIComponent(q.trim())}` : "/patients");
+  };
   return (
     <header className="topbar">
       <BranchSwitcher />
+      {canSearch && (
+        <form className="topbar__search input-group" role="search" onSubmit={search}>
+          <Icon name="search" />
+          <input
+            className="input"
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            aria-label={t("shell.search_label")}
+            placeholder={t("shell.search_placeholder")}
+          />
+        </form>
+      )}
       <div className="spacer" />
       <span className="caption muted">
         {t("shell.today")} <span className="num">{formatLongDate(new Date())}</span>

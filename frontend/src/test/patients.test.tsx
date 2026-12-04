@@ -1,0 +1,175 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import type { Patient } from "../features/patients/types";
+import { normalizePhone, parseNationalId } from "../features/patients/validation";
+import { ar } from "../i18n/ar";
+import { authError, http, HttpResponse, receptionMe, server } from "./server";
+import { renderApp } from "./render";
+
+const me = { ...receptionMe, permissions: ["patients.read", "patients.write", "branches.read"] };
+const signedIn = () => http.get("/api/v1/auth/me/", () => HttpResponse.json(me));
+
+const patient: Patient = {
+  id: 7, file_number: "MI-000007", full_name: "نورهان سيد عبد الحميد", branch: { id: 1, code: "MI" },
+  phone: "+201002748815", phone_raw: "0100 274 8815", phone2: "", phone2_raw: "", age: 34, gender: "female",
+  national_id: null, birth_date: "1992-11-02", has_medical_alerts: false, can_read_medical: true, address: "", source: "", family_of: null,
+  allergies: "بنسلين", chronic_conditions: "سكري نوع 2، ارتفاع ضغط", current_medication: "ميتفورمين",
+  is_pregnant: null, is_smoker: false, medical_notes: "", notes: "",
+  created_at: "2026-12-04T07:00:00Z", updated_at: "2026-12-04T07:00:00Z",
+};
+
+describe("validation helpers", () => {
+  it("normalises every way of writing one mobile", () => {
+    for (const raw of ["01002748815", "0100 274 8815", "+201002748815", "٠١٠٠٢٧٤٨٨١٥"]) {
+      expect(normalizePhone(raw)).toBe("+201002748815");
+    }
+    expect(normalizePhone("12345")).toBeNull();
+    expect(normalizePhone("+441002748815")).toBeNull();
+  });
+  it("reads birth date and gender from a national id and rejects a bad one", () => {
+    expect(parseNationalId("29211020200023")).toEqual({ birthDate: "1992-11-02", gender: "female" });
+    expect(parseNationalId("29213020200023")).toBeNull();
+    expect(parseNationalId("123")).toBeNull();
+  });
+});
+
+describe("patient search", () => {
+  it("lists results and shows the other-branch hint without a name", async () => {
+    server.use(signedIn(), http.get("/api/v1/patients/", ({ request }) => {
+      const q = new URL(request.url).searchParams.get("q");
+      return HttpResponse.json({
+        results: q ? [] : [{ id: 7, file_number: "MI-000007", full_name: patient.full_name, branch: patient.branch, phone: patient.phone, age: 34, gender: "female" }],
+        next: null, previous: null, other_branches: q ? ["SM"] : [],
+      });
+    }));
+    renderApp("/patients");
+    expect(await screen.findByRole("link", { name: patient.full_name })).toHaveAttribute("href", "/patients/7");
+    await userEvent.type(screen.getByLabelText(ar["patients.search_label"]), "01099998888");
+    expect(await screen.findByText(/\(SM\)/)).toBeInTheDocument();
+  });
+});
+
+describe("new patient form", () => {
+  it("shows field errors from the schema and does not call the API", async () => {
+    let called = false;
+    server.use(signedIn(), http.post("/api/v1/patients/", () => { called = true; return HttpResponse.json(patient, { status: 201 }); }));
+    renderApp("/patients/new");
+    await userEvent.type(await screen.findByLabelText(new RegExp(ar["patients.field.full_name"])), "نورهان");
+    await userEvent.type(screen.getByLabelText(new RegExp("^" + ar["patients.field.phone"])), "12345");
+    await userEvent.click(screen.getByRole("button", { name: ar["patients.create"] }));
+    expect(await screen.findByText(ar["patients.err.name"])).toBeInTheDocument();
+    expect(screen.getByText(ar["patients.err.phone"])).toBeInTheDocument();
+    expect(screen.getByText(ar["patients.err.required"])).toBeInTheDocument(); // gender
+    expect(called).toBe(false);
+  });
+
+  it("rejects a national id that contradicts the gender", async () => {
+    server.use(signedIn());
+    renderApp("/patients/new");
+    await userEvent.type(await screen.findByLabelText(new RegExp(ar["patients.field.full_name"])), "كريم سيد عبد الحميد");
+    await userEvent.type(screen.getByLabelText(new RegExp("^" + ar["patients.field.phone"])), "01112223334");
+    await userEvent.selectOptions(screen.getByLabelText(new RegExp(ar["patients.field.gender"])), "male");
+    await userEvent.type(screen.getByLabelText(ar["patients.field.national_id"]), "29211020200023");
+    await userEvent.click(screen.getByRole("button", { name: ar["patients.create"] }));
+    expect(await screen.findByText(ar["patients.err.nid_gender"])).toBeInTheDocument();
+  });
+
+  it("surfaces the duplicate warning and creates a family-linked file on request", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    server.use(signedIn(), http.post("/api/v1/patients/", async ({ request }) => {
+      const body = (await request.json()) as Record<string, unknown>;
+      bodies.push(body);
+      if (!body.family_of) {
+        return HttpResponse.json({ error: { code: "duplicate_patient", message: "dup", field_errors: {}, trace_id: "t", details: {
+          matches: [{ id: 7, file_number: "MI-000007", full_name: patient.full_name, phone: patient.phone, branch: "MI", matched_on: ["phone"] }],
+          found_in_other_branches: [], can_override: true } } }, { status: 409 });
+      }
+      return HttpResponse.json({ ...patient, id: 8, file_number: "MI-000008", family_of: 7 }, { status: 201 });
+    }), http.get("/api/v1/patients/8/", () => HttpResponse.json({ ...patient, id: 8, file_number: "MI-000008", family_of: 7 })));
+    renderApp("/patients/new");
+    await userEvent.type(await screen.findByLabelText(new RegExp(ar["patients.field.full_name"])), "كريم سيد عبد الحميد");
+    await userEvent.type(screen.getByLabelText(new RegExp("^" + ar["patients.field.phone"])), "0100 274 8815");
+    await userEvent.selectOptions(screen.getByLabelText(new RegExp(ar["patients.field.gender"])), "male");
+    await userEvent.click(screen.getByRole("button", { name: ar["patients.create"] }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(ar["patients.dup.title_phone"]);
+    expect(within(alert).getByRole("link", { name: ar["patients.dup.open"] })).toHaveAttribute("href", "/patients/7");
+    await userEvent.click(within(alert).getByRole("button", { name: ar["patients.dup.family"] }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toMatchObject({ family_of: 7, branch: 1 });
+    expect(await screen.findByText("MI-000008")).toBeInTheDocument();
+  });
+
+  it("does not offer an override for a duplicate national id", async () => {
+    server.use(signedIn(), http.post("/api/v1/patients/", () =>
+      HttpResponse.json({ error: { code: "duplicate_patient", message: "dup", field_errors: {}, trace_id: "t", details: {
+        matches: [{ id: 7, file_number: "MI-000007", full_name: patient.full_name, phone: patient.phone, branch: "MI", matched_on: ["national_id"] }],
+        found_in_other_branches: [], can_override: false } } }, { status: 409 })));
+    renderApp("/patients/new");
+    await userEvent.type(await screen.findByLabelText(new RegExp(ar["patients.field.full_name"])), "نورهان سيد عبد الحميد");
+    await userEvent.type(screen.getByLabelText(new RegExp("^" + ar["patients.field.phone"])), "01002748815");
+    await userEvent.selectOptions(screen.getByLabelText(new RegExp(ar["patients.field.gender"])), "female");
+    await userEvent.click(screen.getByRole("button", { name: ar["patients.create"] }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(ar["patients.dup.title"]);
+    expect(within(alert).queryByRole("button", { name: ar["patients.dup.family"] })).toBeNull();
+    expect(alert).toHaveTextContent(ar["patients.dup.id_note"]);
+  });
+});
+
+describe("patient file", () => {
+  it("shows the header, all 11 tabs and honest empty states", async () => {
+    server.use(signedIn(), http.get("/api/v1/patients/7/", () => HttpResponse.json(patient)));
+    renderApp("/patients/7");
+    expect(await screen.findByText("MI-000007")).toBeInTheDocument();
+    expect(screen.getAllByRole("tab")).toHaveLength(11);
+    await userEvent.click(screen.getByRole("tab", { name: ar["patients.tab.chart"] }));
+    expect(screen.getByText(ar["patients.stub.title"])).toBeInTheDocument();
+  });
+
+  it("saves only the changed demographic field and maps a server field error", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    server.use(signedIn(), http.get("/api/v1/patients/7/", () => HttpResponse.json(patient)),
+      http.patch("/api/v1/patients/7/", async ({ request }) => {
+        bodies.push((await request.json()) as Record<string, unknown>);
+        return bodies.length === 1
+          ? authError("validation_error", 400, { phone_raw: ["Not a valid Egyptian mobile number."] })
+          : HttpResponse.json({ ...patient, address: "الإسكندرية", updated_at: "2026-12-04T08:00:00Z" });
+      }));
+    renderApp("/patients/7");
+    const address = await screen.findByLabelText(ar["patients.field.address"]);
+    await userEvent.type(address, "الإسكندرية");
+    await userEvent.click(screen.getByRole("button", { name: ar["common.save"] }));
+    expect(await screen.findByText("Not a valid Egyptian mobile number.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: ar["common.save"] }));
+    expect(await screen.findByText(ar["common.saved"])).toBeInTheDocument();
+    expect(bodies[0]).toEqual({ address: "الإسكندرية" });
+  });
+
+  it("shows the medical history and saves an edit", async () => {
+    let sent: Record<string, unknown> = {};
+    server.use(signedIn(), http.get("/api/v1/patients/7/", () => HttpResponse.json(patient)),
+      http.patch("/api/v1/patients/7/", async ({ request }) => {
+        sent = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ ...patient, allergies: "لاتكس" });
+      }));
+    renderApp("/patients/7");
+    await userEvent.click(await screen.findByRole("tab", { name: ar["patients.tab.medical"] }));
+    expect(screen.getByText("بنسلين")).toBeInTheDocument();
+    expect(screen.getByText("سكري نوع 2")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: ar["common.edit"] }));
+    const field = screen.getByLabelText(ar["patients.field.allergies"]);
+    await userEvent.clear(field);
+    await userEvent.type(field, "لاتكس");
+    await userEvent.click(screen.getByRole("button", { name: ar["common.save"] }));
+    await waitFor(() => expect(sent).toMatchObject({ allergies: "لاتكس", is_smoker: false }));
+    expect(await screen.findByText("لاتكس")).toBeInTheDocument();
+  });
+
+  it("answers 404 with a plain not-found message", async () => {
+    server.use(signedIn(), http.get("/api/v1/patients/99/", () => authError("not_found", 404)));
+    renderApp("/patients/99");
+    expect(await screen.findByText(ar["patients.not_found"])).toBeInTheDocument();
+  });
+});

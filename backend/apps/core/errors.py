@@ -13,11 +13,13 @@ class DomainError(Exception):
         *,
         code: str | None = None,
         field_errors: dict[str, list[str]] | None = None,
+        details: dict | None = None,
     ) -> None:
         super().__init__(message or self.default_code)
         self.message = message or self.default_code
         self.code = code or self.default_code
         self.field_errors = field_errors or {}
+        self.details = details or {}
 
 
 class ValidationFailed(DomainError):

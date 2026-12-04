@@ -28,6 +28,10 @@ class P:
     BRANCHES_MANAGE = "branches.manage"
     AUDIT_READ = "audit.read"
     ROLES_MANAGE = "roles.manage"
+    PATIENTS_READ = "patients.read"
+    PATIENTS_WRITE = "patients.write"
+    PATIENTS_DELETE = "patients.delete"
+    PATIENTS_MEDICAL = "patients.medical"
 
 
 ALL_PERMISSIONS = frozenset(
@@ -50,10 +54,21 @@ ALL_BRANCH_ROLES = frozenset({RoleCode.OWNER})
 
 ROLE_MATRIX: dict[str, frozenset[str]] = {
     RoleCode.OWNER: ALL_PERMISSIONS,
-    RoleCode.BRANCH_MANAGER: frozenset({P.BRANCHES_READ, P.AUDIT_READ}),
-    RoleCode.DOCTOR: frozenset({P.BRANCHES_READ}),
-    RoleCode.RECEPTION: frozenset({P.BRANCHES_READ}),
-    RoleCode.ACCOUNTANT: frozenset({P.BRANCHES_READ}),
+    RoleCode.BRANCH_MANAGER: frozenset(
+        {
+            P.BRANCHES_READ,
+            P.AUDIT_READ,
+            P.PATIENTS_READ,
+            P.PATIENTS_WRITE,
+            P.PATIENTS_DELETE,
+            P.PATIENTS_MEDICAL,
+        }
+    ),
+    RoleCode.DOCTOR: frozenset(
+        {P.BRANCHES_READ, P.PATIENTS_READ, P.PATIENTS_WRITE, P.PATIENTS_MEDICAL}
+    ),
+    RoleCode.RECEPTION: frozenset({P.BRANCHES_READ, P.PATIENTS_READ, P.PATIENTS_WRITE}),
+    RoleCode.ACCOUNTANT: frozenset({P.BRANCHES_READ, P.PATIENTS_READ}),
     RoleCode.WAREHOUSE: frozenset({P.BRANCHES_READ}),
     RoleCode.HR: frozenset({P.BRANCHES_READ}),
     RoleCode.INSURANCE_AUDITOR: frozenset({P.BRANCHES_READ}),

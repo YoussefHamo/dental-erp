@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+from django.core.exceptions import ObjectDoesNotExist
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.http import Http404
 from rest_framework import exceptions as drf
@@ -14,8 +15,10 @@ from apps.core.errors import DomainError
 logger = logging.getLogger("apps.core.errors")
 
 
-def _body(request, code: str, message: str, field_errors: dict | None = None) -> dict:
-    return {
+def _body(
+    request, code: str, message: str, field_errors: dict | None = None, details: dict | None = None
+) -> dict:
+    body = {
         "error": {
             "code": code,
             "message": message,
@@ -23,6 +26,9 @@ def _body(request, code: str, message: str, field_errors: dict | None = None) ->
             "trace_id": getattr(request, "trace_id", ""),
         }
     }
+    if details:
+        body["error"]["details"] = details  # structured extras, e.g. the duplicate matches
+    return body
 
 
 def _flatten(detail) -> dict[str, list[str]]:
@@ -42,8 +48,11 @@ def api_exception_handler(exc, context):
 
     if isinstance(exc, DomainError):
         return Response(
-            _body(http_request, exc.code, exc.message, exc.field_errors), status=exc.status_code
+            _body(http_request, exc.code, exc.message, exc.field_errors, exc.details),
+            status=exc.status_code,
         )
+    if isinstance(exc, ObjectDoesNotExist):  # a row vanished under us (delete racing a write)
+        return Response(_body(http_request, "not_found", "Not found."), status=404)
     if isinstance(exc, drf.ValidationError):
         return Response(
             _body(http_request, "validation_error", "Invalid input.", _flatten(exc.detail)),
