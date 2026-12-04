@@ -12,6 +12,7 @@ from apps.chart.models import (
     ToothEntry,
     TreatmentPlan,
 )
+from apps.insurance.services.approvals import claim_status_of
 
 
 class EntryCreateSerializer(serializers.Serializer):
@@ -50,6 +51,9 @@ def entry_out(e: ToothEntry) -> dict:
         "status": e.status,
         "doctor": {"id": e.doctor_id, "name": e.doctor.full_name} if e.doctor_id else None,
         "note": e.note,
+        # The claim colour next to the procedure (spec 04): none, requested, partial, approved,
+        # rejected. Cash patients have none.
+        "claim_status": claim_status_of(e),
         "created_at": e.created_at.isoformat(),
     }
 

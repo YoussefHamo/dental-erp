@@ -259,6 +259,11 @@ def _freeze_price(entry: ToothEntry, user: User) -> None:
     else:
         row = price_for(procedure, entry.branch_id, grade, today, company=None)
         source = PriceSource.CASH
+    if company is not None:
+        # The company's answer wins over the card: a rejection leaves the patient the whole gross.
+        from apps.insurance.services.approvals import coverage_from_approval
+
+        coverage = coverage_from_approval(entry, coverage or 0)
     gross = row.amount_pt
     company_share = gross * (coverage or 0) // 10_000
     patient_share = gross - company_share

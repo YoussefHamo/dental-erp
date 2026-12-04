@@ -5,7 +5,7 @@ from rest_framework import serializers
 from apps.billing.api.serializers import EgpField
 from apps.core.api.base import StrictSerializer
 from apps.core.permissions_registry import P
-from apps.insurance.models import Company, CompanyKind
+from apps.insurance.models import ApprovalRequest, ApprovalStatus, Company, CompanyKind
 
 
 class CompanyCreateSerializer(StrictSerializer):
@@ -76,3 +76,40 @@ def company_out(c: Company, user) -> dict:
             "contact": c.contact,
         }
     return row
+
+
+class ApprovalDecisionSerializer(StrictSerializer):
+    status = serializers.ChoiceField(
+        choices=[
+            ApprovalStatus.APPROVED,
+            ApprovalStatus.PARTIAL,
+            ApprovalStatus.REJECTED,
+        ]
+    )
+    approved_percent = serializers.DecimalField(
+        max_digits=5, decimal_places=2, required=False, allow_null=True, default=None
+    )
+    reason = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
+
+
+def approval_out(request: ApprovalRequest) -> dict:
+    from apps.billing.money import fmt_egp
+
+    return {
+        "id": request.pk,
+        "entry": request.entry_id,
+        "patient": request.patient_id,
+        "company": {"id": request.company_id, "name": request.company.name},
+        "status": request.status,
+        "requested_amount": fmt_egp(request.requested_amount_pt),
+        "approved_percent": bp_to_percent(request.approved_percent_bp),
+        "approved_amount": None
+        if request.approved_amount_pt is None
+        else fmt_egp(request.approved_amount_pt),
+        "reason": request.reason,
+        "sent_at": request.sent_at.isoformat(),
+        "decided_at": request.decided_at.isoformat() if request.decided_at else None,
+        "decided_by": None
+        if request.decided_by_id is None
+        else {"id": request.decided_by_id, "full_name": request.decided_by.full_name},
+    }

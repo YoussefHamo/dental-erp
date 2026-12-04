@@ -63,6 +63,11 @@ class P:
     PLANS_READ = "plans.read"
     PLANS_WRITE = "plans.write"
     PLANS_ACCEPT = "plans.accept"
+    # Approvals and claims (spec 03-04, slice 5). Reception starts the request at planning, the
+    # company reviewer answers it, and the accountant reads what the companies owe.
+    APPROVALS_REQUEST = "approvals.request"
+    APPROVALS_READ = "approvals.read"
+    APPROVALS_DECIDE = "approvals.decide"
 
 
 ALL_PERMISSIONS = frozenset(
@@ -112,6 +117,8 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.CHART_WRITE,
             P.PLANS_READ,
             P.PLANS_ACCEPT,
+            P.APPROVALS_REQUEST,
+            P.APPROVALS_READ,
         }
     ),
     RoleCode.DOCTOR: frozenset(
@@ -127,6 +134,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.CHART_COMPLETE,
             P.PLANS_READ,
             P.PLANS_WRITE,
+            P.APPROVALS_READ,
         }
     ),
     RoleCode.RECEPTION: frozenset(
@@ -145,6 +153,8 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.CHART_READ,
             P.PLANS_READ,
             P.PLANS_ACCEPT,
+            P.APPROVALS_REQUEST,
+            P.APPROVALS_READ,
         }
     ),
     RoleCode.ACCOUNTANT: frozenset(
@@ -158,9 +168,18 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.SHIFTS_REVIEW,
             P.COMPANIES_READ,
             P.COMPANIES_PICK,
+            P.APPROVALS_READ,
         }
     ),
     RoleCode.WAREHOUSE: frozenset({P.BRANCHES_READ}),
     RoleCode.HR: frozenset({P.BRANCHES_READ}),
-    RoleCode.INSURANCE_AUDITOR: frozenset({P.BRANCHES_READ, P.COMPANIES_READ, P.COMPANIES_PICK}),
+    RoleCode.INSURANCE_AUDITOR: frozenset(
+        {
+            P.BRANCHES_READ,
+            P.COMPANIES_READ,
+            P.COMPANIES_PICK,
+            P.APPROVALS_READ,
+            P.APPROVALS_DECIDE,
+        }
+    ),
 }

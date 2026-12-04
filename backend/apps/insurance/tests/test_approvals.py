@@ -1,0 +1,212 @@
+"""The approval request cycle (spec 04, slice 5, MONEY-RULES 34-35).
+
+Reception asks the company at planning, the company reviewer answers, the entry carries the
+colour, and a rejection leaves the patient the whole price when the procedure is completed.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from apps.billing.models import Procedure, ProcedurePrice
+from apps.billing.tests.conftest import world as billing_world  # noqa: F401  (reused fixtures)
+from apps.chart.models import ProcedureType
+from apps.chart.services import record_entry, set_entry_status
+from apps.core.tests.helpers import logged_in_client
+from apps.insurance.models import ApprovalRequest, ApprovalStatus, Company, CompanyKind
+from apps.patients.models import Patient
+from apps.patients.tests.helpers import payload
+
+pytestmark = pytest.mark.django_db
+
+_phones = iter(f"0122 900 {n:04d}" for n in range(1000, 9999))
+
+
+@pytest.fixture
+def world(billing_world):  # noqa: F811
+    billing_world["c"]["auditor"] = logged_in_client(billing_world["users"]["owner"])
+    return billing_world
+
+
+@pytest.fixture
+def reviewer(make_user):
+    return logged_in_client(make_user("insurance_auditor", ["MI"]))
+
+
+@pytest.fixture
+def priced_type(world):
+    procedure = Procedure.objects.get(pk=world["procs"]["FILL"])
+    ProcedurePrice.objects.create(
+        procedure=procedure,
+        branch=world["branch"],
+        grade=world["doctor"].billing.grade,
+        amount_pt=300_000,
+        effective_from=date(2026, 6, 1),
+    )
+    kind, _ = ProcedureType.objects.get_or_create(
+        code="composite1",
+        defaults={"name_ar": "كمبوزيت كلاس 1", "color": "#2563EB", "sort": 0},
+    )
+    ProcedureType.objects.filter(pk=kind.pk).update(billing_procedure=procedure)
+    kind.refresh_from_db()
+    return kind
+
+
+def company_patient(world, coverage="100.00", kind=CompanyKind.PRICE_LIST, percent=None):
+    company = Company.objects.create(
+        name=f"شركة {kind} {coverage}", kind=kind, share_percent_bp=percent
+    )
+    if kind == CompanyKind.PRICE_LIST:
+        procedure = Procedure.objects.get(pk=world["procs"]["FILL"])
+        ProcedurePrice.objects.create(
+            procedure=procedure,
+            branch=world["branch"],
+            grade=world["doctor"].billing.grade,
+            company=company,
+            amount_pt=250_000,
+            effective_from=date(2026, 1, 1),
+        )
+    body = payload(
+        full_name="سلمى محمود فؤاد",
+        phone_raw=next(_phones),
+        payer_type="corporate",
+        company=company.pk,
+        medical_card_number="NC-2026-0700",
+        coverage_percent=coverage,
+    )
+    r = world["c"]["reception"].post("/api/v1/patients/", body, format="json")
+    assert r.status_code == 201, r.json()
+    return company, r.json()["id"]
+
+
+def planned(world, priced_type, patient_id):
+    entry = record_entry(
+        user=world["doctor"],
+        patient=Patient.objects.get(pk=patient_id),
+        dentition="permanent",
+        tooth="16",
+        procedure_type_id=priced_type.pk,
+        status="planned",
+    )
+    return entry
+
+
+def ask(world, entry):
+    return world["c"]["reception"].post(f"/api/v1/chart/entries/{entry.pk}/approval/")
+
+
+def decide(reviewer, request_id, **body):
+    return reviewer.post(f"/api/v1/approvals/{request_id}/decide/", body, format="json")
+
+
+def test_reception_asks_the_company_at_planning(world, priced_type):
+    company, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    r = ask(world, entry)
+    assert r.status_code == 201, r.json()
+    body = r.json()
+    assert body["status"] == ApprovalStatus.REQUESTED
+    assert body["company"]["id"] == company.pk
+    assert body["requested_amount"] == "2500.00"  # the company's listed price at 100%
+    chart = world["c"]["reception"].get(f"/api/v1/patients/{patient_id}/chart/").json()
+    row = next(e for e in chart["entries"] if e["id"] == entry.pk)
+    assert row["claim_status"] == ApprovalStatus.REQUESTED  # blue
+
+
+def test_the_same_procedure_is_never_asked_twice(world, priced_type):
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    assert ask(world, entry).status_code == 201
+    again = ask(world, entry)
+    assert again.status_code == 409, again.json()
+    assert again.json()["error"]["code"] == "approval_open"
+
+
+def test_a_cash_patient_has_nothing_to_approve(world, priced_type):
+    entry = record_entry(
+        user=world["doctor"],
+        patient=Patient.objects.get(pk=world["patient"]),
+        dentition="permanent",
+        tooth="16",
+        procedure_type_id=priced_type.pk,
+        status="planned",
+    )
+    r = ask(world, entry)
+    assert r.status_code == 409, r.json()
+    assert r.json()["error"]["code"] == "not_a_company_patient"
+
+
+def test_the_reviewer_approves_and_the_colour_turns_green(world, priced_type, reviewer):
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    request_id = ask(world, entry).json()["id"]
+    r = decide(reviewer, request_id, status="approved", reason="موافقة كاملة")
+    assert r.status_code == 200, r.json()
+    assert r.json()["status"] == ApprovalStatus.APPROVED
+    assert r.json()["decided_by"] is not None
+    row = next(
+        e
+        for e in world["c"]["reception"]
+        .get(f"/api/v1/patients/{patient_id}/chart/")
+        .json()["entries"]
+        if e["id"] == entry.pk
+    )
+    assert row["claim_status"] == ApprovalStatus.APPROVED
+
+
+def test_only_the_reviewer_answers(world, priced_type, reviewer):
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    request_id = ask(world, entry).json()["id"]
+    refused = decide(world["c"]["reception"], request_id, status="approved")
+    assert refused.status_code == 403, refused.json()
+
+
+def test_a_rejected_procedure_is_carried_by_the_patient(world, priced_type, reviewer):
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    request_id = ask(world, entry).json()["id"]
+    assert decide(reviewer, request_id, status="rejected", reason="غير مغطى").status_code == 200
+    set_entry_status(user=world["doctor"], entry=entry, status="completed")
+    entry.refresh_from_db()
+    assert entry.gross_pt == 250_000  # still the company's listed price
+    assert entry.company_share_pt == 0
+    assert entry.patient_share_pt == 250_000  # the share moved to the patient
+    assert entry.coverage_percent_bp == 0
+
+
+def test_a_partial_approval_prices_at_the_approved_percent(world, priced_type, reviewer):
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    request_id = ask(world, entry).json()["id"]
+    r = decide(reviewer, request_id, status="partial", approved_percent="60.00", reason="جزئي")
+    assert r.status_code == 200, r.json()
+    assert r.json()["approved_percent"] == "60.00"
+    set_entry_status(user=world["doctor"], entry=entry, status="completed")
+    entry.refresh_from_db()
+    assert entry.company_share_pt == 150_000
+    assert entry.patient_share_pt == 100_000
+    assert entry.coverage_percent_bp == 6_000
+
+
+def test_a_partial_decision_needs_its_percent(world, priced_type, reviewer):
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    request_id = ask(world, entry).json()["id"]
+    r = decide(reviewer, request_id, status="partial")
+    assert r.status_code == 400, r.json()
+    assert r.json()["error"]["code"] == "approval_percent_required"
+
+
+def test_a_completed_procedure_cannot_be_answered_yet(world, priced_type, reviewer):
+    """The late decision has to move frozen money, which this slice does not build yet."""
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    request_id = ask(world, entry).json()["id"]
+    set_entry_status(user=world["doctor"], entry=entry, status="completed")
+    r = decide(reviewer, request_id, status="rejected", reason="غير مغطى")
+    assert r.status_code == 409, r.json()
+    assert r.json()["error"]["code"] == "entry_completed"
+    assert ApprovalRequest.objects.get(pk=request_id).status == ApprovalStatus.REQUESTED

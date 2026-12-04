@@ -175,6 +175,25 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     procedure. Per-service-group overrides for one patient are the extension after this, not part of
     it.
 
+## Approvals (slice 5)
+
+34. A company patient's procedure is approved before it is done. Reception starts the request at
+    planning from the system (`POST /api/v1/chart/entries/<id>/approval/`), one open request per
+    procedure (`approval_open`), and only for a procedure a company carries
+    (`not_a_company_patient`). The request carries the company, the amount the company is expected
+    to carry at the prices of the day (0 while no price applies yet) and when it was sent. The
+    chart shows the colour next to the procedure: none for a cash patient, blue `requested`, yellow
+    `partial`, green `approved`, red `rejected`.
+35. The company reviewer answers (`approvals.decide`; reception cannot): `approved`, `partial` with
+    the percent the company takes, or `rejected` with a reason, recorded with who answered and when.
+    The decision wins over the card when the procedure is completed: a rejected procedure is priced
+    at the company's listed price and the patient carries the whole gross (coverage 0), a partial
+    decision prices at the approved percent, an approved one at the card's coverage. The freeze is
+    still the only place the amounts are written, so a decision after completion cannot move frozen
+    money: answering a completed procedure is refused (409 `entry_completed`) until the adjustment
+    row and the claim batch arrive.
+
 ## Not built here (recorded)
-Per-patient service-group overrides, the approval and claim cycle, monthly company
-statements, ETA e-invoice, tax numbers on the receipt, credit notes for invoices in a closed shift.
+Per-patient service-group overrides, a decision on an already completed procedure (the adjustment
+row), the monthly claim batch and its payments, monthly company statements, ETA e-invoice, tax
+numbers on the receipt, credit notes for invoices in a closed shift.

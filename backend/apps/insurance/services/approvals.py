@@ -1,0 +1,203 @@
+"""The approval request cycle (spec 04, slice 5, MONEY-RULES 34-35)."""
+
+from __future__ import annotations
+
+from django.db import transaction
+from django.utils import timezone
+
+from apps.billing.services.pricing import grade_of, price_for
+from apps.chart.models import ProcedureStatus, ToothEntry
+from apps.core.errors import InvariantViolation, NotFoundInBranch, ValidationFailed
+from apps.core.models import AuditAction, User
+from apps.core.services.audit import record_audit
+from apps.insurance.models import ApprovalRequest, ApprovalStatus, CompanyKind
+
+
+def _company_of(entry: ToothEntry):
+    patient = entry.patient
+    if patient.payer_type != "corporate" or patient.company_id is None:
+        raise InvariantViolation(
+            "This procedure is not carried by a company, so there is nothing to approve.",
+            code="not_a_company_patient",
+        )
+    return patient.company
+
+
+def _expected_company_share(entry: ToothEntry, company) -> int:
+    """The company's share at today's prices, or 0 while no price applies yet."""
+    procedure = entry.procedure_type.billing_procedure
+    if procedure is None or entry.doctor_id is None:
+        return 0
+    try:
+        grade = grade_of(entry.doctor_id)
+        row = price_for(
+            procedure,
+            entry.branch_id,
+            grade,
+            timezone.localdate(),
+            company=None if company.kind == CompanyKind.PERCENT else company,
+        )
+    except InvariantViolation:
+        return 0
+    if company.kind == CompanyKind.PERCENT:
+        return row.amount_pt * (company.share_percent_bp or 0) // 10_000
+    return row.amount_pt * entry.patient.coverage_percent_bp // 10_000
+
+
+@transaction.atomic
+def request_approval(*, user: User, entry: ToothEntry, ip: str | None = None) -> ApprovalRequest:
+    """Reception starts the request at planning (spec 03: no phone calls, no paper)."""
+    entry = (
+        ToothEntry.objects.select_for_update(of=("self",))
+        .select_related("patient", "procedure_type")
+        .get(pk=entry.pk)
+    )
+    company = _company_of(entry)
+    if entry.status not in (ProcedureStatus.PLANNED, ProcedureStatus.IN_PROGRESS):
+        raise InvariantViolation(
+            "Ask for the approval before the procedure is completed.", code="entry_not_planned"
+        )
+    if ApprovalRequest.objects.filter(entry=entry, status=ApprovalStatus.REQUESTED).exists():
+        raise InvariantViolation(
+            "This procedure already has an open request.", code="approval_open"
+        )
+    request = ApprovalRequest.objects.create(
+        patient=entry.patient,
+        entry=entry,
+        company=company,
+        requested_amount_pt=_expected_company_share(entry, company),
+        created_by=user,
+        updated_by=user,
+    )
+    record_audit(
+        action=AuditAction.CREATE,
+        actor=user,
+        branch=entry.branch,
+        object_type="insurance.ApprovalRequest",
+        object_id=request.pk,
+        after={
+            "entry": entry.pk,
+            "company": company.pk,
+            "requested_amount_pt": request.requested_amount_pt,
+        },
+        ip=ip,
+    )
+    return request
+
+
+@transaction.atomic
+def decide_approval(
+    *,
+    user: User,
+    request: ApprovalRequest,
+    status: str,
+    approved_percent_bp: int | None = None,
+    reason: str = "",
+    ip: str | None = None,
+) -> ApprovalRequest:
+    """The reviewer answers: approved, partially approved or rejected (spec 04)."""
+    if status not in (
+        ApprovalStatus.APPROVED,
+        ApprovalStatus.PARTIAL,
+        ApprovalStatus.REJECTED,
+    ):
+        raise ValidationFailed("Unknown approval decision.", code="bad_approval_status")
+    request = (
+        ApprovalRequest.objects.select_for_update(of=("self",))
+        .select_related("entry")
+        .filter(pk=request.pk)
+        .first()
+    )
+    if request is None:
+        raise NotFoundInBranch("Not found.")
+    if request.status != ApprovalStatus.REQUESTED:
+        raise InvariantViolation("This request was already answered.", code="approval_answered")
+    if request.entry.status in (ProcedureStatus.COMPLETED,):
+        raise InvariantViolation(
+            "This procedure is already completed; the decision cannot move frozen money yet.",
+            code="entry_completed",
+        )
+    if status == ApprovalStatus.PARTIAL and approved_percent_bp is None:
+        raise ValidationFailed(
+            "A partial approval needs the percent the company takes.",
+            field_errors={"approved_percent": ["Required."]},
+            code="approval_percent_required",
+        )
+    if approved_percent_bp is not None and not 0 <= approved_percent_bp <= 10_000:
+        raise ValidationFailed(
+            "The approved percent is a percent between 0 and 100.",
+            field_errors={"approved_percent": ["Between 0 and 100."]},
+            code="bad_approval_percent",
+        )
+    before = request.status
+    request.status = status
+    request.reason = reason.strip()[:300]
+    request.decided_at = timezone.now()
+    request.decided_by = user
+    request.updated_by = user
+    if status == ApprovalStatus.APPROVED:
+        request.approved_percent_bp = None
+        request.approved_amount_pt = None
+    elif status == ApprovalStatus.PARTIAL:
+        # The percent is the decision; the amount follows the frozen gross at completion.
+        request.approved_percent_bp = approved_percent_bp
+        request.approved_amount_pt = None
+    else:
+        request.approved_percent_bp = 0
+        request.approved_amount_pt = 0
+    request.save(
+        update_fields=[
+            "status",
+            "reason",
+            "decided_at",
+            "decided_by",
+            "approved_percent_bp",
+            "approved_amount_pt",
+            "updated_by",
+            "updated_at",
+        ]
+    )
+    record_audit(
+        action=AuditAction.UPDATE,
+        actor=user,
+        branch=request.entry.branch,
+        object_type="insurance.ApprovalRequest",
+        object_id=request.pk,
+        before={"status": before},
+        after={
+            "status": status,
+            "approved_percent_bp": request.approved_percent_bp,
+            "approved_amount_pt": request.approved_amount_pt,
+        },
+        reason=request.reason,
+        ip=ip,
+    )
+    return request
+
+
+def claim_status_of(entry: ToothEntry) -> str | None:
+    """The colour the chart shows next to the procedure (spec 04): None for a cash patient."""
+    if entry.patient.payer_type != "corporate":
+        return None
+    last = (
+        ApprovalRequest.objects.filter(entry=entry, is_deleted=False)
+        .order_by("-sent_at", "-pk")
+        .first()
+    )
+    return last.status if last is not None else "none"
+
+
+def coverage_from_approval(entry: ToothEntry, card_coverage: int) -> int:
+    """What the company actually carries: the decision wins over the card (rules 34-35)."""
+    last = (
+        ApprovalRequest.objects.filter(entry=entry, is_deleted=False)
+        .order_by("-sent_at", "-pk")
+        .first()
+    )
+    if last is None:
+        return card_coverage
+    if last.status == ApprovalStatus.REJECTED:
+        return 0
+    if last.status == ApprovalStatus.PARTIAL:
+        return last.approved_percent_bp or 0
+    return card_coverage

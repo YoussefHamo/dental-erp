@@ -6,12 +6,16 @@ from rest_framework.response import Response
 from apps.billing import selectors as billing_selectors
 from apps.billing.money import fmt_egp
 from apps.billing.services import pricing
+from apps.chart.models import ToothEntry
 from apps.core.api.exception_handler import client_ip
 from apps.core.errors import NotFoundInBranch
 from apps.core.permissions import RolePermission
 from apps.core.permissions_registry import P
 from apps.insurance import selectors
 from apps.insurance.api import serializers as s
+from apps.insurance.api.serializers import percent_to_bp
+from apps.insurance.models import ApprovalRequest
+from apps.insurance.services import approvals as approval_service
 from apps.insurance.services import companies as service
 
 
@@ -103,3 +107,66 @@ class CompanyPricesView(GenericAPIView):
             ip=client_ip(request),
         )
         return Response({"id": price.pk, "amount": fmt_egp(price.amount_pt)}, status=201)
+
+
+class EntryApprovalView(GenericAPIView):
+    """Reception asks the company at planning (spec 03: from the system, not by phone)."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"POST": P.APPROVALS_REQUEST}
+
+    def post(self, request, pk):
+        entry = (
+            ToothEntry.objects.select_related("patient", "branch")
+            .filter(pk=pk, is_deleted=False)
+            .first()
+        )
+        if entry is None:
+            raise NotFoundInBranch("Not found.")
+        made = approval_service.request_approval(
+            user=request.user, entry=entry, ip=client_ip(request)
+        )
+        made = ApprovalRequest.objects.select_related("company", "decided_by").get(pk=made.pk)
+        return Response(s.approval_out(made), status=201)
+
+
+class ApprovalListView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.APPROVALS_READ}
+
+    def get(self, request):
+        rows = (
+            ApprovalRequest.objects.select_related("company", "decided_by")
+            .filter(is_deleted=False)
+            .order_by("-sent_at", "-pk")
+        )
+        patient = request.query_params.get("patient")
+        if patient:
+            rows = rows.filter(patient_id=patient)
+        status = request.query_params.get("status")
+        if status:
+            rows = rows.filter(status=status)
+        return Response([s.approval_out(r) for r in rows[:200]])
+
+
+class ApprovalDecisionView(GenericAPIView):
+    """The company reviewer answers: approved, partial or rejected."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"POST": P.APPROVALS_DECIDE}
+    serializer_class = s.ApprovalDecisionSerializer
+
+    def post(self, request, pk):
+        d = s.ApprovalDecisionSerializer(data=request.data)
+        d.is_valid(raise_exception=True)
+        values = d.validated_data
+        made = approval_service.decide_approval(
+            user=request.user,
+            request=ApprovalRequest.objects.get(pk=pk),
+            status=values["status"],
+            approved_percent_bp=percent_to_bp(values.get("approved_percent")),
+            reason=values.get("reason", ""),
+            ip=client_ip(request),
+        )
+        made = ApprovalRequest.objects.select_related("company", "decided_by").get(pk=made.pk)
+        return Response(s.approval_out(made))
