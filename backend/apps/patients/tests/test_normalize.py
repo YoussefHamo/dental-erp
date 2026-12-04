@@ -117,5 +117,5 @@ def test_arabic_name_search_uses_the_trigram_index():
         if cur.fetchone() is None and not os.environ.get("CI"):
             pytest.skip("pg_trgm is not installed in this developer database")
         cur.execute("SET LOCAL enable_seqscan = off")
-    plan = Patient.objects.filter(_filter_for_query("شهرزاد")).explain()
+    plan = Patient._base_manager.filter(_filter_for_query("شهرزاد")).explain()
     assert "patient_name_trgm" in plan, plan
