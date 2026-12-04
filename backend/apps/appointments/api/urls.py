@@ -13,6 +13,11 @@ urlpatterns = [
         views.AppointmentStatusView.as_view(),
         name="appointment-status",
     ),
+    path(
+        "appointments/<int:pk>/postpone/",
+        views.AppointmentPostponeView.as_view(),
+        name="appointment-postpone",
+    ),
     path("waitlist/", views.WaitlistCreateView.as_view(), name="waitlist-create"),
     path("waitlist/<int:pk>/", views.WaitlistDetailView.as_view(), name="waitlist-detail"),
     path(

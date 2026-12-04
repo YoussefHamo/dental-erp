@@ -9,6 +9,7 @@ from apps.appointments import selectors
 from apps.appointments.api.serializers import (
     AppointmentCreateSerializer,
     AppointmentUpdateSerializer,
+    PostponeSerializer,
     PromoteSerializer,
     StatusSerializer,
     WaitlistCreateSerializer,
@@ -114,6 +115,12 @@ class AppointmentStatusView(GenericAPIView):
         data = StatusSerializer(data=request.data)
         data.is_valid(raise_exception=True)
         new = data.validated_data["status"]
+        if new == "postponed":
+            raise ValidationFailed(
+                "Postponing needs a new date and time: use the postpone action.",
+                field_errors={"status": ["Use postpone."]},
+                code="postpone_needs_new_slot",
+            )
         from apps.appointments.models import CLINICAL_STATUSES
 
         if new not in CLINICAL_STATUSES and not request.user.has_permission_code(
@@ -124,6 +131,33 @@ class AppointmentStatusView(GenericAPIView):
             raise PermissionDeniedForRole("Not allowed.", code="permission_denied")
         booking.set_status(user=request.user, appointment=appt, status=new, ip=client_ip(request))
         return Response(appointment_out(_reload(request, pk)))
+
+
+class AppointmentPostponeView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"POST": P.APPOINTMENTS_WRITE}
+    serializer_class = PostponeSerializer
+
+    def post(self, request, pk):
+        appt = _reload(request, pk)
+        data = PostponeSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        v = data.validated_data
+        old, new = booking.postpone(
+            user=request.user,
+            appointment=appt,
+            start=v["start"],
+            end=v["end"],
+            doctor_id=v.get("doctor"),
+            ip=client_ip(request),
+        )
+        return Response(
+            {
+                "postponed": appointment_out(_reload(request, old.pk)),
+                "replacement": appointment_out(_reload(request, new.pk)),
+            },
+            status=201,
+        )
 
 
 class WaitlistCreateView(GenericAPIView):

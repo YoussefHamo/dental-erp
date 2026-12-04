@@ -211,3 +211,56 @@ def set_status(
         ip=ip,
     )
     return appt
+
+
+@transaction.atomic
+def postpone(
+    *,
+    user: User,
+    appointment: Appointment,
+    start: datetime,
+    end: datetime,
+    doctor_id: int | None = None,
+    ip: str | None = None,
+) -> tuple[Appointment, Appointment]:
+    """Postpone always lands somewhere: the old visit is marked postponed and the replacement is
+    booked in the same transaction. If the new slot is refused, nothing changes."""
+    old = _lock(user, appointment.pk)
+    if Status.POSTPONED not in TRANSITIONS[old.status]:
+        raise InvariantViolation(
+            f"An appointment that is {old.status} cannot be postponed.",
+            code="invalid_transition",
+            details={"from": old.status, "to": Status.POSTPONED},
+        )
+    if (start, end) == (old.start, old.end) and (doctor_id in (None, old.doctor_id)):
+        raise ValidationFailed(
+            "Pick a different time for the postponed visit.",
+            field_errors={"start": ["Same time."]},
+            code="postpone_same_time",
+        )
+    before = {"status": old.status}
+    old.status = Status.POSTPONED
+    old.updated_by = user
+    _release(old)
+    old.save()
+    record_audit(
+        action=AuditAction.UPDATE,
+        actor=user,
+        branch=old.branch,
+        object_type="appointment",
+        object_id=old.pk,
+        before=before,
+        after={"status": old.status},
+        ip=ip,
+    )
+    new = create_appointment(
+        user=user,
+        patient=old.patient,
+        doctor_id=doctor_id or old.doctor_id,
+        start=start,
+        end=end,
+        reason=old.reason,
+        notes=old.notes,
+        ip=ip,
+    )
+    return old, new

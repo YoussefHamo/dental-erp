@@ -27,6 +27,12 @@ class StatusSerializer(StrictSerializer):
     status = serializers.ChoiceField(choices=Status.choices)
 
 
+class PostponeSerializer(StrictSerializer):
+    start = serializers.DateTimeField()
+    end = serializers.DateTimeField()
+    doctor = serializers.IntegerField(required=False)
+
+
 class WaitlistCreateSerializer(StrictSerializer):
     patient = serializers.IntegerField()
     date = serializers.DateField()
