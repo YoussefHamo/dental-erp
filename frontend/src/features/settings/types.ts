@@ -93,4 +93,6 @@ export const MONEY_PERMISSIONS = new Set([
   "pricing.manage",
   "companies.prices.manage",
   "claims.manage",
+  // Completing a procedure is where the money is priced and frozen, so it moves money too.
+  "chart.complete",
 ]);

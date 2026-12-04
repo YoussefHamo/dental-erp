@@ -50,6 +50,7 @@ export function StaffEditor({ staff, roles, branches, modules, onDone, onCancel 
   const [overrides, setOverrides] = useState<Record<string, OverrideEffect | "">>(() =>
     Object.fromEntries(staff.overrides.map((o) => [o.codename, o.effect])),
   );
+  const [clearedByRole, setClearedByRole] = useState(false);
   const [msg, setMsg] = useState("");
 
   const role = roles.find((r) => r.id === roleId);
@@ -60,6 +61,22 @@ export function StaffEditor({ staff, roles, branches, modules, onDone, onCancel 
 
   const setOverride = (codename: string, value: OverrideEffect | "") =>
     setOverrides((now) => ({ ...now, [codename]: value }));
+
+  // An override is a difference from the role. Move the person to another role and the old
+  // differences no longer mean anything, so they go rather than being saved against a new base.
+  const chooseRole = (next: number) => {
+    if (next === roleId) return;
+    setRoleId(next);
+    if (next === staff.role.id) {
+      setOverrides(Object.fromEntries(staff.overrides.map((o) => [o.codename, o.effect])));
+      setClearedByRole(false);
+    } else {
+      setOverrides({});
+      setClearedByRole(true);
+    }
+  };
+
+  const selectableRoles = roles.filter((r) => r.code !== "owner" || r.id === staff.role.id);
 
   const toggleBranch = (id: number) =>
     setBranchIds((now) => (now.includes(id) ? now.filter((b) => b !== id) : [...now, id]));
@@ -110,9 +127,9 @@ export function StaffEditor({ staff, roles, branches, modules, onDone, onCancel 
             className="input"
             id={`staff-role-${staff.id}`}
             value={roleId}
-            onChange={(e) => setRoleId(Number(e.target.value))}
+            onChange={(e) => chooseRole(Number(e.target.value))}
           >
-            {roles.map((r) => (
+            {selectableRoles.map((r) => (
               <option key={r.id} value={r.id}>
                 {r.name_ar}
               </option>
@@ -148,6 +165,11 @@ export function StaffEditor({ staff, roles, branches, modules, onDone, onCancel 
       <div className="field">
         <span className="field__label">{t("perm.overrides")}</span>
         <span className="field__hint">{t("perm.overrides_hint")}</span>
+        {clearedByRole && (
+          <p className="perm-note" role="status">
+            {t("perm.overrides_cleared")}
+          </p>
+        )}
         <div className="perm-grid">
           {modules.map((m) => (
             <fieldset className="perm-mod" key={m.module_en}>

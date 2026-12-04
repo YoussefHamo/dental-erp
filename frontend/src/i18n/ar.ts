@@ -578,6 +578,7 @@ export const ar = {
   "perm.view": "عرض",
   "perm.edit_role": "تعديل الدور",
   "perm.view_role": "عرض الدور",
+  "perm.overrides_cleared": "الصلاحيات الخاصة اتمسحت لأنها كانت محسوبة على الدور القديم. راجعها قبل الحفظ.",
   "perm.edit_staff": "تعديل الموظف",
   "perm.owner_locked_note": "دور المالك ثابت: معاه كل الصلاحيات دايمًا عشان مايتقفلش النظام، ومينفعش يتعدل أو يتمسح.",
   "perm.delete_role": "حذف الدور",

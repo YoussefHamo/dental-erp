@@ -16,32 +16,37 @@ import {
 import type { CatalogueModule, OverridesBody, RoleBody, RoleRow, StaffBody, StaffRow } from "./types";
 import type { BranchRow } from "./types";
 
-export const useRoles = () =>
+/** `enabled` keeps the screen from asking for data the person may not see yet. */
+export const useRoles = (enabled = true) =>
   useQuery<RoleRow[], ApiError>({
     queryKey: settingsKeys.roles,
     queryFn: fetchRoles,
     retry: false,
+    enabled,
   });
 
-export const useCatalogue = () =>
+export const useCatalogue = (enabled = true) =>
   useQuery<{ modules: CatalogueModule[] }, ApiError>({
     queryKey: settingsKeys.catalogue,
     queryFn: fetchCatalogue,
     retry: false,
+    enabled,
   });
 
-export const useStaff = () =>
+export const useStaff = (enabled = true) =>
   useQuery<StaffRow[], ApiError>({
     queryKey: settingsKeys.staff,
     queryFn: fetchStaff,
     retry: false,
+    enabled,
   });
 
-export const useBranches = () =>
+export const useBranches = (enabled = true) =>
   useQuery<BranchRow[], ApiError>({
     queryKey: settingsKeys.branches,
     queryFn: fetchBranches,
     retry: false,
+    enabled,
   });
 
 export function useSaveRole(id?: number) {
