@@ -58,7 +58,8 @@ class P:
     CHART_READ = "chart.read"
     CHART_WRITE = "chart.write"  # record a procedure on a tooth, set a tooth's state
     CHART_COMPLETE = "chart.complete"  # planned -> in progress / completed
-    # Treatment plans (spec 04): the doctor writes the plan, reception records the patient's consent.
+    # Treatment plans (spec 04): the doctor writes the plan; reception records the patient's
+    # consent (the manager and the owner may record it too).
     PLANS_READ = "plans.read"
     PLANS_WRITE = "plans.write"
     PLANS_ACCEPT = "plans.accept"

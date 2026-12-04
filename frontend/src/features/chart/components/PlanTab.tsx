@@ -21,6 +21,7 @@ export function PlanTab({ patient }: { patient: Patient }) {
   const create = useCreatePlan(patient.id);
   const accept = useAcceptPlan(patient.id);
   const [title, setTitle] = useState("");
+  const [confirming, setConfirming] = useState<number | null>(null);
 
   if (!canRead) return <p className="pt-pad" role="status">{t("pt.plan.denied")}</p>;
   if (q.isPending) return <p className="pt-pad" role="status">{t("common.loading")}</p>;
@@ -28,6 +29,7 @@ export function PlanTab({ patient }: { patient: Patient }) {
 
   const plans = q.data.results;
   const open = plans.filter((p) => p.status !== "superseded");
+  const hasAccepted = plans.some((p) => p.status === "accepted");
 
   return (
     <div className="pt-body pt-body--scroll pt-body--single">
@@ -83,10 +85,25 @@ export function PlanTab({ patient }: { patient: Patient }) {
               {t("pt.plan.count")} <span className="num">{p.summary.count}</span> · {p.summary.types.join(" · ") || t("pt.plan.no_items")}
             </div>
             {p.accepted_by && <div className="plan-row__meta muted">{t("pt.plan.accepted_by")} {p.accepted_by.name}</div>}
-            {canAccept && p.status === "proposed" && (
-              <button className="btn btn--ghost" type="button" onClick={() => void accept.mutateAsync(p.id)}>
+            {canAccept && p.status === "proposed" && confirming !== p.id && (
+              <button
+                className="btn btn--ghost"
+                type="button"
+                onClick={() => (hasAccepted ? setConfirming(p.id) : void accept.mutateAsync(p.id))}
+              >
                 {t("pt.plan.accept")}
               </button>
+            )}
+            {canAccept && confirming === p.id && (
+              <div className="plan-row__confirm" role="alertdialog" aria-label={t("pt.plan.confirm_replace")}>
+                <span>{t("pt.plan.confirm_replace")}</span>
+                <button className="btn btn--primary" type="button" onClick={() => { setConfirming(null); void accept.mutateAsync(p.id); }}>
+                  {t("pt.plan.confirm_yes")}
+                </button>
+                <button className="btn btn--ghost" type="button" onClick={() => setConfirming(null)}>
+                  {t("pt.plan.confirm_no")}
+                </button>
+              </div>
             )}
           </div>
         ))}

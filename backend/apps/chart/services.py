@@ -74,6 +74,9 @@ def record_entry(
         plan = TreatmentPlan.objects.filter(pk=plan_id, patient=patient).first()
         if plan is None:
             raise ValidationFailed("Unknown treatment plan.", code="bad_plan")
+        # An accepted or superseded plan is frozen: a change needs a new plan.
+        if plan.status != PlanStatus.PROPOSED:
+            raise ValidationFailed("This plan is no longer open.", code="plan_not_open")
     procedure_type = ProcedureType.objects.filter(pk=procedure_type_id, is_active=True).first()
     if procedure_type is None:
         raise ValidationFailed("Unknown procedure type.", code="bad_procedure_type")
@@ -205,9 +208,16 @@ def set_tooth_condition(
 
 
 @transaction.atomic
+def _require_doctor(user: User) -> None:
+    """Spec 04: the doctor writes the treatment plan; nobody else does."""
+    if not user.has_permission_code(P.PLANS_WRITE) or user.role.code != RoleCode.DOCTOR:
+        raise PermissionDeniedForRole("Only the doctor writes a treatment plan.")
+
+
 def create_plan(
     *, user: User, patient: Patient, title: str, note: str = "", ip: str | None = None
 ) -> TreatmentPlan:
+    _require_doctor(user)
     plan = TreatmentPlan.objects.create(
         patient=patient,
         branch_id=patient.branch_id,
@@ -232,6 +242,12 @@ def create_plan(
 @transaction.atomic
 def accept_plan(*, user: User, plan: TreatmentPlan, ip: str | None = None) -> TreatmentPlan:
     """Reception records the patient's consent. One plan is accepted; the others are superseded."""
+    # Lock the patient's plans first: two receptionists accepting at once must not leave two
+    # accepted plans (the partial unique index is the backstop).
+    list(
+        TreatmentPlan.objects.select_for_update().filter(patient_id=plan.patient_id).order_by("pk")
+    )
+    plan = TreatmentPlan.objects.get(pk=plan.pk)
     if plan.status != PlanStatus.PROPOSED:
         raise ValidationFailed("Only a proposed plan can be accepted.", code="plan_not_proposed")
     others = TreatmentPlan.objects.filter(

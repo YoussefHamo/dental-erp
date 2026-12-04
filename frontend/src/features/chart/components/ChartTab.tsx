@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { t } from "../../../i18n";
 import { useMe } from "../../auth/hooks";
 import type { Patient } from "../../patients/types";
-import { useAddEntry, useChart, useSetToothCondition } from "../hooks";
+import { useAddEntry, useChart, usePlans, useSetToothCondition } from "../hooks";
 import type { ChartView, Dentition, ProcedureType, ToothEntry } from "../types";
 
 /** The right jaw is drawn from the crops; the left jaw is the same crop mirrored in code (spec 04). */
@@ -44,8 +44,11 @@ export function ChartTab({ patient }: { patient: Patient }) {
   const [typeId, setTypeId] = useState<number | null>(null);
   const [status, setStatus] = useState("planned");
   const [condition, setCondition] = useState("");
+  const [planId, setPlanId] = useState<number | null>(null);
 
   const q = useChart(patient.id, dentition, canRead);
+  const canReadPlans = me?.permissions.includes("plans.read") ?? false;
+  const plansQ = usePlans(patient.id, canReadPlans);
   const addEntry = useAddEntry(patient.id);
   const saveCondition = useSetToothCondition(patient.id);
 
@@ -71,7 +74,13 @@ export function ChartTab({ patient }: { patient: Patient }) {
       return;
     }
     if (!selectedType) return;
-    await addEntry.mutateAsync({ dentition, tooth, procedure_type: selectedType.id, status });
+    await addEntry.mutateAsync({
+      dentition,
+      tooth,
+      procedure_type: selectedType.id,
+      status,
+      ...(planId ? { plan: planId } : {}),
+    });
   }
 
   const cell = (quadrant: string, n: number) => {
@@ -168,6 +177,17 @@ export function ChartTab({ patient }: { patient: Patient }) {
               {isDoctor && <option value="completed_outside">{t("chart.status.completed_outside")}</option>}
             </select>
           </label>
+          {canReadPlans && (
+            <label className="chart__field">
+              <span className="field__label">{t("pt.chart.plan")}</span>
+              <select className="input" value={planId ?? ""} onChange={(e) => setPlanId(e.target.value ? Number(e.target.value) : null)} disabled={!canWrite}>
+                <option value="">{t("pt.chart.plan_none")}</option>
+                {(plansQ.data?.results ?? []).filter((p) => p.status === "proposed").map((p) => (
+                  <option key={p.id} value={p.id}>{p.title}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="chart__field">
             <span className="field__label">{t("pt.chart.condition")}</span>
             <select className="input" value={condition} onChange={(e) => setCondition(e.target.value)} disabled={!canWrite}>

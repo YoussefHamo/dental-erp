@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import type { Patient } from "../features/patients/types";
@@ -82,6 +82,27 @@ describe("dental chart", () => {
     expect(fill("26").style.background || fill("26").style.backgroundColor).toBeTruthy();
   });
 
+  it("links a new entry to the chosen proposed plan", async () => {
+    let body: Record<string, unknown> | null = null;
+    const meWithPlans = { ...doctorMe, permissions: [...doctorMe.permissions, "plans.read"] };
+    const planRow = (id: number, title: string, status: string) => ({ id, title, status, note: "", doctor: null, accepted_at: null, accepted_by: null, created_at: "2026-12-04T09:00:00Z", entries: [], summary: { count: 0, teeth: [], types: [] } });
+    server.use(
+      ...base(meWithPlans),
+      http.get("/api/v1/patients/7/chart/", () => HttpResponse.json(chart())),
+      http.get("/api/v1/patients/7/plans/", () => HttpResponse.json({ count: 2, results: [planRow(5, "خطة أ", "proposed"), planRow(6, "خطة مقبولة", "accepted")] })),
+      http.post("/api/v1/patients/7/chart/entries/", async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ id: 9, dentition: "permanent", tooth: "16", procedure_type: types[0], surface: "whole", status: "planned", doctor: null, note: "", created_at: "2026-12-04T10:00:00Z" }, { status: 201 });
+      }),
+    );
+    await openChart();
+    const picker = await screen.findByLabelText(ar["pt.chart.plan"]);
+    expect(within(picker).queryByText("خطة مقبولة")).not.toBeInTheDocument();
+    await userEvent.selectOptions(picker, "5");
+    await userEvent.click(await screen.findByTestId("tooth-16"));
+    await waitFor(() => expect(body).toMatchObject({ plan: 5, tooth: "16" }));
+  });
+
   it("offers completed only to the doctor", async () => {
     server.use(...base(doctorMe), http.get("/api/v1/patients/7/chart/", () => HttpResponse.json(chart())));
     await openChart();
@@ -136,6 +157,22 @@ describe("treatment plans", () => {
     expect(screen.getAllByText("خطة ب").length).toBeGreaterThan(0);
     await userEvent.click(screen.getAllByRole("button", { name: ar["pt.plan.accept"] })[0]!);
     await waitFor(() => expect(accepted).toBe(1));
+  });
+
+  it("asks before replacing the plan already accepted", async () => {
+    let accepted: number | null = null;
+    const plansWithOneAccepted = { count: 2, results: [p(1, "خطة مقبولة", "accepted"), p(2, "خطة ب", "proposed")] };
+    server.use(
+      ...base(plansMe),
+      http.get("/api/v1/patients/7/plans/", () => HttpResponse.json(plansWithOneAccepted)),
+      http.post("/api/v1/plans/2/accept/", () => { accepted = 2; return HttpResponse.json({ ...p(2, "خطة ب", "accepted") }); }),
+    );
+    await openPlans();
+    await userEvent.click(await screen.findByRole("button", { name: ar["pt.plan.accept"] }));
+    expect(await screen.findByText(ar["pt.plan.confirm_replace"])).toBeInTheDocument();
+    expect(accepted).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: ar["pt.plan.confirm_yes"] }));
+    await waitFor(() => expect(accepted).toBe(2));
   });
 
   it("lets the doctor write a new plan", async () => {

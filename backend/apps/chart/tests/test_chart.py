@@ -209,3 +209,17 @@ def test_a_plan_from_another_patient_is_refused(world, ctype):
     )
     assert r.status_code == 400
     assert code_of(r) == "bad_plan"
+
+
+def test_only_the_doctor_writes_a_plan(world):
+    for who in ("manager", "owner"):
+        r = plan(world, who=who)
+        assert r.status_code == 403, (who, r.json())
+
+
+def test_an_accepted_plan_is_frozen(world, ctype):
+    plan_id = plan(world).json()["id"]
+    assert world["c"]["reception"].post(f"/api/v1/plans/{plan_id}/accept/").status_code == 200
+    r = record(world, ctype, plan=plan_id)
+    assert r.status_code == 400, r.json()
+    assert code_of(r) == "plan_not_open"
