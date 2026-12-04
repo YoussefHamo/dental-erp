@@ -22,7 +22,7 @@ from apps.core.selectors import for_user
 
 def invoices_for_user(user: User) -> QuerySet[Invoice]:
     return for_user(
-        Invoice.objects.select_related("patient", "doctor", "branch", "shift"), user
+        Invoice.objects.select_related("patient", "doctor", "branch", "shift", "company"), user
     ).order_by("-id")
 
 
@@ -56,16 +56,25 @@ def patient_balance_pt(user: User, patient_id: int) -> int:
     return int(total) - (int(pay["paid"] or 0) - int(pay["back"] or 0))
 
 
-def catalogue(user: User, branch_id: int, doctor_id: int, on) -> list[dict]:
-    """Procedures with today's price for this branch and the doctor's grade."""
-    billing = DoctorBilling.objects.select_related("grade").filter(doctor_id=doctor_id).first()
+def catalogue(user: User, branch_id: int, doctor_id: int | None, on, company=None) -> list[dict]:
+    """Procedures with today's price for this branch and the doctor's grade, from the cash list or
+    the given company's list. A procedure the company does not list has no price (null)."""
+    billing = (
+        DoctorBilling.objects.select_related("grade").filter(doctor_id=doctor_id).first()
+        if doctor_id
+        else None
+    )
     rows = []
     for proc in Procedure.objects.filter(is_active=True).order_by("category", "name_ar"):
         price = None
         if billing is not None:
             price = (
                 ProcedurePrice.objects.filter(
-                    procedure=proc, branch_id=branch_id, grade=billing.grade, effective_from__lte=on
+                    procedure=proc,
+                    branch_id=branch_id,
+                    grade=billing.grade,
+                    company=company,
+                    effective_from__lte=on,
                 )
                 .order_by("-effective_from")
                 .first()
@@ -109,3 +118,12 @@ def overdue_invoices(user: User, branch_id: int | None = None):
         if st and st["overdue"]:
             out.append((inv, st))
     return out
+
+
+def company_price_rows(company):
+    """A company's price list: ProcedurePrice rows that point at it, newest first per item."""
+    return (
+        ProcedurePrice.objects.filter(company=company)
+        .select_related("procedure", "branch", "grade")
+        .order_by("procedure__name_ar", "branch__code", "grade__sort", "-effective_from")
+    )

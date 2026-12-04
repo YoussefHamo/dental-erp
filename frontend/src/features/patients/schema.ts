@@ -6,6 +6,10 @@ import { ageFrom, dmyToIso, localToday, normalizePhone, parseNationalId } from "
 
 const text = (max: number) => z.string().trim().max(max);
 
+export const CARD_RE = /^[A-Za-z0-9-]{4,30}$/;
+/** Same as the server: digits to Latin, spaces dropped; the letters must already be Latin. */
+export const normalizeCard = (s: string) => toWesternDigits(s).replace(/\s+/g, "");
+
 /** Demographics: mirrors backend `_check` (apps/patients/services/patients.py). */
 export const demographicsSchema = z
   .object({
@@ -17,6 +21,10 @@ export const demographicsSchema = z
     gender: z.string(),
     address: text(300),
     source: text(120),
+    corporate: z.boolean(),
+    company: z.string(),
+    medical_card_number: z.string().max(60),
+    payer_change_reason: z.string().max(300),
   })
   .superRefine((v, ctx) => {
     const issue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
@@ -29,6 +37,10 @@ export const demographicsSchema = z
       const second = normalizePhone(v.phone2_raw, true);
       if (!second) issue("phone2_raw", t("patients.err.phone2"));
       else if (second === normalizePhone(v.phone_raw)) issue("phone2_raw", t("patients.err.phone2_same"));
+    }
+    if (v.corporate) {
+      if (!v.company) issue("company", t("patients.err.company"));
+      else if (!CARD_RE.test(normalizeCard(v.medical_card_number))) issue("medical_card_number", t("patients.err.card"));
     }
     if (v.gender !== "male" && v.gender !== "female") issue("gender", t("patients.err.required"));
     const birthIso = v.birth_date ? dmyToIso(v.birth_date) : "";
@@ -54,12 +66,20 @@ export type DemographicsValues = z.infer<typeof demographicsSchema>;
 
 export const emptyDemographics: DemographicsValues = {
   full_name: "", phone_raw: "", phone2_raw: "", national_id: "", birth_date: "", gender: "",
-  address: "", source: "",
+  address: "", source: "", corporate: false, company: "", medical_card_number: "", payer_change_reason: "",
 };
 
 /** Form strings to the API shape: blanks become null where the API distinguishes them. */
-export function demographicsPayload(v: Partial<DemographicsValues>) {
+export function demographicsPayload(v: Partial<DemographicsValues>, all?: DemographicsValues) {
   const out: Record<string, unknown> = { ...v };
+  for (const k of ["corporate", "company", "medical_card_number", "payer_change_reason"]) delete out[k];
+  if ("corporate" in v || "company" in v || "medical_card_number" in v) {
+    const p = all ?? (v as DemographicsValues);
+    out.payer_type = p.corporate ? "corporate" : "cash";
+    out.company = p.corporate ? Number(p.company) : null;
+    out.medical_card_number = p.corporate ? normalizeCard(p.medical_card_number) : "";
+    if (p.payer_change_reason.trim()) out.payer_change_reason = p.payer_change_reason.trim();
+  }
   if ("national_id" in v) out.national_id = v.national_id ? toWesternDigits(v.national_id) : null;
   if ("birth_date" in v) out.birth_date = v.birth_date ? dmyToIso(v.birth_date) : null;
   return out;

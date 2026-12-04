@@ -7,7 +7,7 @@ from rest_framework import serializers
 
 from apps.core.api.base import StrictSerializer
 from apps.core.permissions_registry import P
-from apps.patients.models import Gender
+from apps.patients.models import Gender, PayerType
 
 
 class _PatientFields(StrictSerializer):
@@ -28,6 +28,9 @@ class _PatientFields(StrictSerializer):
     is_smoker = serializers.BooleanField(required=False, allow_null=True)
     medical_notes = serializers.CharField(max_length=4000, required=False, allow_blank=True)
     notes = serializers.CharField(max_length=4000, required=False, allow_blank=True)
+    payer_type = serializers.ChoiceField(choices=PayerType.choices, required=False)
+    company = serializers.IntegerField(required=False, allow_null=True)
+    medical_card_number = serializers.CharField(max_length=40, required=False, allow_blank=True)
 
 
 class PatientCreateSerializer(_PatientFields):
@@ -38,6 +41,7 @@ class PatientCreateSerializer(_PatientFields):
 
 class PatientUpdateSerializer(_PatientFields):
     shared_phone_confirmed = serializers.BooleanField(required=False, default=False)
+    payer_change_reason = serializers.CharField(max_length=300, required=False, allow_blank=True)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -98,6 +102,11 @@ def patient_out(p, user) -> dict:
         "address": p.address,
         "source": p.source,
         "family_of": p.family_of_id,
+        "payer_type": p.payer_type,
+        "company": None
+        if p.company_id is None
+        else {"id": p.company_id, "name": p.company.name, "is_active": p.company.is_active},
+        "medical_card_number": p.medical_card_number,
         "has_medical_alerts": has_medical_alerts(p),
         "can_read_medical": user.has_permission_code(P.PATIENTS_MEDICAL),
         "created_at": p.created_at.isoformat(),
@@ -120,4 +129,5 @@ def patient_row(p) -> dict:
         "phone": p.phone,
         "age": age_in_years(p.birth_date),
         "gender": p.gender,
+        "company_name": p.company.name if p.company_id else None,
     }

@@ -21,7 +21,7 @@ const GROUPS: { label: MessageKey; items: Item[] }[] = [
   { label: "nav.group.admin", items: [
     { label: "nav.inventory", icon: "box" },
     { label: "nav.reports", icon: "chart" },
-    { label: "nav.settings", icon: "sliders" },
+    { label: "nav.settings", icon: "sliders", to: "/settings/companies", needs: "companies.read" },
   ] },
 ];
 

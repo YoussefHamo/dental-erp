@@ -40,8 +40,20 @@ class CatalogueView(GenericAPIView):
 
         if q.validated_data["branch"] not in allowed_branch_ids(request.user):
             raise NotFoundInBranch("Not found.")
+        company = None
+        if q.validated_data.get("patient") is not None:
+            from apps.patients.selectors import patients_for_user
+
+            patient = patients_for_user(request.user).filter(pk=q.validated_data["patient"]).first()
+            if patient is None:
+                raise NotFoundInBranch("Not found.")
+            company = patient.company
         rows = selectors.catalogue(
-            request.user, q.validated_data["branch"], q.validated_data["doctor"], today_cairo()
+            request.user,
+            q.validated_data["branch"],
+            q.validated_data.get("doctor"),
+            today_cairo(),
+            company,
         )
         for r in rows:
             pt = r.pop("unit_price_pt")

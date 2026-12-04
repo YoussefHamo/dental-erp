@@ -64,7 +64,7 @@ describe("shift variance label", () => {
 const data: ReceiptData = {
   clinic: { name_ar: "الجوهرة لطب الأسنان", name_en: "Aljawhara", branch_ar: "فرع ميامي", branch_code: "MI" },
   title: "إيصال تحصيل", number: "INV-MI-004218", barcode: "INV-MI-004218", status: "issued", printed_for: "2026-12-06T11:24:00Z",
-  patient: { full_name: "نورهان سيد", file_number: "MI-000123" },
+  patient: { full_name: "نورهان سيد", file_number: "MI-000123" }, payer: null,
   lines: [{ name_ar: "حشو كومبوزيت", tooth: "26", quantity: 1, unit_price: "850.00", discount: "0.00", total: "850.00" }, { name_ar: "كشف", tooth: "", quantity: 2, unit_price: "150.00", discount: "0.00", total: "300.00" }],
   gross: "1150.00", discount: "50.00", total: "1100.00", paid: "600.00", remaining: "500.00",
   payment: { kind: "payment", method: "instapay", amount: "600.00", reference: "IP-77", payer_name: "نورهان", late_collection: false, cashier: "منى عبد الله" },

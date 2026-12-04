@@ -100,3 +100,16 @@ def parse_national_id(raw: str) -> tuple[str, date, str]:
         raise InvalidNationalId("National ID has an unknown governorate code.")
     gender = "male" if int(value[12]) % 2 == 1 else "female"
     return value, born, gender
+
+
+class InvalidCardNumber(ValueError):
+    pass
+
+
+def normalize_card_number(raw: str) -> str:
+    """A medical card number as the company printed it: 4 to 30 letters, digits or dashes. Spaces
+    are dropped and letters upper-cased so the same card cannot be entered twice."""
+    value = "".join(str(raw or "").split()).upper()
+    if not re.fullmatch(r"[A-Z0-9-]{4,30}", value):
+        raise InvalidCardNumber("Card number: 4 to 30 letters, digits or dashes (Latin only).")
+    return value

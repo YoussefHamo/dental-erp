@@ -82,6 +82,34 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     prices (owner). Doctors and warehouse see no money.
 22. Receipts print server numbers only, 80 mm, black and white, with a Code 128 barcode of the invoice number.
 
+## Corporate patients (companies)
+23. A contracted company (`insurance.Company`: name, active, optional contract dates, contact) has its
+    own price list: `ProcedurePrice` rows with `company` set, per branch and doctor grade, effective-dated
+    and never edited, exactly like the cash list (`company` NULL). There is no second price table. Owner and
+    branch manager add company prices (`companies.prices.manage`; Youssef, 4 Dec 2026: this overrides
+    rule 21 for company lists only, the cash list stays owner-only). A manager adds prices only for their
+    own branches (other branch: 404). Company records are created and edited by
+    owner and branch manager (`companies.manage`), read in full by accountant and insurance auditor
+    (`companies.read`); reception sees only id and name of active companies (`companies.pick`).
+24. A patient is `cash` or `corporate`. Corporate needs a company and a medical card number
+    (4 to 30 letters, digits or dashes, Latin only, upper-cased, unique per company among live
+    patients); cash has neither. Spec 01 makes the payer category per visit; until visits exist the
+    invoice is the visit: `create_draft` copies payer type, company and card number onto the invoice,
+    and the invoice never reads them from the patient again. An issued invoice therefore does not move
+    when the patient or the company list changes later. The receipt prints the company and card number.
+25. A corporate invoice line is priced from that company's list only (rule 4 otherwise unchanged:
+    frozen when the line is added). A procedure the company does not list is refused with 409
+    `no_company_price`, naming the company and the procedure. It never falls back to the cash price.
+    The invoice catalogue for a patient shows the company price, or none.
+26. A draft for a corporate patient is refused (409) when the company is inactive
+    (`company_inactive`) or has no contract in force today (`company_contract_ended`). A later change
+    of a patient's payer type or company needs a reason (400 `payer_reason_required`) and is audited
+    with it; any payer or card change is refused while the patient has a draft invoice
+    (409 `payer_change_with_draft`). Switching to cash clears company and card. An unchanged company is
+    not re-checked, so editing an address never trips on an expired contract. Out of scope: company vs
+    patient share, copay, claims, monthly company statements; a corporate invoice is collected in full
+    like any invoice.
+
 ## Not built here (recorded)
-Completed-procedure pricing and auto-deducted deposits, company and insurance price lists, ETA
+Completed-procedure pricing and auto-deducted deposits, company/patient split, copay and claims, ETA
 e-invoice, tax numbers on the receipt, credit notes for invoices in a closed shift.

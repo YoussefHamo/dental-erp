@@ -55,14 +55,26 @@ export function PatientBanner({ patient }: { patient: Patient }) {
           </button>
         </div>
       </div>
-      {patient.family_of !== null && (
+      {(patient.family_of !== null || patient.company) && (
         <div className="pt-banner__facts">
-          <div className="pt-fact">
+          {patient.company && (
+            <>
+              <div className="pt-fact">
+                <span className="pt-fact__key"><Icon name="shield" /> {t("patients.payer.company")}</span>
+                <span className="pt-fact__val" data-testid="banner-company">{patient.company.name}</span>
+              </div>
+              <div className="pt-fact">
+                <span className="pt-fact__key">{t("patients.payer.card")}</span>
+                <span className="pt-fact__val num ltr" data-testid="banner-card">{patient.medical_card_number}</span>
+              </div>
+            </>
+          )}
+          {patient.family_of !== null && <div className="pt-fact">
             <span className="pt-fact__key"><Icon name="users" /> {t("patients.family")}</span>
             <span className="pt-fact__val">
               <Link to={`/patients/${patient.family_of}`}>{t("patients.dup.open")}</Link>
             </span>
-          </div>
+          </div>}
         </div>
       )}
     </section>

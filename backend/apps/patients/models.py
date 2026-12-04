@@ -14,6 +14,11 @@ class Gender(models.TextChoices):
     FEMALE = "female"
 
 
+class PayerType(models.TextChoices):
+    CASH = "cash"
+    CORPORATE = "corporate"
+
+
 class PatientFileCounter(models.Model):
     """The last file number handed out in a branch. Locked per branch while a number is taken, so
     two receptionists can never get the same one. A create that rolls back rolls its number back
@@ -53,8 +58,27 @@ class Patient(BranchScopedModel):
     medical_notes = models.TextField(blank=True, default="")
     notes = models.TextField(blank=True, default="")
 
+    # Who pays (MONEY-RULES 23-26). Cash patients have no company and no card number; corporate
+    # ones need both. The invoice copies these at draft time and then never reads them again.
+    payer_type = models.CharField(max_length=9, choices=PayerType.choices, default=PayerType.CASH)
+    company = models.ForeignKey(
+        "insurance.Company", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    medical_card_number = models.CharField(max_length=30, blank=True, default="")
+
     class Meta:
         constraints = [
+            models.CheckConstraint(
+                condition=Q(payer_type="cash", company__isnull=True, medical_card_number="")
+                | Q(payer_type="corporate", company__isnull=False) & ~Q(medical_card_number=""),
+                name="patient_payer_is_consistent",
+            ),
+            # One card number per company among live patients.
+            models.UniqueConstraint(
+                fields=["company", "medical_card_number"],
+                condition=Q(is_deleted=False, company__isnull=False),
+                name="uniq_live_company_card",
+            ),
             models.UniqueConstraint(fields=["file_number"], name="uniq_patient_file_number"),
             # One live file per national ID in the center (one center per deployment).
             models.UniqueConstraint(

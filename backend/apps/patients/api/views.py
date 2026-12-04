@@ -50,6 +50,8 @@ class PatientListCreateView(GenericAPIView):
             family = service.get_patient_for_user(request.user, values["family_of"])
         values.pop("family_of", None)
         confirmed = values.pop("shared_phone_confirmed", False)
+        if "company" in values:
+            values["company_id"] = values.pop("company")
         patient = service.create_patient(
             user=request.user,
             data=values,
@@ -84,11 +86,15 @@ class PatientDetailView(GenericAPIView):
         data.is_valid(raise_exception=True)
         changes = dict(data.validated_data)
         confirmed = changes.pop("shared_phone_confirmed", False)
+        reason = changes.pop("payer_change_reason", "")
+        if "company" in changes:
+            changes["company_id"] = changes.pop("company")
         patient = service.update_patient(
             user=request.user,
             patient=patient,
             changes=changes,
             shared_phone_confirmed=confirmed,
+            payer_change_reason=reason,
             ip=client_ip(request),
         )
         return Response(patient_out(patient, request.user))

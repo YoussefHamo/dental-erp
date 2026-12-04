@@ -64,7 +64,7 @@ export function InvoicePage() {
   const [refundAmount, setRefundAmount] = useState("");
 
   const draft = !inv || inv.status === "draft";
-  const catalogue = useCatalogue(branchId, doctor);
+  const catalogue = useCatalogue(branchId, doctor, inv ? inv.patient.id : patient?.id);
   const receipt = useReceipt(inv && inv.status !== "draft" ? inv.id : undefined, receiptPayment);
 
   const [hydrated, setHydrated] = useState<number | null>(null);
@@ -171,6 +171,7 @@ export function InvoicePage() {
 
   if (invoiceId && existing.isPending) return <main className="page" aria-busy="true" />;
   const doctors = schedule.data?.doctors ?? [];
+  const companyName = inv ? (inv.company?.name ?? null) : (patient?.company_name ?? null);
   const pName = inv?.patient.full_name ?? patient?.full_name;
   const pFile = inv?.patient.file_number ?? patient?.file_number;
   const pId = inv?.patient.id ?? patient?.id;
@@ -193,6 +194,10 @@ export function InvoicePage() {
                 <div className="inv-banner__name">{pName}</div>
                 <div className="inv-banner__meta">
                   <span className="ltr">{pFile}</span>
+                  {companyName && <><span className="wl-meta__dot" /><span data-testid="inv-company">{companyName}</span></>}
+                  {inv?.company && inv.medical_card_number && (
+                    <><span className="wl-meta__dot" /><span className="num ltr" data-testid="inv-card">{inv.medical_card_number}</span></>
+                  )}
                   {patient && <><span className="wl-meta__dot" /><span className="num ltr">{formatPhone(patient.phone)}</span></>}
                 </div>
               </>

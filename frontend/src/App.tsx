@@ -1,3 +1,4 @@
+import { CompaniesPage } from "./features/insurance/pages/CompaniesPage";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createBrowserRouter, RouterProvider, type RouteObject } from "react-router-dom";
 
@@ -23,6 +24,7 @@ export const routes: RouteObject[] = [
       { path: "invoices/new", element: <InvoicePage /> },
       { path: "invoices/:id", element: <InvoicePage /> },
       { path: "shift", element: <ShiftPage /> },
+      { path: "settings/companies", element: <CompaniesPage /> },
       { path: "patients/:id", element: <PatientFilePage /> },
     ],
   },

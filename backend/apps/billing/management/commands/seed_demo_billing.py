@@ -45,6 +45,7 @@ class Command(BaseCommand):
                     procedure=proc,
                     branch=branch,
                     grade=grades[grade],
+                    company=None,
                     effective_from=date(2026, 1, 1),
                     defaults={"amount_pt": egp * 100},
                 )

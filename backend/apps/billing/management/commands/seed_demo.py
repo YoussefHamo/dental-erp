@@ -9,11 +9,14 @@ from datetime import date
 from django.core.management import call_command
 from django.core.management.base import BaseCommand
 
-from apps.billing.models import Invoice, Procedure
+from apps.billing.management.commands.seed_demo_billing import CATALOGUE
+from apps.billing.models import DoctorGrade, Invoice, Procedure, ProcedurePrice
 from apps.billing.services import invoices, payments, shifts
 from apps.billing.services.common import open_shift_of
 from apps.core.management.commands.seed_demo_users import check_demo_allowed
 from apps.core.models import Branch, User
+from apps.insurance.models import Company
+from apps.insurance.services import companies as company_service
 from apps.patients.models import Patient
 from apps.patients.services import patients as patient_service
 
@@ -26,6 +29,11 @@ PATIENTS = [
     ("سارة خالد فتحي", "0100 663 7741", "female", date(2004, 9, 9)),
     ("عمر يوسف حمدي", "0128 305 1196", "male", date(2012, 5, 17)),
 ]
+
+
+# Company name, and the company price as a percent of the cash price (EGP x percent = piasters).
+COMPANIES = [("شركة النيل للتأمين الطبي", 80), ("مجموعة الدلتا الصحية", 65)]
+DEMO_CARD = "NC-2026-0042"
 
 
 class Command(BaseCommand):
@@ -74,7 +82,60 @@ class Command(BaseCommand):
                 amount_pt=50_000,
                 payer_name=patient.full_name,
             )
+        self._corporate(reception, branch)
         self.stdout.write(
             "demo ready: EMP-1042 reception, EMP-2001 manager, EMP-3001 accountant, "
             "EMP-4001 doctor, EMP-9001 owner (password: DEMO_USER_PASSWORD)"
         )
+
+    def _corporate(self, reception: User, branch: Branch) -> None:
+        """Two contracted companies with different price lists, one corporate patient and one
+        issued corporate invoice (priced from that company's list)."""
+        owner = User.objects.get(employee_id="EMP-9001")
+        made = {}
+        for name, percent in COMPANIES:
+            company = Company.objects.filter(name=name).first() or company_service.create_company(
+                user=owner,
+                values={"name": name, "contact": "حسابات الشركة: 0100 000 0000 (تجريبي)"},
+            )
+            made[name] = company
+            for grade in DoctorGrade.objects.all():
+                for code, _n, _c, spec, cons in CATALOGUE:
+                    cash = spec if grade.code == "specialist" else cons
+                    ProcedurePrice.objects.get_or_create(
+                        procedure=Procedure.objects.get(code=code),
+                        branch=branch,
+                        grade=grade,
+                        company=company,
+                        effective_from=date(2026, 1, 1),
+                        defaults={"amount_pt": cash * percent},  # EGP * percent = piasters
+                    )
+        nile = made[COMPANIES[0][0]]
+        if Patient.objects.filter(company=nile, medical_card_number=DEMO_CARD).exists():
+            return
+        patient = patient_service.create_patient(
+            user=reception,
+            data={
+                "full_name": "ليلى حسام الدين فؤاد",
+                "phone_raw": "0100 555 3321",
+                "gender": "female",
+                "birth_date": date(1990, 4, 12),
+                "source": "DEMO",
+                "payer_type": "corporate",
+                "company_id": nile.pk,
+                "medical_card_number": DEMO_CARD,
+            },
+        )
+        if open_shift_of(reception, branch.pk) is None:
+            return
+        procs = {p.code: p.pk for p in Procedure.objects.all()}
+        draft = invoices.create_draft(
+            user=reception,
+            patient=patient,
+            doctor_id=User.objects.get(employee_id="EMP-4001").pk,
+            lines=[
+                invoices.LineIn(procedure_id=procs["CONS"]),
+                invoices.LineIn(procedure_id=procs["SCALE"]),
+            ],
+        )
+        invoices.issue(user=reception, invoice_id=draft.pk)

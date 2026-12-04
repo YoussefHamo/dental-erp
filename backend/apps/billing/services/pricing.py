@@ -20,14 +20,28 @@ def grade_of(doctor_id: int) -> DoctorGrade:
     return row.grade
 
 
-def price_for(procedure: Procedure, branch_id: int, grade: DoctorGrade, on: date) -> ProcedurePrice:
+def price_for(
+    procedure: Procedure, branch_id: int, grade: DoctorGrade, on: date, company=None
+) -> ProcedurePrice:
+    """The cash list when company is None, else that company's own list. A company never falls
+    back to the cash price (MONEY-RULES 25)."""
     price = (
         ProcedurePrice.objects.filter(
-            procedure=procedure, branch_id=branch_id, grade=grade, effective_from__lte=on
+            procedure=procedure,
+            branch_id=branch_id,
+            grade=grade,
+            company=company,
+            effective_from__lte=on,
         )
         .order_by("-effective_from")
         .first()
     )
+    if price is None and company is not None:
+        raise InvariantViolation(
+            f"{company.name} has no price for {procedure.name_ar} here on that day. "
+            "Ask the owner to add it to the company price list.",
+            code="no_company_price",
+        )
     if price is None:
         raise InvariantViolation("No price for this procedure on that day.", code="no_price")
     return price
@@ -61,6 +75,7 @@ def add_price(
     grade_code: str,
     amount_pt: int,
     effective_from: date,
+    company_id: int | None = None,
     ip=None,
 ) -> ProcedurePrice:
     """A price is never edited: a change is a new row with a later date."""
@@ -69,6 +84,13 @@ def add_price(
     procedure = Procedure.objects.filter(pk=procedure_id).first()
     grade = DoctorGrade.objects.filter(code=grade_code).first()
     branch = Branch.objects.filter(pk=branch_id).first()
+    company = None
+    if company_id is not None:
+        from apps.insurance.models import Company
+
+        company = Company.objects.filter(pk=company_id).first()
+        if company is None:
+            raise ValidationFailed("Unknown company.")
     if procedure is None or grade is None or branch is None:
         raise ValidationFailed("Unknown procedure, grade or branch.")
     try:
@@ -77,6 +99,7 @@ def add_price(
                 procedure=procedure,
                 branch=branch,
                 grade=grade,
+                company=company,
                 amount_pt=amount_pt,
                 effective_from=effective_from,
             )
@@ -94,6 +117,7 @@ def add_price(
         after={
             "procedure": procedure.code,
             "grade": grade.code,
+            "company": company.name if company else None,
             "amount_pt": amount_pt,
             "effective_from": effective_from.isoformat(),
         },

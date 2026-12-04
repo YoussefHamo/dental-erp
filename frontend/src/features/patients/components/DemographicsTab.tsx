@@ -15,6 +15,8 @@ export function toDemographics(p: Patient): DemographicsValues {
     full_name: p.full_name, phone_raw: p.phone_raw, phone2_raw: p.phone2_raw,
     national_id: p.national_id ?? "", birth_date: isoToDmy(p.birth_date), gender: p.gender,
     address: p.address, source: p.source,
+    corporate: p.payer_type === "corporate", company: p.company ? String(p.company.id) : "",
+    medical_card_number: p.medical_card_number, payer_change_reason: "",
   };
 }
 
@@ -26,11 +28,11 @@ export function DemographicsTab({ patient, canWrite }: { patient: Patient; canWr
   const error = update.error;
   const dup = duplicateOf(error);
 
-  const save = (changed: Partial<DemographicsValues>, shared = false) => {
+  const save = (changed: Partial<DemographicsValues>, shared = false, all?: DemographicsValues) => {
     setSaved(false);
     setLast(changed);
     update.mutate(
-      { ...demographicsPayload(changed), ...(shared ? { shared_phone_confirmed: true } : {}) },
+      { ...demographicsPayload(changed, all), ...(shared ? { shared_phone_confirmed: true } : {}) },
       { onSuccess: () => setSaved(true) },
     );
   };
@@ -45,6 +47,8 @@ export function DemographicsTab({ patient, canWrite }: { patient: Patient; canWr
       [t("patients.field.national_id"), patient.national_id ?? ""],
       [t("patients.field.address"), patient.address],
       [t("patients.field.source"), patient.source],
+      [t("patients.payer.title"), patient.company ? patient.company.name : t("patients.payer.cash")],
+      ...(patient.company ? ([[t("patients.payer.card"), patient.medical_card_number]] as [string, string][]) : []),
     ];
     return (
       <div className="pt-body pt-body--scroll pt-body--single">
@@ -73,7 +77,8 @@ export function DemographicsTab({ patient, canWrite }: { patient: Patient; canWr
               pending={update.isPending}
               requireDirty
               fieldErrors={error instanceof ApiError ? error.fieldErrors : undefined}
-              onSubmit={(_all, changed) => save(changed)}
+              onSubmit={(all, changed) => save(changed, false, all)}
+              currentCompany={patient.company}
               notice={
                 <>
                   {dup && <DuplicateWarning details={dup} busy={update.isPending} onShared={() => save(last, true)} />}
