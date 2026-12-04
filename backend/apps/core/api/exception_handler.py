@@ -47,6 +47,8 @@ def api_exception_handler(exc, context):
     http_request = getattr(request, "_request", request)
 
     if isinstance(exc, DomainError):
+        if exc.status_code == 403:  # role-level and domain-level refusals are both security events
+            _audit_denial(drf_request, http_request)
         return Response(
             _body(http_request, exc.code, exc.message, exc.field_errors, exc.details),
             status=exc.status_code,
