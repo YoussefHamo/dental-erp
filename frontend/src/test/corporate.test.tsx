@@ -29,6 +29,14 @@ describe("card number rules (MONEY-RULES 24)", () => {
     expect(demographicsPayload(corp)).toMatchObject({ payer_type: "corporate", company: 3, medical_card_number: "nc0042" });
     expect(demographicsPayload({ corporate: false }, emptyDemographics)).toMatchObject({ payer_type: "cash", company: null, medical_card_number: "" });
   });
+  it("carries the card's coverage, 100% unless the card says less, and nothing for cash", () => {
+    const corp = { ...emptyDemographics, corporate: true, company: "3", medical_card_number: "nc 0042" };
+    expect(demographicsPayload(corp)).toMatchObject({ coverage_percent: "100" });
+    expect(demographicsPayload({ ...corp, coverage_percent: "80" })).toMatchObject({ coverage_percent: "80" });
+    expect(demographicsPayload({ ...corp, coverage_percent: "٨٠" })).toMatchObject({ coverage_percent: "80" });
+    expect(demographicsPayload({ corporate: false }, emptyDemographics)).not.toHaveProperty("coverage_percent");
+    expect(demographicsPayload({ ...corp, coverage_percent: "120" })).toMatchObject({ coverage_percent: "120" });
+  });
 });
 
 describe("registration with a company", () => {

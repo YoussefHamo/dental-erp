@@ -54,6 +54,7 @@ EDITABLE_FIELDS = (
     "payer_type",
     "company_id",
     "medical_card_number",
+    "coverage_percent_bp",
 )
 MEDICAL_WRITE_FIELDS = (
     "allergies",
@@ -164,7 +165,10 @@ def _check_payer(
     if payer == PayerType.CASH:
         if company_id or card_raw:
             errors["payer_type"] = ["A cash patient has no company or card number."]
+        if out.get("coverage_percent_bp") not in (None, 10_000):
+            errors["coverage_percent"] = ["A cash patient is not covered by a company."]
         out["company_id"], out["medical_card_number"] = None, ""
+        out["coverage_percent_bp"] = 10_000
         return
     if not company_id:
         errors["company"] = ["Choose the company."]
@@ -182,6 +186,11 @@ def _check_payer(
         out["medical_card_number"] = normalize_card_number(card_raw)
     except InvalidCardNumber as exc:
         errors["medical_card_number"] = [str(exc)]
+    coverage = out.get("coverage_percent_bp")
+    if coverage is None:
+        out["coverage_percent_bp"] = 10_000  # the card covers the whole listed price by default
+    elif not 0 <= int(coverage) <= 10_000:
+        errors["coverage_percent"] = ["Coverage is a percent between 0 and 100."]
 
 
 def _card_taken(company_id: int | None, card: str, exclude_pk: int | None = None) -> bool:

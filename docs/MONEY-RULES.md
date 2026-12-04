@@ -152,6 +152,17 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     less the part of a deposit that no invoice has used. A draft therefore never hides a debt, and a
     voided invoice leaves its procedures owing and its deposit free again. Nothing is stored.
 
+## Card coverage (slice 5)
+
+33. A corporate patient's card carries a coverage percent: `coverage_percent_bp` on the patient,
+    10000 by default, which is the usual case - the company carries the whole listed price and the
+    patient nothing (Youssef, voice 59382664). Reception records it from the physical card, speaks
+    it as a percent (`coverage_percent`, 0 to 100) and the patient file shows it. A cash patient is
+    never covered and keeps 100%. Coverage is recorded here and the freeze reads it in the next
+    slice (PR 2 of slice 5); changing it never moves money already frozen on a completed
+    procedure. Per-service-group overrides for one patient are the extension after this, not
+    part of it.
+
 ## Not built here (recorded)
-Partial coverage and per-category overrides, the approval and claim cycle, monthly company
+Per-patient service-group overrides, the approval and claim cycle, monthly company
 statements, ETA e-invoice, tax numbers on the receipt, credit notes for invoices in a closed shift.

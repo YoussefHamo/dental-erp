@@ -65,6 +65,10 @@ class Patient(BranchScopedModel):
         "insurance.Company", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
     medical_card_number = models.CharField(max_length=30, blank=True, default="")
+    # The share of the company's listed price the card covers (MONEY-RULES 33): 10000 means the
+    # company carries the whole price and the patient nothing, which is the usual case (Youssef,
+    # voice 59382664). Only a corporate patient has a card; a cash patient keeps the whole 100%.
+    coverage_percent_bp = models.PositiveIntegerField(default=10_000)
 
     class Meta:
         constraints = [
@@ -72,6 +76,12 @@ class Patient(BranchScopedModel):
                 condition=Q(payer_type="cash", company__isnull=True, medical_card_number="")
                 | Q(payer_type="corporate", company__isnull=False) & ~Q(medical_card_number=""),
                 name="patient_payer_is_consistent",
+            ),
+            # Coverage is a percent (0-100) and a cash patient is not covered by anyone.
+            models.CheckConstraint(
+                condition=Q(coverage_percent_bp__lte=10_000)
+                & (Q(payer_type="corporate") | Q(coverage_percent_bp=10_000)),
+                name="patient_coverage_consistent",
             ),
             # One card number per company among live patients.
             models.UniqueConstraint(

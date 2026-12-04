@@ -7,6 +7,7 @@ from rest_framework import serializers
 
 from apps.core.api.base import StrictSerializer
 from apps.core.permissions_registry import P
+from apps.insurance.api.serializers import bp_to_percent
 from apps.patients.models import Gender, PayerType
 
 
@@ -31,6 +32,9 @@ class _PatientFields(StrictSerializer):
     payer_type = serializers.ChoiceField(choices=PayerType.choices, required=False)
     company = serializers.IntegerField(required=False, allow_null=True)
     medical_card_number = serializers.CharField(max_length=40, required=False, allow_blank=True)
+    coverage_percent = serializers.DecimalField(
+        max_digits=5, decimal_places=2, required=False, allow_null=True
+    )
 
 
 class PatientCreateSerializer(_PatientFields):
@@ -107,6 +111,7 @@ def patient_out(p, user) -> dict:
         if p.company_id is None
         else {"id": p.company_id, "name": p.company.name, "is_active": p.company.is_active},
         "medical_card_number": p.medical_card_number,
+        "coverage_percent": bp_to_percent(p.coverage_percent_bp),
         "has_medical_alerts": has_medical_alerts(p),
         "can_read_medical": user.has_permission_code(P.PATIENTS_MEDICAL),
         "created_at": p.created_at.isoformat(),

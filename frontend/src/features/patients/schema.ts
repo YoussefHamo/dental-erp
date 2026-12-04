@@ -10,6 +10,13 @@ export const CARD_RE = /^[A-Za-z0-9-]{4,30}$/;
 /** Same as the server: digits to Latin, spaces dropped; the letters must already be Latin. */
 export const normalizeCard = (s: string) => toWesternDigits(s).replace(/\s+/g, "");
 
+/** A coverage percent as the API takes it, or null when it is not a percent between 0 and 100. */
+export function percentValue(raw: string): string | null {
+  const clean = toWesternDigits(raw).trim().replace(/%$/, "").trim();
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(clean)) return null;
+  return Number(clean) <= 100 ? clean : null;
+}
+
 /** Demographics: mirrors backend `_check` (apps/patients/services/patients.py). */
 export const demographicsSchema = z
   .object({
@@ -24,6 +31,7 @@ export const demographicsSchema = z
     corporate: z.boolean(),
     company: z.string(),
     medical_card_number: z.string().max(60),
+    coverage_percent: z.string().max(6),
     payer_change_reason: z.string().max(300),
   })
   .superRefine((v, ctx) => {
@@ -41,6 +49,9 @@ export const demographicsSchema = z
     if (v.corporate) {
       if (!v.company) issue("company", t("patients.err.company"));
       else if (!CARD_RE.test(normalizeCard(v.medical_card_number))) issue("medical_card_number", t("patients.err.card"));
+      if (v.coverage_percent.trim() && percentValue(v.coverage_percent) === null) {
+        issue("coverage_percent", t("patients.err.coverage"));
+      }
     }
     if (v.gender !== "male" && v.gender !== "female") issue("gender", t("patients.err.required"));
     const birthIso = v.birth_date ? dmyToIso(v.birth_date) : "";
@@ -66,18 +77,24 @@ export type DemographicsValues = z.infer<typeof demographicsSchema>;
 
 export const emptyDemographics: DemographicsValues = {
   full_name: "", phone_raw: "", phone2_raw: "", national_id: "", birth_date: "", gender: "",
-  address: "", source: "", corporate: false, company: "", medical_card_number: "", payer_change_reason: "",
+  address: "", source: "", corporate: false, company: "", medical_card_number: "",
+  coverage_percent: "100", payer_change_reason: "",
 };
 
 /** Form strings to the API shape: blanks become null where the API distinguishes them. */
 export function demographicsPayload(v: Partial<DemographicsValues>, all?: DemographicsValues) {
   const out: Record<string, unknown> = { ...v };
-  for (const k of ["corporate", "company", "medical_card_number", "payer_change_reason"]) delete out[k];
-  if ("corporate" in v || "company" in v || "medical_card_number" in v) {
+  for (const k of ["corporate", "company", "medical_card_number", "coverage_percent", "payer_change_reason"]) delete out[k];
+  if ("corporate" in v || "company" in v || "medical_card_number" in v || "coverage_percent" in v) {
     const p = all ?? (v as DemographicsValues);
     out.payer_type = p.corporate ? "corporate" : "cash";
     out.company = p.corporate ? Number(p.company) : null;
     out.medical_card_number = p.corporate ? normalizeCard(p.medical_card_number) : "";
+    // A blank card reads as the full 100%; a wrong value goes to the server, which refuses it.
+    if (p.corporate) {
+      out.coverage_percent = percentValue(p.coverage_percent) ?? (p.coverage_percent.trim() || "100");
+    }
+    else delete out.coverage_percent;
     if (p.payer_change_reason.trim()) out.payer_change_reason = p.payer_change_reason.trim();
   }
   if ("national_id" in v) out.national_id = v.national_id ? toWesternDigits(v.national_id) : null;

@@ -10,13 +10,17 @@ import { DemographicsForm } from "./DemographicsForm";
 import { DuplicateWarning } from "./DuplicateWarning";
 import { duplicateOf, saveMessage } from "./saveError";
 
+/** "100.00" from the API reads as "100" in the form and on the file. */
+export const coverageInput = (value: string) => String(Number(value));
+
 export function toDemographics(p: Patient): DemographicsValues {
   return {
     full_name: p.full_name, phone_raw: p.phone_raw, phone2_raw: p.phone2_raw,
     national_id: p.national_id ?? "", birth_date: isoToDmy(p.birth_date), gender: p.gender,
     address: p.address, source: p.source,
     corporate: p.payer_type === "corporate", company: p.company ? String(p.company.id) : "",
-    medical_card_number: p.medical_card_number, payer_change_reason: "",
+    medical_card_number: p.medical_card_number, coverage_percent: coverageInput(p.coverage_percent),
+    payer_change_reason: "",
   };
 }
 
@@ -48,7 +52,7 @@ export function DemographicsTab({ patient, canWrite }: { patient: Patient; canWr
       [t("patients.field.address"), patient.address],
       [t("patients.field.source"), patient.source],
       [t("patients.payer.title"), patient.company ? patient.company.name : t("patients.payer.cash")],
-      ...(patient.company ? ([[t("patients.payer.card"), patient.medical_card_number]] as [string, string][]) : []),
+      ...(patient.company ? ([[t("patients.payer.card"), patient.medical_card_number], [t("patients.payer.coverage"), `${coverageInput(patient.coverage_percent)}%`]] as [string, string][]) : []),
     ];
     return (
       <div className="pt-body pt-body--scroll pt-body--single">

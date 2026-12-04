@@ -133,9 +133,14 @@ export function DemographicsForm({
               {companies.data && options.length === 0 && <span className="field__hint">{t("patients.payer.no_companies")}</span>}
             </Field>
             {company && (
-              <Field id="medical_card_number" label={t("patients.payer.card")} required hint={t("patients.payer.card_hint")} error={e("medical_card_number")}>
-                <input className="input input--num ltr" id="medical_card_number" dir="ltr" autoComplete="off" {...describedBy("medical_card_number", e("medical_card_number"))} {...register("medical_card_number")} />
-              </Field>
+              <>
+                <Field id="medical_card_number" label={t("patients.payer.card")} required hint={t("patients.payer.card_hint")} error={e("medical_card_number")}>
+                  <input className="input input--num ltr" id="medical_card_number" dir="ltr" autoComplete="off" {...describedBy("medical_card_number", e("medical_card_number"))} {...register("medical_card_number")} />
+                </Field>
+                <Field id="coverage_percent" label={t("patients.payer.coverage")} hint={t("patients.payer.coverage_hint")} error={e("coverage_percent")}>
+                  <input className="input input--num" id="coverage_percent" inputMode="decimal" autoComplete="off" {...describedBy("coverage_percent", e("coverage_percent"))} {...register("coverage_percent")} />
+                </Field>
+              </>
             )}
           </>
         )}

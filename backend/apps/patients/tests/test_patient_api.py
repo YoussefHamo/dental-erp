@@ -406,3 +406,66 @@ def test_same_phone_submitted_in_parallel_creates_exactly_one_patient(make_user)
     assert len(errors) == 5 and all(isinstance(e, DomainError) for e in errors)
     assert Patient.objects.count() == 1
     assert PatientFileCounter.objects.get(branch__code="MI").last_number == 1
+
+
+# --- card coverage (MONEY-RULES 33) -----------------------------------------------------------
+def _company(name="شركة النيل"):
+    from apps.insurance.models import Company
+
+    return Company.objects.create(name=name)
+
+
+def test_a_corporate_patient_is_fully_covered_by_default(make_user):
+    """The usual company patient: the company carries the whole price (Youssef 59382664)."""
+    company = _company()
+    client = client_for(make_user)
+    r = create(
+        client,
+        payer_type="corporate",
+        company=company.pk,
+        medical_card_number="NC-2026-0042",
+    )
+    assert r.status_code == 201, r.json()
+    assert r.json()["coverage_percent"] == "100.00"
+    assert Patient.objects.get(pk=r.json()["id"]).coverage_percent_bp == 10_000
+
+
+def test_a_card_can_cover_only_part_of_the_price(make_user):
+    company = _company()
+    client = client_for(make_user)
+    r = create(
+        client,
+        payer_type="corporate",
+        company=company.pk,
+        medical_card_number="NC-2026-0043",
+        coverage_percent="80.00",
+    )
+    assert r.status_code == 201, r.json()
+    assert r.json()["coverage_percent"] == "80.00"
+    assert Patient.objects.get(pk=r.json()["id"]).coverage_percent_bp == 8_000
+    read = client.get(f"{URL}{r.json()['id']}/")
+    assert read.json()["coverage_percent"] == "80.00"
+
+
+def test_a_cash_patient_is_never_covered_by_a_company(make_user):
+    client = client_for(make_user)
+    assert create(client).json()["coverage_percent"] == "100.00"
+    refused = create(
+        client, full_name="هدى فتحي السيد", phone_raw="01223334445", coverage_percent="80.00"
+    )
+    assert refused.status_code == 400, refused.json()
+    assert "coverage_percent" in refused.json()["error"]["field_errors"]
+
+
+def test_coverage_above_a_hundred_percent_is_refused(make_user):
+    company = _company()
+    client = client_for(make_user)
+    r = create(
+        client,
+        payer_type="corporate",
+        company=company.pk,
+        medical_card_number="NC-2026-0044",
+        coverage_percent="120.00",
+    )
+    assert r.status_code == 400, r.json()
+    assert "coverage_percent" in r.json()["error"]["field_errors"]
