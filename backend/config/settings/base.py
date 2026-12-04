@@ -104,9 +104,20 @@ X_FRAME_OPTIONS = "DENY"
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
 
+# --- Shared cache (throttles, IP failure budget) ---------------------------------------------
+# Throttle counters must be shared by every gunicorn worker and container, so the default is the
+# database cache (table made by `createcachetable`). A Redis cache can replace it by env later.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+        "LOCATION": "django_cache",
+    }
+}
+
 # --- Login lockout (SECURITY.md s3) ----------------------------------------------------------
 LOGIN_MAX_FAILED_ATTEMPTS = 5
 LOGIN_LOCKOUT_MINUTES = 15
+LOGIN_MAX_FAILURES_PER_IP_PER_HOUR = 20
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
@@ -128,7 +139,7 @@ REST_FRAMEWORK = {
 SIMPLE_JWT = {
     # Mobile clients only (SECURITY.md s2). Short-lived access, rotating refresh.
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=10),
-    "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=7),  # idle: each rotation restarts it
     "ROTATE_REFRESH_TOKENS": True,
     "BLACKLIST_AFTER_ROTATION": True,
     "UPDATE_LAST_LOGIN": False,
@@ -136,6 +147,9 @@ SIMPLE_JWT = {
     "AUTH_HEADER_TYPES": ("Bearer",),
     "USER_ID_FIELD": "id",
 }
+
+# A mobile session ends this long after the password login, however often it is refreshed.
+MOBILE_SESSION_ABSOLUTE_SECONDS = 60 * 60 * 24 * 30
 
 LOGGING = {
     "version": 1,

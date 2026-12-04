@@ -28,6 +28,10 @@ class Command(BaseCommand):
             raise CommandError(
                 "Set DEMO_USERS_ENABLED=1 to create demo users (never in production)."
             )
+        if os.environ.get("TLS_ENABLED", "1") == "1" and os.environ.get(
+            "DJANGO_SETTINGS_MODULE", ""
+        ).endswith(".prod"):
+            raise CommandError("Refusing to create demo users on a TLS (production-like) setup.")
         password = os.environ.get("DEMO_USER_PASSWORD", "")
         validate_password(password)
         for employee_id, name, role_code, codes in DEMO_USERS:
