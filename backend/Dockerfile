@@ -7,5 +7,6 @@ COPY . .
 RUN useradd --system --uid 10001 app && chown -R app /app
 USER app
 EXPOSE 8000
-# Migrate and seed (idempotent) then serve. Demo users only when DEMO_USERS_ENABLED=1.
-CMD ["sh", "-c", "python manage.py migrate --noinput && python manage.py seed_core && python manage.py seed_demo_users && exec gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3 --access-logfile -"]
+# Migrate and create the cache table, then serve. Reference data and demo users are explicit
+# commands (make seed / make seed-demo), never run on start-up.
+CMD ["sh", "-c", "python manage.py migrate --noinput && python manage.py createcachetable && exec gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3 --access-logfile -"]

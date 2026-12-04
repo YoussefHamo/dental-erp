@@ -21,11 +21,12 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,api}
       DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-http://localhost:8080}
-      TLS_ENABLED: ${TLS_ENABLED:-0}
-      NUM_PROXIES: "1"
-      DEMO_USERS_ENABLED: ${DEMO_USERS_ENABLED:-0}
-      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:-}
-    depends_on:
+      # Fail safe: production behaviour (Secure cookies, HTTPS redirect) unless explicitly turned off.
+      TLS_ENABLED: ${TLS_ENABLED:-1}
+      # nginx (web) plus an optional TLS terminator in front of it. DRF reads the client IP from the
+      # right of X-Forwarded-For; with one proxy only it falls back to the first entry.
+      NUM_PROXIES: ${NUM_PROXIES:-2}
+          depends_on:
       db:
         condition: service_healthy
     healthcheck:

@@ -1,4 +1,4 @@
-.PHONY: help setup up down logs test lint backend-test frontend-test audit seed
+.PHONY: help setup up down logs test lint backend-test frontend-test audit seed-demo
 PY ?= python3
 
 help:
@@ -10,7 +10,8 @@ help:
 
 .env:
 	cp .env.example .env
-	@echo "Created .env. Edit the secrets before 'make up'."
+	$(PY) scripts/fill_env.py .env
+	@echo "Created .env with generated secrets."
 
 setup:
 	$(PY) -m venv .venv
@@ -18,7 +19,12 @@ setup:
 	cd frontend && npm ci
 
 up: .env
-	docker compose up --build -d
+	docker compose up --build -d --wait
+	docker compose exec api python manage.py seed_core
+
+# Explicit, local only: needs DEMO_USERS_ENABLED=1 and DEMO_USER_PASSWORD in .env.
+seed-demo:
+	docker compose exec -e DEMO_USERS_ENABLED=1 -e DEMO_USER_PASSWORD="$$(grep ^DEMO_USER_PASSWORD= .env | cut -d= -f2)" api python manage.py seed_demo_users
 
 down:
 	docker compose down
