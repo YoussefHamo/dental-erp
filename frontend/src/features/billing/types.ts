@@ -1,0 +1,58 @@
+export type Egp = string; // "850.00": the API never sends money as a number
+export type Method = "cash" | "card" | "vodafone_cash" | "instapay" | "orange_cash";
+export const METHODS: Method[] = ["cash", "card", "vodafone_cash", "instapay", "orange_cash"];
+
+export interface Line {
+  id: number; procedure: number; name_ar: string; tooth: string;
+  doctor: { id: number; full_name: string }; quantity: number;
+  unit_price: Egp; discount: Egp; discount_reason: string; total: Egp;
+}
+export interface PaymentRow {
+  id: number; kind: "payment" | "refund"; method: Method; amount: Egp; reference: string;
+  payer_name: string; note: string; reason: string; refund_of: number | null;
+  late_collection: boolean; received_at: string; shift: number;
+  cashier: { id: number; full_name: string } | null;
+}
+export interface Part {
+  position: number; due_date: string; amount: Egp; status: "paid" | "partial" | "due";
+  overdue: boolean; outstanding: Egp;
+}
+export interface Plan { follow_up_date: string | null; overdue: boolean; overdue_amount: Egp; parts: Part[] }
+export type InvoiceStatus = "draft" | "issued" | "void";
+export interface InvoiceRow {
+  id: number; number: string; status: InvoiceStatus; paid_state: "unpaid" | "partial" | "paid" | "void";
+  invoice_date: string; branch: { id: number; code: string };
+  patient: { id: number; full_name: string; file_number: string };
+  doctor: { id: number; full_name: string }; total: Egp; paid: Egp; remaining: Egp;
+}
+export interface Invoice extends InvoiceRow {
+  appointment: number | null; shift: number; notes: string; discount_reason: string; void_reason: string;
+  issued_at: string | null; lines: Line[]; gross: Egp; discount: Egp; invoice_discount: Egp;
+  payments: PaymentRow[]; installments: Plan | null; patient_balance: Egp;
+}
+export interface CatalogueItem { id: number; code: string; name_ar: string; category: string; unit_price: Egp | null }
+export interface MethodTotals { payments: Egp; refunds: Egp; net: Egp }
+export interface Shift {
+  id: number; branch: { id: number; code: string }; cashier: { id: number; full_name: string };
+  opened_at: string; closed_at: string | null; is_open: boolean; opening_float: Egp;
+  cash_collected: Egp; cash_refunded: Egp; expected_cash: Egp; counted_cash: Egp | null;
+  variance: Egp | null; by_method: Record<Method, MethodTotals>;
+  late_collections: { count: number; total: Egp }; invoices_issued: number; invoices_void: number;
+  drafts: number; note: string; reviewed_by: string | null; reviewed_at: string | null;
+}
+export interface Receipt {
+  clinic: { name_ar: string; name_en: string; branch_ar: string; branch_code: string };
+  title: string; number: string; barcode: string; status: InvoiceStatus; printed_for: string;
+  patient: { full_name: string; file_number: string };
+  lines: { name_ar: string; tooth: string; quantity: number; unit_price: Egp; discount: Egp; total: Egp }[];
+  gross: Egp; discount: Egp; total: Egp; paid: Egp; remaining: Egp;
+  payment: null | { kind: "payment" | "refund"; method: Method; amount: Egp; reference: string; payer_name: string; late_collection: boolean; cashier: string };
+}
+export interface LineDraft {
+  key: number; procedure: number; name_ar: string; unit_price: Egp | null; quantity: number;
+  tooth: string; discount: Egp; discount_reason: string;
+}
+export interface InvoiceBody {
+  doctor: number; lines: { procedure: number; quantity: number; tooth: string; discount: Egp; discount_reason: string }[];
+  invoice_discount: Egp; discount_reason: string; notes: string;
+}

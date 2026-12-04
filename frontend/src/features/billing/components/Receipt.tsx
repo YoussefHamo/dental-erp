@@ -1,0 +1,76 @@
+import { t, type MessageKey } from "../../../i18n";
+import logoUrl from "../../../img/logo.jpg";
+import { code128Bars } from "../barcode";
+import { formatEgp } from "../money";
+import type { Receipt as ReceiptData } from "../types";
+
+const timeFmt = new Intl.DateTimeFormat("ar-EG-u-nu-latn-ca-gregory", {
+  day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Africa/Cairo",
+});
+
+export function Barcode({ text }: { text: string }) {
+  const { bars, width } = code128Bars(text);
+  return (
+    <svg className="receipt__barcode" viewBox={`0 0 ${width} 40`} preserveAspectRatio="none" role="img" aria-label={text} data-testid="barcode">
+      {bars.map(([x, w]) => <rect key={x} x={x} y={0} width={w} height={40} fill="#000" />)}
+    </svg>
+  );
+}
+
+/** The 80 mm thermal receipt. Black on white, no colour carries meaning, server numbers only. */
+export function Receipt({ data }: { data: ReceiptData }) {
+  const p = data.payment;
+  return (
+    <div className="receipt" id="receipt" data-testid="receipt">
+      <div className="receipt__brand">
+        <img className="receipt__logo" src={logoUrl} width={30} height={30} alt="" />
+        <div className="receipt__brand-name">{data.clinic.name_ar}</div>
+        <div className="receipt__brand-sub">{data.clinic.branch_ar}</div>
+      </div>
+      <hr />
+      <div className="receipt__title">{data.title}</div>
+      <div className="receipt__meta">
+        <div><span className="k">{t("bill.number")}</span><span className="v num ltr">{data.number}</span></div>
+        <div><span className="k">التاريخ</span><span className="v num">{timeFmt.format(new Date(data.printed_for))}</span></div>
+        <div><span className="k">المريض</span><span className="v">{data.patient.full_name} · <span className="num ltr">{data.patient.file_number}</span></span></div>
+      </div>
+      <hr />
+      <div>
+        {data.lines.map((l, i) => (
+          <div className="receipt__line" key={i}>
+            <span className="receipt__line-name">
+              <b>{l.name_ar}</b>
+              {l.quantity > 1 && <span className="muted"> × <span className="num">{l.quantity}</span></span>}
+              {l.tooth && <span className="muted"> ({l.tooth})</span>}
+            </span>
+            <span className="receipt__line-amt">{formatEgp(l.total)}</span>
+          </div>
+        ))}
+      </div>
+      <hr />
+      <div className="receipt__sum">
+        <div><span>{t("bill.gross")}</span><span className="v">{formatEgp(data.gross)}</span></div>
+        <div><span>{t("bill.discount")}</span><span className="v">{formatEgp(data.discount)}</span></div>
+        <div><span>{t("bill.due")}</span><span className="v">{formatEgp(data.total)}</span></div>
+        {p && (
+          <div className="strong">
+            <span>{p.kind === "refund" ? "المسترد" : "المدفوع الآن"} ({t(`bill.method.${p.method}` as MessageKey)})</span>
+            <span className="v">{formatEgp(p.amount)}</span>
+          </div>
+        )}
+        <div><span>{t("bill.paid")}</span><span className="v">{formatEgp(data.paid)}</span></div>
+        <div className="strong"><span>المتبقي</span><span className="v">{formatEgp(data.remaining)}</span></div>
+      </div>
+      <hr />
+      <div className="receipt__foot">
+        {p?.payer_name && <>دفعها: {p.payer_name}<br /></>}
+        {p?.cashier && <>الاستقبال: {p.cashier}<br /></>}
+        {p?.reference && <>رقم العملية: <span className="num ltr">{p.reference}</span><br /></>}
+        {p?.late_collection && <>{t("bill.late_collection")}<br /></>}
+        شكراً لزيارتكم
+      </div>
+      <Barcode text={data.barcode} />
+      <div className="receipt__code">{data.barcode}</div>
+    </div>
+  );
+}
