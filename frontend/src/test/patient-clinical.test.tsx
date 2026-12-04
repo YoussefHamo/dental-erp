@@ -278,6 +278,99 @@ describe("the medical file's clinical documents", () => {
     expect(cell.querySelectorAll("li")).toHaveLength(6);
   });
 
+  it("reads codes, references and empty columns as a person would", async () => {
+    server.use(
+      ...base,
+      http.get("/api/v1/patients/7/audit/", () =>
+        HttpResponse.json(
+          page([
+            {
+              id: 40, timestamp: "2026-12-04T12:00:00Z", actor_employee_id: "EMP-1042",
+              actor_name: "د. أحمد سمير", role_at_time: "doctor", role_name: "دكتور",
+              branch_code: "MI", action: "create", object_type: "patient",
+              object_id: "7", before: null,
+              after: {
+                full_name: "نورهان سيد عبد الحميد",
+                gender: "female",
+                payer_type: "cash",
+                status: "draft",
+                mime: "image/jpeg",
+                patient_id: 7,
+                doctor_id: 6,
+                notes: "",
+                phone2: "",
+                company_id: null,
+              },
+              reason: "",
+            },
+            {
+              id: 39, timestamp: "2026-12-04T11:00:00Z", actor_employee_id: "EMP-1042",
+              actor_name: "د. أحمد سمير", role_at_time: "doctor", role_name: "دكتور",
+              branch_code: "MI", action: "update", object_type: "chart.ToothEntry",
+              object_id: "5", before: { status: "planned" },
+              after: { status: "status_added_later" }, reason: "",
+            },
+            {
+              id: 38, timestamp: "2026-12-04T10:00:00Z", actor_employee_id: "EMP-1042",
+              actor_name: "د. أحمد سمير", role_at_time: "doctor", role_name: "دكتور",
+              branch_code: "MI", action: "update", object_type: "patient",
+              object_id: "7", before: { notes: "ملاحظة قديمة" }, after: { notes: "" }, reason: "",
+            },
+            {
+              id: 37, timestamp: "2026-12-04T09:00:00Z", actor_employee_id: "EMP-1042",
+              actor_name: "منى عبد الله", role_at_time: "reception", role_name: "استقبال",
+              branch_code: "MI", action: "create", object_type: "invoice",
+              object_id: "1", before: null,
+              after: {
+                lines: [
+                  { procedure: "FILL", quantity: 2, total_pt: 250000 },
+                  { procedure: "CONS", quantity: 1, total_pt: 15000 },
+                ],
+              },
+              reason: "",
+            },
+          ]),
+        ),
+      ),
+    );
+    await openTab("patients.tab.audit");
+    const rows = await screen.findAllByRole("row");
+    const created = within(rows[1] as HTMLElement).getAllByRole("cell").at(-1) as HTMLElement;
+    // a code reads in Arabic, never as the stored token
+    expect(created.textContent).toContain(ar["patients.audit.val.female"]);
+    expect(created.textContent).toContain(ar["patients.audit.val.payer_cash"]);
+    expect(created.textContent).toContain(ar["patients.audit.val.draft"]);
+    // three columns carried nothing, so seven changes remain and the count says so
+    const more = within(created).getByRole("button");
+    expect(more.textContent).toContain("3");
+    await userEvent.click(more);
+    expect(created.textContent).toContain(ar["patients.audit.val.jpeg"]);
+    expect(created.textContent).not.toContain("female");
+    expect(created.textContent).not.toContain("image/jpeg");
+    // a reference reads as the name we know, or as a number that says it is a number
+    expect(created.textContent).toContain(patient.full_name);
+    expect(created.textContent).toContain(`${ar["patients.audit.ref"]} 6`);
+    // columns a create row left blank are not listed as changes
+    expect(created.textContent).not.toContain(ar["patients.audit.field.notes"]);
+    expect(created.textContent).not.toContain(ar["patients.audit.field.phone2"]);
+    expect(created.textContent).not.toContain(ar["patients.audit.field.company"]);
+    // a code the dictionary has not met yet still reads Arabic
+    const later = within(rows[2] as HTMLElement).getAllByRole("cell").at(-1) as HTMLElement;
+    expect(later.textContent).toContain(ar["patients.audit.val.unknown"]);
+    expect(later.textContent).not.toContain("status_added_later");
+    expect(later.textContent).toContain(ar["patients.audit.val.planned"]);
+    // a field the user emptied keeps its line, and says it is empty
+    const cleared = within(rows[3] as HTMLElement).getAllByRole("cell").at(-1) as HTMLElement;
+    expect(cleared.textContent).toContain(ar["patients.audit.field.notes"]);
+    expect(cleared.textContent).toContain("ملاحظة قديمة");
+    expect(cleared.textContent).toContain(ar["patients.audit.empty_value"]);
+    // a billed line reads as the procedure's name, and a code we do not know stays as it is
+    const billed = within(rows[4] as HTMLElement).getAllByRole("cell").at(-1) as HTMLElement;
+    expect(billed.textContent).toContain("FILL ×2");
+    expect(billed.textContent).toContain(ar["patients.audit.val.cons"]);
+    expect(billed.textContent).not.toContain(ar["patients.audit.val.unknown"]);
+  });
+
   it("shows the patient audit with the entity in Arabic, newest first", async () => {
     server.use(
       ...base,

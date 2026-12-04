@@ -95,7 +95,7 @@ export function PatientFilePage() {
           {tab === "xray" && <XrayTab patient={p.id} canWrite={canMedical} />}
           {tab === "rx" && <PrescriptionTab patient={p.id} canWrite={canMedical} />}
           {tab === "consent" && <ConsentTab patient={p.id} canWrite={canMedical} />}
-          {tab === "audit" && <AuditTab patient={p.id} />}
+          {tab === "audit" && <AuditTab patient={p.id} patientName={p.full_name} />}
         </div>
       </section>
     </>

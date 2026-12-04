@@ -125,6 +125,22 @@ const FIELD: Record<string, string> = {
   company_share_pt: "patients.audit.field.company_share",
   invoice_discount_pt: "patients.audit.field.invoice_discount",
   discount_reason: "patients.audit.field.discount_reason",
+  patient_id: "patients.audit.field.patient",
+  doctor_id: "patients.audit.field.doctor",
+  amount_pt: "patients.audit.field.amount",
+  invoice_total_pt: "patients.audit.field.invoice_total",
+  invoice_paid_pt: "patients.audit.field.invoice_paid",
+  invoice_remaining_pt: "patients.audit.field.invoice_remaining",
+  opening_float_pt: "patients.audit.field.opening_float",
+  share_percent_bp: "patients.audit.field.share_percent",
+  start: "patients.audit.field.starts_at",
+  end: "patients.audit.field.ends_at",
+  contract_start: "patients.audit.field.contract_start",
+  contract_end: "patients.audit.field.contract_end",
+  contact: "patients.audit.field.contact",
+  reference: "patients.audit.field.reference",
+  kind: "patients.audit.field.kind",
+  late_collection: "patients.audit.field.late_collection",
 };
 
 const label = (map: Record<string, string>, key: string, fallback: string) => {
@@ -132,39 +148,188 @@ const label = (map: Record<string, string>, key: string, fallback: string) => {
   return found ? t(found as Parameters<typeof t>[0]) : fallback;
 };
 
+/** Fields whose value is a code from a closed list: a code the map does not know must still read Arabic. */
+const ENUM_FIELDS = new Set([
+  "status",
+  "gender",
+  "payer_type",
+  "dentition",
+  "surface",
+  "procedure_type",
+  "procedure",
+  "method",
+  "price_source",
+  "kind",
+  "mime",
+  "mime_type",
+  "source",
+]);
+
+/** Enum codes, in Arabic. A code that means different things in different fields is overridden below. */
+const VALUE: Record<string, string> = {
+  male: "patients.audit.val.male",
+  female: "patients.audit.val.female",
+  cash: "patients.audit.val.cash",
+  corporate: "patients.audit.val.corporate",
+  company: "patients.audit.val.company",
+  payment: "patients.audit.val.payment",
+  refund: "patients.audit.val.refund",
+  price_list: "patients.audit.val.price_list",
+  image: "patients.audit.val.image",
+  document: "patients.audit.val.document",
+  expense: "patients.audit.val.expense",
+  adjustment: "patients.audit.val.adjustment",
+  booked: "patients.audit.val.booked",
+  confirmed: "patients.audit.val.confirmed",
+  arrived: "patients.audit.val.arrived",
+  progress: "patients.audit.val.progress",
+  done: "patients.audit.val.done",
+  noshow: "patients.audit.val.noshow",
+  cancelled: "patients.audit.val.cancelled",
+  canceled: "patients.audit.val.canceled",
+  postponed: "patients.audit.val.postponed",
+  waiting: "patients.audit.val.waiting",
+  removed: "patients.audit.val.removed",
+  draft: "patients.audit.val.draft",
+  issued: "patients.audit.val.issued",
+  void: "patients.audit.val.void",
+  paid: "patients.audit.val.paid",
+  partial: "patients.audit.val.partial",
+  open: "patients.audit.val.open",
+  submitted: "patients.audit.val.submitted",
+  late: "patients.audit.val.late",
+  requested: "patients.audit.val.requested",
+  approved: "patients.audit.val.approved",
+  rejected: "patients.audit.val.rejected",
+  planned: "patients.audit.val.planned",
+  in_progress: "patients.audit.val.in_progress",
+  completed: "patients.audit.val.completed",
+  completed_outside: "patients.audit.val.completed_outside",
+  proposed: "patients.audit.val.proposed",
+  accepted: "patients.audit.val.accepted",
+  superseded: "patients.audit.val.superseded",
+  permanent: "patients.audit.val.permanent",
+  primary: "patients.audit.val.primary",
+  whole: "patients.audit.val.whole",
+  occlusal: "patients.audit.val.occlusal",
+  mesial: "patients.audit.val.mesial",
+  distal: "patients.audit.val.distal",
+  buccal: "patients.audit.val.buccal",
+  lingual: "patients.audit.val.lingual",
+  percent: "patients.audit.val.percent",
+  missing: "patients.audit.val.missing",
+  crown: "patients.audit.val.crown",
+  implant: "patients.audit.val.implant",
+  card: "patients.audit.val.card",
+  vodafone_cash: "patients.audit.val.vodafone_cash",
+  instapay: "patients.audit.val.instapay",
+  orange_cash: "patients.audit.val.orange_cash",
+  composite1: "patients.audit.val.composite1",
+  composite2: "patients.audit.val.composite2",
+  composite3: "patients.audit.val.composite3",
+  composite5: "patients.audit.val.composite5",
+  cosmetic_filling: "patients.audit.val.cosmetic_filling",
+  root_canal: "patients.audit.val.root_canal",
+  cleaning: "patients.audit.val.cleaning",
+  extraction: "patients.audit.val.extraction",
+  other: "patients.audit.val.other",
+  CONS: "patients.audit.val.cons",
+  COMP: "patients.audit.val.comp",
+  RCT: "patients.audit.val.rct",
+  "CROWN-ZR": "patients.audit.val.crown_zr",
+  SCALE: "patients.audit.val.scale",
+  EXT: "patients.audit.val.ext",
+  GET: "patients.audit.val.get",
+  POST: "patients.audit.val.post",
+  PUT: "patients.audit.val.put",
+  PATCH: "patients.audit.val.patch",
+  DELETE: "patients.audit.val.delete",
+  DEMO: "patients.audit.val.demo",
+  walk_in: "patients.audit.val.walk_in",
+  referral: "patients.audit.val.referral",
+  phone: "patients.audit.val.phone",
+  online: "patients.audit.val.online",
+  "image/jpeg": "patients.audit.val.jpeg",
+  "image/png": "patients.audit.val.png",
+  "application/pdf": "patients.audit.val.pdf",
+};
+
+/** One code, different meanings: the field decides. */
+const VALUE_BY_FIELD: Record<string, Record<string, string>> = {
+  payer_type: { cash: "patients.audit.val.payer_cash", corporate: "patients.audit.val.payer_corporate" },
+  price_source: { cash: "patients.audit.val.price_cash", company: "patients.audit.val.price_company" },
+  method: {
+    cash: "patients.audit.val.cash",
+    card: "patients.audit.val.card",
+    vodafone_cash: "patients.audit.val.vodafone_cash",
+    instapay: "patients.audit.val.instapay",
+    orange_cash: "patients.audit.val.orange_cash",
+  },
+  kind: {
+    payment: "patients.audit.val.payment",
+    refund: "patients.audit.val.refund",
+    price_list: "patients.audit.val.price_list",
+    image: "patients.audit.val.image",
+    document: "patients.audit.val.document",
+  },
+};
+
+/** Keys that point at another row: the reader gets the name we know, or the number marked as a number. */
+const REFERENCE = new Set(["patient", "shift", "invoice", "supersedes", "family_of", "company", "doctor"]);
+
+type Ctx = { patientId: number; patientName?: string };
+
+const enumText = (key: string, code: string): string | null => {
+  const found = VALUE_BY_FIELD[key]?.[code] ?? VALUE[code];
+  return found ? t(found as Parameters<typeof t>[0]) : null;
+};
+
+const looksLikeCode = (value: string): boolean =>
+  /^[A-Za-z][A-Za-z0-9_./-]*$/.test(value) && value.length <= 40;
+
 type Change = { key: string; label: string; before: string | null; after: string | null };
 
 const isNumber = (value: unknown): boolean =>
   typeof value === "number" || (typeof value === "string" && /^-?\d+(\.\d+)?$/.test(value));
 
+/** Nothing was recorded: a create row carries every column, and most of them are blank. */
+const isEmpty = (value: unknown): boolean => {
+  if (value === null || value === undefined || value === "") return true;
+  if (Array.isArray(value)) return value.length === 0;
+  if (typeof value === "object") return Object.keys(value as Record<string, unknown>).length === 0;
+  return false;
+};
+
 /** A list reads as a summary, never as raw JSON: the names it carries, or how many there are. */
 function listSummary(items: unknown[]): string {
-  const names = items.map((item) => {
+  const parts = items.map((item) => {
     if (item === null || item === undefined) return "";
-    if (typeof item === "object") {
-      const row = item as Record<string, unknown>;
-      const named = row.name ?? row.description ?? row.label ?? row.title ?? row.procedure;
-      if (typeof named === "string" && named.trim()) return named.trim();
-      return "";
+    if (typeof item !== "object") {
+      const text = String(item);
+      return enumText("procedure", text) ?? text;
     }
-    return String(item);
+    const row = item as Record<string, unknown>;
+    const named = row.name ?? row.description ?? row.label ?? row.title;
+    if (typeof named === "string" && named.trim()) return named.trim();
+    const code = row.procedure ?? row.code;
+    if (typeof code === "string") {
+      // a code we know reads as the procedure's name; one we do not stays as the store wrote it
+      const mapped = enumText("procedure", code) ?? code;
+      const qty = Number(row.quantity ?? 1);
+      return qty > 1 ? `${mapped} ×${qty}` : mapped;
+    }
+    return "";
   });
-  const kept = names.filter(Boolean);
+  const kept = parts.filter(Boolean);
   if (kept.length === 0) return `${items.length} ${t("patients.audit.items")}`;
   const head = kept.slice(0, 3).join("، ");
   return kept.length > 3 ? `${head}…` : head;
 }
 
-/** Piasters read as money, basis points as a percentage, and nothing prints as raw JSON. */
-function asText(key: string, value: unknown): string | null {
+/** Piasters read as money, basis points as a percentage, codes as Arabic, and nothing prints as raw JSON. */
+function asText(key: string, value: unknown, ctx: Ctx): string | null {
   if (value === undefined || value === null) return null;
   if (typeof value === "boolean") return value ? t("patients.audit.yes") : t("patients.audit.no");
-  if (key.endsWith("_pt") && isNumber(value)) {
-    return `${formatEgp(fromPiasters(Number(value)))} ${t("patients.audit.egp")}`;
-  }
-  if (key.endsWith("_bp") && isNumber(value)) {
-    return `${formatEgp((Number(value) / 100).toFixed(2))}%`;
-  }
   if (Array.isArray(value)) return listSummary(value);
   if (typeof value === "object") {
     const row = value as Record<string, unknown>;
@@ -172,26 +337,51 @@ function asText(key: string, value: unknown): string | null {
     if (typeof named === "string" && named.trim()) return named.trim();
     return `${Object.keys(row).length} ${t("patients.audit.items")}`;
   }
-  return String(value);
+  if (REFERENCE.has(key) || key.endsWith("_id")) {
+    const id = String(value);
+    const isThisPatient = key === "patient" || key === "patient_id";
+    if (isThisPatient && ctx.patientName && id === String(ctx.patientId)) return ctx.patientName;
+    return `${t("patients.audit.ref")} ${id}`;
+  }
+  if (key.endsWith("_pt") && isNumber(value)) {
+    return `${formatEgp(fromPiasters(Number(value)))} ${t("patients.audit.egp")}`;
+  }
+  if (key.endsWith("_bp") && isNumber(value)) {
+    return `${formatEgp((Number(value) / 100).toFixed(2))}%`;
+  }
+  const text = String(value);
+  if (text === "") return t("patients.audit.empty_value");
+  // A timestamp reads as a date and a time, not as the machine's ISO string.
+  const iso = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(text);
+  if (iso) return `${iso[1]} ${iso[2]}`;
+  if (ENUM_FIELDS.has(key)) {
+    const mapped = enumText(key, text);
+    if (mapped) return mapped;
+    if (looksLikeCode(text)) return t("patients.audit.val.unknown");
+  }
+  return text;
 }
 
-function changesOf(row: AuditRow): Change[] {
+function changesOf(row: AuditRow, ctx: Ctx): Change[] {
   const after = row.after ?? {};
   const before = row.before ?? {};
   const keys = Array.from(new Set([...Object.keys(after), ...Object.keys(before)])).filter(
     (k) => k !== "id" && JSON.stringify(after[k]) !== JSON.stringify(before[k]),
   );
-  return keys.map((k) => ({
-    key: k,
-    label: label(FIELD, k, t("patients.audit.field.other")),
-    before: asText(k, before[k]),
-    after: asText(k, after[k]),
-  }));
+  return keys
+    // A create row lists every column; only the ones that carry a value are changes.
+    .filter((k) => !(isEmpty(before[k]) && isEmpty(after[k])))
+    .map((k) => ({
+      key: k,
+      label: label(FIELD, k, t("patients.audit.field.other")),
+      before: asText(k, before[k], ctx),
+      after: asText(k, after[k], ctx),
+    }));
 }
 
 /** One change per line, every value isolated so Arabic beside digits or a phone cannot reorder. */
-function ChangeList({ row }: { row: AuditRow }) {
-  const changes = changesOf(row);
+function ChangeList({ row, ctx }: { row: AuditRow; ctx: Ctx }) {
+  const changes = changesOf(row, ctx);
   const [expanded, setExpanded] = useState(false);
   if (changes.length === 0) return <>—</>;
   const shown = expanded ? changes : changes.slice(0, 4);
@@ -223,8 +413,9 @@ function ChangeList({ row }: { row: AuditRow }) {
   );
 }
 
-export function AuditTab({ patient }: { patient: number }) {
+export function AuditTab({ patient, patientName }: { patient: number; patientName?: string }) {
   const rows = usePatientAudit(patient);
+  const ctx: Ctx = { patientId: patient, patientName };
 
   return (
     <div className="card">
@@ -266,7 +457,7 @@ export function AuditTab({ patient }: { patient: number }) {
                 <td>{label(ACTION, row.action, t("patients.audit.action.other"))}</td>
                 <td>{label(ENTITY, row.object_type, t("patients.audit.entity.other"))}</td>
                 <td className="caption muted">
-                  <ChangeList row={row} />
+                  <ChangeList row={row} ctx={ctx} />
                 </td>
               </tr>
             ))}

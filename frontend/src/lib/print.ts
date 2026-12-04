@@ -24,9 +24,8 @@ export function printSurface(paper: Paper): void {
   style.textContent = `@page { size: ${paper.size}; margin: ${paper.margin}; }`;
   document.head.appendChild(style);
 
-  const clean = () => style.remove();
-  window.addEventListener("afterprint", clean, { once: true });
+  // A rule left behind is harmless: the next print replaces it before the dialog opens.
+  // A timer that removed it mid-dialog would re-render the preview on default paper.
+  window.addEventListener("afterprint", () => style.remove(), { once: true });
   window.print();
-  // A driver that never fires afterprint must not leave the rule behind.
-  window.setTimeout(clean, 5000);
 }
