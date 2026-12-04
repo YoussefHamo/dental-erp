@@ -19,6 +19,8 @@ class UserFactory(factory.django.DjangoModelFactory):
 
     @factory.post_generation
     def branches(self, create, extracted, **kwargs):
-        if create and extracted:
+        if not create:
+            return
+        if extracted:
             self.branches.set(Branch.objects.filter(code__in=extracted))
-            self.save()
+        self.save()  # persists the hashed password set by the declaration above
