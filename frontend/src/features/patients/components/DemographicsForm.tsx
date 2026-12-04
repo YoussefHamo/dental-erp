@@ -66,9 +66,8 @@ export function DemographicsForm({
           </div>
         </Field>
         <Field id="birth_date" label={t("patients.field.birth_date")} error={e("birth_date")}>
-          <div className="input-group">
-            <input
-              className="input input--num ltr"
+          <input
+              className="input input--num"
               id="birth_date"
               inputMode="numeric"
               autoComplete="off"
@@ -81,7 +80,6 @@ export function DemographicsForm({
                 },
               })}
             />
-          </div>
         </Field>
         <Field id="national_id" label={t("patients.field.national_id")} hint={t("patients.hint.national_id")} error={e("national_id")}>
           <input className="input input--num" id="national_id" inputMode="numeric" autoComplete="off" {...describedBy("national_id", e("national_id"))} {...register("national_id")} />
