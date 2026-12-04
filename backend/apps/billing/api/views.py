@@ -8,7 +8,15 @@ from apps.billing import selectors
 from apps.billing.api import serializers as s
 from apps.billing.models import InvoiceStatus
 from apps.billing.money import fmt_egp
-from apps.billing.services import installments, invoices, payments, pricing, shifts
+from apps.billing.services import (
+    advances,
+    completed,
+    installments,
+    invoices,
+    payments,
+    pricing,
+    shifts,
+)
 from apps.billing.services.common import today_cairo
 from apps.core.api.exception_handler import client_ip
 from apps.core.errors import InvariantViolation, NotFoundInBranch
@@ -352,6 +360,68 @@ class ShiftReviewView(GenericAPIView):
     def post(self, request, pk):
         shifts.review_shift(user=request.user, shift_id=pk, ip=client_ip(request))
         return Response(s.shift_out(selectors.shifts_for_user(request.user).get(pk=pk)))
+
+
+class PatientBillableView(GenericAPIView):
+    """The completed procedures of one patient that no invoice has billed yet."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.INVOICES_READ}
+    serializer_class = s.ShiftCloseSerializer
+
+    def get(self, request, pk):
+        patient = get_patient_for_user(request.user, pk)
+        entries = completed.billable_entries(patient)
+        return Response([s.billable_row(e) for e in entries])
+
+
+class InvoiceFromCompletedView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"POST": P.INVOICES_WRITE}
+    serializer_class = s.FromCompletedSerializer
+
+    def post(self, request):
+        d = s.FromCompletedSerializer(data=request.data)
+        d.is_valid(raise_exception=True)
+        v = d.validated_data
+        patient = get_patient_for_user(request.user, v["patient"])
+        inv = completed.create_draft_from_entries(
+            user=request.user,
+            patient=patient,
+            entry_ids=v["entries"],
+            notes=v["notes"],
+            ip=client_ip(request),
+        )
+        return Response(s.invoice_out(_invoice(request, inv.pk), request.user), status=201)
+
+
+class AdvanceListCreateView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.INVOICES_READ, "POST": P.INVOICES_WRITE}
+    serializer_class = s.AdvanceCreateSerializer
+
+    def get(self, request):
+        qs = advances.advances_for_user(request.user)
+        patient = request.query_params.get("patient")
+        if patient:
+            qs = qs.filter(patient_id=patient)
+        return Response([s.advance_out(a) for a in qs[:100]])
+
+    def post(self, request):
+        d = s.AdvanceCreateSerializer(data=request.data)
+        d.is_valid(raise_exception=True)
+        v = d.validated_data
+        patient = get_patient_for_user(request.user, v["patient"])
+        adv = advances.take_advance(
+            user=request.user,
+            patient=patient,
+            method=v["method"],
+            amount_pt=v["amount"],
+            reference=v["reference"],
+            note=v["note"],
+            ip=client_ip(request),
+        )
+        return Response(s.advance_out(adv), status=201)
 
 
 class PatientBalanceView(GenericAPIView):

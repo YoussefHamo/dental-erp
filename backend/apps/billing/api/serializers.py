@@ -70,6 +70,20 @@ class PaymentCreateSerializer(StrictSerializer):
     note = serializers.CharField(required=False, allow_blank=True, default="", max_length=300)
 
 
+class AdvanceCreateSerializer(StrictSerializer):
+    patient = serializers.IntegerField()
+    method = serializers.ChoiceField(choices=PaymentMethod.values)
+    amount = EgpField()
+    reference = serializers.CharField(required=False, allow_blank=True, default="", max_length=80)
+    note = serializers.CharField(required=False, allow_blank=True, default="", max_length=300)
+
+
+class FromCompletedSerializer(StrictSerializer):
+    patient = serializers.IntegerField()
+    entries = serializers.ListField(child=serializers.IntegerField(), allow_empty=False)
+    notes = serializers.CharField(required=False, allow_blank=True, default="", max_length=500)
+
+
 class RefundSerializer(StrictSerializer):
     amount = EgpField()
     reason = serializers.CharField(max_length=300)
@@ -328,4 +342,35 @@ def receipt_out(inv: Invoice, payment: Payment | None, user) -> dict:
             "late_collection": payment.late_collection,
             "cashier": payment.created_by.full_name if payment.created_by_id else "",
         },
+    }
+
+
+def advance_out(adv) -> dict:
+    return {
+        "id": adv.pk,
+        "patient": adv.patient_id,
+        "patient_name": adv.patient.full_name,
+        "method": adv.method,
+        "amount": fmt_egp(adv.amount_pt),
+        "reference": adv.reference,
+        "note": adv.note,
+        "received_at": adv.received_at.isoformat(),
+        "invoice": adv.invoice_id,
+        "applied": fmt_egp(adv.applied_pt),
+        "left": fmt_egp(adv.amount_pt - adv.applied_pt),
+    }
+
+
+def billable_row(entry) -> dict:
+    """One completed procedure the patient still owes for."""
+    return {
+        "id": entry.pk,
+        "tooth": entry.tooth,
+        "dentition": entry.dentition,
+        "procedure_type": entry.procedure_type.code,
+        "name_ar": entry.procedure_type.name_ar,
+        "completed_at": entry.updated_at.isoformat(),
+        "gross": fmt_egp(entry.gross_pt or 0),
+        "company_share": fmt_egp(entry.company_share_pt),
+        "patient_share": fmt_egp(entry.patient_share_pt),
     }

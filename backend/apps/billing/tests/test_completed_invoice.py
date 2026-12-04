@@ -114,3 +114,36 @@ def test_a_voided_invoice_frees_the_procedure(world, type_with_fill):
     entry.refresh_from_db()
     assert entry.invoice_line_id is None
     assert Invoice.objects.get(pk=inv.pk).status == "void"
+
+
+def test_reception_bills_completed_procedures_through_the_api(world, type_with_fill):
+    kind, _ = type_with_fill
+    patient = Patient.objects.get(pk=world["patient"])
+    a_shift(world)
+    entry = completed_entry(world, kind)
+    c = world["c"]["reception"]
+    rows = c.get(f"/api/v1/patients/{patient.pk}/billable/").json()
+    assert [r["patient_share"] for r in rows] == ["3000.00"]
+    made = c.post(
+        "/api/v1/invoices/from-completed/",
+        {"patient": patient.pk, "entries": [entry.pk]},
+        format="json",
+    )
+    assert made.status_code == 201, made.content
+    assert made.json()["total"] == "3000.00"
+    assert c.get(f"/api/v1/patients/{patient.pk}/billable/").json() == []
+
+
+def test_a_deposit_is_taken_through_the_api(world, type_with_fill):
+    patient = Patient.objects.get(pk=world["patient"])
+    a_shift(world)
+    c = world["c"]["reception"]
+    made = c.post(
+        "/api/v1/advances/",
+        {"patient": patient.pk, "method": "cash", "amount": "500.00"},
+        format="json",
+    )
+    assert made.status_code == 201, made.content
+    assert made.json()["left"] == "500.00" and made.json()["invoice"] is None
+    listed = c.get(f"/api/v1/advances/?patient={patient.pk}").json()
+    assert len(listed) == 1

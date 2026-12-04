@@ -110,6 +110,37 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     patient share, copay, claims, monthly company statements; a corporate invoice is collected in full
     like any invoice.
 
+## Completed procedures (slice 4)
+
+27. The chart is where money starts. A procedure type carries a link to a billing procedure; a
+    type with no link cannot be marked Completed (400 `type_not_priced`) instead of completing at
+    zero. Only the doctor marks a procedure Completed (spec 04), and the doctor's grade is the grade
+    the price is read at.
+28. The price and the split are frozen on the entry at the moment it is Completed: `gross_pt`,
+    `discount_pt`, `coverage_percent_bp`, `company_share_pt`, `patient_share_pt`, `price_source`
+    (cash or company) and the `price` row that was read. Nothing recomputes them later, so a new
+    price list never moves a completed procedure or an invoice made from it.
+29. A company is exactly one kind. `price_list` companies have their own price rows and the whole
+    price is theirs for now (patient share 0). `percent` companies have no price rows of their own:
+    the percent is taken from the CENTER price (3000 at 20% -> company 600, patient 2400), and the
+    billing price list refuses to give a percent company a row (`percent_company_has_no_price_list`).
+    A cash patient carries the whole price. The percent is stored in basis points.
+30. An invoice is made from selected completed procedures of one patient
+    (`create_draft_from_entries`). Each line carries that entry's `patient_share_pt` at the price row
+    frozen on the entry, so the invoice adds up to what the patient owes and never re-prices. An entry
+    is billed at most once (`entry_already_invoiced`), only when Completed (`entry_not_completed`) and
+    only when it has something left for the patient (`entry_nothing_to_pay`). Voiding or discarding
+    the invoice releases its entries, and the corrected invoice bills them again.
+31. A deposit (advance) is money the patient leaves before there is an invoice. It is not a payment:
+    it has no invoice of its own, it follows the payment rules for method, reference and open shift,
+    and it is audited. The first invoice issued after it takes it, oldest deposit first, up to what
+    that invoice still needs; the rest stays on the patient. A voided invoice hands its deposits back
+    unapplied. What an invoice has received is payments minus refunds plus the deposits it took.
+32. The balance of a patient is the patient share frozen on every completed procedure, whether it is
+    on an invoice or not, less what the patient has handed over (payments on issued invoices) and less
+    the part of a deposit that no invoice has used. A voided invoice leaves its procedures owing and
+    its deposit free again. Nothing about the balance is stored.
+
 ## Not built here (recorded)
-Completed-procedure pricing and auto-deducted deposits, company/patient split, copay and claims, ETA
-e-invoice, tax numbers on the receipt, credit notes for invoices in a closed shift.
+Partial coverage and per-category overrides, the approval and claim cycle, monthly company
+statements, ETA e-invoice, tax numbers on the receipt, credit notes for invoices in a closed shift.
