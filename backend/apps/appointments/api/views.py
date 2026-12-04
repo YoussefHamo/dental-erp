@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from datetime import date
-
 from rest_framework.generics import GenericAPIView
 from rest_framework.response import Response
 
@@ -11,6 +9,7 @@ from apps.appointments.api.serializers import (
     AppointmentUpdateSerializer,
     PostponeSerializer,
     PromoteSerializer,
+    ScheduleQuerySerializer,
     StatusSerializer,
     WaitlistCreateSerializer,
     appointment_out,
@@ -25,27 +24,16 @@ from apps.core.permissions_registry import P
 from apps.patients.services.patients import get_patient_for_user
 
 
-def _day(request) -> date:
-    raw = request.query_params.get("date", "")
-    try:
-        return date.fromisoformat(raw)
-    except ValueError as exc:
-        raise ValidationFailed(
-            "date must be YYYY-MM-DD.", field_errors={"date": ["Required."]}
-        ) from exc
-
-
 class ScheduleView(GenericAPIView):
     permission_classes = [RolePermission]
     permission_map = {"GET": P.APPOINTMENTS_READ}
-    serializer_class = AppointmentCreateSerializer
+    serializer_class = ScheduleQuerySerializer
 
     def get(self, request):
-        day = _day(request)
-        raw = request.query_params.get("branch")
-        branch = selectors.branch_for_schedule(
-            request.user, int(raw) if raw and raw.isdigit() else None
-        )
+        query = ScheduleQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        day = query.validated_data["date"]
+        branch = selectors.branch_for_schedule(request.user, query.validated_data.get("branch"))
         if branch is None:
             raise NotFoundInBranch("Not found.")
         return Response(

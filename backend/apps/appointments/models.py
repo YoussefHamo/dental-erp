@@ -33,6 +33,7 @@ class Status(models.TextChoices):
 
 
 # Statuses that give the slot back to the calendar.
+LIVE = frozenset({Status.BOOKED, Status.CONFIRMED, Status.ARRIVED, Status.PROGRESS})
 RELEASING = frozenset({Status.CANCELLED, Status.NOSHOW, Status.POSTPONED})
 
 TRANSITIONS: dict[str, frozenset[str]] = {
@@ -121,6 +122,11 @@ class Appointment(BranchScopedModel):
     reason = models.CharField(max_length=120, blank=True, default="")
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.BOOKED)
     notes = models.CharField(max_length=1000, blank=True, default="")
+    # Set when this visit was postponed: the visit that replaced it. While that one is live the
+    # patient must not get this one back, or they would hold two live appointments.
+    postponed_to = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
 
     class Meta:
         constraints = [

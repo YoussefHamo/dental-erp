@@ -6,6 +6,11 @@ from apps.appointments.models import Status
 from apps.core.api.base import StrictSerializer
 
 
+class ScheduleQuerySerializer(StrictSerializer):
+    date = serializers.DateField()
+    branch = serializers.IntegerField(required=False)
+
+
 class AppointmentCreateSerializer(StrictSerializer):
     patient = serializers.IntegerField()
     doctor = serializers.IntegerField()

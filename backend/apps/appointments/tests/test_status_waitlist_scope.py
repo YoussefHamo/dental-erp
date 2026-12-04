@@ -232,3 +232,83 @@ def test_remove_then_entry_is_gone_and_other_branch_gets_404(world):
     assert world["reception"].delete(f"/api/v1/waitlist/{entry}/").status_code == 204
     day = world["reception"].get(f"/api/v1/schedule/?date={MONDAY}").json()
     assert day["waiting_count"] == 0
+
+
+# --- a booking closes the patient's waiting entry for that day ----------------------------------
+def test_booking_a_waiting_patient_removes_them_from_the_queue(world):
+    entry = wl(world).json()["id"]
+    r = world["reception"].post(
+        URL, book_body(world["patient"], world["doctor"], hh=15), format="json"
+    )
+    assert r.status_code == 201
+    e = WaitlistEntry.objects.get(pk=entry)
+    assert e.status == "booked" and e.appointment_id == r.json()["id"]
+    day = world["reception"].get(f"/api/v1/schedule/?date={MONDAY}").json()
+    assert day["waiting_count"] == 0 and day["waiting"] == []
+    assert AuditLog.objects.filter(object_type="waitlist_entry", action="update").count() == 1
+
+
+def test_booking_for_another_day_leaves_the_waiting_entry_alone(world):
+    from datetime import timedelta
+
+    entry = wl(world).json()["id"]
+    r = world["reception"].post(
+        URL,
+        book_body(world["patient"], world["doctor"], day=MONDAY + timedelta(days=1)),
+        format="json",
+    )
+    assert r.status_code == 201
+    assert WaitlistEntry.objects.get(pk=entry).status == "waiting"
+    day = world["reception"].get(f"/api/v1/schedule/?date={MONDAY}").json()
+    assert day["waiting_count"] == 1
+
+
+def test_booking_a_different_patient_leaves_the_queue_alone(world, make_user):
+    p2 = new_patient(
+        make_user, full_name="هبه محمود علي", phone_raw="0111 222 3344", birth_date="1990-05-05"
+    )
+    entry = wl(world).json()["id"]
+    assert (
+        world["reception"]
+        .post(URL, book_body(p2, world["doctor"], hh=15), format="json")
+        .status_code
+        == 201
+    )
+    assert WaitlistEntry.objects.get(pk=entry).status == "waiting"
+
+
+# --- un-postponing never leaves two live visits -------------------------------------------------
+def test_unpostpone_is_refused_while_the_replacement_is_live(world):
+    r = postpone(world)
+    assert r.status_code == 201
+    back = status(world["reception"], world["appt"], "booked")
+    assert back.status_code == 409 and back.json()["error"]["code"] == "replacement_is_live"
+    assert world["reception"].get(f"{URL}{world['appt']}/").json()["status"] == "postponed"
+    assert AppointmentSlot.objects.filter(appointment_id=world["appt"]).count() == 0
+
+
+def test_unpostpone_works_once_the_replacement_is_cancelled(world):
+    new_id = postpone(world).json()["replacement"]["id"]
+    assert status(world["reception"], new_id, "cancelled").status_code == 200
+    back = status(world["reception"], world["appt"], "booked")
+    assert back.status_code == 200 and back.json()["status"] == "booked"
+    live = [
+        a
+        for a in world["reception"].get(f"/api/v1/schedule/?date={MONDAY}").json()["appointments"]
+        if a["status"] in ("booked", "confirmed", "arrived", "progress")
+    ]
+    assert [a["id"] for a in live] == [world["appt"]]
+
+
+def test_unpostpone_is_refused_when_the_replacement_was_attended(world):
+    new_id = postpone(world).json()["replacement"]["id"]
+    from apps.appointments.models import Appointment
+
+    Appointment.objects.filter(pk=new_id).update(status="done")
+    back = status(world["reception"], world["appt"], "booked")
+    assert back.status_code == 409 and back.json()["error"]["code"] == "replacement_is_live"
+
+
+def test_schedule_query_is_validated(world):
+    assert world["reception"].get("/api/v1/schedule/?date=nonsense").status_code == 400
+    assert world["reception"].get("/api/v1/schedule/").status_code == 400

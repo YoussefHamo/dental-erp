@@ -14,10 +14,13 @@ from apps.appointments.models import (
     Appointment,
     AppointmentSlot,
     Status,
+    WaitlistEntry,
+    WaitlistStatus,
 )
 from apps.appointments.services.schedule import (
     require_working,
     slot_starts,
+    to_local,
     validate_times,
 )
 from apps.core.errors import (
@@ -91,6 +94,31 @@ def _lock(user: User, pk: int) -> Appointment:
     return appt
 
 
+def _close_waiting_entries(user: User, appt: Appointment, ip: str | None) -> None:
+    """A patient booked for the day they were waiting for is no longer waiting."""
+    entries = WaitlistEntry.objects.select_for_update().filter(
+        patient_id=appt.patient_id,
+        branch_id=appt.branch_id,
+        date=to_local(appt.start).date(),
+        status=WaitlistStatus.WAITING,
+    )
+    for entry in entries:
+        entry.status = WaitlistStatus.BOOKED
+        entry.appointment = appt
+        entry.updated_by = user
+        entry.save()
+        record_audit(
+            action=AuditAction.UPDATE,
+            actor=user,
+            branch=entry.branch,
+            object_type="waitlist_entry",
+            object_id=entry.pk,
+            before={"status": WaitlistStatus.WAITING},
+            after={"status": entry.status, "appointment_id": appt.pk},
+            ip=ip,
+        )
+
+
 @transaction.atomic
 def create_appointment(
     *,
@@ -120,6 +148,7 @@ def create_appointment(
         updated_by=user,
     )
     _claim(appt)
+    _close_waiting_entries(user, appt, ip)
     record_audit(
         action=AuditAction.CREATE,
         actor=user,
@@ -191,6 +220,16 @@ def set_status(
         )
     before = snapshot(appt)
     if appt.status == Status.POSTPONED and status == Status.BOOKED:
+        if appt.postponed_to_id and (
+            not Appointment.objects.filter(
+                pk=appt.postponed_to_id, status__in=(Status.CANCELLED, Status.NOSHOW)
+            ).exists()
+        ):
+            raise InvariantViolation(
+                "This visit was postponed to a new time that is still active. "
+                "Cancel the new one first.",
+                code="replacement_is_live",
+            )
         require_working(appt.doctor_id, appt.branch_id, appt.start, appt.end)
         appt.status = status
         _claim(appt)  # the old time may have been taken meanwhile: 409 slot_taken
@@ -263,4 +302,6 @@ def postpone(
         notes=old.notes,
         ip=ip,
     )
+    old.postponed_to = new
+    old.save()
     return old, new
