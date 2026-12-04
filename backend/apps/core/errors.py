@@ -1,4 +1,4 @@
-"""Domain errors (ARCHITECTURE.md s6). Services raise these; one handler maps them to the API shape."""
+"""Domain errors (ARCHITECTURE.md s6). Services raise these; one handler maps them."""
 
 from __future__ import annotations
 
