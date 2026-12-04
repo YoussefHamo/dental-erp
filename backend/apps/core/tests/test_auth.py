@@ -20,7 +20,13 @@ def test_login_succeeds_and_returns_me_with_only_permitted_branches(make_user):
     body = response.json()
     assert body["employee_id"] == user.employee_id
     assert [b["code"] for b in body["branches"]] == ["MI"]
-    assert body["permissions"] == ["branches.read", "patients.read", "patients.write"]
+    assert body["permissions"] == [
+        "appointments.read",
+        "appointments.write",
+        "branches.read",
+        "patients.read",
+        "patients.write",
+    ]
     assert "password" not in body
 
 

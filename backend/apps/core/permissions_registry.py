@@ -32,6 +32,9 @@ class P:
     PATIENTS_WRITE = "patients.write"
     PATIENTS_DELETE = "patients.delete"
     PATIENTS_MEDICAL = "patients.medical"
+    APPOINTMENTS_READ = "appointments.read"
+    APPOINTMENTS_WRITE = "appointments.write"  # book, move, cancel, waitlist
+    APPOINTMENTS_COMPLETE = "appointments.complete"  # in chair / done: the clinician's call
 
 
 ALL_PERMISSIONS = frozenset(
@@ -62,12 +65,30 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.PATIENTS_WRITE,
             P.PATIENTS_DELETE,
             P.PATIENTS_MEDICAL,
+            P.APPOINTMENTS_READ,
+            P.APPOINTMENTS_WRITE,
+            P.APPOINTMENTS_COMPLETE,
         }
     ),
     RoleCode.DOCTOR: frozenset(
-        {P.BRANCHES_READ, P.PATIENTS_READ, P.PATIENTS_WRITE, P.PATIENTS_MEDICAL}
+        {
+            P.BRANCHES_READ,
+            P.PATIENTS_READ,
+            P.PATIENTS_WRITE,
+            P.PATIENTS_MEDICAL,
+            P.APPOINTMENTS_READ,
+            P.APPOINTMENTS_COMPLETE,
+        }
     ),
-    RoleCode.RECEPTION: frozenset({P.BRANCHES_READ, P.PATIENTS_READ, P.PATIENTS_WRITE}),
+    RoleCode.RECEPTION: frozenset(
+        {
+            P.BRANCHES_READ,
+            P.PATIENTS_READ,
+            P.PATIENTS_WRITE,
+            P.APPOINTMENTS_READ,
+            P.APPOINTMENTS_WRITE,
+        }
+    ),
     RoleCode.ACCOUNTANT: frozenset({P.BRANCHES_READ, P.PATIENTS_READ}),
     RoleCode.WAREHOUSE: frozenset({P.BRANCHES_READ}),
     RoleCode.HR: frozenset({P.BRANCHES_READ}),
