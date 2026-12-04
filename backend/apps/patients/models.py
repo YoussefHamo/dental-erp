@@ -2,11 +2,26 @@
 
 from __future__ import annotations
 
+import uuid
+
+from django.conf import settings
 from django.contrib.postgres.indexes import GinIndex, OpClass
 from django.db import models
 from django.db.models import Q
 
-from apps.core.models import Branch, BranchScopedModel
+from apps.core.models import BaseModel, Branch, BranchScopedModel
+
+
+def consent_upload_to(instance, filename: str) -> str:
+    """The signed image of a consent, stored beside the file's documents, randomised."""
+    name = uuid.uuid4().hex
+    base = f"patients/{instance.branch_id}/{instance.patient_id}/consents"
+    return f"{base}/{name}.{instance.signature_ext}"
+
+
+def document_upload_to(instance, filename: str) -> str:
+    """Randomised path outside the web root (SECURITY.md s6). The name is display metadata only."""
+    return f"patients/{instance.branch_id}/{instance.patient_id}/{uuid.uuid4().hex}.{instance.ext}"
 
 
 class Gender(models.TextChoices):
@@ -108,3 +123,97 @@ class Patient(BranchScopedModel):
 
     def __str__(self) -> str:
         return self.file_number
+
+
+class PatientDocument(BranchScopedModel):
+    """An image or PDF on the patient's medical file (spec 04: الأشعة). The bytes never live under
+    a static path: they are read only through the authenticated endpoint that checks the file's
+    own permissions and branch scope (SECURITY.md s6)."""
+
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="documents")
+    file = models.FileField(upload_to=document_upload_to, max_length=255)
+    ext = models.CharField(max_length=5)  # the whitelisted extension, from the sniffed type
+    mime_type = models.CharField(max_length=40)
+    original_name = models.CharField(max_length=160)
+    size_bytes = models.PositiveIntegerField()
+    taken_on = models.DateField(null=True, blank=True)  # when the image was taken, if known
+    note = models.CharField(max_length=300, blank=True, default="")
+    # A delete keeps the row and the reason, so the file's history stays readable.
+    delete_reason = models.CharField(max_length=300, blank=True, default="")
+
+    class Meta:
+        indexes = [models.Index(fields=["patient", "taken_on"], name="pt_document_patient_idx")]
+
+    def __str__(self) -> str:
+        return f"{self.patient_id}:{self.original_name}"
+
+
+class Prescription(BranchScopedModel):
+    """One prescription for one patient (spec 04: الروشتات). No drug database and no interaction
+    checking in this slice: the drugs are the free text the doctor wrote."""
+
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="prescriptions")
+    doctor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    issued_on = models.DateField()
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-issued_on", "-id"]
+        indexes = [models.Index(fields=["patient", "issued_on"], name="presc_patient_idx")]
+
+    def __str__(self) -> str:
+        return f"{self.patient_id}:{self.issued_on}"
+
+
+class PrescriptionDrug(BaseModel):
+    """One line of a prescription, in the order the doctor wrote it."""
+
+    prescription = models.ForeignKey(Prescription, on_delete=models.CASCADE, related_name="drugs")
+    position = models.PositiveSmallIntegerField(default=0)
+    name = models.CharField(max_length=120)
+    dose = models.CharField(max_length=80, blank=True, default="")
+    frequency = models.CharField(max_length=80, blank=True, default="")
+    duration = models.CharField(max_length=80, blank=True, default="")
+    instructions = models.CharField(max_length=200, blank=True, default="")
+
+    class Meta:
+        ordering = ["position", "id"]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class Consent(BranchScopedModel):
+    """A signed consent for one procedure (spec 04: إقرار موافقة موقّع بيتصور ويتخزن لكل إجراء).
+
+    Immutable once written: there is no update path. A replacement is a new row with the next
+    version and `supersedes` pointing at the one it replaces, so the old signature is never
+    lost (SECURITY.md s6)."""
+
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="consents")
+    procedure = models.CharField(max_length=160)
+    text_agreed = models.TextField()
+    signed_on = models.DateField()
+    taken_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    signature = models.FileField(upload_to=consent_upload_to, max_length=255)
+    signature_ext = models.CharField(max_length=5)
+    signature_mime = models.CharField(max_length=40)
+    signature_size = models.PositiveIntegerField()
+    version = models.PositiveSmallIntegerField(default=1)
+    supersedes = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+
+    class Meta:
+        ordering = ["-signed_on", "-id"]
+        indexes = [models.Index(fields=["patient", "signed_on"], name="consent_patient_idx")]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["patient", "procedure", "version"], name="uniq_consent_version"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.patient_id}:{self.procedure} v{self.version}"
