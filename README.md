@@ -59,6 +59,28 @@ overrides the docs: the docs are the rules, the skills are how to apply them wel
 7. A phase is not done until the definition of done in `docs/TESTING.md` passes.
 
 
+## Try it (demo, needs only Docker)
+
+Everything stays on your own computer: the app listens on `localhost` only and the data is made up.
+
+1. Install Docker Desktop (or Docker Engine with the compose plugin) and start it.
+2. Open a terminal in this folder and run `make demo`. The first run builds the images and takes a few minutes.
+3. Open http://localhost:8080 in a browser.
+4. Log in with an employee id from the table below. The password is the `DEMO_USER_PASSWORD=` line in the `.env` file that `make demo` created in this folder.
+5. To stop: `make down`. To start again from nothing: `docker compose down -v`, then `make demo`.
+
+| Employee id | Role |
+| --- | --- |
+| EMP-1042 | Reception (branch MI, has an open shift) |
+| EMP-2001 | Branch manager |
+| EMP-3001 | Accountant |
+| EMP-4001 | Doctor |
+| EMP-9001 | Owner |
+
+`make demo` adds 6 invented patients, two doctors with working hours and a day of appointments, a price list, an
+open cash shift and one issued invoice with a part payment. Running it again adds nothing twice.
+It sets `DEMO_USERS_ENABLED=1` for that one command only. Do not use it on a real server.
+
 ## Running it
 
 Docker (full stack, serves the app on http://localhost:8080):

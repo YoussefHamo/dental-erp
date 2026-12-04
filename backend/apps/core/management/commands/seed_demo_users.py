@@ -13,6 +13,9 @@ DEMO_USERS = [
     ("EMP-1042", "منى عبد الله", "reception", ["MI"]),
     ("EMP-2001", "كريم سامي", "branch_manager", ["SM", "NS"]),
     ("EMP-9001", "يوسف محمد", "owner", []),
+    ("EMP-3001", "هبة محمود", "accountant", ["MI"]),
+    ("EMP-4001", "د. أحمد سمير", "doctor", ["MI"]),
+    ("EMP-4002", "د. سلمى حسن", "doctor", ["MI"]),
 ]
 
 

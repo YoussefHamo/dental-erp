@@ -86,6 +86,17 @@ jobs:
           docker compose exec -T api python manage.py seed_core
       - name: Health through the web proxy
         run: curl -fsS http://localhost:8080/api/v1/health/
+      - name: make demo seeds a working demo (twice)
+        run: |
+          for i in 1 2; do
+            docker compose exec -T -e DEMO_USERS_ENABLED=1 -e DEMO_USER_PASSWORD="$(grep ^DEMO_USER_PASSWORD= .env | cut -d= -f2)" api python manage.py seed_demo
+          done
+          rm -f /tmp/cj
+          curl -fsS -c /tmp/cj http://localhost:8080/api/v1/auth/csrf/ -o /dev/null
+          T="$(awk '$6=="csrftoken"{print $7}' /tmp/cj)"
+          curl -fsS -b /tmp/cj -H "X-CSRFToken: $T" -H 'Content-Type: application/json' \
+            -d "{\"identifier\":\"EMP-3001\",\"password\":\"$(grep ^DEMO_USER_PASSWORD= .env | cut -d= -f2)\"}" \
+            http://localhost:8080/api/v1/auth/login/ -o /dev/null
       - name: Forwarded scheme and client IP are honoured
         run: |
           curl -fsS -H 'X-Forwarded-Proto: https' http://localhost:8080/api/v1/auth/csrf/ -o /dev/null
