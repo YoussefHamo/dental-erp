@@ -145,6 +145,22 @@ class ToothEntry(BranchScopedModel):
         max_length=8, choices=PriceSource.choices, blank=True, default=""
     )
     priced_at = models.DateTimeField(null=True, blank=True)
+    # The price row the freeze read, and the invoice line that billed the patient share. Both are
+    # set once: the row keeps the freeze reproducible, the line stops billing a procedure twice.
+    price = models.ForeignKey(
+        "billing.ProcedurePrice",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+    )
+    invoice_line = models.ForeignKey(
+        "billing.InvoiceLine",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="chart_entries",
+    )
     # The plan this procedure belongs to. The visit link comes with the slice that uses it.
     plan = models.ForeignKey(
         TreatmentPlan, null=True, blank=True, on_delete=models.PROTECT, related_name="entries"

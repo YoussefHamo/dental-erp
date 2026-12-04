@@ -49,6 +49,13 @@ class LineIn:
     discount_reason: str = ""
 
 
+def _release_entries(invoice_id: int) -> None:
+    """Imported here: the completed-procedure service reads this module's snapshots."""
+    from apps.billing.services.completed import release_entries
+
+    release_entries(invoice_id)
+
+
 def manager_limit_bp() -> int:
     center = Center.objects.first()
     row, _ = BillingSettings.objects.get_or_create(center=center)
@@ -346,6 +353,7 @@ def delete_draft(*, user: User, invoice_id: int, ip: str | None = None) -> None:
     before = _snapshot(inv)
     for ln in InvoiceLine.objects.filter(invoice=inv):
         ln.delete()
+    _release_entries(inv.pk)
     inv.delete()
     record_audit(
         action=AuditAction.SOFT_DELETE,
@@ -378,6 +386,7 @@ def void(*, user: User, invoice_id: int, reason: str, ip: str | None = None) -> 
     inv.voided_at = timezone.now()
     inv.void_reason = reason.strip()
     inv.save()
+    _release_entries(inv.pk)
     for plan in InstallmentPlan.objects.filter(invoice=inv, is_active=True):
         plan.is_active = False  # a void invoice owes nothing, so it keeps no follow-up
         plan.save()

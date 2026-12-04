@@ -233,17 +233,20 @@ def _freeze_price(entry: ToothEntry, user: User) -> None:
     today = timezone.localdate()
     percent_bp = None
     if company is not None and company.kind == CompanyKind.PERCENT:
-        gross = price_for(procedure, entry.branch_id, grade, today, company=None).amount_pt
+        row = price_for(procedure, entry.branch_id, grade, today, company=None)
+        gross = row.amount_pt
         percent_bp = company.share_percent_bp or 0
         company_share = gross * percent_bp // 10_000
         patient_share = gross - company_share
         source = PriceSource.CASH
     elif company is not None:
-        gross = price_for(procedure, entry.branch_id, grade, today, company=company).amount_pt
+        row = price_for(procedure, entry.branch_id, grade, today, company=company)
+        gross = row.amount_pt
         company_share, patient_share = gross, 0
         source = PriceSource.COMPANY
     else:
-        gross = price_for(procedure, entry.branch_id, grade, today, company=None).amount_pt
+        row = price_for(procedure, entry.branch_id, grade, today, company=None)
+        gross = row.amount_pt
         company_share, patient_share = 0, gross
         source = PriceSource.CASH
     entry.gross_pt = gross
@@ -253,6 +256,7 @@ def _freeze_price(entry: ToothEntry, user: User) -> None:
     entry.patient_share_pt = patient_share
     entry.price_source = source
     entry.priced_at = timezone.now()
+    entry.price = row
     entry.save(
         update_fields=[
             "gross_pt",
@@ -261,6 +265,7 @@ def _freeze_price(entry: ToothEntry, user: User) -> None:
             "company_share_pt",
             "patient_share_pt",
             "price_source",
+            "price",
             "priced_at",
             "updated_at",
         ]

@@ -1,0 +1,145 @@
+"""Billing the completed procedures of a patient (MONEY-RULES 27-31).
+
+The chart is the source of the numbers: an invoice made from completed procedures carries the
+patient share frozen on each entry, and an entry is billed at most once. A void or a discarded
+draft releases its entries, so they can be billed again on a corrected invoice.
+"""
+
+from __future__ import annotations
+
+from django.db import transaction
+
+from apps.billing.models import Invoice, InvoiceLine
+from apps.billing.services.common import (
+    lock_shifts,
+    not_found,
+    require_open_shift,
+    today_cairo,
+)
+from apps.billing.services.invoices import _check_payer, _snapshot
+from apps.chart.models import ProcedureStatus, ToothEntry
+from apps.core.errors import InvariantViolation, ValidationFailed
+from apps.core.models import AuditAction, User
+from apps.core.selectors import for_user
+from apps.core.services.audit import record_audit
+
+COMPLETED = (ProcedureStatus.COMPLETED, ProcedureStatus.COMPLETED_OUTSIDE)
+
+
+def billable_entries(patient) -> list[ToothEntry]:
+    """Completed, priced, patient-billable and not yet on an invoice."""
+    return list(
+        ToothEntry.objects.filter(
+            patient=patient,
+            status__in=COMPLETED,
+            invoice_line__isnull=True,
+            patient_share_pt__gt=0,
+        )
+        .select_related("procedure_type", "price")
+        .order_by("pk")
+    )
+
+
+@transaction.atomic
+def create_draft_from_entries(
+    *, user: User, patient, entry_ids: list[int], notes: str = "", ip: str | None = None
+) -> Invoice:
+    shift = require_open_shift(user, patient.branch_id)
+    locked = lock_shifts(user, {shift.pk}).get(shift.pk)
+    if locked is None or locked.closed_at is not None:
+        raise InvariantViolation("Open your shift before taking money.", code="no_open_shift")
+    _check_payer(patient)
+    wanted = list(dict.fromkeys(entry_ids))
+    if not wanted:
+        raise ValidationFailed("Pick at least one completed procedure.", code="no_entries")
+    entries = list(
+        ToothEntry.objects.select_for_update(of=("self",))
+        .filter(pk__in=wanted, patient=patient, is_deleted=False)
+        .order_by("pk")
+    )
+    if len(entries) != len(wanted):
+        raise ValidationFailed(
+            "Some of those procedures are not this patient's.", code="bad_entries"
+        )
+    for entry in entries:
+        if entry.status not in COMPLETED:
+            raise InvariantViolation(
+                "Only a completed procedure is billed.", code="entry_not_completed"
+            )
+        if entry.invoice_line_id is not None:
+            raise InvariantViolation(
+                "That procedure is already on an invoice.", code="entry_already_invoiced"
+            )
+        if entry.patient_share_pt <= 0:
+            raise InvariantViolation(
+                "That procedure has nothing left for the patient to pay.",
+                code="entry_nothing_to_pay",
+            )
+        if entry.price_id is None or entry.procedure_type.billing_procedure_id is None:
+            raise InvariantViolation(
+                "That procedure was completed without a price.", code="entry_not_priced"
+            )
+    doctor_id = entries[0].doctor_id or user.pk
+    inv = Invoice(
+        patient=patient,
+        payer_type=patient.payer_type,
+        company_id=patient.company_id,
+        medical_card_number=patient.medical_card_number,
+        branch=patient.branch,
+        doctor_id=doctor_id,
+        shift=shift,
+        invoice_date=today_cairo(),
+        notes=notes.strip()[:500],
+        created_by=user,
+    )
+    inv.save()
+    total = 0
+    for position, entry in enumerate(entries, start=1):
+        procedure = entry.procedure_type.billing_procedure
+        line = InvoiceLine.objects.create(
+            invoice=inv,
+            position=position,
+            procedure=procedure,
+            name_ar=procedure.name_ar,
+            tooth=entry.tooth,
+            doctor_id=entry.doctor_id or user.pk,
+            price=entry.price,
+            quantity=1,
+            unit_price_pt=entry.patient_share_pt,
+            discount_pt=0,
+            discount_reason="",
+            total_pt=entry.patient_share_pt,
+        )
+        entry.invoice_line = line
+        entry.updated_by = user
+        entry.save(update_fields=["invoice_line", "updated_by", "updated_at"])
+        total += entry.patient_share_pt
+    inv.gross_pt = total
+    inv.discount_pt = 0
+    inv.invoice_discount_pt = 0
+    inv.total_pt = total
+    inv.save()
+    record_audit(
+        action=AuditAction.CREATE,
+        actor=user,
+        branch=inv.branch,
+        object_type="invoice",
+        object_id=inv.pk,
+        after=_snapshot(inv),
+        ip=ip,
+    )
+    return inv
+
+
+def release_entries(invoice_id: int) -> None:
+    """A voided or discarded invoice frees its procedures to be billed again."""
+    for entry in ToothEntry.objects.filter(invoice_line__invoice_id=invoice_id):
+        entry.invoice_line = None
+        entry.save(update_fields=["invoice_line", "updated_at"])
+
+
+def _lock_own_invoice(user: User, invoice_id: int) -> Invoice:
+    inv = for_user(Invoice.objects, user).filter(pk=invoice_id).first()
+    if inv is None:
+        raise not_found()
+    return inv
