@@ -1,0 +1,11 @@
+{
+  "name": "dental-erp",
+  "private": true,
+  "scripts": {
+    "dev": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build",
+    "test": "npm --prefix frontend test",
+    "lint": "npm --prefix frontend run lint && npm --prefix frontend run typecheck",
+    "audit": "npm --prefix frontend audit --audit-level=high"
+  }
+}
