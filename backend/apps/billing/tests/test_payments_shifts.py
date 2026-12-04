@@ -507,3 +507,29 @@ def test_21_the_permission_table(world):
     inv = issued(world)
     assert pay(world, inv["id"], 1000, who="accountant").status_code == 403
     assert c["reception"].get("/api/v1/shifts/").status_code == 200
+
+
+# --- rule 22 (payload; the 80 mm rendering is tested in the frontend) ----------------------------
+def test_22_the_receipt_prints_server_numbers_for_the_chosen_payment(world):
+    open_shift(world)
+    inv = issued(world, lines=[line(world, "FILL"), line(world, "EXAM", 2)])  # 850 + 300
+    pay(world, inv["id"], 50_000, method="card", reference="TX-1", payer_name="والدها")
+    pay(world, inv["id"], 15_000)
+    first = Payment.objects.filter(method="card").get().pk
+    r = world["c"]["reception"].get(f"/api/v1/invoices/{inv['id']}/receipt/?payment={first}")
+    j = r.json()
+    assert r.status_code == 200 and j["barcode"] == j["number"] == inv["number"]
+    assert j["gross"] == "1150.00" and j["total"] == "1150.00" and j["paid"] == "650.00"
+    assert j["remaining"] == "500.00"
+    assert j["payment"]["method"] == "card" and j["payment"]["amount"] == "500.00"
+    assert j["payment"]["reference"] == "TX-1" and j["payment"]["cashier"]
+    assert [x["total"] for x in j["lines"]] == ["850.00", "300.00"]
+    assert j["patient"]["file_number"].startswith("MI-")
+    latest = world["c"]["reception"].get(f"/api/v1/invoices/{inv['id']}/receipt/").json()
+    assert latest["payment"]["method"] == "cash"
+    assert (
+        world["c"]["reception"]
+        .get(f"/api/v1/invoices/{inv['id']}/receipt/?payment=999999")
+        .status_code
+        == 404
+    )
