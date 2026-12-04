@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from django.db import transaction
 
 from apps.chart.models import (
@@ -28,8 +30,9 @@ def check_tooth(dentition: str, tooth: str) -> str:
     """FDI check: the quadrant must belong to the dentition and the tooth number must exist."""
     if dentition not in _TEETH_PER_QUADRANT:
         raise ValidationFailed("Unknown dentition.", code="bad_dentition")
-    if not (isinstance(tooth, str) and len(tooth) == 2 and tooth.isdigit()):
-        raise ValidationFailed("Tooth must be two digits.", code="bad_tooth")
+    # ASCII only: Python's isdigit() also accepts Arabic-Indic digits, which no tooth has.
+    if not isinstance(tooth, str) or re.fullmatch(r"[1-8][1-8]", tooth) is None:
+        raise ValidationFailed("Tooth must be two ASCII digits.", code="bad_tooth")
     quadrant, number = int(tooth[0]), int(tooth[1])
     if quadrant not in _QUADRANTS[dentition] or not 1 <= number <= _TEETH_PER_QUADRANT[dentition]:
         raise ValidationFailed("No such tooth.", code="bad_tooth")
@@ -73,7 +76,9 @@ def record_entry(
         procedure_type=procedure_type,
         surface=surface,
         status=status,
-        doctor=user,
+        # The treating doctor is recorded when a doctor records it; an owner or manager planning
+        # a procedure does not become its doctor.
+        doctor=user if user.role.code == RoleCode.DOCTOR else None,
         note=note[:300],
         created_by=user,
         updated_by=user,
@@ -103,7 +108,12 @@ def set_entry_status(
 ) -> ToothEntry:
     if status not in ProcedureStatus.values:
         raise ValidationFailed("Unknown status.", code="bad_status")
-    if status in (ProcedureStatus.COMPLETED, ProcedureStatus.COMPLETED_OUTSIDE):
+    # Leaving Completed is the doctor's call too: the undo path (reception, manager, owner) is
+    # slice 4. Until then only the doctor moves an entry out of a completed status.
+    if status in (ProcedureStatus.COMPLETED, ProcedureStatus.COMPLETED_OUTSIDE) or entry.status in (
+        ProcedureStatus.COMPLETED,
+        ProcedureStatus.COMPLETED_OUTSIDE,
+    ):
         _require_doctor_for_completion(user)
     before = entry.status
     if before == status:

@@ -71,6 +71,17 @@ describe("dental chart", () => {
     expect(body).toEqual({ dentition: "permanent", tooth: "16", procedure_type: 1, status: "planned" });
   });
 
+  it("mirrors the completed fill with the tooth on the left jaw", async () => {
+    const completed = (tooth: string) => ({ id: Number(tooth), dentition: "permanent", tooth, procedure_type: types[0], surface: "whole", status: "completed", doctor: { id: 4, name: "د. أحمد سمير" }, note: "", created_at: "2026-12-04T10:00:00Z" });
+    server.use(...base(doctorMe), http.get("/api/v1/patients/7/chart/", () => HttpResponse.json(chart([completed("16"), completed("26")]))));
+    await openChart();
+    await screen.findByTestId("tooth-26");
+    const fill = (id: string) => screen.getByTestId(`tooth-${id}`).querySelector(".tooth__fill") as HTMLElement;
+    expect(fill("16").style.transform).toBe("");
+    expect(fill("26").style.transform).toBe("scaleX(-1)");
+    expect(fill("26").style.background || fill("26").style.backgroundColor).toBeTruthy();
+  });
+
   it("offers completed only to the doctor", async () => {
     server.use(...base(doctorMe), http.get("/api/v1/patients/7/chart/", () => HttpResponse.json(chart())));
     await openChart();

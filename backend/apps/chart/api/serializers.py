@@ -46,7 +46,7 @@ def entry_out(e: ToothEntry) -> dict:
         "procedure_type": type_out(e.procedure_type),
         "surface": e.surface,
         "status": e.status,
-        "doctor": {"id": e.doctor_id, "name": e.doctor.full_name},
+        "doctor": {"id": e.doctor_id, "name": e.doctor.full_name} if e.doctor_id else None,
         "note": e.note,
         "created_at": e.created_at.isoformat(),
     }

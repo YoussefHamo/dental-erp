@@ -79,6 +79,28 @@ def test_a_tooth_must_exist_in_its_dentition(world, ctype):
         assert code_of(r) == "bad_tooth"
 
 
+def test_arabic_indic_digits_are_not_a_tooth(world, ctype):
+    r = record(world, ctype, tooth="١٦")
+    assert r.status_code == 400, r.json()
+    assert code_of(r) == "bad_tooth"
+
+
+def test_leaving_completed_is_the_doctor_call_too(world, ctype):
+    entry_id = record(world, ctype).json()["id"]
+    patch = f"/api/v1/chart/entries/{entry_id}/"
+    assert world["c"]["doctor"].patch(patch, {"status": "completed"}, format="json").status_code == 200
+    assert world["c"]["manager"].patch(patch, {"status": "planned"}, format="json").status_code == 403
+    assert world["c"]["doctor"].patch(patch, {"status": "planned"}, format="json").status_code == 200
+    assert ToothEntry.objects.get(pk=entry_id).status == "planned"
+
+
+def test_a_planned_entry_by_the_owner_has_no_doctor(world, ctype):
+    r = record(world, ctype, who="owner")
+    assert r.status_code == 201, r.json()
+    assert r.json()["doctor"] is None
+    assert ToothEntry.objects.get(pk=r.json()["id"]).doctor_id is None
+
+
 def test_primary_teeth_are_a_to_e_only(world, ctype):
     ok = record(world, ctype, dentition="primary", tooth="55")
     assert ok.status_code == 201, ok.json()

@@ -101,6 +101,8 @@ export function ChartTab({ patient }: { patient: Patient }) {
               background: color,
               maskImage: `url(${src})`,
               WebkitMaskImage: `url(${src})`,
+              // The fill must be mirrored with the tooth, or it lands on the wrong cusps.
+              transform: mirror ? "scaleX(-1)" : undefined,
             }}
           />
         )}

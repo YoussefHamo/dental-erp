@@ -83,7 +83,11 @@ class ToothEntry(BranchScopedModel):
     status = models.CharField(
         max_length=17, choices=ProcedureStatus.choices, default=ProcedureStatus.PLANNED
     )
-    doctor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    # Null while a procedure is planned by someone who is not a doctor; a doctor recording it
+    # becomes its doctor. The undo path for Completed arrives with slice 4.
+    doctor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
     note = models.CharField(max_length=300, blank=True, default="")
 
     class Meta:

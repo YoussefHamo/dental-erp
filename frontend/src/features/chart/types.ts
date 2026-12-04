@@ -17,7 +17,7 @@ export interface ToothEntry {
   procedure_type: ProcedureType;
   surface: string;
   status: string;
-  doctor: { id: number; name: string };
+  doctor: { id: number; name: string } | null;
   note: string;
   created_at: string;
 }
