@@ -312,3 +312,30 @@ def test_unpostpone_is_refused_when_the_replacement_was_attended(world):
 def test_schedule_query_is_validated(world):
     assert world["reception"].get("/api/v1/schedule/?date=nonsense").status_code == 400
     assert world["reception"].get("/api/v1/schedule/").status_code == 400
+
+
+def test_patient_file_lists_visits_newest_first_inside_scope(world):
+    from rest_framework.test import APIClient
+
+    other = world["mk"]("doctor", ["MI"])
+    give_hours(other)
+    world["reception"].post(URL, book_body(world["patient"], other, hh=11), format="json")
+    url = f"/api/v1/patients/{world['patient']}/appointments/"
+    page = world["reception"].get(url).json()
+    assert page["count"] == 2 and page["limit"] == 200
+    starts = [a["start"] for a in page["results"]]
+    assert starts == sorted(starts, reverse=True)
+    # A doctor sees only their own visits with this patient.
+    d = APIClient()
+    d.force_authenticate(world["doctor"])
+    mine = d.get(url).json()
+    assert mine["count"] == 1 and mine["results"][0]["doctor"]["id"] == world["doctor"].pk
+    # Another branch's reception: 404, not an empty list. Anonymous: refused.
+    sm = APIClient()
+    sm.force_authenticate(world["mk"]("reception", ["SM"]))
+    assert sm.get(url).status_code == 404
+    assert APIClient().get(url).status_code in (401, 403)
+    # Someone without appointments.read gets 403.
+    acct = APIClient()
+    acct.force_authenticate(world["mk"]("accountant", ["MI"]))
+    assert acct.get(url).status_code == 403

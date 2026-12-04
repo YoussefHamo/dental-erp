@@ -4,6 +4,9 @@ import { ApiError } from "../../lib/http";
 import * as api from "./api";
 import type { Appointment, DaySchedule, SlotBody, Status } from "./types";
 
+export const usePatientAppointments = (patient: number, enabled: boolean) =>
+  useQuery({ queryKey: ["patient-appointments", patient], queryFn: () => api.fetchPatientAppointments(patient), enabled, retry: false });
+
 export function useSchedule(branch: number | undefined, day: string) {
   return useQuery<DaySchedule, ApiError>({
     queryKey: api.scheduleKey(branch ?? 0, day),

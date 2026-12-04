@@ -19,6 +19,15 @@ def appointments_for_user(user: User) -> QuerySet[Appointment]:
     return qs
 
 
+def appointments_of_patient(
+    user: User, patient_id: int, limit: int
+) -> tuple[int, list[Appointment]]:
+    """A patient's visits, newest first, inside the user's branches (and a doctor's own list).
+    Returns the total too, so a long history is never cut off without saying so."""
+    qs = appointments_for_user(user).filter(patient_id=patient_id).order_by("-start")
+    return qs.count(), list(qs[:limit])
+
+
 def waitlist_for_user(user: User) -> QuerySet[WaitlistEntry]:
     return for_user(WaitlistEntry.objects.select_related("patient", "branch"), user)
 

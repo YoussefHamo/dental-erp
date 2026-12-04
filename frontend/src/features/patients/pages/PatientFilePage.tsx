@@ -5,6 +5,8 @@ import { Icon } from "../../../design-system/Icon";
 import { t, type MessageKey } from "../../../i18n";
 import { ApiError } from "../../../lib/http";
 import { useMe } from "../../auth/hooks";
+import { AppointmentsTab } from "../components/AppointmentsTab";
+import { MoneyTab } from "../components/MoneyTab";
 import { DemographicsTab } from "../components/DemographicsTab";
 import { MedicalTab } from "../components/MedicalTab";
 import { NotesTab } from "../components/NotesTab";
@@ -14,7 +16,7 @@ import { usePatient } from "../hooks";
 
 type TabId = "overview" | "medical" | "plan" | "chart" | "xray" | "rx" | "appts" | "money" | "consent" | "notes" | "audit";
 
-/** The approved 11 tabs, in the prototype's order. Only three carry data in this slice. */
+/** The approved 11 tabs, in the prototype's order. Five carry data: overview, medical, notes, appointments and invoices. */
 const TABS: { id: TabId; label: MessageKey; icon: string }[] = [
   { id: "overview", label: "patients.tab.overview", icon: "user" },
   { id: "medical", label: "patients.tab.medical", icon: "history" },
@@ -79,7 +81,9 @@ export function PatientFilePage() {
           {tab === "overview" && <DemographicsTab patient={p} canWrite={canWrite} />}
           {tab === "medical" && <MedicalTab patient={p} canWrite={canWrite} />}
           {tab === "notes" && <NotesTab patient={p} canWrite={canWrite} />}
-          {tab !== "overview" && tab !== "medical" && tab !== "notes" && <StubTab icon={active.icon} />}
+          {tab === "appts" && <AppointmentsTab patient={p} />}
+          {tab === "money" && <MoneyTab patient={p} />}
+          {!["overview", "medical", "notes", "appts", "money"].includes(tab) && <StubTab icon={active.icon} />}
         </div>
       </section>
     </>

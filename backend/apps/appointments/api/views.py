@@ -41,6 +41,29 @@ class ScheduleView(GenericAPIView):
         )
 
 
+PATIENT_APPOINTMENTS_MAX = 200
+
+
+class PatientAppointmentsView(GenericAPIView):
+    """The Appointments tab of the patient file. Another branch's patient is a 404."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.APPOINTMENTS_READ}
+
+    def get(self, request, pk):
+        patient = get_patient_for_user(request.user, pk)
+        total, rows = selectors.appointments_of_patient(
+            request.user, patient.pk, PATIENT_APPOINTMENTS_MAX
+        )
+        return Response(
+            {
+                "count": total,
+                "limit": PATIENT_APPOINTMENTS_MAX,
+                "results": [appointment_out(a) for a in rows],
+            }
+        )
+
+
 class AppointmentCreateView(GenericAPIView):
     permission_classes = [RolePermission]
     permission_map = {"POST": P.APPOINTMENTS_WRITE}
