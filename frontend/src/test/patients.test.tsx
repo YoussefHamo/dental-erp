@@ -179,3 +179,58 @@ describe("patient file", () => {
     expect(await screen.findByText(ar["patients.not_found"])).toBeInTheDocument();
   });
 });
+
+describe("patient file: appointments and invoices tabs", () => {
+  const perms = ["patients.read", "patients.write", "branches.read", "appointments.read", "invoices.read"];
+  const meAll = { ...receptionMe, permissions: perms };
+  const appt = (id: number, start: string, status: string) => ({
+    id, patient: { id: 7, full_name: patient.full_name, file_number: "MI-000007", phone: patient.phone },
+    doctor: { id: 4, full_name: "د. أحمد سمير" }, branch: { id: 1, code: "MI" },
+    start, end: start.replace("T10:00", "T10:30"), reason: "كشف", status, notes: "",
+  });
+
+  it("lists this patient's visits with Cairo time and the status word", async () => {
+    server.use(http.get("/api/v1/patients/7/balance/", () => HttpResponse.json({ balance: "0.00" })), http.get("/api/v1/auth/me/", () => HttpResponse.json(meAll)), http.get("/api/v1/patients/7/", () => HttpResponse.json(patient)),
+      http.get("/api/v1/patients/7/appointments/", () => HttpResponse.json({ count: 2, limit: 200, results: [appt(2, "2026-12-07T10:00:00+02:00", "booked"), appt(1, "2026-11-01T10:00:00+02:00", "done")] })));
+    renderApp("/patients/7");
+    await userEvent.click(await screen.findByRole("tab", { name: ar["patients.tab.appts"] }));
+    expect(await screen.findByText("07/12/2026")).toBeInTheDocument();
+    expect(screen.getByText("01/11/2026")).toBeInTheDocument();
+    expect(screen.getAllByText("10:00 - 10:30")).toHaveLength(2);
+    expect(screen.getByText(ar["status.done"])).toBeInTheDocument();
+  });
+
+  it("says plainly when the history is longer than the page", async () => {
+    server.use(http.get("/api/v1/patients/7/balance/", () => HttpResponse.json({ balance: "0.00" })), http.get("/api/v1/auth/me/", () => HttpResponse.json(meAll)), http.get("/api/v1/patients/7/", () => HttpResponse.json(patient)),
+      http.get("/api/v1/patients/7/appointments/", () => HttpResponse.json({ count: 250, limit: 200, results: [appt(1, "2026-11-01T10:00:00+02:00", "done")] })));
+    renderApp("/patients/7");
+    await userEvent.click(await screen.findByRole("tab", { name: ar["patients.tab.appts"] }));
+    expect(await screen.findByText(/250/)).toBeInTheDocument();
+  });
+
+  it("shows the patient's invoices, the balance and a company name; denied without the permission", async () => {
+    server.use(http.get("/api/v1/auth/me/", () => HttpResponse.json(meAll)), http.get("/api/v1/patients/7/", () => HttpResponse.json(patient)),
+      http.get("/api/v1/patients/7/balance/", () => HttpResponse.json({ balance: "440.00" })),
+      http.get("/api/v1/invoices/", ({ request }) => {
+        expect(new URL(request.url).searchParams.get("patient")).toBe("7");
+        return HttpResponse.json([{ id: 2, number: "INV-MI-000002", status: "issued", paid_state: "unpaid", invoice_date: "2026-12-04", branch: { id: 1, code: "MI" },
+          patient: { id: 7, full_name: patient.full_name, file_number: "MI-000007" }, doctor: { id: 4, full_name: "د. أحمد سمير" }, total: "440.00", paid: "0.00", remaining: "440.00",
+          payer_type: "corporate", company: { id: 3, name: "شركة النيل" } }]);
+      }));
+    renderApp("/patients/7");
+    await userEvent.click(await screen.findByRole("tab", { name: ar["patients.tab.money"] }));
+    expect(await screen.findByRole("link", { name: "INV-MI-000002" })).toHaveAttribute("href", "/invoices/2");
+    expect(screen.getByText(/شركة النيل/)).toBeInTheDocument();
+    expect((await screen.findAllByTestId("patient-balance")).every((b) => b.textContent?.includes("440"))).toBe(true);
+  });
+
+  it("denies the invoices tab without invoices.read and never calls the API", async () => {
+    let called = false;
+    server.use(http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...meAll, permissions: ["patients.read", "branches.read"] })), http.get("/api/v1/patients/7/", () => HttpResponse.json(patient)),
+      http.get("/api/v1/invoices/", () => { called = true; return HttpResponse.json([]); }));
+    renderApp("/patients/7");
+    await userEvent.click(await screen.findByRole("tab", { name: ar["patients.tab.money"] }));
+    expect(await screen.findByText(ar["pt.money.denied"])).toBeInTheDocument();
+    expect(called).toBe(false);
+  });
+});

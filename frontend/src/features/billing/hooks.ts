@@ -12,6 +12,8 @@ export const useInvoice = (id: number | undefined) =>
   useQuery({ queryKey: ["invoice", id], queryFn: () => api.getInvoice(id as number), enabled: !!id });
 export const useInvoices = (branch: number | undefined) =>
   useQuery({ queryKey: ["invoices", branch], queryFn: () => api.listInvoices(branch as number), enabled: !!branch });
+export const usePatientInvoices = (patient: number, enabled: boolean) =>
+  useQuery({ queryKey: ["invoices", "patient", patient], queryFn: () => api.listPatientInvoices(patient), enabled, retry: false });
 export const useReceipt = (id: number | undefined, payment?: number) =>
   useQuery({ queryKey: ["receipt", id, payment], queryFn: () => api.getReceipt(id as number, payment), enabled: !!id });
 export const useCurrentShift = (branch: number | undefined) =>

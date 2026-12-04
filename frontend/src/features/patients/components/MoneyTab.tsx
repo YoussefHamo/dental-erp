@@ -1,0 +1,49 @@
+import { Link } from "react-router-dom";
+
+import { t, type MessageKey } from "../../../i18n";
+import { useMe } from "../../auth/hooks";
+import { Balance } from "../../billing/components/Balance";
+import { usePatientInvoices } from "../../billing/hooks";
+import { formatEgp } from "../../billing/money";
+import { isoToDmy } from "../validation";
+import type { Patient } from "../types";
+
+/** Tab 8 of the file: this patient's invoices and what is still owed. Read only. */
+export function MoneyTab({ patient }: { patient: Patient }) {
+  const allowed = useMe().data?.permissions.includes("invoices.read") ?? false;
+  const q = usePatientInvoices(patient.id, allowed);
+  if (!allowed) return <p className="pt-pad" role="status">{t("pt.money.denied")}</p>;
+  if (q.isPending) return <p className="pt-pad" role="status">{t("common.loading")}</p>;
+  if (q.isError) return <p className="pt-pad" role="alert">{t("common.generic_error")}</p>;
+  const rows = q.data;
+  return (
+    <div className="pt-body pt-body--scroll pt-body--single">
+      <div className="card">
+        <div className="card__head">
+          <div className="card__title">{t("pt.money.title")}</div>
+          <div className="spacer" />
+          <span className="caption muted">{t("pt.money.balance")}</span>
+          <b><Balance patientId={patient.id} /></b>
+        </div>
+        {rows.length >= 200 && <p className="lock-note" role="alert">{t("pt.money.more")}</p>}
+        <table className="lines">
+          <thead><tr><th>{t("bill.number")}</th><th>{t("bill.date")}</th><th>{t("bill.doctor")}</th><th className="cell-num">{t("bill.due")}</th><th className="cell-num">{t("bill.paid")}</th><th className="cell-num">{t("bill.remaining")}</th><th>{t("bill.status")}</th></tr></thead>
+          <tbody>
+            {rows.length === 0 && <tr><td colSpan={7} className="muted">{t("pt.money.empty")}</td></tr>}
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <td><Link className="ltr num" to={`/invoices/${r.id}`}>{r.number ?? t("bill.no_number")}</Link>{r.company && <span className="muted"> · {r.company.name}</span>}</td>
+                <td><span className="num">{isoToDmy(r.invoice_date)}</span></td>
+                <td>{r.doctor.full_name}</td>
+                <td className="cell-num">{formatEgp(r.total)}</td>
+                <td className="cell-num">{formatEgp(r.paid)}</td>
+                <td className="cell-num">{r.status === "issued" ? formatEgp(r.remaining) : "—"}</td>
+                <td>{t((r.status === "draft" ? "bill.status.draft" : r.status === "void" ? "bill.status.void" : `bill.state.${r.paid_state}`) as MessageKey)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

@@ -4,6 +4,11 @@ from apps.appointments.api import views
 
 urlpatterns = [
     path("schedule/", views.ScheduleView.as_view(), name="schedule-day"),
+    path(
+        "patients/<int:pk>/appointments/",
+        views.PatientAppointmentsView.as_view(),
+        name="patient-appointments",
+    ),
     path("appointments/", views.AppointmentCreateView.as_view(), name="appointment-create"),
     path(
         "appointments/<int:pk>/", views.AppointmentDetailView.as_view(), name="appointment-detail"
