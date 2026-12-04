@@ -25,7 +25,7 @@ class AuditLogListView(ListAPIView):
         qs = audit_logs_for_user(self.request.user)
         params = self.request.query_params
         action = params.get("action")
-        if action is not None:
+        if action:  # empty means "no filter"
             if action not in AuditAction.values:
                 raise ValidationFailed(
                     "Unknown action.",

@@ -302,15 +302,51 @@ def test_duplicate_branch_code_is_a_400_not_a_500(make_user):
     assert response.json()["error"]["code"] == "branch_code_taken"
 
 
-def test_create_branch_refuses_when_more_than_one_center_exists(make_user):
+def test_the_database_allows_only_one_live_center(seeded):
+    from django.db import IntegrityError, transaction
+
     from apps.core.models import Center
 
-    Center.objects.create(name_ar="مركز آخر")
-    response = owner_client(make_user).post(
-        "/api/v1/branches/", {"code": "ZZ", "name_ar": "x"}, format="json"
-    )
-    assert response.status_code == 409
-    assert not Branch.objects.filter(code="ZZ").exists()
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Center.objects.create(name_ar="مركز آخر")
+    assert Center.objects.count() == 1
+
+
+def test_a_soft_deleted_center_does_not_block_a_replacement(make_user):
+    from apps.core.models import Center
+    from apps.core.services.bootstrap import ensure_center_and_branches
+
+    owner_client_ = owner_client(make_user)
+    Center.objects.get().delete()  # soft delete
+    refused = owner_client_.post("/api/v1/branches/", {"code": "ZZ", "name_ar": "x"}, format="json")
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "center_missing"
+    ensure_center_and_branches()  # creates a live center next to the deleted one
+    assert Center.objects.count() == 1 and Center.all_objects.count() == 2
+    ok = owner_client_.post("/api/v1/branches/", {"code": "ZZ", "name_ar": "x"}, format="json")
+    assert ok.status_code == 201
+
+
+def test_a_non_duplicate_integrity_error_is_not_reported_as_a_duplicate_code(
+    make_user, monkeypatch
+):
+    """Only the branch-code constraint maps to branch_code_taken."""
+    from apps.core.models import Branch
+    from apps.core.services import branches
+
+    owner = make_user("owner")
+
+    def broken_create(**kw):
+        # name_ar is NOT NULL: violates a different constraint
+        return Branch.objects.bulk_create(
+            [Branch(center_id=kw["center"].pk, code="QQ", name_ar=None)]
+        )
+
+    monkeypatch.setattr(Branch.objects, "create", broken_create)
+    from django.db import IntegrityError
+
+    with pytest.raises(IntegrityError):
+        branches.create_branch(user=owner, code="QQ", name_ar="x")
 
 
 def test_deactivating_a_branch_needs_a_reason(make_user):
@@ -371,3 +407,8 @@ def test_a_failing_audit_write_rolls_the_branch_update_back(make_user, monkeypat
     with pytest.raises(RuntimeError):
         branches.update_branch(user=owner, branch=branch, changes={"name_ar": "changed"})
     assert Branch.objects.get(code="MI").name_ar == name
+
+
+def test_empty_audit_action_filter_means_no_filter(make_user):
+    response = owner_client(make_user).get("/api/v1/audit-logs/?action=")
+    assert response.status_code == 200

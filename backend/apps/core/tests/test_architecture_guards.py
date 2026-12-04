@@ -127,15 +127,23 @@ def test_no_raw_sql_or_csrf_exemptions_in_application_code():
     assert offenders == []
 
 
-def test_the_guard_pattern_catches_each_form():
-    for sample in [
+def test_the_guard_pattern_catches_each_claimed_class():
+    """All three classes the guard claims: raw SQL, CSRF exemption, wildcard CORS.
+
+    Known blind spot: a direct psycopg.connect(...) or connection.connection.execute(...) passes
+    this text scan. Code review (CODE_REVIEW.md) is the control for those."""
+    raw_sql = [
         "Model.objects.raw(q)",
         "cursor.execute(q)",
         "connection.cursor()",
         "RawSQL(q, [])",
         "qs.extra(where=[q])",
-    ]:
+    ]
+    csrf = ["@csrf_exempt", "from django.views.decorators.csrf import csrf_exempt"]
+    cors = ["CORS_ALLOW_ALL_ORIGINS = True"]
+    for sample in raw_sql + csrf + cors:
         assert FORBIDDEN.search(sample), sample
+    assert not FORBIDDEN.search("Branch.objects.filter(code='MI')")
 
 
 def test_centers_exist_for_the_fixture(seeded):
