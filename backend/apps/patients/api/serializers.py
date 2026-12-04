@@ -129,4 +129,5 @@ def patient_row(p) -> dict:
         "phone": p.phone,
         "age": age_in_years(p.birth_date),
         "gender": p.gender,
+        "company_name": p.company.name if p.company_id else None,
     }

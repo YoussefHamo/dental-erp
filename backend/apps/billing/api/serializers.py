@@ -114,7 +114,7 @@ class PriceCreateSerializer(StrictSerializer):
 
 class CatalogueQuerySerializer(StrictSerializer):
     branch = serializers.IntegerField()
-    doctor = serializers.IntegerField()
+    doctor = serializers.IntegerField(required=False)  # without one, no price is shown
     patient = serializers.IntegerField(required=False)
 
 

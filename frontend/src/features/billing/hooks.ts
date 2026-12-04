@@ -6,8 +6,8 @@ import * as api from "./api";
 export const billingApi = api;
 import type { Shift } from "./types";
 
-export const useCatalogue = (branch: number | undefined, doctor: number | undefined) =>
-  useQuery({ queryKey: ["catalogue", branch, doctor], queryFn: () => api.catalogue(branch as number, doctor as number), enabled: !!branch && !!doctor });
+export const useCatalogue = (branch: number | undefined, doctor: number | undefined, patient?: number) =>
+  useQuery({ queryKey: ["catalogue", branch, doctor, patient], queryFn: () => api.catalogue(branch as number, doctor as number, patient), enabled: !!branch && !!doctor });
 export const useInvoice = (id: number | undefined) =>
   useQuery({ queryKey: ["invoice", id], queryFn: () => api.getInvoice(id as number), enabled: !!id });
 export const useInvoices = (branch: number | undefined) =>

@@ -51,7 +51,7 @@ class CatalogueView(GenericAPIView):
         rows = selectors.catalogue(
             request.user,
             q.validated_data["branch"],
-            q.validated_data["doctor"],
+            q.validated_data.get("doctor"),
             today_cairo(),
             company,
         )

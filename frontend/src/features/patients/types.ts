@@ -9,6 +9,8 @@ export interface PatientRow {
   phone: string;
   age: number | null;
   gender: Gender;
+  /** Company name for a corporate patient, else null. */
+  company_name: string | null;
 }
 
 export interface Patient extends PatientRow {
@@ -20,6 +22,9 @@ export interface Patient extends PatientRow {
   address: string;
   source: string;
   family_of: number | null;
+  payer_type: "cash" | "corporate";
+  company: { id: number; name: string; is_active: boolean } | null;
+  medical_card_number: string;
   has_medical_alerts: boolean;
   can_read_medical: boolean;
   /** Medical block: present only with patients.medical. */
@@ -60,11 +65,13 @@ export interface DuplicateDetails {
 export type PatientPayload = Partial<
   Omit<
     Patient,
-    | "id" | "file_number" | "branch" | "phone" | "phone2" | "age" | "family_of"
-    | "created_at" | "updated_at"
+    | "id" | "file_number" | "branch" | "phone" | "phone2" | "age" | "family_of" | "company"
+    | "company_name" | "created_at" | "updated_at"
   >
 > & {
   branch?: number;
   family_of?: number | null;
   shared_phone_confirmed?: boolean;
+  company?: number | null;
+  payer_change_reason?: string;
 };

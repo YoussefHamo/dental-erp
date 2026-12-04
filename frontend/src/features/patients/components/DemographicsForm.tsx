@@ -1,9 +1,11 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, type ReactNode } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 
 import { t } from "../../../i18n";
-import { demographicsSchema, type DemographicsValues } from "../schema";
+import { useCompanies } from "../../insurance/hooks";
+import type { Company } from "../../insurance/types";
+import { demographicsSchema, normalizeCard, type DemographicsValues } from "../schema";
 import { maskDmy } from "../validation";
 import { describedBy, Field } from "./Field";
 
@@ -19,13 +21,15 @@ interface Props {
   /** Rendered above the buttons: the duplicate warning or a save error. */
   notice?: ReactNode;
   requireDirty?: boolean;
+  /** The patient's current company (edit): kept in the list even when it is no longer active. */
+  currentCompany?: Company | null;
 }
 
 export function DemographicsForm({
-  initial, submitLabel, pendingLabel, pending, fieldErrors, onSubmit, notice, requireDirty,
+  initial, submitLabel, pendingLabel, pending, fieldErrors, onSubmit, notice, requireDirty, currentCompany,
 }: Props) {
   const {
-    register, handleSubmit, setError, formState: { errors, dirtyFields, isDirty },
+    register, handleSubmit, setError, control, formState: { errors, dirtyFields, isDirty },
   } = useForm<DemographicsValues>({
     resolver: zodResolver(demographicsSchema),
     defaultValues: initial,
@@ -37,9 +41,30 @@ export function DemographicsForm({
     }
   }, [fieldErrors, initial, setError]);
 
+  const corporate = useWatch({ control, name: "corporate" });
+  const company = useWatch({ control, name: "company" });
+  const cardRaw = useWatch({ control, name: "medical_card_number" });
+  const companies = useCompanies(corporate);
+  const options: { id: number; name: string; active: boolean }[] = (companies.data ?? [])
+    .filter((c) => c.is_active)
+    .map((c) => ({ id: c.id, name: c.name, active: true }));
+  if (currentCompany && !options.some((o) => o.id === currentCompany.id)) {
+    options.push({ id: currentCompany.id, name: currentCompany.name, active: currentCompany.is_active });
+  }
+  const editing = requireDirty === true;
+  const cardNow = normalizeCard(cardRaw);
+  const needsReason =
+    editing &&
+    (initial.corporate !== corporate ||
+      (corporate && (initial.company !== company || normalizeCard(initial.medical_card_number) !== cardNow)));
+
   const submit = (values: DemographicsValues) => {
+    if (needsReason && values.payer_change_reason.trim().length < 3) {
+      setError("payer_change_reason", { message: t("patients.err.payer_reason") });
+      return;
+    }
     const changed: Partial<DemographicsValues> = {};
-    for (const key of Object.keys(dirtyFields) as (keyof DemographicsValues)[]) changed[key] = values[key];
+    for (const key of Object.keys(dirtyFields) as (keyof DemographicsValues)[]) (changed as Record<string, unknown>)[key] = values[key];
     onSubmit(values, changed);
   };
   const e = (k: keyof DemographicsValues) => errors[k]?.message;
@@ -90,6 +115,35 @@ export function DemographicsForm({
         <Field id="source" label={t("patients.field.source")} error={e("source")}>
           <input className="input" id="source" autoComplete="off" {...register("source")} />
         </Field>
+        <div className="field" style={{ gridColumn: "1 / -1" }}>
+          <label className="check" htmlFor="corporate">
+            <input type="checkbox" id="corporate" {...register("corporate")} />
+            <span>{t("patients.payer.corporate")}</span>
+          </label>
+        </div>
+        {corporate && (
+          <>
+            <Field id="company" label={t("patients.payer.company")} required error={e("company")}>
+              <div className="select-wrap">
+                <select className="select" id="company" {...describedBy("company", e("company"))} {...register("company")}>
+                  <option value="">{t("patients.payer.choose")}</option>
+                  {options.map((o) => <option key={o.id} value={o.id}>{o.name}{o.active ? "" : ` (${t("patients.payer.company_inactive")})`}</option>)}
+                </select>
+              </div>
+              {companies.data && options.length === 0 && <span className="field__hint">{t("patients.payer.no_companies")}</span>}
+            </Field>
+            {company && (
+              <Field id="medical_card_number" label={t("patients.payer.card")} required hint={t("patients.payer.card_hint")} error={e("medical_card_number")}>
+                <input className="input input--num ltr" id="medical_card_number" dir="ltr" autoComplete="off" {...describedBy("medical_card_number", e("medical_card_number"))} {...register("medical_card_number")} />
+              </Field>
+            )}
+          </>
+        )}
+        {needsReason && (
+          <Field id="payer_change_reason" label={t("patients.payer.reason")} required hint={t("patients.payer.reason_hint")} error={e("payer_change_reason")}>
+            <input className="input" id="payer_change_reason" autoComplete="off" {...register("payer_change_reason")} />
+          </Field>
+        )}
       </div>
       {notice}
       <div className="pt-form__actions">

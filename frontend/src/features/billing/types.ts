@@ -24,11 +24,13 @@ export interface InvoiceRow {
   invoice_date: string; branch: { id: number; code: string };
   patient: { id: number; full_name: string; file_number: string };
   doctor: { id: number; full_name: string }; total: Egp; paid: Egp; remaining: Egp;
+  payer_type: "cash" | "corporate"; company: { id: number; name: string } | null;
 }
 export interface Invoice extends InvoiceRow {
   appointment: number | null; shift: number; notes: string; discount_reason: string; void_reason: string;
   issued_at: string | null; lines: Line[]; gross: Egp; discount: Egp; invoice_discount: Egp;
   payments: PaymentRow[]; installments: Plan | null; patient_balance: Egp;
+  medical_card_number: string;
 }
 export interface CatalogueItem { id: number; code: string; name_ar: string; category: string; unit_price: Egp | null }
 export interface MethodTotals { payments: Egp; refunds: Egp; net: Egp }
@@ -44,6 +46,7 @@ export interface Receipt {
   clinic: { name_ar: string; name_en: string; branch_ar: string; branch_code: string };
   title: string; number: string; barcode: string; status: InvoiceStatus; printed_for: string;
   patient: { full_name: string; file_number: string };
+  payer: null | { company: string; medical_card_number: string };
   lines: { name_ar: string; tooth: string; quantity: number; unit_price: Egp; discount: Egp; total: Egp }[];
   gross: Egp; discount: Egp; total: Egp; paid: Egp; remaining: Egp;
   payment: null | { kind: "payment" | "refund"; method: Method; amount: Egp; reference: string; payer_name: string; late_collection: boolean; cashier: string };

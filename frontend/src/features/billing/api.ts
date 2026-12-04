@@ -1,8 +1,10 @@
 import { http } from "../../lib/http";
 import type { CatalogueItem, Invoice, InvoiceBody, InvoiceRow, Method, Receipt, Shift } from "./types";
 
-export const catalogue = (branch: number, doctor: number) =>
-  http.get<CatalogueItem[]>(`/billing/procedures/?branch=${branch}&doctor=${doctor}`);
+export const catalogue = (branch: number, doctor: number, patient?: number) =>
+  http.get<CatalogueItem[]>(`/billing/procedures/?branch=${branch}&doctor=${doctor}${patient ? `&patient=${patient}` : ""}`);
+/** Every procedure with no price: for pickers (the owner adding a company price). */
+export const catalogueAll = (branch: number) => http.get<CatalogueItem[]>(`/billing/procedures/?branch=${branch}`);
 export const listInvoices = (branch: number) => http.get<InvoiceRow[]>(`/invoices/?branch=${branch}`);
 export const getInvoice = (id: number) => http.get<Invoice>(`/invoices/${id}/`);
 export const createInvoice = (b: InvoiceBody & { patient: number }) => http.post<Invoice>("/invoices/", b);

@@ -56,10 +56,14 @@ def patient_balance_pt(user: User, patient_id: int) -> int:
     return int(total) - (int(pay["paid"] or 0) - int(pay["back"] or 0))
 
 
-def catalogue(user: User, branch_id: int, doctor_id: int, on, company=None) -> list[dict]:
+def catalogue(user: User, branch_id: int, doctor_id: int | None, on, company=None) -> list[dict]:
     """Procedures with today's price for this branch and the doctor's grade, from the cash list or
     the given company's list. A procedure the company does not list has no price (null)."""
-    billing = DoctorBilling.objects.select_related("grade").filter(doctor_id=doctor_id).first()
+    billing = (
+        DoctorBilling.objects.select_related("grade").filter(doctor_id=doctor_id).first()
+        if doctor_id
+        else None
+    )
     rows = []
     for proc in Procedure.objects.filter(is_active=True).order_by("category", "name_ar"):
         price = None

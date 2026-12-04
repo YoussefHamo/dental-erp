@@ -36,6 +36,12 @@ export function Receipt({ data }: { data: ReceiptData }) {
         <div><span className="k">{t("bill.number")}</span><span className="v num ltr">{data.number ?? ""}</span></div>
         <div><span className="k">التاريخ</span><span className="v num">{timeFmt.format(new Date(data.printed_for))}</span></div>
         <div><span className="k">المريض</span><span className="v">{data.patient.full_name} · <span className="num ltr">{data.patient.file_number}</span></span></div>
+        {data.payer && (
+          <>
+            <div><span className="k">{t("bill.payer_company")}</span><span className="v">{data.payer.company}</span></div>
+            <div><span className="k">{t("bill.payer_card")}</span><span className="v num ltr">{data.payer.medical_card_number}</span></div>
+          </>
+        )}
       </div>
       <hr />
       <div>
