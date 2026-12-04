@@ -134,6 +134,15 @@ class ToothEntry(BranchScopedModel):
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
     note = models.CharField(max_length=300, blank=True, default="")
+    # The doctor whose grade the price was read at, set with the freeze (MONEY-RULES 27): the one
+    # who completed it, which is not always the one who recorded it. The invoice line carries them.
+    completed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+    )
     # Frozen at completion (MONEY-RULES 28): what this procedure cost and who carries it. Null
     # until the doctor marks it completed; never recomputed afterwards.
     gross_pt = models.BigIntegerField(null=True, blank=True)

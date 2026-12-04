@@ -11,7 +11,7 @@ from apps.billing.services.completed import create_draft_from_entries
 from apps.billing.services.invoices import issue, void
 from apps.billing.services.shifts import open_shift
 from apps.chart.models import ProcedureType, ToothEntry
-from apps.chart.services import record_entry
+from apps.chart.services import record_entry, set_entry_status
 from apps.core.errors import InvariantViolation
 from apps.patients.models import Patient
 
@@ -147,3 +147,27 @@ def test_a_deposit_is_taken_through_the_api(world, type_with_fill):
     assert made.json()["left"] == "500.00" and made.json()["invoices"] == []
     listed = c.get(f"/api/v1/advances/?patient={patient.pk}").json()
     assert len(listed) == 1
+
+
+def test_the_line_carries_the_completing_doctor_not_the_recorder(world, type_with_fill):
+    """A consultant records the procedure, the specialist completes it: the line names them."""
+    kind, _ = type_with_fill
+    patient = Patient.objects.get(pk=world["patient"])
+    a_shift(world)
+    entry = record_entry(
+        user=world["consultant"],
+        patient=patient,
+        dentition="permanent",
+        tooth="16",
+        procedure_type_id=kind.pk,
+        status="planned",
+    )
+    assert entry.doctor_id == world["consultant"].pk
+    set_entry_status(user=world["doctor"], entry=entry, status="completed")
+    entry.refresh_from_db()
+    inv = create_draft_from_entries(
+        user=world["users"]["reception"], patient=patient, entry_ids=[entry.pk]
+    )
+    line = inv.lines.get()
+    assert line.doctor_id == world["doctor"].pk
+    assert inv.doctor_id == world["doctor"].pk

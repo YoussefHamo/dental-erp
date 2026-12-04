@@ -10,6 +10,7 @@ from apps.billing.models import Procedure, ProcedurePrice
 from apps.billing.services import pricing
 from apps.billing.tests.helpers import code_of
 from apps.chart.models import ProcedureType, ToothEntry
+from apps.core.tests.helpers import logged_in_client
 from apps.insurance.models import Company, CompanyKind
 from apps.insurance.services import companies
 from apps.patients.tests.helpers import payload
@@ -204,3 +205,40 @@ def test_a_billed_procedure_cannot_leave_completed(world, ctype):
     with pytest.raises(InvariantViolation) as exc:
         set_entry_status(user=world["doctor"], entry=entry, status="planned")
     assert exc.value.code == "entry_invoiced"
+
+
+def test_the_completing_doctor_sets_the_grade_and_is_remembered(world, ctype):
+    """A consultant records it and a specialist completes it: the specialist row prices it.
+
+    MONEY-RULES 27: the grade is the completing doctor's, so 3000.00 and not the consultant's
+    4000.00, and the entry remembers who completed it for the invoice line.
+    """
+    procedure = link(world, ctype, amount_pt=300_000)
+    ProcedurePrice.objects.create(
+        procedure=procedure,
+        branch=world["branch"],
+        grade=world["consultant"].billing.grade,
+        amount_pt=400_000,
+        effective_from=date(2026, 6, 1),
+    )
+    recorded = logged_in_client(world["consultant"]).post(
+        f"/api/v1/patients/{world['patient']}/chart/entries/",
+        {
+            "dentition": "permanent",
+            "tooth": "16",
+            "procedure_type": ctype.pk,
+            "status": "planned",
+        },
+        format="json",
+    )
+    assert recorded.status_code == 201, recorded.content
+    entry_id = recorded.json()["id"]
+    done = world["c"]["doctor"].patch(
+        f"/api/v1/chart/entries/{entry_id}/", {"status": "completed"}, format="json"
+    )
+    assert done.status_code == 200, done.content
+    entry = ToothEntry.objects.get(pk=entry_id)
+    assert entry.doctor_id == world["consultant"].pk  # the recorder stays on the entry
+    assert entry.completed_by_id == world["doctor"].pk
+    assert entry.gross_pt == 300_000  # the specialist row, not the consultant's 4000.00
+    assert entry.patient_share_pt == 300_000

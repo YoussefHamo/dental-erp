@@ -79,7 +79,8 @@ def create_draft_from_entries(
             raise InvariantViolation(
                 "That procedure was completed without a price.", code="entry_not_priced"
             )
-    doctor_id = entries[0].doctor_id or user.pk
+    # The line carries the doctor who completed it, not whoever recorded the procedure.
+    doctor_id = entries[0].completed_by_id or entries[0].doctor_id or user.pk
     inv = Invoice(
         patient=patient,
         payer_type=patient.payer_type,
@@ -102,7 +103,7 @@ def create_draft_from_entries(
             procedure=procedure,
             name_ar=procedure.name_ar,
             tooth=entry.tooth,
-            doctor_id=entry.doctor_id or user.pk,
+            doctor_id=entry.completed_by_id or entry.doctor_id or user.pk,
             price=entry.price,
             quantity=1,
             unit_price_pt=entry.patient_share_pt,
