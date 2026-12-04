@@ -11,10 +11,12 @@ import type { Patient } from "../types";
 import { Field } from "./Field";
 import { saveMessage } from "./saveError";
 
+type MedicalPatient = Patient & Required<Pick<Patient, "allergies" | "chronic_conditions" | "current_medication" | "is_pregnant" | "is_smoker" | "medical_notes">>;
+
 const triLabel = (v: boolean | null) => (v === null ? t("common.not_asked") : v ? t("common.yes") : t("common.no"));
 const lines = (s: string) => s.split(/\r?\n|،|,/).map((x) => x.trim()).filter(Boolean);
 
-function View({ p, onEdit, canWrite }: { p: Patient; onEdit: () => void; canWrite: boolean }) {
+function View({ p, onEdit, canWrite }: { p: MedicalPatient; onEdit: () => void; canWrite: boolean }) {
   const empty = !p.allergies && !p.chronic_conditions && !p.current_medication && !p.medical_notes &&
     p.is_pregnant === null && p.is_smoker === null;
   return (
@@ -71,7 +73,7 @@ function View({ p, onEdit, canWrite }: { p: Patient; onEdit: () => void; canWrit
   );
 }
 
-function Edit({ p, onDone }: { p: Patient; onDone: () => void }) {
+function Edit({ p, onDone }: { p: MedicalPatient; onDone: () => void }) {
   const update = useUpdatePatient(p.id);
   const { register, handleSubmit, formState: { errors } } = useForm<MedicalValues>({
     resolver: zodResolver(medicalSchema),
@@ -135,10 +137,22 @@ function Edit({ p, onDone }: { p: Patient; onDone: () => void }) {
 
 export function MedicalTab({ patient, canWrite }: { patient: Patient; canWrite: boolean }) {
   const [editing, setEditing] = useState(false);
+  if (!patient.can_read_medical) {
+    return <p className="caption muted pt-pad" role="note">{t("patients.medical.forbidden")}</p>;
+  }
+  const medical: MedicalPatient = {
+    ...patient,
+    allergies: patient.allergies ?? "",
+    chronic_conditions: patient.chronic_conditions ?? "",
+    current_medication: patient.current_medication ?? "",
+    is_pregnant: patient.is_pregnant ?? null,
+    is_smoker: patient.is_smoker ?? null,
+    medical_notes: patient.medical_notes ?? "",
+  };
   return (
     <div className="pt-body pt-body--scroll pt-body--single">
       <div className="pt-main pt-main--scroll">
-        {editing ? <Edit p={patient} onDone={() => setEditing(false)} /> : <View p={patient} canWrite={canWrite} onEdit={() => setEditing(true)} />}
+        {editing ? <Edit p={medical} onDone={() => setEditing(false)} /> : <View p={medical} canWrite={canWrite} onEdit={() => setEditing(true)} />}
       </div>
     </div>
   );

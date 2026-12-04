@@ -14,7 +14,7 @@ export function NotesTab({ patient, canWrite }: { patient: Patient; canWrite: bo
   const [saved, setSaved] = useState(false);
   const { register, handleSubmit, formState: { isDirty, errors } } = useForm<NotesValues>({
     resolver: zodResolver(notesSchema),
-    defaultValues: { notes: patient.notes },
+    defaultValues: { notes: patient.notes ?? "" },
   });
   return (
     <div className="pt-body pt-body--scroll pt-body--single">

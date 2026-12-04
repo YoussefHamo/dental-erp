@@ -20,13 +20,17 @@ export interface Patient extends PatientRow {
   address: string;
   source: string;
   family_of: number | null;
-  allergies: string;
-  chronic_conditions: string;
-  current_medication: string;
-  is_pregnant: boolean | null;
-  is_smoker: boolean | null;
-  medical_notes: string;
-  notes: string;
+  has_medical_alerts: boolean;
+  can_read_medical: boolean;
+  /** Medical block: present only with patients.medical. */
+  allergies?: string;
+  chronic_conditions?: string;
+  current_medication?: string;
+  is_pregnant?: boolean | null;
+  is_smoker?: boolean | null;
+  medical_notes?: string;
+  /** Admin notes: present only with patients.write. */
+  notes?: string;
   created_at: string;
   updated_at: string;
 }

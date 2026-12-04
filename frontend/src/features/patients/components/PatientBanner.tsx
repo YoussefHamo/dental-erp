@@ -2,8 +2,8 @@ import { Link } from "react-router-dom";
 
 import { Icon } from "../../../design-system/Icon";
 import { t } from "../../../i18n";
-import { formatLongDate } from "../../../lib/format";
 import type { Patient } from "../types";
+import { formatPhone, isoToDmy } from "../validation";
 
 function initials(name: string): string {
   return name.trim().split(/\s+/).slice(0, 2).map((p) => p.charAt(0)).join("");
@@ -13,7 +13,7 @@ function initials(name: string): string {
  *  insurance, doctor and last visit belong to modules that are not built yet and are left out
  *  rather than shown as made-up numbers. */
 export function PatientBanner({ patient }: { patient: Patient }) {
-  const born = patient.birth_date ? formatLongDate(new Date(`${patient.birth_date}T12:00:00`)).replace(/^\S+\s/, "") : null;
+  const born = isoToDmy(patient.birth_date) || null;
   return (
     <section className="pt-banner">
       <div className="pt-banner__top">
@@ -21,6 +21,9 @@ export function PatientBanner({ patient }: { patient: Patient }) {
         <div className="pt-banner__id">
           <div className="pt-banner__name">
             {patient.full_name}
+            {patient.has_medical_alerts && (
+              <span className="pill pt-alert-pill"><Icon name="alert" className="u-11" />{t("patients.medical_alert")}</span>
+            )}
             <span className="pill pill--success"><span className="pill__dot" />{t("patients.active")}</span>
           </div>
           <div className="pt-banner__meta">
@@ -37,7 +40,7 @@ export function PatientBanner({ patient }: { patient: Patient }) {
               </>
             )}
             <span className="pt-banner__meta-sep" />
-            <span className="num ltr">{patient.phone_raw}</span>
+            <span className="num ltr">{formatPhone(patient.phone)}</span>
             <span className="pt-banner__meta-sep" />
             <span>{patient.gender === "female" ? t("patients.female") : t("patients.male")}</span>
           </div>

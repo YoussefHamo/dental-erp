@@ -133,6 +133,8 @@ export const ar = {
   "patients.err.phone2_same": "نفس التليفون الأول",
   "patients.err.national_id": "الرقم القومي غير صحيح",
   "patients.err.birth_date": "تاريخ الميلاد يجب أن يكون بين 1900 واليوم",
+  "patients.err.birth_format": "اكتب التاريخ هكذا: 14/03/1992",
+  "patients.hint.birth": "يوم/شهر/سنة",
   "patients.err.nid_birth": "لا يطابق الرقم القومي",
   "patients.err.nid_gender": "لا يطابق الرقم القومي",
   "patients.dup.title": "هذا المريض موجود بالفعل",
@@ -149,6 +151,8 @@ export const ar = {
   "patients.medical.no_allergies": "لا توجد حساسية مسجّلة",
   "patients.medical.prechecks": "ملاحظات قبل العلاج",
   "patients.err.save": "تعذّر الحفظ. راجع الحقول المعلَّمة.",
+  "patients.medical_alert": "تنبيه طبي",
+  "patients.medical.forbidden": "الملف الطبي متاح للأطباء ومدير الفرع فقط.",
   "patients.err.forbidden": "ليس لديك صلاحية تعديل هذا الملف.",
   "branch.none": "لا توجد فروع متاحة لحسابك",
 } as const;

@@ -4,6 +4,7 @@ import { useForm } from "react-hook-form";
 
 import { t } from "../../../i18n";
 import { demographicsSchema, type DemographicsValues } from "../schema";
+import { maskDmy } from "../validation";
 import { describedBy, Field } from "./Field";
 
 interface Props {
@@ -65,7 +66,22 @@ export function DemographicsForm({
           </div>
         </Field>
         <Field id="birth_date" label={t("patients.field.birth_date")} error={e("birth_date")}>
-          <input className="input input--num" id="birth_date" type="date" {...describedBy("birth_date", e("birth_date"))} {...register("birth_date")} />
+          <div className="input-group">
+            <input
+              className="input input--num ltr"
+              id="birth_date"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder={t("patients.hint.birth")}
+              maxLength={10}
+              {...describedBy("birth_date", e("birth_date"))}
+              {...register("birth_date", {
+                onChange: (ev: { target: HTMLInputElement }) => {
+                  ev.target.value = maskDmy(ev.target.value);
+                },
+              })}
+            />
+          </div>
         </Field>
         <Field id="national_id" label={t("patients.field.national_id")} hint={t("patients.hint.national_id")} error={e("national_id")}>
           <input className="input input--num" id="national_id" inputMode="numeric" autoComplete="off" {...describedBy("national_id", e("national_id"))} {...register("national_id")} />

@@ -55,3 +55,17 @@
 .dup__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .page-head { margin-block-end: var(--space-3); }
 @media (max-width: 720px) { .pt-form__grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Medical and read-only rows: a two-column label/value grid instead of full-width stacked rows. */
+.hist-block .kv, .card__body > .kv {
+  display: grid;
+  grid-template-columns: minmax(120px, 200px) minmax(0, 1fr);
+  justify-content: start;
+  gap: var(--space-3);
+  padding-block: 3px;
+}
+.hist-block .kv__v, .card__body > .kv .kv__v { text-align: start; }
+.pt-alert-pill {
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}

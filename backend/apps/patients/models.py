@@ -16,7 +16,8 @@ class Gender(models.TextChoices):
 
 class PatientFileCounter(models.Model):
     """The last file number handed out in a branch. Locked per branch while a number is taken, so
-    two receptionists can never get the same one. Numbers are never given back."""
+    two receptionists can never get the same one. A create that rolls back rolls its number back too, so
+    the next patient gets it: numbers are never shared, and never skipped for a live file."""
 
     branch = models.OneToOneField(Branch, on_delete=models.PROTECT, related_name="+")
     last_number = models.PositiveIntegerField(default=0)

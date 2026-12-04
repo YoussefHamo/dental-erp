@@ -262,7 +262,9 @@ Rules:
   the file and is visible to that branch and to the owner (`BranchScopedModel`, so inactive and
   soft-deleted branches refuse new files). The file number is `<BRANCH>-<6 digits>`, taken from a
   per-branch counter row locked for the duration of the create transaction (never `max(id)+1`),
-  unique in the database, never reused, and immutable (a `pre_save` receiver refuses a change,
+  unique in the database, never handed to two patients, and immutable (a create that rolls back
+  also rolls back its counter bump, so that number goes to the next patient: numbers are gap-free
+  among live files, not a promise that a number was never drawn) (a `pre_save` receiver refuses a change,
   because `BranchScopedModel` subclasses may not override `save`). Phones are stored as typed
   (`phone_raw`) and as canonical `+20...` (`phone`); names also get a normalised search form.
   Search is one query over the user's branches (trigram indexes on name and phone, exact match on
@@ -275,6 +277,17 @@ Rules:
   receptionist learns the patient exists elsewhere; a name search never does.
   National ID: 14 digits, century digit, real date, known governorate code, and it must agree
   with the birth date and gender given. The check digit is not verified (algorithm not public).
+- **Patients, who sees what:** identity fields need `patients.read`. The full national ID and the
+  admin `notes` need `patients.write` (read-only roles get the ID masked to its last 4 digits).
+  The medical block (allergies, chronic conditions, medication, pregnancy, smoker, medical notes)
+  needs `patients.medical` (owner, branch manager, doctor; spec 03-roles keeps it from the
+  accountant), for reading and for writing. Everyone else gets only `has_medical_alerts`, a boolean.
+  The insurance auditor's "what the approval requires" view is not built.
+- **Patient creation is serialised** (branch rows locked in id order inside the create transaction)
+  so the same phone submitted twice at once creates one file. Phones are not unique in the database
+  because family sharing is a feature, so the guard is not airtight: an update that changes a phone
+  checks duplicates but does not take that lock, and any future write path that bypasses
+  `create_patient` is unguarded. The duplicate list shows at most 20 matches.
 - **Open item, patients:** the rule for a branch or the owner sharing a patient file with another
   branch is not decided. Today a patient found elsewhere is a hint only.
 - **Open item for the first business model:** `QuerySet.update()` and `bulk_update()` bypass

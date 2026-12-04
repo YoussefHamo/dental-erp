@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { t } from "../../i18n";
 import { toWesternDigits } from "../../lib/format";
-import { ageFrom, normalizePhone, parseNationalId } from "./validation";
+import { ageFrom, dmyToIso, localToday, normalizePhone, parseNationalId } from "./validation";
 
 const text = (max: number) => z.string().trim().max(max);
 
@@ -31,9 +31,10 @@ export const demographicsSchema = z
       else if (second === normalizePhone(v.phone_raw)) issue("phone2_raw", t("patients.err.phone2_same"));
     }
     if (v.gender !== "male" && v.gender !== "female") issue("gender", t("patients.err.required"));
+    const birthIso = v.birth_date ? dmyToIso(v.birth_date) : "";
     if (v.birth_date) {
-      const today = new Date().toISOString().slice(0, 10);
-      if (v.birth_date < "1900-01-01" || v.birth_date > today) {
+      if (birthIso === null) issue("birth_date", t("patients.err.birth_format"));
+      else if (birthIso < "1900-01-01" || birthIso > localToday()) {
         issue("birth_date", t("patients.err.birth_date"));
       }
     }
@@ -41,7 +42,7 @@ export const demographicsSchema = z
       const info = parseNationalId(v.national_id);
       if (!info) issue("national_id", t("patients.err.national_id"));
       else {
-        if (v.birth_date && v.birth_date !== info.birthDate) issue("birth_date", t("patients.err.nid_birth"));
+        if (birthIso && birthIso !== info.birthDate) issue("birth_date", t("patients.err.nid_birth"));
         if ((v.gender === "male" || v.gender === "female") && v.gender !== info.gender) {
           issue("gender", t("patients.err.nid_gender"));
         }
@@ -60,7 +61,7 @@ export const emptyDemographics: DemographicsValues = {
 export function demographicsPayload(v: Partial<DemographicsValues>) {
   const out: Record<string, unknown> = { ...v };
   if ("national_id" in v) out.national_id = v.national_id ? toWesternDigits(v.national_id) : null;
-  if ("birth_date" in v) out.birth_date = v.birth_date || null;
+  if ("birth_date" in v) out.birth_date = v.birth_date ? dmyToIso(v.birth_date) : null;
   return out;
 }
 

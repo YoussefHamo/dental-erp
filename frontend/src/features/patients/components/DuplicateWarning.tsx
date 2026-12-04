@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Icon } from "../../../design-system/Icon";
 import { t } from "../../../i18n";
 import type { DuplicateDetails } from "../types";
+import { formatPhone } from "../validation";
 
 interface Props {
   details: DuplicateDetails;
@@ -30,7 +31,7 @@ export function DuplicateWarning({ details, onFamily, onShared, busy }: Props) {
           <li key={m.id} className="dup__item">
             <span className="pt-code ltr">{m.file_number}</span>
             <span className="dup__name">{m.full_name}</span>
-            <span className="num ltr muted">{m.phone}</span>
+            <span className="num ltr muted">{formatPhone(m.phone)}</span>
             <span className="pill pill--warn">
               {m.matched_on.includes("national_id") ? t("patients.dup.matched_national_id") : t("patients.dup.matched_phone")}
             </span>

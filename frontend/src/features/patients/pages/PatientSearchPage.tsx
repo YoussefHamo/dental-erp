@@ -5,6 +5,7 @@ import { Icon } from "../../../design-system/Icon";
 import { t } from "../../../i18n";
 import { useMe } from "../../auth/hooks";
 import { usePatientSearch } from "../hooks";
+import { formatPhone } from "../validation";
 
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
@@ -97,7 +98,7 @@ export function PatientSearchPage() {
                 <tr key={p.id}>
                   <td><span className="pt-code ltr">{p.file_number}</span></td>
                   <td><Link to={`/patients/${p.id}`}>{p.full_name}</Link></td>
-                  <td className="cell-num">{p.phone}</td>
+                  <td className="cell-num">{formatPhone(p.phone)}</td>
                   <td className="cell-num">{p.age ?? "—"}</td>
                   <td>{p.branch.code}</td>
                 </tr>

@@ -62,3 +62,41 @@ export function ageFrom(birthDate: string | null, today = new Date()): number | 
   if (today.getMonth() + 1 < m || (today.getMonth() + 1 === m && today.getDate() < d)) age -= 1;
   return age;
 }
+
+/** Local calendar date (the user's own clock) as YYYY-MM-DD. toISOString() would be UTC and
+ *  reject today's date for two hours after midnight in Cairo. */
+export function localToday(now = new Date()): string {
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${m}-${d}`;
+}
+
+/** "1992-03-14" to "14/03/1992". Dates are never shown in US order. */
+export function isoToDmy(iso: string | null | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? "");
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
+}
+
+/** "14/03/1992" to "1992-03-14", or null when it is not a real calendar date. */
+export function dmyToIso(text: string): string | null {
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(toWesternDigits(text).trim());
+  if (!m) return null;
+  const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const date = new Date(Date.UTC(y, mo - 1, d));
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== mo - 1 || date.getUTCDate() !== d) return null;
+  return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+/** Typing aid: 14031992 becomes 14/03/1992 as the digits arrive. Never repairs a wrong date. */
+export function maskDmy(input: string): string {
+  const digits = toWesternDigits(input).replace(/\D/g, "").slice(0, 8);
+  const parts = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 8)].filter(Boolean);
+  return parts.join("/");
+}
+
+/** Canonical +20 number to the local form people type and read: 0100 274 8815. Landlines and
+ *  anything else are shown as stored. */
+export function formatPhone(canonical: string | null | undefined): string {
+  const m = /^\+20(1[0125]\d)(\d{3})(\d{4})$/.exec(canonical ?? "");
+  return m ? `0${m[1]} ${m[2]} ${m[3]}` : (canonical ?? "");
+}
