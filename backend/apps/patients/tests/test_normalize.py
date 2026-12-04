@@ -79,3 +79,42 @@ def test_trigram_indexes_exist():
     if not available and not os.environ.get("CI"):
         pytest.skip("pg_trgm is not installed in this developer database")
     assert wanted <= names
+
+
+@pytest.mark.django_db
+def test_arabic_names_produce_trigrams_so_the_name_index_can_work():
+    """On a C-locale cluster show_trgm('شهرزاد') is empty and the GIN index silently matches every
+    row. The database must be created with a UTF-8 ctype (compose and CI pin C.UTF-8)."""
+    import os
+
+    from django.db import connection
+
+    with connection.cursor() as cur:
+        cur.execute("SELECT 1 FROM pg_available_extensions WHERE name = 'pg_trgm'")
+        if cur.fetchone() is None and not os.environ.get("CI"):
+            pytest.skip("pg_trgm is not installed in this developer database")
+        cur.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
+        cur.execute("SELECT show_trgm('شهرزاد')")
+        trigrams = cur.fetchone()[0]
+        cur.execute("SHOW lc_ctype")
+        ctype = cur.fetchone()[0]
+    assert trigrams, f"no trigrams for an Arabic name: lc_ctype={ctype!r} must be a UTF-8 locale"
+
+
+@pytest.mark.django_db
+def test_arabic_name_search_uses_the_trigram_index(make_user):
+    """With sequential scans disabled the planner must pick the GIN index for an Arabic name."""
+    import os
+
+    from django.db import connection
+
+    from apps.patients.selectors import search_patients
+
+    with connection.cursor() as cur:
+        cur.execute("SELECT 1 FROM pg_available_extensions WHERE name = 'pg_trgm'")
+        if cur.fetchone() is None and not os.environ.get("CI"):
+            pytest.skip("pg_trgm is not installed in this developer database")
+        cur.execute("SET LOCAL enable_seqscan = off")
+    user = make_user("owner", [])
+    plan = search_patients(user, "شهرزاد").explain()
+    assert "patient_name_trgm" in plan, plan
