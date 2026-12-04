@@ -97,7 +97,7 @@ export function PatientSearchPage() {
                 <tr key={p.id}>
                   <td><span className="pt-code ltr">{p.file_number}</span></td>
                   <td><Link to={`/patients/${p.id}`}>{p.full_name}</Link></td>
-                  <td className="cell-num ltr">{p.phone}</td>
+                  <td className="cell-num">{p.phone}</td>
                   <td className="cell-num">{p.age ?? "—"}</td>
                   <td>{p.branch.code}</td>
                 </tr>

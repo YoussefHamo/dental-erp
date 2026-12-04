@@ -40,7 +40,7 @@
 .pt-textarea { height: auto; padding-block: var(--space-2); resize: vertical; font-family: inherit; }
 .pt-panel { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .pt-body--scroll { overflow-y: auto; }
-.pt-body--single { grid-template-columns: minmax(0, 720px); }
+.pt-body--single { grid-template-columns: minmax(0, 1fr); }
 .pt-main--scroll { overflow-y: auto; }
 .dup {
   display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3);
