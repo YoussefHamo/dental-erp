@@ -45,6 +45,16 @@ const ROLES = [
     permissions: ["patients.read"],
     users_count: 3,
   },
+  {
+    id: 9,
+    code: "lab_coordinator",
+    name_ar: "منسق معمل",
+    name_en: "Lab coordinator",
+    all_branches: false,
+    is_system: false,
+    permissions: ["patients.read"],
+    users_count: 0,
+  },
 ];
 
 const CATALOGUE = {
@@ -185,5 +195,54 @@ describe("settings → permissions", () => {
     server.use(me({ ...ownerMe, permissions: ["patients.read"] }));
     renderApp("/settings/permissions");
     await waitFor(() => expect(screen.queryByText(ar["perm.title"])).not.toBeInTheDocument());
+  });
+
+  it("opens the owner role read-only, with every permission checked and no save", async () => {
+    mockSettings();
+    const user = userEvent.setup();
+    renderApp("/settings/permissions");
+    const ownerRow = (await screen.findByText("مالك", { selector: "b" })).closest(
+      "tr",
+    ) as HTMLElement;
+    await user.click(within(ownerRow).getByRole("button", { name: ar["perm.view"] }));
+    const panel = await screen.findByRole("dialog");
+    expect(within(panel).getByText(ar["perm.owner_locked_note"])).toBeInTheDocument();
+    const boxes = within(panel).getAllByRole("checkbox");
+    expect(boxes).toHaveLength(3);
+    for (const box of boxes) {
+      expect(box).toBeChecked();
+      expect(box).toBeDisabled();
+    }
+    expect(within(panel).queryByRole("button", { name: ar["perm.save"] })).not.toBeInTheDocument();
+  });
+
+  it("deletes a custom role after a confirm, and refuses a system role", async () => {
+    mockSettings();
+    let deleted = false;
+    server.use(
+      http.delete("/api/v1/roles/9/", () => {
+        deleted = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/settings/permissions");
+    const receptionRow = (await screen.findByText("استقبال", { selector: "b" })).closest(
+      "tr",
+    ) as HTMLElement;
+    await user.click(within(receptionRow).getByRole("button", { name: ar["perm.edit"] }));
+    const systemPanel = await screen.findByRole("dialog");
+    expect(within(systemPanel).getByRole("button", { name: ar["perm.delete_role"] })).toBeDisabled();
+    expect(within(systemPanel).getByText(ar["perm.delete_system"])).toBeInTheDocument();
+
+    await user.click(within(systemPanel).getByRole("button", { name: ar["perm.close"] }));
+    const customRow = (await screen.findByText("منسق معمل", { selector: "b" })).closest(
+      "tr",
+    ) as HTMLElement;
+    await user.click(within(customRow).getByRole("button", { name: ar["perm.edit"] }));
+    const panel = await screen.findByRole("dialog");
+    await user.click(within(panel).getByRole("button", { name: ar["perm.delete_role"] }));
+    await user.click(within(panel).getByRole("button", { name: ar["perm.delete_yes"] }));
+    await waitFor(() => expect(deleted).toBe(true));
   });
 });

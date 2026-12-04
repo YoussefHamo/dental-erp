@@ -4,6 +4,7 @@ import { Navigate } from "react-router-dom";
 import { t } from "../../../i18n";
 import { useMe } from "../../auth/hooks";
 import { useBranches, useCatalogue, useRoles, useStaff } from "../hooks";
+import { Panel } from "../components/Panel";
 import { RoleForm } from "../components/RoleForm";
 import { StaffEditor } from "../components/StaffEditor";
 import type { RoleRow } from "../types";
@@ -47,6 +48,14 @@ export function PermissionsPage() {
   const roleRows = roles.data ?? [];
   const staffRows = staff.data ?? [];
   const branchRows = branches.data ?? [];
+  const roleBeingEdited =
+    editingRole === "new" ? undefined : roleRows.find((r) => r.id === editingRole);
+  const staffBeingEdited = staffRows.find((s) => s.id === editingStaff) ?? undefined;
+
+  const closePanels = () => {
+    setEditingRole(null);
+    setEditingStaff(null);
+  };
 
   return (
     <>
@@ -59,7 +68,10 @@ export function PermissionsPage() {
         <button
           className="btn btn--glass btn--sm"
           type="button"
-          onClick={() => setEditingRole("new")}
+          onClick={() => {
+            setEditingStaff(null);
+            setEditingRole("new");
+          }}
         >
           {t("perm.add_role")}
         </button>
@@ -79,7 +91,7 @@ export function PermissionsPage() {
         ) : roleRows.length === 0 ? (
           <div className="card__body muted">{t("perm.empty_roles")}</div>
         ) : (
-          <table className="lines">
+          <table className="lines perm-table">
             <thead>
               <tr>
                 <th>{t("perm.role")}</th>
@@ -97,9 +109,7 @@ export function PermissionsPage() {
                     <span className="caption muted">{role.name_en}</span>
                   </td>
                   <td>
-                    <span className="num" dir="ltr">
-                      {role.code}
-                    </span>
+                    <span className="num">{role.code}</span>
                   </td>
                   <td>
                     <span className="num">{role.permissions.length}</span>
@@ -110,33 +120,25 @@ export function PermissionsPage() {
                       <span className="pill pill--neutral perm-tag">{t("perm.system_role")}</span>
                     )}
                   </td>
-                  <td className="num">{role.users_count}</td>
+                  <td>
+                    <span className="num">{role.users_count}</span>
+                  </td>
                   <td>
                     <button
                       className="btn btn--secondary btn--sm"
                       type="button"
-                      onClick={() => setEditingRole(role.id)}
+                      onClick={() => {
+                        setEditingStaff(null);
+                        setEditingRole(role.id);
+                      }}
                     >
-                      {t("perm.edit")}
+                      {role.code === "owner" ? t("perm.view") : t("perm.edit")}
                     </button>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-        )}
-        {editingRole !== null && (
-          <div className="card__body">
-            <RoleForm
-              key={String(editingRole)}
-              role={
-                editingRole === "new" ? undefined : roleRows.find((r) => r.id === editingRole)
-              }
-              modules={modules}
-              onDone={() => setEditingRole(null)}
-              onCancel={() => setEditingRole(null)}
-            />
-          </div>
         )}
       </div>
 
@@ -154,7 +156,7 @@ export function PermissionsPage() {
         ) : staffRows.length === 0 ? (
           <div className="card__body muted">{t("perm.empty_staff")}</div>
         ) : (
-          <table className="lines">
+          <table className="lines perm-table">
             <thead>
               <tr>
                 <th>{t("perm.employee")}</th>
@@ -169,24 +171,27 @@ export function PermissionsPage() {
                 <tr key={row.id} aria-selected={editingStaff === row.id}>
                   <td>
                     <b>{row.full_name}</b>{" "}
-                    <span className="caption muted" dir="ltr">
-                      {row.employee_id}
-                    </span>
+                    <span className="caption muted num">{row.employee_id}</span>
                   </td>
                   <td>{row.role.name_ar}</td>
                   <td>
                     {row.branches.length === 0 ? (
                       <span className="muted">{t("perm.no_branches")}</span>
                     ) : (
-                      row.branches.map((b) => b.code).join(" · ")
+                      <span className="num">{row.branches.map((b) => b.code).join(" · ")}</span>
                     )}
                   </td>
-                  <td className="num">{row.overrides.length}</td>
+                  <td>
+                    <span className="num">{row.overrides.length}</span>
+                  </td>
                   <td>
                     <button
                       className="btn btn--secondary btn--sm"
                       type="button"
-                      onClick={() => setEditingStaff(row.id)}
+                      onClick={() => {
+                        setEditingRole(null);
+                        setEditingStaff(row.id);
+                      }}
                     >
                       {t("perm.edit")}
                     </button>
@@ -196,25 +201,42 @@ export function PermissionsPage() {
             </tbody>
           </table>
         )}
-        {editingStaff !== null &&
-          (() => {
-            const row = staffRows.find((s) => s.id === editingStaff);
-            if (!row) return null;
-            return (
-              <div className="card__body">
-                <StaffEditor
-                  key={row.id}
-                  staff={row}
-                  roles={roleRows}
-                  branches={branchRows}
-                  modules={modules}
-                  onDone={() => setEditingStaff(null)}
-                  onCancel={() => setEditingStaff(null)}
-                />
-              </div>
-            );
-          })()}
       </div>
+
+      {editingRole !== null && (
+        <Panel
+          title={
+            editingRole === "new"
+              ? t("perm.add_role")
+              : roleBeingEdited?.code === "owner"
+                ? t("perm.view_role")
+                : t("perm.edit_role")
+          }
+          onClose={closePanels}
+        >
+          <RoleForm
+            key={String(editingRole)}
+            role={roleBeingEdited}
+            modules={modules}
+            onDone={closePanels}
+            onCancel={closePanels}
+          />
+        </Panel>
+      )}
+
+      {staffBeingEdited && (
+        <Panel title={t("perm.edit_staff")} onClose={closePanels}>
+          <StaffEditor
+            key={staffBeingEdited.id}
+            staff={staffBeingEdited}
+            roles={roleRows}
+            branches={branchRows}
+            modules={modules}
+            onDone={closePanels}
+            onCancel={closePanels}
+          />
+        </Panel>
+      )}
     </>
   );
 }

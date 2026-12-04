@@ -5,12 +5,13 @@ import type { CatalogueModule } from "../types";
 interface Props {
   modules: CatalogueModule[];
   selected: string[];
-  onToggle: (codename: string) => void;
+  onToggle?: (codename: string) => void;
   idPrefix: string;
+  disabled?: boolean;
 }
 
 /** The catalogue, grouped by module with Arabic labels, and a warning on anything money. */
-export function PermissionPicker({ modules, selected, onToggle, idPrefix }: Props) {
+export function PermissionPicker({ modules, selected, onToggle, idPrefix, disabled }: Props) {
   const money = modules
     .flatMap((m) => m.permissions)
     .filter((p) => selected.includes(p.codename) && MONEY_PERMISSIONS.has(p.codename));
@@ -25,7 +26,8 @@ export function PermissionPicker({ modules, selected, onToggle, idPrefix }: Prop
                 type="checkbox"
                 id={`${idPrefix}-${p.codename}`}
                 checked={selected.includes(p.codename)}
-                onChange={() => onToggle(p.codename)}
+                disabled={disabled}
+                onChange={() => onToggle?.(p.codename)}
               />
               <span>{p.name_ar}</span>
               {MONEY_PERMISSIONS.has(p.codename) && (
@@ -37,7 +39,7 @@ export function PermissionPicker({ modules, selected, onToggle, idPrefix }: Prop
           ))}
         </fieldset>
       ))}
-      {money.length > 0 && (
+      {money.length > 0 && !disabled && (
         <p className="perm-warn" role="status">
           <b>{t("perm.money_warning")}:</b> {money.map((p) => p.name_ar).join("، ")}
         </p>

@@ -103,3 +103,65 @@
 @media (prefers-reduced-motion: reduce) {
   .perm-skeleton__row { animation: none; }
 }
+
+/* The editor opens beside its table: a panel on the inline-end side, over the page. */
+.perm-panel {
+  position: fixed;
+  inset-block: var(--topbar-height) 0;
+  inset-inline-end: 0;
+  width: min(560px, 94vw);
+  background: var(--color-surface-1);
+  border-inline-start: 1px solid var(--color-border);
+  box-shadow: var(--shadow-overlay);
+  display: flex;
+  flex-direction: column;
+  z-index: 30;
+}
+
+.perm-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-block-end: 1px solid var(--color-border);
+  background: var(--color-surface-2);
+}
+
+.perm-panel__body {
+  padding: var(--space-4);
+  overflow-y: auto;
+}
+
+/* Numbers live in a span inside the cell: a td must stay a table cell. */
+.perm-table tbody td { vertical-align: middle; }
+
+.perm-danger {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  margin-block-start: var(--space-3);
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.perm-note {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-info-bg);
+  color: var(--color-info);
+  font-size: var(--text-small);
+}
+
+@media (max-width: 720px) {
+  .perm-panel { width: 100vw; }
+}
+
+/* A fixed permission set reads as fixed: the boxes stay checked but stop looking clickable. */
+.perm-mod input:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+.perm-mod input:disabled + span { color: var(--color-text-muted); }

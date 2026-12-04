@@ -574,6 +574,18 @@ export const ar = {
   "perm.err.unknown_role": "الدور غير معروف.",
   "perm.err.unknown_branch": "الفرع غير معروف.",
   "perm.err.owner_permissions": "المالك معاه كل الصلاحيات أصلًا.",
+  "perm.close": "إغلاق",
+  "perm.view": "عرض",
+  "perm.edit_role": "تعديل الدور",
+  "perm.view_role": "عرض الدور",
+  "perm.edit_staff": "تعديل الموظف",
+  "perm.owner_locked_note": "دور المالك ثابت: معاه كل الصلاحيات دايمًا عشان مايتقفلش النظام، ومينفعش يتعدل أو يتمسح.",
+  "perm.delete_role": "حذف الدور",
+  "perm.delete_confirm": "حذف الدور نهائيًا؟",
+  "perm.delete_yes": "تأكيد الحذف",
+  "perm.deleting": "جارٍ الحذف…",
+  "perm.delete_system": "دور أساسي من الثمانية، مينفعش يتمسح.",
+  "perm.delete_in_use": "فيه موظفين على الدور ده. انقلهم لدور تاني الأول.",
 } as const;
 
 export type MessageKey = keyof typeof ar;
