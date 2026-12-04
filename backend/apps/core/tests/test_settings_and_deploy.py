@@ -2,13 +2,14 @@
 
 import importlib
 import pathlib
+import secrets
 import sys
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
 
 ROOT = pathlib.Path(__file__).resolve().parents[4]
-GOOD_KEY = "q7Zt-4kLmN2xVb9RwPcYdHs8UeJfG3aXoTiK6BnMrC1lDvEyWhA5uSgQzOpFjI0"
+GOOD_KEY = secrets.token_urlsafe(64)  # generated per run, never a committed value
 
 
 def load_prod(monkeypatch, **env):

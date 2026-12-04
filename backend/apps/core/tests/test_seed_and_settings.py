@@ -1,5 +1,6 @@
 import importlib
 import io
+import secrets
 import sys
 
 import pytest
@@ -52,7 +53,7 @@ def test_demo_users_get_only_their_branches(seeded, monkeypatch):
 # --- production settings checklist (SECURITY.md s11) ------------------------------------------
 def load_prod(monkeypatch, **env):
     base = {
-        "DJANGO_SECRET_KEY": "q7Zt-4kLmN2xVb9RwPcYdHs8UeJfG3aXoTiK6BnMrC1lDvEyWhA5uSgQzOpFjI0",
+        "DJANGO_SECRET_KEY": secrets.token_urlsafe(64),
         "DATABASE_URL": "postgres://u:p@db:5432/x",
         "DJANGO_ALLOWED_HOSTS": "erp.example.test",
     }

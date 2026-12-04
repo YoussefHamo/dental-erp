@@ -1,0 +1,13 @@
+title = "dental-erp gitleaks config"
+
+[extend]
+useDefault = true
+
+# Two earlier commits carried a throwaway random key as a test fixture (since replaced by a
+# per-run generated value). They are history, not live credentials.
+[[allowlists]]
+description = "throwaway test-fixture keys in earlier commits"
+commits = [
+  "54519e465e9032d768e125baa1601a1e49e0a290",
+  "7c734451708a6571f32e5417328e4d7aaf94b505",
+]
