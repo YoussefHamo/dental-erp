@@ -172,9 +172,37 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     and the patient the rest, so a card covering 80% of a 2500.00 listed price leaves the patient
     500.00. Changing the coverage is a payer change (rule 26): it needs a reason, is audited with it,
     and is refused while a draft invoice is open. It never moves money already frozen on a completed
-    procedure. Per-service-group overrides for one patient are the extension after this, not part of
-    it.
+    procedure. A percent company's patient has no card coverage at all: the field is hidden, a
+    value other than 100% is refused (`coverage_percent`), and the entry's coverage is the company's
+    own percent of the center price. Per-service-group overrides for one patient are the extension
+    after this, not part of it.
+
+## Approvals (slice 5)
+
+34. A company patient's procedure is approved before it is done. Reception starts the request at
+    planning from the system (`POST /api/v1/chart/entries/<id>/approval/`), one open request per
+    procedure (`approval_open`), and only for a procedure a company carries
+    (`not_a_company_patient`). The request carries the company, the amount the company is expected
+    to carry at the prices of the day (0 while no price applies yet) and when it was sent. The
+    chart shows the colour next to the procedure: none for a cash patient, blue `requested`, yellow
+    `partial`, green `approved`, red `rejected`.
+35. The company reviewer answers (`approvals.decide`; reception cannot): `approved`, `partial` with
+    the percent the company takes, or `rejected` with a reason, recorded with who answered and when.
+    The decision wins over the card when the procedure is completed: a rejected procedure is priced
+    at the company's listed price and the patient carries the whole gross (coverage 0), a partial
+    decision prices at the approved percent, an approved one at the card's coverage. The freeze is
+    still the only place the amounts are written, so a decision after completion cannot move frozen
+    money: answering a completed procedure is refused (409 `entry_completed`) until the adjustment
+    row and the claim batch arrive.
+    Every approval endpoint is branch-scoped: asking, listing, answering and cancelling all read
+    through the user's own branches, so another branch's procedure answers 404 - the insurance
+    auditor included, which works only in the branches assigned to it. A request the company has
+    not answered holds the procedure: completing it answers 409 `approval_pending`, and reception
+    takes the request back (`POST /api/v1/approvals/<id>/cancel/`, audited) when the company never
+    answers. After a rejection the clinic may ask again; the new request needs a reason and shows
+    the rejection it answers.
 
 ## Not built here (recorded)
-Per-patient service-group overrides, the approval and claim cycle, monthly company
-statements, ETA e-invoice, tax numbers on the receipt, credit notes for invoices in a closed shift.
+Per-patient service-group overrides, a decision on an already completed procedure (the adjustment
+row), the monthly claim batch and its payments, monthly company statements, ETA e-invoice, tax
+numbers on the receipt, credit notes for invoices in a closed shift.

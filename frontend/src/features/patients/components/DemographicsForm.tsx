@@ -46,12 +46,21 @@ export function DemographicsForm({
   const cardRaw = useWatch({ control, name: "medical_card_number" });
   const coverageRaw = useWatch({ control, name: "coverage_percent" });
   const companies = useCompanies(corporate);
-  const options: { id: number; name: string; active: boolean }[] = (companies.data ?? [])
+  const options: { id: number; name: string; active: boolean; kind?: string }[] = (
+    companies.data ?? []
+  )
     .filter((c) => c.is_active)
-    .map((c) => ({ id: c.id, name: c.name, active: true }));
+    .map((c) => ({ id: c.id, name: c.name, active: true, kind: c.kind }));
   if (currentCompany && !options.some((o) => o.id === currentCompany.id)) {
-    options.push({ id: currentCompany.id, name: currentCompany.name, active: currentCompany.is_active });
+    options.push({
+      id: currentCompany.id,
+      name: currentCompany.name,
+      active: currentCompany.is_active,
+      kind: currentCompany.kind,
+    });
   }
+  // A percent company takes its share of the center price: the card carries no percent of its own.
+  const percentCompany = options.find((o) => String(o.id) === company)?.kind === "percent";
   const editing = requireDirty === true;
   const cardNow = normalizeCard(cardRaw);
   const needsReason =
@@ -141,9 +150,11 @@ export function DemographicsForm({
                 <Field id="medical_card_number" label={t("patients.payer.card")} required hint={t("patients.payer.card_hint")} error={e("medical_card_number")}>
                   <input className="input input--num ltr" id="medical_card_number" dir="ltr" autoComplete="off" {...describedBy("medical_card_number", e("medical_card_number"))} {...register("medical_card_number")} />
                 </Field>
-                <Field id="coverage_percent" label={t("patients.payer.coverage")} hint={t("patients.payer.coverage_hint")} error={e("coverage_percent")}>
-                  <input className="input input--num" id="coverage_percent" inputMode="decimal" autoComplete="off" {...describedBy("coverage_percent", e("coverage_percent"))} {...register("coverage_percent")} />
-                </Field>
+                {!percentCompany && (
+                  <Field id="coverage_percent" label={t("patients.payer.coverage")} hint={t("patients.payer.coverage_hint")} error={e("coverage_percent")}>
+                    <input className="input input--num" id="coverage_percent" inputMode="decimal" autoComplete="off" {...describedBy("coverage_percent", e("coverage_percent"))} {...register("coverage_percent")} />
+                  </Field>
+                )}
               </>
             )}
           </>

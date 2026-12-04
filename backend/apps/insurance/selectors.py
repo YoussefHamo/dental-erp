@@ -6,7 +6,8 @@ from datetime import date
 
 from django.db.models import QuerySet
 
-from apps.insurance.models import Company
+from apps.core.selectors import for_user
+from apps.insurance.models import ApprovalRequest, Company
 
 
 def companies(*, active_only: bool = False) -> QuerySet[Company]:
@@ -22,3 +23,35 @@ def in_contract(company: Company, on: date) -> bool:
     return (company.contract_start is None or company.contract_start <= on) and (
         company.contract_end is None or on <= company.contract_end
     )
+
+
+def approvals_for_user(user, *, patient_id=None, status=None) -> QuerySet[ApprovalRequest]:
+    """The requests the user may see: their branches only (an auditor included)."""
+    rows = (
+        for_user(
+            ApprovalRequest.objects.select_related("company", "decided_by", "entry"),
+            user,
+            branch_field="entry__branch",
+        )
+        .filter(is_deleted=False)
+        .order_by("-sent_at", "-pk")
+    )
+    if patient_id:
+        rows = rows.filter(patient_id=patient_id)
+    if status:
+        rows = rows.filter(status=status)
+    return rows
+
+
+def approval_for_user(user, pk: int) -> ApprovalRequest | None:
+    return approvals_for_user(user).filter(pk=pk).first()
+
+
+def entry_for_user(user, pk: int):
+    """A chart entry the user may touch: another branch answers 404, not 403."""
+    from apps.chart.models import ToothEntry
+
+    return for_user(
+        ToothEntry.objects.select_related("patient", "branch").filter(pk=pk, is_deleted=False),
+        user,
+    ).first()

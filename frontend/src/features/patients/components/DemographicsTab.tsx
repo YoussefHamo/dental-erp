@@ -52,7 +52,14 @@ export function DemographicsTab({ patient, canWrite }: { patient: Patient; canWr
       [t("patients.field.address"), patient.address],
       [t("patients.field.source"), patient.source],
       [t("patients.payer.title"), patient.company ? patient.company.name : t("patients.payer.cash")],
-      ...(patient.company ? ([[t("patients.payer.card"), patient.medical_card_number], [t("patients.payer.coverage"), `${coverageInput(patient.coverage_percent)}%`]] as [string, string][]) : []),
+      ...(patient.company
+        ? ([
+            [t("patients.payer.card"), patient.medical_card_number],
+            ...(patient.company.kind === "percent"
+              ? []
+              : [[t("patients.payer.coverage"), `${coverageInput(patient.coverage_percent)}%`]]),
+          ] as [string, string][])
+        : []),
     ];
     return (
       <div className="pt-body pt-body--scroll pt-body--single">

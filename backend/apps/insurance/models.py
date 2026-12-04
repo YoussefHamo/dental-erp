@@ -6,6 +6,7 @@ from __future__ import annotations
 from django.db import models
 from django.db.models import F, Q
 from django.db.models.functions import Lower
+from django.utils import timezone
 
 from apps.core.models import BaseModel
 
@@ -59,3 +60,63 @@ class Company(BaseModel):
 
     def __str__(self) -> str:
         return self.name
+
+
+class ApprovalStatus(models.TextChoices):
+    """Spec 04: blue sent and waiting, yellow partial, green approved, red rejected."""
+
+    REQUESTED = "requested", "مرسلة"
+    APPROVED = "approved", "موافق"
+    PARTIAL = "partial", "موافقة جزئية"
+    REJECTED = "rejected", "مرفوضة"
+    CANCELED = "canceled", "ملغاة"  # taken back before the company answered
+
+
+class ApprovalRequest(BaseModel):
+    """One approval request for one planned procedure (slice 5).
+
+    Reception starts it at planning; the company reviewer decides. The entry's claim colour comes
+    from the decision, and the freeze reads it: a rejected procedure is carried by the patient.
+    """
+
+    patient = models.ForeignKey(
+        "patients.Patient", on_delete=models.PROTECT, related_name="approval_requests"
+    )
+    entry = models.ForeignKey(
+        "chart.ToothEntry", on_delete=models.PROTECT, related_name="approval_requests"
+    )
+    company = models.ForeignKey(Company, on_delete=models.PROTECT, related_name="+")
+    status = models.CharField(
+        max_length=10, choices=ApprovalStatus.choices, default=ApprovalStatus.REQUESTED
+    )
+    # What the company is expected to carry at the prices of the day; 0 while no price applies yet.
+    requested_amount_pt = models.BigIntegerField(default=0)
+    # The decision: the percent of the gross the company takes and the amount it comes to.
+    approved_percent_bp = models.PositiveIntegerField(null=True, blank=True)
+    approved_amount_pt = models.BigIntegerField(null=True, blank=True)
+    reason = models.CharField(max_length=300, blank=True, default="")
+    # Why the company is being asked again after a rejection (MONEY-RULES 35).
+    reask_reason = models.CharField(max_length=300, blank=True, default="")
+    sent_at = models.DateTimeField(default=timezone.now)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decided_by = models.ForeignKey(
+        "core.User", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+
+    class Meta:
+        ordering = ["-sent_at", "-pk"]
+        constraints = [
+            # One open request per procedure: a second one would ask the same company twice.
+            models.UniqueConstraint(
+                fields=["entry"],
+                condition=Q(status="requested", is_deleted=False),
+                name="uniq_open_approval",
+            ),
+            models.CheckConstraint(
+                condition=Q(approved_percent_bp__isnull=True) | Q(approved_percent_bp__lte=10_000),
+                name="approval_percent_is_a_percent",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.entry_id}: {self.status}"

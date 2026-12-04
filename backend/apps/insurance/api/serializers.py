@@ -5,7 +5,7 @@ from rest_framework import serializers
 from apps.billing.api.serializers import EgpField
 from apps.core.api.base import StrictSerializer
 from apps.core.permissions_registry import P
-from apps.insurance.models import Company, CompanyKind
+from apps.insurance.models import ApprovalRequest, ApprovalStatus, Company, CompanyKind
 
 
 class CompanyCreateSerializer(StrictSerializer):
@@ -66,13 +66,78 @@ def percent_fields(validated: dict) -> dict:
 def company_out(c: Company, user) -> dict:
     """Full record for companies.read; id, name and active flag only for the registration picker
     (companies.pick), so reception never reads contact or contract terms."""
-    row = {"id": c.pk, "name": c.name, "is_active": c.is_active}
+    # The kind is not contract data: reception needs it to know whether the card carries a percent.
+    row = {"id": c.pk, "name": c.name, "is_active": c.is_active, "kind": c.kind}
     if user.has_permission_code(P.COMPANIES_READ):
         row |= {
-            "kind": c.kind,
             "share_percent": bp_to_percent(c.share_percent_bp),
             "contract_start": c.contract_start.isoformat() if c.contract_start else None,
             "contract_end": c.contract_end.isoformat() if c.contract_end else None,
             "contact": c.contact,
         }
     return row
+
+
+class ApprovalRequestSerializer(StrictSerializer):
+    """Asking the company: a reason is required only when asking again after a rejection."""
+
+    reason = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
+
+
+class ApprovalDecisionSerializer(StrictSerializer):
+    status = serializers.ChoiceField(
+        choices=[
+            ApprovalStatus.APPROVED,
+            ApprovalStatus.PARTIAL,
+            ApprovalStatus.REJECTED,
+        ]
+    )
+    approved_percent = serializers.DecimalField(
+        max_digits=5, decimal_places=2, required=False, allow_null=True, default=None
+    )
+    reason = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
+
+
+def approval_out(request: ApprovalRequest) -> dict:
+    from apps.billing.money import fmt_egp
+
+    return {
+        "id": request.pk,
+        "entry": request.entry_id,
+        "patient": request.patient_id,
+        "company": {"id": request.company_id, "name": request.company.name},
+        "status": request.status,
+        "requested_amount": fmt_egp(request.requested_amount_pt),
+        "approved_percent": bp_to_percent(request.approved_percent_bp),
+        "approved_amount": None
+        if request.approved_amount_pt is None
+        else fmt_egp(request.approved_amount_pt),
+        "reason": request.reason,
+        "sent_at": request.sent_at.isoformat(),
+        "decided_at": request.decided_at.isoformat() if request.decided_at else None,
+        "decided_by": None
+        if request.decided_by_id is None
+        else {"id": request.decided_by_id, "full_name": request.decided_by.full_name},
+        "reask_reason": request.reask_reason,
+        "previous_rejection": _previous_rejection(request),
+    }
+
+
+def _previous_rejection(request: ApprovalRequest) -> dict | None:
+    """The rejection this request answers, so the second ask shows why the first failed."""
+    row = (
+        ApprovalRequest.objects.filter(
+            entry_id=request.entry_id,
+            status=ApprovalStatus.REJECTED,
+            is_deleted=False,
+            pk__lt=request.pk,
+        )
+        .order_by("-pk")
+        .first()
+    )
+    if row is None:
+        return None
+    return {
+        "reason": row.reason,
+        "decided_at": row.decided_at.isoformat() if row.decided_at else None,
+    }

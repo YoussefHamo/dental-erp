@@ -52,7 +52,9 @@ def test_rule26_reception_picks_active_companies_by_name_only(clients):
     clients["owner"].patch(f"/api/v1/companies/{off}/", {"is_active": False}, format="json")
     rows = clients["reception"].get("/api/v1/companies/").json()
     assert [r["name"] for r in rows] == ["شركة أ"]
-    assert set(rows[0]) == {"id", "name", "is_active"}  # no contact, no contract terms
+    # No contact, no contract terms; the kind is not contract data and the patient form needs it
+    # to know whether the card carries a percent at all (MONEY-RULES 33).
+    assert set(rows[0]) == {"id", "name", "is_active", "kind"}
     assert clients["reception"].get(f"/api/v1/companies/{off}/").status_code == 403
 
 

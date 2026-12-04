@@ -23,7 +23,7 @@ export interface Patient extends PatientRow {
   source: string;
   family_of: number | null;
   payer_type: "cash" | "corporate";
-  company: { id: number; name: string; is_active: boolean } | null;
+  company: { id: number; name: string; is_active: boolean; kind?: "percent" | "price_list" } | null;
   medical_card_number: string;
   coverage_percent: string;
   has_medical_alerts: boolean;
