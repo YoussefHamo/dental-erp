@@ -84,16 +84,17 @@ function PriceList({ company, canAdd }: { company: Company; canAdd: boolean }) {
   const [amount, setAmount] = useState("");
   const [from, setFrom] = useState("");
   const [msg, setMsg] = useState("");
-  const rows = prices.data ?? [];
+  const rows = prices.data?.results ?? [];
+  const truncated = (prices.data?.count ?? 0) > rows.length;
 
   const submit = () => {
     const amt = parseAmountInput(amount);
     const iso = dmyToIso(from);
-    if (!proc || !(branch || current) || amt === null || iso === null) return setMsg(t("bill.err.invalid"));
+    if (!proc || !(branch || current) || amt === null || iso === null || /^[0.,]*$/.test(amt)) return setMsg(t("bill.err.invalid"));
     setMsg("");
     add.mutate(
       { procedure: Number(proc), branch: Number(branch || current?.id), grade, amount: amt, effective_from: iso },
-      { onSuccess: () => { setAmount(""); }, onError: () => setMsg(t("co.price.err")) },
+      { onSuccess: () => { setAmount(""); }, onError: (err) => setMsg(err instanceof ApiError && err.code === "price_not_positive" ? t("co.price.positive") : t("co.price.err")) },
     );
   };
   return (
@@ -101,6 +102,7 @@ function PriceList({ company, canAdd }: { company: Company; canAdd: boolean }) {
       <div className="card__head">
         <div><div className="card__title">{t("co.prices")} · {company.name}</div><div className="caption muted">{t("co.prices_sub")}</div></div>
       </div>
+      {truncated && <p className="lock-note" role="alert">{t("co.prices_truncated").replace("%s", String(rows.length)).replace("%t", String(prices.data?.count))}</p>}
       <table className="lines">
         <thead><tr><th>{t("co.price.procedure")}</th><th>{t("co.price.branch")}</th><th>{t("co.price.grade")}</th><th className="cell-num">{t("co.price.amount")}</th><th>{t("co.price.from")}</th></tr></thead>
         <tbody>

@@ -128,5 +128,34 @@ def test_rule23_owner_and_manager_add_company_prices(clients, make_user):
     assert ok.status_code == 201
     dup = clients["owner"].post(f"/api/v1/companies/{cid}/prices/", body, format="json")
     assert dup.status_code == 409 and dup.json()["error"]["code"] == "price_exists"
-    rows = clients["accountant"].get(f"/api/v1/companies/{cid}/prices/").json()
+    page = clients["accountant"].get(f"/api/v1/companies/{cid}/prices/").json()
+    assert page["count"] == 2 and page["limit"] == 500 and page["offset"] == 0
+    rows = page["results"]
     assert {r["amount"] for r in rows} == {"500.00", "510.00"} and rows[0]["grade"] == "specialist"
+
+
+def test_rule23_company_price_must_be_more_than_zero_and_list_is_paged(clients):
+    from datetime import date
+
+    from apps.billing.models import DoctorGrade, Procedure
+    from apps.core.models import Branch
+
+    DoctorGrade.objects.get_or_create(code="specialist", defaults={"name_ar": "أخصائي"})
+    proc = Procedure.objects.create(code="FILL2", name_ar="حشو 2", category="عام")
+    cid = new_company(clients["owner"], name="شركة صفر").json()["id"]
+    url = f"/api/v1/companies/{cid}/prices/"
+    body = {
+        "procedure": proc.pk,
+        "branch": Branch.objects.get(code="MI").pk,
+        "grade": "specialist",
+        "amount": "0.00",
+        "effective_from": date(2026, 1, 1).isoformat(),
+    }
+    zero = clients["owner"].post(url, body, format="json")
+    assert zero.status_code == 400 and "amount" in zero.json()["error"]["field_errors"]
+    for day in (1, 2, 3):
+        ok = {**body, "amount": "10.00", "effective_from": date(2026, 3, day).isoformat()}
+        assert clients["owner"].post(url, ok, format="json").status_code == 201
+    page = clients["owner"].get(url + "?limit=2&offset=1").json()
+    assert page["count"] == 3 and page["limit"] == 2 and len(page["results"]) == 2
+    assert clients["owner"].get(url + "?limit=abc").status_code == 400
