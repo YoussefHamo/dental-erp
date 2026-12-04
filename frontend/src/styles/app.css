@@ -22,3 +22,4 @@
 .branch-menu__item:hover, .branch-menu__item:focus-visible { background: var(--color-brand-mint); }
 .branch-menu [aria-selected="true"] .branch-menu__item { font-weight: 700; }
 .home-empty { padding: var(--space-6); }
+.login-body #root { display: contents; }

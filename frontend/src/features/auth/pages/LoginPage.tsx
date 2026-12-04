@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Navigate, useNavigate } from "react-router-dom";
 
@@ -41,6 +41,12 @@ export function LoginPage() {
     resolver: zodResolver(loginSchema),
     defaultValues: { identifier: "", password: "" },
   });
+
+  // The prototype styles the page via body.login-body (full-viewport centring).
+  useEffect(() => {
+    document.body.classList.add("login-body");
+    return () => document.body.classList.remove("login-body");
+  }, []);
 
   if (me.data) return <Navigate to="/" replace />;
 
@@ -186,7 +192,7 @@ export function LoginPage() {
                 <Icon name="clock" /> {t("login.facts.hours")}
               </span>
               <span className="login__fact-val">
-                <span className="num">{t("login.facts.hours_val")}</span>
+                {t("login.facts.hours_val")}
               </span>
             </div>
             <div className="login__fact">
@@ -194,7 +200,7 @@ export function LoginPage() {
                 <Icon name="grid" /> {t("login.facts.branches")}
               </span>
               <span className="login__fact-val">
-                <span className="num">{t("login.facts.branches_val")}</span>
+                {t("login.facts.branches_val")}
               </span>
             </div>
           </div>
