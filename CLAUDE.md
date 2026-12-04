@@ -17,7 +17,7 @@ Where this file and `docs/spec/` disagree on product behaviour, the spec wins.
 7. Pattern: view -> permission -> serializer -> one service call -> serializer.
    Logic in `services/`, reads in `selectors/`.
 
-## Senior behaviours (from Karpathy Skills, mattpocock, addyosmani, obra/superpowers)
+## Senior behaviours (from Karpathy Skills, mattpocock, addyosmani, obra/superpowers, Ponytail, ECC)
 
 Think before coding
 - State assumptions. If more than one reading exists, list them; do not pick silently.
@@ -28,6 +28,9 @@ Think before coding
 Simplicity first
 - Smallest solution that works. No feature, abstraction, config or error path not asked for.
 - If 200 lines could be 50, rewrite. Prefer deleting code to adding it.
+- Before writing: does it need to exist? Does the codebase or stdlib already do it? Reuse.
+- Simple never means unsafe: never cut validation, permission checks, error handling,
+  security or accessibility to save lines.
 
 Surgical changes
 - Touch only what the task needs. Every changed line must trace to the request.
@@ -45,7 +48,18 @@ The test is the proof
 
 Self-review before reporting done
 - Re-read your own diff against the request and the rules above.
+- Security scan before done: check the diff for missing permission checks, IDOR,
+  raw SQL, secrets, unvalidated input, PII in logs. Run the repo's security checks
+  (`docs/SECURITY.md`); optionally `/security-scan` (ECC).
+- Logic with a branch, loop, parser, money or permissions leaves a test behind.
+- End every report with what was skipped or not checked and any known risk.
 - Report what was verified, what was not, and what is left. No claims without evidence.
+
+## Memory
+
+- Durable decisions go in `docs/` (spec decision log, ADRs), not in chat or agent memory.
+- Read `docs/spec/07-decision-log.md` and `08-open-questions.md` before assuming a
+  product decision. Never store secrets, tokens or patient data in memory files.
 
 ## Where to look
 

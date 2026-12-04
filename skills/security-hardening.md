@@ -96,3 +96,5 @@ report.
       steps.
 - [ ] The test is the proof: ran the checks and read the output; self-reviewed the
       diff before reporting done.
+- [ ] Skipped or unchecked items and known risks stated in the report; security scan
+      of the diff done (no missing permission check, raw SQL, secret, or PII in logs).
