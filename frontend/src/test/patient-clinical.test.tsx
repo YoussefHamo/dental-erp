@@ -1,6 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+import { ApiError } from "../lib/http";
+import { uploadErrorText } from "../features/patients/components/XrayTab";
 import type { Patient } from "../features/patients/types";
 import { ar } from "../i18n/ar";
 import { renderApp } from "./render";
@@ -219,6 +221,61 @@ describe("the medical file's clinical documents", () => {
     expect(phone?.textContent).toBe(
       `${ar["patients.audit.field.phone"]}: ${ar["patients.audit.from"]} +201002748800 ${ar["patients.audit.to"]} +201002748815`,
     );
+  });
+
+  it("has its own Arabic line for a DICOM file", () => {
+    const err = new ApiError(400, { code: "unsupported_dicom", message: "x" });
+    expect(uploadErrorText(err)).toBe(ar["patients.xray.err.dicom"]);
+    expect(uploadErrorText(err)).toContain("DICOM");
+  });
+
+  it("reads money as EGP, a list as a summary, and hides nothing", async () => {
+    server.use(
+      ...base,
+      http.get("/api/v1/patients/7/audit/", () =>
+        HttpResponse.json(
+          page([
+            {
+              id: 30, timestamp: "2026-12-04T11:00:00Z", actor_employee_id: "EMP-1042",
+              actor_name: "د. أحمد سمير", role_at_time: "doctor", role_name: "دكتور",
+              branch_code: "MI", action: "chart.entry.price", object_type: "chart.ToothEntry",
+              object_id: "5", before: { total_pt: 200000 },
+              after: {
+                total_pt: 250000,
+                lines: [{ description: "حشو ضرس" }, { description: "تنظيف جير" }],
+                coverage_percent_bp: 8000,
+                phone: "+201002748815",
+                phone_raw: "+201002748815",
+                address: "ميامي",
+              },
+              reason: "",
+            },
+          ]),
+        ),
+      ),
+    );
+    await openTab("patients.tab.audit");
+    const row = (await screen.findAllByRole("row"))[1] as HTMLElement;
+    const cell = within(row).getAllByRole("cell").at(-1) as HTMLElement;
+    // 250000 piasters, not a bare integer
+    expect(cell.textContent).toContain("2,500.00 ج.م");
+    // basis points read as a percentage
+    expect(cell.textContent).toContain("80.00%");
+    // a list reads as its names, never as JSON
+    expect(cell.textContent).toContain("حشو ضرس، تنظيف جير");
+    const auditText = cell.textContent ?? "";
+    expect(auditText).not.toContain("[");
+    expect(auditText).not.toContain("{");
+    expect(auditText).not.toContain("total_pt");
+    expect(auditText).not.toContain("coverage_percent_bp");
+    // the action is Arabic, not the code
+    expect(within(row).getByText(ar["patients.audit.action.entry_price"])).toBeInTheDocument();
+    // four shown, the rest counted and reachable
+    expect(cell.querySelectorAll("li")).toHaveLength(4);
+    const more = within(cell).getByRole("button");
+    expect(more.textContent).toContain("2");
+    await userEvent.click(more);
+    expect(cell.querySelectorAll("li")).toHaveLength(6);
   });
 
   it("shows the patient audit with the entity in Arabic, newest first", async () => {

@@ -59,6 +59,14 @@ def validated_upload(upload, *, images_only: bool = False) -> tuple[str, str, in
             field_errors={"file": ["Larger than 15 MB."]},
             code="file_too_large",
         )
+    head = upload.read(132)
+    upload.seek(0)
+    if len(head) >= 132 and head[128:132] == b"DICM":
+        raise ValidationFailed(
+            "DICOM files are not supported yet: upload a JPG, PNG or PDF.",
+            field_errors={"file": ["DICOM is not supported."]},
+            code="unsupported_dicom",
+        )
     head = upload.read(8)
     upload.seek(0)
     found = sniff(head)

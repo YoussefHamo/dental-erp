@@ -5,6 +5,7 @@ import { Icon } from "../../../design-system/Icon";
 import { t } from "../../../i18n";
 import { ApiError } from "../../../lib/http";
 import type { DrugRow, PrescriptionRow } from "../clinicalTypes";
+import { A4_SHEET, printSurface } from "../../../lib/print";
 import { useCreatePrescription, usePrescriptions } from "../hooks";
 
 const EMPTY: DrugRow = { name: "", dose: "", frequency: "", duration: "", instructions: "" };
@@ -89,7 +90,8 @@ export function PrescriptionTab({ patient, canWrite }: { patient: number; canWri
 
   const print = (row: PrescriptionRow) => {
     setPrinting(row);
-    window.setTimeout(() => window.print(), 60);
+    // The sheet has to be mounted before the print snapshot, and it brings its own paper.
+    window.setTimeout(() => printSurface(A4_SHEET), 60);
   };
 
   return (

@@ -298,3 +298,14 @@ def test_the_patient_audit_names_the_role_in_arabic(make_user):
     row = doctor.get(f"/api/v1/patients/{patient_id}/audit/").json()["results"][0]
     assert row["role_at_time"] == "doctor"
     assert row["role_name"] and row["role_name"] != "doctor"
+
+
+def test_a_dicom_file_is_refused_with_its_own_code(make_user):
+    """The machine writes DICOM; this slice cannot read it, and says so plainly."""
+    doctor = client_for(make_user, "doctor")
+    patient_id = make_patient(doctor)
+    dicom = b"\x00" * 128 + b"DICM" + b"\x00" * 60
+    response = upload(doctor, patient_id, dicom, "panorama.dcm")
+    assert response.status_code == 400, response.json()
+    assert response.json()["error"]["code"] == "unsupported_dicom"
+    assert "DICOM" in response.json()["error"]["message"]

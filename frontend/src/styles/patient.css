@@ -328,14 +328,17 @@
    and it prints on its own named page: invoice.css owns the unnamed @page for the 80mm receipt. */
 .print-sheet { display: none; }
 @media print {
-  @page clinic-a4 { size: A4; margin: 12mm; }
-  body > *:not(.print-sheet) { display: none !important; }
+  /* Only while a clinic sheet is mounted: the invoice receipt has its own print rules in
+     invoice.css, and neither sheet may blank the other. The paper size is set at print time
+     by lib/print.ts, so no stylesheet can resize another surface's page. */
+  body:has(.print-sheet) > *:not(.print-sheet) { display: none !important; }
   .print-sheet {
-    page: clinic-a4;
     display: block;
+    visibility: visible;
     width: 186mm; padding: 0; background: #fff; color: #000;
     font-size: 12pt; line-height: 1.6;
   }
+  .print-sheet * { visibility: visible; }
   .print-sheet * { color: #000 !important; background: transparent !important; }
   .print-sheet__head {
     display: flex; align-items: flex-start; justify-content: space-between;

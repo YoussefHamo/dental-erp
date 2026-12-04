@@ -181,3 +181,11 @@ img { max-width: 100%; }
 .u-ico-11 { width: 11px; height: 11px; }
 .mt-1 { margin-block-start: var(--space-1); }
 .mt-2 { margin-block-start: var(--space-2); }
+
+/* A printed page is paper: the app canvas colour must not fill the sheet. */
+@media print {
+  html,
+  body {
+    background: #fff !important;
+  }
+}

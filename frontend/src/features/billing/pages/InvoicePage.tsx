@@ -9,6 +9,7 @@ import { useSchedule } from "../../appointments/hooks";
 import { Dialog } from "../../appointments/components/Dialog";
 import { PatientPicker } from "../../appointments/components/PatientPicker";
 import { useMe } from "../../auth/hooks";
+import { printSurface, RECEIPT_ROLL } from "../../../lib/print";
 import type { PatientRow } from "../../patients/types";
 import { dmyToIso, formatPhone, isoToDmy } from "../../patients/validation";
 import { useBranch } from "../../shell/branchContext";
@@ -326,7 +327,7 @@ export function InvoicePage() {
                 </select>
               )}
               <div className="receipt-scroll scroll-area"><Receipt data={receipt.data} /></div>
-              <button className="btn btn--secondary btn--sm" type="button" onClick={() => window.print()}><Icon name="printer" /><span>{t("bill.print")}</span></button>
+              <button className="btn btn--secondary btn--sm" type="button" onClick={() => printSurface(RECEIPT_ROLL)}><Icon name="printer" /><span>{t("bill.print")}</span></button>
             </div>
           )}
         </div>

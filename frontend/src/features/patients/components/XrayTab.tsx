@@ -10,6 +10,7 @@ export function uploadErrorText(err: unknown): string {
   if (err instanceof ApiError) {
     const known: Record<string, string> = {
       unsupported_file_type: "patients.xray.err.type",
+      unsupported_dicom: "patients.xray.err.dicom",
       file_too_large: "patients.xray.err.size",
       empty_file: "patients.xray.err.empty",
       patient_storage_full: "patients.xray.err.full",

@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { Icon } from "../../../design-system/Icon";
 import { t } from "../../../i18n";
 import { ApiError } from "../../../lib/http";
+import { A4_SHEET, printSurface } from "../../../lib/print";
 import type { ConsentRow } from "../clinicalTypes";
 import { useConsents, useCreateConsent } from "../hooks";
 
@@ -73,7 +74,7 @@ export function ConsentTab({ patient, canWrite }: { patient: number; canWrite: b
 
   const print = (row: ConsentRow) => {
     setPrinting(row);
-    window.setTimeout(() => window.print(), 60);
+    window.setTimeout(() => printSurface(A4_SHEET), 60);
   };
 
   const save = () => {
