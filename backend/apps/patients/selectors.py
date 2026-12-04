@@ -4,11 +4,17 @@ from __future__ import annotations
 
 import re
 
-from django.db.models import Q, QuerySet
+from django.db.models import Prefetch, Q, QuerySet
 
-from apps.core.models import Branch, User
-from apps.core.selectors import allowed_branch_ids, for_user
-from apps.patients.models import Patient
+from apps.core.models import AuditLog, Branch, User
+from apps.core.selectors import allowed_branch_ids, audit_logs_for_user, for_user
+from apps.patients.models import (
+    Consent,
+    Patient,
+    PatientDocument,
+    Prescription,
+    PrescriptionDrug,
+)
 from apps.patients.normalize import (
     InvalidPhone,
     ascii_digits,
@@ -98,3 +104,50 @@ def other_branch_hint(user: User, q: str) -> list[str]:
 
 def branch_by_id(branch_id: int) -> Branch | None:
     return Branch.objects.filter(pk=branch_id).first()
+
+
+def documents_for_user(user: User) -> QuerySet[PatientDocument]:
+    """X-rays and other files on the patient's medical file, newest first."""
+    return for_user(PatientDocument.objects.select_related("patient", "created_by"), user).order_by(
+        "-taken_on", "-id"
+    )
+
+
+def prescriptions_for_user(user: User) -> QuerySet[Prescription]:
+    return for_user(
+        Prescription.objects.select_related("patient", "doctor").prefetch_related(
+            Prefetch("drugs", queryset=PrescriptionDrug.objects.order_by("position", "id"))
+        ),
+        user,
+    )
+
+
+def consents_for_user(user: User) -> QuerySet[Consent]:
+    return for_user(Consent.objects.select_related("patient", "taken_by"), user)
+
+
+def patient_audit(user: User, patient: Patient) -> QuerySet[AuditLog]:
+    """Every audit row about this patient or about anything on their file, newest first.
+
+    There is one audit store (core.AuditLog) and this only reads it: the object types below are
+    the ones a patient owns. Rows stay branch-scoped by the caller's own branches."""
+    from apps.appointments.models import Appointment
+    from apps.billing.models import Invoice
+    from apps.chart.models import ToothEntry
+    from apps.insurance.models import ApprovalRequest
+
+    owned = {
+        "chart.ToothEntry": ToothEntry.objects.filter(patient=patient),
+        "invoice": Invoice.objects.filter(patient=patient),
+        "appointment": Appointment.objects.filter(patient=patient),
+        "insurance.ApprovalRequest": ApprovalRequest.objects.filter(patient=patient),
+        "patient_document": PatientDocument.all_objects.filter(patient=patient),
+        "prescription": Prescription.objects.filter(patient=patient),
+        "consent": Consent.objects.filter(patient=patient),
+    }
+    match = Q(object_type="patient", object_id=str(patient.pk))
+    for object_type, rows in owned.items():
+        ids = [str(pk) for pk in rows.values_list("pk", flat=True)]
+        if ids:
+            match |= Q(object_type=object_type, object_id__in=ids)
+    return audit_logs_for_user(user).filter(match)

@@ -51,6 +51,23 @@ async function toError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, body);
 }
 
+/** A multipart write: the browser sets the boundary, so no Content-Type header here. */
+export async function upload<T>(path: string, form: FormData): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method: "POST",
+      headers: { Accept: "application/json", "X-CSRFToken": readCookie("csrftoken") },
+      credentials: "same-origin",
+      body: form,
+    });
+  } catch {
+    throw new ApiError(0, { code: "network_error", message: "Network error" });
+  }
+  if (!res.ok) throw await toError(res);
+  return (await res.json()) as T;
+}
+
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (!SAFE.has(method)) headers["X-CSRFToken"] = readCookie("csrftoken");
@@ -77,4 +94,5 @@ export const http = {
   patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, body),
   put: <T>(path: string, body?: unknown) => request<T>("PUT", path, body),
   delete: <T>(path: string, body?: unknown) => request<T>("DELETE", path, body),
+  upload,
 };

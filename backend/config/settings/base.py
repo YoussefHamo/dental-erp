@@ -79,6 +79,11 @@ AUTH_USER_MODEL = "core.User"
 
 CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
 
+# Patient files (x-rays, consent signatures) live outside the web root and are read only through
+# the authenticated endpoint that checks the patient-file permission (SECURITY.md s6). There is
+# deliberately no MEDIA_URL: nothing serves this directory as static.
+MEDIA_ROOT = env("MEDIA_ROOT", str(BASE_DIR / "var" / "media"))
+
 LANGUAGE_CODE = "ar"
 TIME_ZONE = "UTC"  # storage is UTC; Africa/Cairo is a display concern (BACKEND_STANDARDS s9)
 USE_I18N = True

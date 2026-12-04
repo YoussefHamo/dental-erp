@@ -347,10 +347,11 @@
 .receipt__barcode { display: block; max-width: 100%; margin: 6px auto 0; border: 0; }
 
 /* ---- print: only the receipt, on an 80 mm roll, black on white ---- */
-@page { size: 80mm 297mm; margin: 0; } /* Chrome rejects "auto" heights; thermal drivers trim to the content */
+/* The 80 mm roll is set at print time by lib/print.ts, so it cannot resize another surface. */
 @media print {
-  body * { visibility: hidden; }
-  #receipt, #receipt * { visibility: visible; }
+  /* Scoped to this surface: the receipt's rules must not touch another sheet's print. */
+  body:has(#receipt) * { visibility: hidden; }
+  body:has(#receipt) #receipt, body:has(#receipt) #receipt * { visibility: visible; }
   #receipt {
     position: absolute; inset-block-start: 0; inset-inline-start: 0;
     width: 72mm; max-width: 72mm; margin: 0 4mm; padding: 2mm 0;
