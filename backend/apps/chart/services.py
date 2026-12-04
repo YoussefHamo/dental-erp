@@ -227,8 +227,10 @@ def set_tooth_condition(
 def _freeze_price(entry: ToothEntry, user: User) -> None:
     """MONEY-RULES 28: the price and both shares are frozen when the doctor completes it.
 
-    A percent company carries its percent of the center price and the patient the rest; a
-    price-list company is priced from its own list and carries all of it (no copay yet).
+    The gross is the center price for a percent company and the company's own listed price for a
+    price-list company. The company carries its coverage of that gross and the patient the rest:
+    a percent company's coverage is its own percent, a price-list company's is the card's coverage
+    (100% unless the card says less), and a cash patient is covered by nobody.
     """
     if entry.gross_pt is not None:
         return  # already frozen: a second completion never re-prices a procedure
@@ -243,27 +245,27 @@ def _freeze_price(entry: ToothEntry, user: User) -> None:
     # Completion is doctor-only: the completing user's grade is the one that prices it (rule 27).
     grade = grade_of(user.pk)
     today = timezone.localdate()
-    percent_bp = None
+    company_percent = None
+    coverage = None
     if company is not None and company.kind == CompanyKind.PERCENT:
         row = price_for(procedure, entry.branch_id, grade, today, company=None)
-        gross = row.amount_pt
-        percent_bp = company.share_percent_bp or 0
-        company_share = gross * percent_bp // 10_000
-        patient_share = gross - company_share
+        company_percent = company.share_percent_bp or 0
+        coverage = company_percent
         source = PriceSource.CASH
     elif company is not None:
         row = price_for(procedure, entry.branch_id, grade, today, company=company)
-        gross = row.amount_pt
-        company_share, patient_share = gross, 0
+        coverage = patient.coverage_percent_bp  # 100% unless the card says less (rule 33)
         source = PriceSource.COMPANY
     else:
         row = price_for(procedure, entry.branch_id, grade, today, company=None)
-        gross = row.amount_pt
-        company_share, patient_share = 0, gross
         source = PriceSource.CASH
+    gross = row.amount_pt
+    company_share = gross * (coverage or 0) // 10_000
+    patient_share = gross - company_share
     entry.gross_pt = gross
     entry.discount_pt = 0
-    entry.coverage_percent_bp = percent_bp
+    entry.coverage_percent_bp = coverage
+    entry.company_share_percent_bp = company_percent
     entry.company_share_pt = company_share
     entry.patient_share_pt = patient_share
     entry.price_source = source
@@ -276,6 +278,7 @@ def _freeze_price(entry: ToothEntry, user: User) -> None:
             "gross_pt",
             "discount_pt",
             "coverage_percent_bp",
+            "company_share_percent_bp",
             "company_share_pt",
             "patient_share_pt",
             "price_source",
@@ -294,7 +297,8 @@ def _freeze_price(entry: ToothEntry, user: User) -> None:
             "gross_pt": gross,
             "company_share_pt": company_share,
             "patient_share_pt": patient_share,
-            "coverage_percent_bp": percent_bp,
+            "coverage_percent_bp": coverage,
+            "company_share_percent_bp": company_percent,
             "price_source": source,
         },
     )
