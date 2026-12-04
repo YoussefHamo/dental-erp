@@ -56,6 +56,13 @@ def _release_entries(invoice_id: int) -> None:
     release_entries(invoice_id)
 
 
+def _release_advances(invoice_id: int) -> None:
+    """Imported here: the deposits service reads this module's helpers."""
+    from apps.billing.services.advances import release_advances
+
+    release_advances(invoice_id)
+
+
 def manager_limit_bp() -> int:
     center = Center.objects.first()
     row, _ = BillingSettings.objects.get_or_create(center=center)
@@ -316,6 +323,10 @@ def issue(*, user: User, invoice_id: int, ip: str | None = None) -> Invoice:
     inv.status = InvoiceStatus.ISSUED
     inv.issued_at = timezone.now()
     inv.save()
+    # The patient's deposits go to the first invoice issued after them (MONEY-RULES 29).
+    from apps.billing.services.advances import apply_advances
+
+    advance_pt = apply_advances(inv, user=user)
     record_audit(
         action=AuditAction.UPDATE,
         actor=user,
@@ -331,8 +342,9 @@ def issue(*, user: User, invoice_id: int, ip: str | None = None) -> Invoice:
             "discount_pt": inv.discount_pt,
             "invoice_discount_pt": inv.invoice_discount_pt,
             "total_pt": inv.total_pt,
-            "paid_pt": 0,
-            "remaining_pt": inv.total_pt,
+            "paid_pt": advance_pt,
+            "advance_pt": advance_pt,
+            "remaining_pt": inv.total_pt - advance_pt,
         },
         ip=ip,
     )
@@ -387,6 +399,7 @@ def void(*, user: User, invoice_id: int, reason: str, ip: str | None = None) -> 
     inv.void_reason = reason.strip()
     inv.save()
     _release_entries(inv.pk)
+    _release_advances(inv.pk)
     for plan in InstallmentPlan.objects.filter(invoice=inv, is_active=True):
         plan.is_active = False  # a void invoice owes nothing, so it keeps no follow-up
         plan.save()

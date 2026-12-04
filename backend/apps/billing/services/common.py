@@ -8,7 +8,7 @@ from django.db.models import Q, Sum
 from django.utils import timezone
 
 from apps.appointments.services.schedule import CAIRO
-from apps.billing.models import Invoice, Payment, PaymentKind, Shift
+from apps.billing.models import Advance, Invoice, Payment, PaymentKind, Shift
 from apps.core.errors import InvariantViolation, NotFoundInBranch
 from apps.core.models import User
 from apps.core.selectors import for_user
@@ -25,6 +25,17 @@ def net_paid(invoice_id: int) -> int:
         back=Sum("amount_pt", filter=Q(kind=PaymentKind.REFUND)),
     )
     return int(agg["paid"] or 0) - int(agg["back"] or 0)
+
+
+def advances_applied_pt(invoice_id: int) -> int:
+    """Deposits this invoice has taken (MONEY-RULES 29). Part of what it has received."""
+    agg = Advance.objects.filter(invoice_id=invoice_id).aggregate(t=Sum("applied_pt"))
+    return int(agg["t"] or 0)
+
+
+def paid_toward(invoice_id: int) -> int:
+    """Everything an invoice has received: payments minus refunds, plus the deposits it took."""
+    return net_paid(invoice_id) + advances_applied_pt(invoice_id)
 
 
 def open_shift_of(user: User, branch_id: int) -> Shift | None:

@@ -239,6 +239,39 @@ class Payment(BranchScopedModel):
         indexes = [models.Index(fields=["shift", "kind"], name="pay_shift_kind")]
 
 
+class Advance(BranchScopedModel):
+    """Money a patient leaves before there is an invoice: a deposit (MONEY-RULES 27-30).
+
+    It is not a payment, because there is no invoice yet. When the first invoice is issued it is
+    applied to it in the order the deposits were taken, and the invoice counts it as received.
+    """
+
+    patient = models.ForeignKey(
+        "patients.Patient", on_delete=models.PROTECT, related_name="advances"
+    )
+    shift = models.ForeignKey(Shift, on_delete=models.PROTECT, related_name="advances")
+    method = models.CharField(max_length=14, choices=PaymentMethod.choices)
+    amount_pt = models.BigIntegerField()
+    reference = models.CharField(max_length=80, blank=True, default="")
+    note = models.CharField(max_length=300, blank=True, default="")
+    received_at = models.DateTimeField()
+    # Where it went, and how much of it. An invoice voided later sends it back to unapplied.
+    invoice = models.ForeignKey(
+        Invoice, null=True, blank=True, on_delete=models.PROTECT, related_name="advances"
+    )
+    applied_pt = models.BigIntegerField(default=0)
+    applied_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(amount_pt__gt=0), name="advance_positive"),
+            models.CheckConstraint(
+                condition=Q(applied_pt__gte=0) & Q(applied_pt__lte=F("amount_pt")),
+                name="advance_applied_sane",
+            ),
+        ]
+
+
 class InstallmentPlan(BaseModel):
     invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="plans")
     baseline_paid_pt = models.BigIntegerField()  # net paid when the plan was made

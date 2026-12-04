@@ -16,7 +16,13 @@ from apps.billing.models import (
     PaymentKind,
     PaymentMethod,
 )
-from apps.billing.services.common import lock_shifts, net_paid, not_found, require_open_shift
+from apps.billing.services.common import (
+    lock_shifts,
+    net_paid,
+    not_found,
+    paid_toward,
+    require_open_shift,
+)
 from apps.billing.services.invoices import MIN_REASON
 from apps.core.errors import InvariantViolation, ValidationFailed
 from apps.core.models import AuditAction, User
@@ -84,7 +90,7 @@ def take_payment(
         raise InvariantViolation(
             "Only an issued invoice takes payments.", code="invoice_not_payable"
         )
-    paid = net_paid(inv.pk)
+    paid = paid_toward(inv.pk)
     if paid + amount_pt > inv.total_pt:
         raise InvariantViolation(
             "That is more than the invoice still needs.",
