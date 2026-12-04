@@ -145,7 +145,7 @@ def test_the_batch_collects_the_decided_procedures_of_the_month(world, priced_ty
     )
     assert r.status_code == 403, r.json()  # reception reads claims, it does not build them
 
-    r = reviewer.post(
+    r = world["c"]["accountant"].post(
         "/api/v1/claims/",
         {"company": company.pk, "month": month_start().isoformat()},
         format="json",
@@ -161,8 +161,8 @@ def test_one_batch_per_company_and_month(world, priced_type, reviewer):
     company, patient_id = company_patient(world)
     entry = completed_entry(world, reviewer, priced_type, patient_id, status="approved")
     body = {"company": company.pk, "month": month_start().isoformat()}
-    first = reviewer.post("/api/v1/claims/", body, format="json")
-    second = reviewer.post("/api/v1/claims/", body, format="json")
+    first = world["c"]["accountant"].post("/api/v1/claims/", body, format="json")
+    second = world["c"]["accountant"].post("/api/v1/claims/", body, format="json")
     assert first.status_code == 201, first.json()
     assert second.json()["id"] == first.json()["id"]
     assert ClaimLine.objects.filter(entry=entry).count() == 1
@@ -173,9 +173,9 @@ def test_a_sent_batch_is_not_rebuilt(world, priced_type, reviewer):
     company, patient_id = company_patient(world)
     completed_entry(world, reviewer, priced_type, patient_id, status="approved")
     body = {"company": company.pk, "month": month_start().isoformat()}
-    batch_id = reviewer.post("/api/v1/claims/", body, format="json").json()["id"]
-    assert reviewer.post(f"/api/v1/claims/{batch_id}/submit/").status_code == 200
-    again = reviewer.post("/api/v1/claims/", body, format="json")
+    batch_id = world["c"]["accountant"].post("/api/v1/claims/", body, format="json").json()["id"]
+    assert world["c"]["accountant"].post(f"/api/v1/claims/{batch_id}/submit/").status_code == 200
+    again = world["c"]["accountant"].post("/api/v1/claims/", body, format="json")
     assert again.status_code == 409, again.json()
     assert again.json()["error"]["code"] == "claim_batch_closed"
 
@@ -184,26 +184,34 @@ def test_the_company_settles_paid_partial_or_late(world, priced_type, reviewer):
     company, patient_id = company_patient(world)
     completed_entry(world, reviewer, priced_type, patient_id, status="approved")
     body = {"company": company.pk, "month": month_start().isoformat()}
-    batch_id = reviewer.post("/api/v1/claims/", body, format="json").json()["id"]
+    batch_id = world["c"]["accountant"].post("/api/v1/claims/", body, format="json").json()["id"]
 
-    early = reviewer.post(f"/api/v1/claims/{batch_id}/settle/", {"paid": "1000.00"}, format="json")
+    early = world["c"]["accountant"].post(
+        f"/api/v1/claims/{batch_id}/settle/", {"paid": "1000.00"}, format="json"
+    )
     assert early.status_code == 409, early.json()  # send it before settling it
 
-    reviewer.post(f"/api/v1/claims/{batch_id}/submit/")
-    part = reviewer.post(f"/api/v1/claims/{batch_id}/settle/", {"paid": "1000.00"}, format="json")
+    world["c"]["accountant"].post(f"/api/v1/claims/{batch_id}/submit/")
+    part = world["c"]["accountant"].post(
+        f"/api/v1/claims/{batch_id}/settle/", {"paid": "1000.00"}, format="json"
+    )
     assert part.status_code == 200, part.json()
     assert part.json()["status"] == ClaimBatchStatus.PARTIAL
     assert part.json()["paid"] == "1000.00"
 
-    too_much = reviewer.post(
+    too_much = world["c"]["accountant"].post(
         f"/api/v1/claims/{batch_id}/settle/", {"paid": "5000.00"}, format="json"
     )
     assert too_much.status_code == 400, too_much.json()
 
-    nothing = reviewer.post(f"/api/v1/claims/{batch_id}/settle/", {"paid": "0"}, format="json")
+    nothing = world["c"]["accountant"].post(
+        f"/api/v1/claims/{batch_id}/settle/", {"paid": "0"}, format="json"
+    )
     assert nothing.json()["status"] == ClaimBatchStatus.LATE
 
-    paid = reviewer.post(f"/api/v1/claims/{batch_id}/settle/", {"paid": "2500.00"}, format="json")
+    paid = world["c"]["accountant"].post(
+        f"/api/v1/claims/{batch_id}/settle/", {"paid": "2500.00"}, format="json"
+    )
     assert paid.json()["status"] == ClaimBatchStatus.PAID
     assert paid.json()["settled_at"] is not None
 
@@ -293,7 +301,7 @@ def test_a_late_decision_after_the_batch_is_sent_is_refused(world, priced_type, 
 def test_claims_are_centre_wide_and_closed_to_reception_and_doctors(world, priced_type, reviewer):
     company, patient_id = company_patient(world)
     completed_entry(world, reviewer, priced_type, patient_id, status="approved")
-    reviewer.post(
+    world["c"]["accountant"].post(
         "/api/v1/claims/",
         {"company": company.pk, "month": month_start().isoformat()},
         format="json",
@@ -301,3 +309,22 @@ def test_claims_are_centre_wide_and_closed_to_reception_and_doctors(world, price
     assert reviewer.get("/api/v1/claims/").status_code == 200
     assert world["c"]["reception"].get("/api/v1/claims/").status_code == 403
     assert logged_in_client(world["doctor"]).get("/api/v1/claims/").status_code == 403
+
+
+def test_a_branch_manager_has_no_claim_access_at_all(world, priced_type, reviewer, make_user):
+    """Claims are centre-wide, so a manager's branch grants nothing: 403 on list, detail, create."""
+    company, patient_id = company_patient(world)
+    completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    batch = claim_service.open_batch(
+        user=world["users"]["owner"], company_id=company.pk, month=month_start()
+    )
+    manager = logged_in_client(make_user("branch_manager", ["SM"]))
+    assert manager.get("/api/v1/claims/").status_code == 403
+    assert manager.get(f"/api/v1/claims/{batch.pk}/").status_code == 403
+    created = manager.post(
+        "/api/v1/claims/",
+        {"company": company.pk, "month": month_start().isoformat()},
+        format="json",
+    )
+    assert created.status_code == 403, created.json()
+    assert manager.post(f"/api/v1/claims/{batch.pk}/submit/").status_code == 403

@@ -121,8 +121,6 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.PLANS_ACCEPT,
             P.APPROVALS_REQUEST,
             P.APPROVALS_READ,
-            P.CLAIMS_READ,
-            P.CLAIMS_MANAGE,
         }
     ),
     RoleCode.DOCTOR: frozenset(
@@ -187,7 +185,6 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.APPROVALS_READ,
             P.APPROVALS_DECIDE,
             P.CLAIMS_READ,
-            P.CLAIMS_MANAGE,
         }
     ),
 }

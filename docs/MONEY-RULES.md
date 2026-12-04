@@ -208,8 +208,10 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     rejection restores the company's share. A procedure already on an invoice takes no late decision
     at all (409 `entry_invoiced`).
 36. The month's claim batch is the company's side of the money, and it is centre-wide: it is not
-    branch-scoped, so only the owner, the branch manager, the accountant and the insurance auditor
-    read or manage it (`claims.read` / `claims.manage`); reception and doctors do not. One batch per
+    branch-scoped. Only the owner, the accountant and the insurance auditor read claims
+    (`claims.read`), and only the owner and the accountant build, send and settle them
+    (`claims.manage`). Branch managers, reception and doctors have no claim access at all, in any
+    branch. One batch per
     company per month carries the company share of every decided procedure completed in that month
     (`priced_at`); a rejected, undecided or cash procedure never enters. The batch stays open until
     it is sent, and a sent batch is never rebuilt or re-priced: a late decision after it answers 409
