@@ -3,7 +3,7 @@ import { toWesternDigits } from "../../lib/format";
 /** The API speaks EGP strings ("850.00"). Display adds thousands separators; nothing here is a float. */
 export function formatEgp(value: string): string {
   const neg = value.startsWith("-");
-  const [whole, cents = "00"] = (neg ? value.slice(1) : value).split(".");
+  const [whole = "0", cents = "00"] = (neg ? value.slice(1) : value).split(".");
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   return `${neg ? "-" : ""}${grouped}.${cents.padEnd(2, "0")}`;
 }

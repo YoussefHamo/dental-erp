@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ApiError } from "../../lib/http";
 import * as api from "./api";
+/** Pages call the API through here so they stay behind the hooks boundary. */
+export const billingApi = api;
 import type { Shift } from "./types";
 
 export const useCatalogue = (branch: number | undefined, doctor: number | undefined) =>

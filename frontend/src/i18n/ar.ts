@@ -339,6 +339,13 @@ export const ar = {
   "shift.err.shift_closed": "الوردية مقفولة بالفعل.",
   "shift.none": "مفيش وردية مفتوحة",
   "shift.reviewed": "راجعها",
+  "bill.balance_tip": "المستحق السابق = إجمالي الفواتير ناقص إجمالي المدفوع، محسوب من الخادم.",
+  "bill.balance_in": "مستحق على المريض",
+  "bill.nav_shift": "الوردية",
+  "bill.empty": "مفيش فواتير لسه.",
+  "bill.search": "رقم الفاتورة",
+  "bill.date": "التاريخ",
+  "bill.status": "الحالة",
 } as const;
 
 export type MessageKey = keyof typeof ar;

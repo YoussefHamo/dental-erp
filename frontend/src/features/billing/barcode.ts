@@ -20,7 +20,7 @@ export function code128Bars(text: string): { bars: [number, number][]; width: nu
   let x = 10;
   for (const v of code128Values(text)) {
     let bar = true;
-    for (const ch of PATTERNS[v]) {
+    for (const ch of PATTERNS[v] ?? "") {
       const w = Number(ch);
       if (bar) bars.push([x, w]);
       x += w;

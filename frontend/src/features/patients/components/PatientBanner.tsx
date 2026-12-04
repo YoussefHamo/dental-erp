@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Icon } from "../../../design-system/Icon";
 import { t } from "../../../i18n";
 import type { Patient } from "../types";
+import { Balance } from "../../billing/components/Balance";
 import { formatPhone, isoToDmy } from "../validation";
 
 function initials(name: string): string {
@@ -43,6 +44,8 @@ export function PatientBanner({ patient }: { patient: Patient }) {
             <span className="num ltr">{formatPhone(patient.phone)}</span>
             <span className="pt-banner__meta-sep" />
             <span>{patient.gender === "female" ? t("patients.female") : t("patients.male")}</span>
+            <span className="pt-banner__meta-sep" />
+            <span>{t("bill.balance_in")} <Balance patientId={patient.id} className="num" /></span>
           </div>
         </div>
         <div className="spacer" />

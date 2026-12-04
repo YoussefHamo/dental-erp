@@ -1,0 +1,43 @@
+import { Link } from "react-router-dom";
+
+import { t, type MessageKey } from "../../../i18n";
+import { useMe } from "../../auth/hooks";
+import { useBranch } from "../../shell/branchContext";
+import { useInvoices } from "../hooks";
+import { formatEgp } from "../money";
+
+export function InvoiceListPage() {
+  const { current } = useBranch();
+  const perms = useMe().data?.permissions ?? [];
+  const q = useInvoices(current?.id);
+  const rows = q.data ?? [];
+  return (
+    <main className="page">
+      <div className="card">
+        <div className="card__head">
+          <div className="card__title">{t("bill.list")}</div>
+          <div className="spacer" />
+          <Link className="btn btn--secondary btn--sm" to="/shift">{t("bill.nav_shift")}</Link>
+          {perms.includes("invoices.write") && <Link className="btn btn--glass btn--sm" to="/invoices/new">{t("bill.new")}</Link>}
+        </div>
+        <table className="lines">
+          <thead><tr><th>{t("bill.number")}</th><th>{t("booking.patient")}</th><th>{t("bill.doctor")}</th><th>{t("bill.date")}</th><th className="cell-num">{t("bill.due")}</th><th className="cell-num">{t("bill.paid")}</th><th>{t("bill.status")}</th></tr></thead>
+          <tbody>
+            {rows.length === 0 && !q.isPending && <tr><td colSpan={7} className="muted">{t("bill.empty")}</td></tr>}
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <td><Link className="ltr num" to={`/invoices/${r.id}`}>{r.number}</Link></td>
+                <td>{r.patient.full_name} <span className="muted num ltr">{r.patient.file_number}</span></td>
+                <td>{r.doctor.full_name}</td>
+                <td className="num">{r.invoice_date}</td>
+                <td className="cell-num">{formatEgp(r.total)}</td>
+                <td className="cell-num">{formatEgp(r.paid)}</td>
+                <td>{t((r.status === "draft" ? "bill.status.draft" : r.status === "void" ? "bill.status.void" : `bill.state.${r.paid_state}`) as MessageKey)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </main>
+  );
+}

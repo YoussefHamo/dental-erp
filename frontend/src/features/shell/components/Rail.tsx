@@ -17,7 +17,7 @@ const GROUPS: { label: MessageKey; items: Item[] }[] = [
     { label: "nav.appointments", icon: "calendar", to: "/appointments", needs: "appointments.read" },
     { label: "nav.patients", icon: "users", to: "/patients", needs: "patients.read" },
   ] },
-  { label: "nav.group.accounts", items: [{ label: "nav.invoices", icon: "receipt" }] },
+  { label: "nav.group.accounts", items: [{ label: "nav.invoices", icon: "receipt", to: "/invoices", needs: "invoices.read" }] },
   { label: "nav.group.admin", items: [
     { label: "nav.inventory", icon: "box" },
     { label: "nav.reports", icon: "chart" },
