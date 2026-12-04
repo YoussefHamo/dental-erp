@@ -14,10 +14,8 @@ from apps.core.services import tokens
 from apps.core.tests.factories import TEST_PASSWORD
 from apps.core.tests.helpers import login, web_client
 
-BAD = {"password": "bad-password-1"}
 
-
-def post_login(client, identifier, secret="bad-password-1"  # noqa: S107, **extra):
+def post_login(client, identifier, secret="bad-password-1", **extra):  # noqa: S107
     return client.post(
         "/api/v1/auth/login/",
         {"identifier": identifier, "password": secret},
