@@ -1,0 +1,79 @@
+# Money rules (slice 3: invoicing, payments, shifts)
+
+Binding for `apps/billing`. Each rule has a test; the test name starts with the rule number.
+Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "الفواتير والحسابات",
+05, 06) and the approved prototype `invoice.html`.
+
+## Numbers
+1. Money is a whole number of piasters (`BigIntegerField`, suffix `_pt`). No float anywhere in
+   `apps/billing` (a guard test greps for it). The API speaks EGP strings such as `"850.00"`: at most
+   two decimals, never a JSON number, never negative.
+2. The client never sends a total, paid or remaining amount. Unknown fields are a 400. The server
+   computes everything.
+3. `line_total = quantity x unit_price - line_discount`, with `0 <= line_discount <= quantity x unit_price`.
+   `gross = sum(quantity x unit_price)`. `discount = sum(line_discount) + invoice_discount`, and the invoice
+   discount is at most the sum of the line totals. `total = gross - discount >= 0`.
+
+## Prices
+4. The unit price is frozen on the line when it is added: the newest `effective_from <= invoice date`
+   price for (procedure, branch, doctor grade). A price is never edited or deleted; a change is a new
+   row with a new date, so old invoices do not move. No price for that day: 409 `no_price`.
+5. Grades are rows (seeded: specialist, consultant; spec 04 line 32). A doctor with no grade cannot be invoiced.
+
+## Discounts
+6. A discount needs `invoices.discount` (owner, branch manager; not reception). Above the limit
+   (setting, default 10% of gross) it needs `invoices.discount_unlimited` (owner only). A reason is
+   required. Each discount change is audited with who, amount, reason, and the invoice before and after.
+7. Discounts can only change while the invoice is a draft.
+
+## Invoice life
+8. `draft -> issued -> void`. A draft is editable; an issued invoice is never edited (lines, prices,
+   discounts, patient, doctor). Paid / partly paid / unpaid is derived from payments, not stored.
+9. Void needs `invoices.void` (owner, branch manager), a reason, zero net paid, and the invoice's shift
+   still open. Rows are never deleted. After the shift closes, a correction is a refund (rule 14), never an edit.
+
+## Payments
+10. Methods: cash, card, Vodafone Cash, InstaPay, Orange Cash (spec; no installment company). Non-cash
+    needs a reference. Amount is above zero. Only an issued invoice takes payments.
+11. Net paid (payments minus refunds) never exceeds the total, whatever the interleaving: the invoice
+    row is locked while checking. Excess is 409 `overpayment`.
+12. Every payment and refund is recorded in the collector's open shift. No open shift: 409 `no_open_shift`.
+    Payment rows are immutable (a pre_save guard and a test).
+13. Late collection: a payment for an invoice whose shift is already closed goes to the collector's
+    current open shift, flagged `late_collection`, listed in that shift's close and on the receipt.
+    It never goes into the closed shift.
+14. Refund needs `payments.refund` (accountant, owner), points at one payment, uses its method,
+    total refunds on a payment are at most its amount, reason required. It is a new row (kind refund) in
+    the refunder's open shift, visible in that shift's close, audited.
+
+## Installments
+15. A part is a promise, not a payment. A plan's parts add up exactly to the balance when it was made,
+    due dates rise strictly and are not in the past. Only recorded payments settle parts (in order,
+    after the amount paid when the plan was made). Overdue: due date before today (Cairo) and not settled.
+    The follow-up date is the earliest unsettled due date. A new plan replaces the old one (kept, inactive).
+
+## Shifts
+16. One open shift per user per branch. Opening float is zero or more.
+    `expected_cash = float + cash payments - cash refunds` recorded in the shift;
+    `variance = counted - expected`. Totals per method are net of refunds.
+17. Closing locks the shift row, writes the snapshot (expected, counted, variance, per method), and
+    refuses any later payment, refund or invoice in it. Close is refused with drafts still in the shift
+    (409 `shift_has_drafts`). A payment in flight and a close are serialised on the shift row: the
+    payment is either in the close or refused with `no_open_shift`, never lost.
+18. The branch manager reviews a closed shift (`shifts.review`); review does not change numbers.
+
+## Everything else
+19. Patient balance = sum(total of issued invoices) - sum(net paid), per patient, over branches the
+    caller can see. Derived on read, never stored. It does not include deposits or completed-procedure
+    pricing (spec 04, not built).
+20. Every money mutation writes an audit row in the same transaction. Out of branch: 404.
+21. Permissions: read invoices (owner, manager, reception, accountant); create, edit draft, issue
+    (owner, manager, reception); discount (owner, manager); unlimited discount (owner); take payment
+    (owner, manager, reception); refund (accountant, owner); void (owner, manager); open and close own
+    shift (owner, manager, reception, accountant); review shifts (owner, manager, accountant); manage
+    prices (owner). Doctors and warehouse see no money.
+22. Receipts print server numbers only, 80 mm, black and white, with a Code 128 barcode of the invoice number.
+
+## Not built here (recorded)
+Completed-procedure pricing and auto-deducted deposits, company and insurance price lists, ETA
+e-invoice, tax numbers on the receipt, credit notes for invoices in a closed shift.
