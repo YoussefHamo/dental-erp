@@ -1,0 +1,24 @@
+/* Additions the prototype did not need once the pieces became real components. */
+.pw-toggle { position: absolute; inset-inline-end: var(--space-2); }
+.pw-toggle .ico { position: static; pointer-events: none; }
+.input-group .pw-toggle ~ .input,
+.input-group .input[type="password"],
+.input-group .input[dir="ltr"][type="text"] { padding-inline-end: var(--space-8); }
+.nav-item--disabled { opacity: 0.5; cursor: not-allowed; }
+.nav-item--disabled:hover { background: transparent; color: inherit; }
+.branch-switch-wrap { position: relative; }
+.branch-switch:disabled { cursor: default; }
+.branch-menu {
+  position: absolute; inset-block-start: calc(100% + 4px); inset-inline-start: 0; z-index: 20;
+  min-width: 220px; margin: 0; padding: var(--space-1); list-style: none;
+  background: var(--color-surface, #fff); border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 10px); box-shadow: 0 8px 24px rgb(1 51 52 / 0.16);
+}
+.branch-menu__item {
+  display: flex; width: 100%; justify-content: space-between; gap: var(--space-3);
+  padding: var(--space-2) var(--space-3); background: none; border: 0; border-radius: 8px;
+  font: inherit; color: inherit; cursor: pointer; text-align: start;
+}
+.branch-menu__item:hover, .branch-menu__item:focus-visible { background: var(--color-brand-mint); }
+.branch-menu [aria-selected="true"] .branch-menu__item { font-weight: 700; }
+.home-empty { padding: var(--space-6); }

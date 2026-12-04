@@ -1,0 +1,134 @@
+/* ==========================================================================
+   Design tokens - Dental ERP
+   The only file in this prototype allowed to contain raw colour values.
+   Every derived value below carries the contrast check it was computed for.
+   Checks are WCAG 2.1 ratios computed against the surface the token is used on.
+   ========================================================================== */
+
+:root {
+  /* ---- Brand inputs (owner-decided) ---------------------------------- */
+  --color-brand-deep: #013334;   /* on mint #CEFFFF: 12.71:1 */
+  --color-brand-mint: #CEFFFF;   /* on deep #013334: 12.71:1 */
+
+  /* ---- Surfaces (derived, mint-tinted neutrals) ----------------------- */
+  --color-surface-app: #E4F7F7;  /* app canvas */
+  --color-surface-1: #F7FEFE;    /* cards, panels */
+  --color-surface-2: #E6F9F9;    /* inset areas, table stripes, field fill */
+  --color-surface-3: #D6F2F2;    /* pressed / selected tint, rails */
+  --color-surface-inverse: #013334;
+  --color-surface-paper: #FFFFFF; /* thermal receipt paper */
+
+  /* ---- Text ----------------------------------------------------------- */
+  --color-text-primary: #013334;   /* on surface-1: 13.49:1 */
+  --color-text-secondary: #3C5C5B; /* on surface-1: 7.15:1 */
+  --color-text-muted: #4F6C6A;     /* on surface-1: 5.6:1, on surface-3: 4.6:1 */
+  --color-text-on-inverse: #E9FFFF;/* on deep: 11.9:1 */
+  --color-text-on-inverse-dim: #9FD3D1; /* on deep: 6.4:1 */
+
+  /* ---- Lines ---------------------------------------------------------- */
+  --color-border: #CBE7E6;        /* hairline on surface-1 */
+  --color-border-strong: #A9D2D0; /* column rules, dividers that carry meaning */
+  --color-border-inverse: #0B4B4A;/* hairline on deep teal */
+
+  /* ---- Interactive ---------------------------------------------------- */
+  --color-accent: #0B6E6E;        /* links, selected states - on surface-1: 5.93:1 */
+  --color-accent-strong: #075757;
+  --color-accent-soft: #D5F2F2;   /* selected chip background */
+  --color-focus-ring: #0B6E6E;    /* on light surfaces: 5.93:1 */
+  --color-focus-ring-inverse: #9FF3F1; /* on deep teal: 8.9:1 */
+  --color-hover-tint: #EDFBFB;
+
+  /* ---- Semantic status (never decoration) ----------------------------- */
+  /* Each pair is the chip's own background + label colour, both AA-checked. */
+  --status-booked-bg: #EDF2F2;   --status-booked-fg: #4A5C5C;   /* 6.24:1 */
+  --status-confirmed-bg: #D5F2F2;--status-confirmed-fg: #0A5C5C;/* 6.60:1 */
+  --status-arrived-bg: #FBEDD2;  --status-arrived-fg: #7A4A00;   /* 6.46:1 */
+  --status-progress-bg: #DDE6FA; --status-progress-fg: #123E8C;  /* 8.01:1 */
+  --status-done-bg: #D9EFE1;     --status-done-fg: #0F5132;      /* 7.75:1 */
+  --status-noshow-bg: #FADCDC;   --status-noshow-fg: #8A1C1C;    /* 7.22:1 */
+  --status-cancelled-bg: #EAEDED;--status-cancelled-fg: #5C5C5C; /* 5.68:1 */
+  --status-postponed-bg: #E7E0F5;--status-postponed-fg: #4B2A80; /* 8.43:1 */
+
+  --color-success: #0F5132;      /* on surface-1: 9.17:1 */
+  --color-success-bg: #D9EFE1;
+  --color-warning: #7A4A00;      /* on surface-1: 7.33:1 */
+  --color-warning-bg: #FBEDD2;
+  --color-danger: #8A1C1C;       /* on surface-1: 9.08:1 - destructive / wrong only */
+  --color-danger-bg: #FADCDC;
+  --color-info: #123E8C;         /* on surface-1: 9.82:1 */
+  --color-info-bg: #DDE6FA;
+
+  /* ---- Type ----------------------------------------------------------- */
+  --font-sans: "IBM Plex Sans Arabic", "Noto Sans Arabic", system-ui, sans-serif;
+  --font-num: "IBM Plex Sans Arabic", "Noto Sans Arabic", system-ui, sans-serif;
+
+  --text-caption: 0.75rem;  /* 12 */
+  --text-small: 0.875rem;   /* 14 */
+  --text-body: 1rem;        /* 16 */
+  --text-subtitle: 1.125rem;/* 18 */
+  --text-title: 1.375rem;   /* 22 */
+  --text-page: 1.75rem;     /* 28 */
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-bold: 700;
+
+  --leading-tight: 1.35;
+  --leading-body: 1.5;   /* Arabic diacritics never clip */
+  --leading-loose: 1.6;
+
+  /* ---- Space (4px base) ----------------------------------------------- */
+  --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-7: 32px; --space-8: 40px;
+  --space-9: 48px; --space-10: 64px; --space-11: 80px; --space-12: 96px;
+
+  /* ---- Radius --------------------------------------------------------- */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  /* ---- Elevation (restrained: hairlines do the work) ------------------ */
+  --shadow-card: 0 1px 2px rgba(1, 51, 52, 0.04);
+  --shadow-raise: 0 4px 12px rgba(1, 51, 52, 0.08);
+  --shadow-overlay: 0 16px 40px rgba(1, 51, 52, 0.16);
+  --shadow-drag: 0 12px 28px rgba(1, 51, 52, 0.22);
+  --shadow-btn: 0 1px 2px rgba(1, 51, 52, 0.18);
+  --shadow-paper: 0 2px 10px rgba(1, 51, 52, 0.14);
+  --glow-mint: 0 0 0 3px rgba(206, 255, 255, 0.16);
+  --text-shadow-glass: 0 1px 0 rgba(1, 51, 52, 0.35);
+
+  /* ---- Glass (primary action only) ------------------------------------ */
+  /* Effective label contrast is computed against the lightest backdrop it can
+     sit on (surface-1 #F7FEFE): deep teal at 0.82 over mint reads ~#1B4C4B,
+     mint label on that: 8.6:1. Solid fallback token is used wherever the
+     backdrop is lighter than surface-1. */
+  --glass-fill: rgba(1, 51, 52, 0.84);
+  --glass-fill-2: rgba(1, 51, 52, 0.92);
+  --glass-highlight: rgba(206, 255, 255, 0.26);
+  --glass-blur: 14px;
+  --glass-fallback: #013334;
+
+  /* ---- Density -------------------------------------------------------- */
+  --row-height: 40px;      /* table rows, list rows */
+  --field-height: 40px;    /* inputs, selects */
+  --control-height: 36px;  /* buttons in dense toolbars */
+  --slot-height: 20px;     /* 15-minute calendar slot */
+  --rail-width: 216px;
+  --topbar-height: 56px;
+
+  /* ---- Motion --------------------------------------------------------- */
+  --dur-micro: 120ms;
+  --dur-base: 180ms;
+  --dur-overlay: 240ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.3, 1);
+  --ease-in: cubic-bezier(0.5, 0, 0.8, 0.4);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-micro: 0ms;
+    --dur-base: 0ms;
+    --dur-overlay: 0ms;
+  }
+}

@@ -1,0 +1,65 @@
+import { NavLink } from "react-router-dom";
+
+import { Icon } from "../../../design-system/Icon";
+import { t, type MessageKey } from "../../../i18n";
+import logoUrl from "../../../img/logo.jpg";
+
+interface Item {
+  label: MessageKey;
+  icon: string;
+  to?: string;
+}
+const GROUPS: { label: MessageKey; items: Item[] }[] = [
+  { label: "nav.group.daily", items: [
+    { label: "nav.home", icon: "grid", to: "/" },
+    { label: "nav.appointments", icon: "calendar" },
+    { label: "nav.patients", icon: "users" },
+  ] },
+  { label: "nav.group.accounts", items: [{ label: "nav.invoices", icon: "receipt" }] },
+  { label: "nav.group.admin", items: [
+    { label: "nav.inventory", icon: "box" },
+    { label: "nav.reports", icon: "chart" },
+    { label: "nav.settings", icon: "sliders" },
+  ] },
+];
+
+export function Rail() {
+  return (
+    <aside className="rail">
+      <div className="rail__brand">
+        <img className="rail__mark" src={logoUrl} width={36} height={36} alt="" />
+        <div className="rail__brand-text">
+          <span className="rail__brand-name">{t("app.name")}</span>
+          <span className="rail__brand-sub">{t("app.name_en")}</span>
+        </div>
+      </div>
+      <nav className="rail__nav" aria-label={t("nav.main")}>
+        {GROUPS.map((g) => (
+          <div key={g.label}>
+            <div className="rail__group-label">{t(g.label)}</div>
+            {g.items.map((i) =>
+              i.to ? (
+                <NavLink key={i.label} className="nav-item" to={i.to} end>
+                  <Icon name={i.icon} />
+                  <span>{t(i.label)}</span>
+                </NavLink>
+              ) : (
+                // Unbuilt modules are disabled with a reason, never dead links (UI_UX.md).
+                <span
+                  key={i.label}
+                  className="nav-item nav-item--disabled"
+                  role="link"
+                  aria-disabled="true"
+                  title={t("nav.not_built")}
+                >
+                  <Icon name={i.icon} />
+                  <span>{t(i.label)}</span>
+                </span>
+              ),
+            )}
+          </div>
+        ))}
+      </nav>
+    </aside>
+  );
+}

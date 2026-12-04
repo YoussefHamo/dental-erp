@@ -1,0 +1,29 @@
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
+
+import type { Me } from "../features/auth/types";
+
+export const BRANCH = (id: number, code: string, name_ar: string) => ({
+  id, code, name_ar, name_en: code, is_active: true,
+});
+
+export const receptionMe: Me = {
+  id: 1, employee_id: "EMP-1042", full_name: "منى عبد الله", email: "",
+  role: { code: "reception", name_ar: "استقبال", name_en: "Reception", all_branches: false },
+  permissions: [],
+  branches: [BRANCH(1, "MI", "ميامي")],
+};
+
+export const managerMe: Me = {
+  ...receptionMe, id: 2, employee_id: "EMP-2001", full_name: "كريم حسن",
+  role: { code: "branch_manager", name_ar: "مدير فرع", name_en: "Branch manager", all_branches: false },
+  branches: [BRANCH(2, "SM", "سموحة"), BRANCH(3, "NS", "نادي سموحة")],
+};
+
+export const authError = (code: string, status: number, field_errors = {}) =>
+  HttpResponse.json({ error: { code, message: "x", field_errors, trace_id: "tr-123" } }, { status });
+
+export const server = setupServer(
+  http.get("/api/v1/auth/csrf/", () => HttpResponse.json({ detail: "ok" })),
+);
+export { http, HttpResponse };
