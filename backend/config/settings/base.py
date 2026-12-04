@@ -1,4 +1,5 @@
 """Shared settings. Every secret comes from the environment (docs/SECURITY.md s10)."""
+
 from __future__ import annotations
 
 import os
