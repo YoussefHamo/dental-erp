@@ -3,11 +3,20 @@ import { createBrowserRouter, RouterProvider, type RouteObject } from "react-rou
 
 import { LoginPage } from "./features/auth/pages/LoginPage";
 import { AppShell } from "./features/shell/components/AppShell";
+import { NewPatientPage } from "./features/patients/pages/NewPatientPage";
+import { PatientFilePage } from "./features/patients/pages/PatientFilePage";
+import { PatientSearchPage } from "./features/patients/pages/PatientSearchPage";
 import { HomePage } from "./pages/HomePage";
 
 export const routes: RouteObject[] = [
   { path: "/login", element: <LoginPage /> },
-  { path: "/", element: <AppShell />, children: [{ index: true, element: <HomePage /> }] },
+  { path: "/", element: <AppShell />, children: [
+      { index: true, element: <HomePage /> },
+      { path: "patients", element: <PatientSearchPage /> },
+      { path: "patients/new", element: <NewPatientPage /> },
+      { path: "patients/:id", element: <PatientFilePage /> },
+    ],
+  },
 ];
 
 export function makeQueryClient() {

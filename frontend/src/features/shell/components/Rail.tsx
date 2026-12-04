@@ -2,18 +2,20 @@ import { NavLink } from "react-router-dom";
 
 import { Icon } from "../../../design-system/Icon";
 import { t, type MessageKey } from "../../../i18n";
+import { useMe } from "../../auth/hooks";
 import logoUrl from "../../../img/logo.jpg";
 
 interface Item {
   label: MessageKey;
   icon: string;
   to?: string;
+  needs?: string;
 }
 const GROUPS: { label: MessageKey; items: Item[] }[] = [
   { label: "nav.group.daily", items: [
     { label: "nav.home", icon: "grid", to: "/" },
     { label: "nav.appointments", icon: "calendar" },
-    { label: "nav.patients", icon: "users" },
+    { label: "nav.patients", icon: "users", to: "/patients", needs: "patients.read" },
   ] },
   { label: "nav.group.accounts", items: [{ label: "nav.invoices", icon: "receipt" }] },
   { label: "nav.group.admin", items: [
@@ -24,6 +26,7 @@ const GROUPS: { label: MessageKey; items: Item[] }[] = [
 ];
 
 export function Rail() {
+  const permissions = useMe().data?.permissions ?? [];
   return (
     <aside className="rail">
       <div className="rail__brand">
@@ -38,8 +41,8 @@ export function Rail() {
           <div key={g.label}>
             <div className="rail__group-label">{t(g.label)}</div>
             {g.items.map((i) =>
-              i.to ? (
-                <NavLink key={i.label} className="nav-item" to={i.to} end>
+              i.to && (!i.needs || permissions.includes(i.needs)) ? (
+                <NavLink key={i.label} className="nav-item" to={i.to} end={i.to === "/"}>
                   <Icon name={i.icon} />
                   <span>{t(i.label)}</span>
                 </NavLink>

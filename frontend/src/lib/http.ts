@@ -5,6 +5,7 @@ export interface ApiErrorBody {
   message: string;
   field_errors: Record<string, string[]>;
   trace_id: string;
+  details?: Record<string, unknown>;
 }
 
 export class ApiError extends Error {
@@ -12,6 +13,7 @@ export class ApiError extends Error {
   readonly code: string;
   readonly fieldErrors: Record<string, string[]>;
   readonly traceId: string;
+  readonly details: Record<string, unknown>;
 
   constructor(status: number, body: Partial<ApiErrorBody>) {
     super(body.message ?? "Request failed");
@@ -19,6 +21,7 @@ export class ApiError extends Error {
     this.code = body.code ?? "unknown";
     this.fieldErrors = body.field_errors ?? {};
     this.traceId = body.trace_id ?? "";
+    this.details = body.details ?? {};
   }
 }
 
@@ -71,4 +74,6 @@ export async function request<T>(method: string, path: string, body?: unknown): 
 export const http = {
   get: <T>(path: string) => request<T>("GET", path),
   post: <T>(path: string, body?: unknown) => request<T>("POST", path, body),
+  patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, body),
+  delete: <T>(path: string, body?: unknown) => request<T>("DELETE", path, body),
 };
