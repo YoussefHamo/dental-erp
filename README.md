@@ -61,25 +61,37 @@ overrides the docs: the docs are the rules, the skills are how to apply them wel
 
 ## Try it (demo, needs only Docker)
 
-Everything stays on your own computer: the app listens on `localhost` only and the data is made up.
+Everything stays on your own computer: the app listens on `localhost` only (127.0.0.1) and the data is made up.
+You need Docker Desktop (or Docker Engine with the compose plugin), started, and this folder
+(`git clone`, or "Download ZIP" on GitHub and unzip). You do not need make, Python or Node.
 
-1. Install Docker Desktop (or Docker Engine with the compose plugin) and start it.
-2. Open a terminal in this folder and run `make demo`. The first run builds the images and takes a few minutes.
+1. Open a terminal in this folder (Windows: PowerShell or Command Prompt, macOS/Linux: any terminal).
+2. Run these three commands, one at a time. The second builds the images and takes a few minutes the first time.
+   ```
+   docker compose -f docker-compose.setup.yml run --rm setup
+   docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build -d --wait
+   docker compose exec -e DEMO_USERS_ENABLED=1 api python manage.py seed_demo
+   ```
+   (If you have `make`, `make demo` does exactly these three.)
 3. Open http://localhost:8080 in a browser.
-4. Log in with an employee id from the table below. The password is the `DEMO_USER_PASSWORD=` line in the `.env` file that `make demo` created in this folder.
-5. To stop: `make down`. To start again from nothing: `docker compose down -v`, then `make demo`.
+4. Log in with an employee id from the table below. The password is the `DEMO_USER_PASSWORD=` line in the
+   `.env` file created in this folder (it starts with a dot, so it may be hidden: open it with a text editor,
+   or run `Select-String DEMO_USER_PASSWORD .env` in PowerShell, `findstr DEMO_USER_PASSWORD .env` in
+   Command Prompt, or `grep DEMO_USER_PASSWORD .env` elsewhere).
+5. To stop: `docker compose down`. To start again from nothing: `docker compose down -v`, delete `.env`, repeat step 2.
 
 | Employee id | Role |
 | --- | --- |
 | EMP-1042 | Reception (branch MI, has an open shift) |
-| EMP-2001 | Branch manager |
+| EMP-2001 | Branch manager (MI, SM, NS) |
 | EMP-3001 | Accountant |
 | EMP-4001 | Doctor |
 | EMP-9001 | Owner |
 
-`make demo` adds 6 invented patients, two doctors with working hours and a day of appointments, a price list, an
-open cash shift and one issued invoice with a part payment. Running it again adds nothing twice.
-It sets `DEMO_USERS_ENABLED=1` for that one command only. Do not use it on a real server.
+The demo adds 6 invented patients (their source is marked `DEMO`), two doctors with working hours and a day of
+appointments, a price list, an open cash shift and one issued invoice with a part payment. Running the last
+command again adds no second copy, and it sets every demo password to the current `DEMO_USER_PASSWORD`.
+`DEMO_USERS_ENABLED=1` is set for that one command only. Do not use the demo on a real server.
 
 ## Running it
 

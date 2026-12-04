@@ -118,8 +118,23 @@ def test_seed_demo_builds_a_full_demo_and_is_repeatable(seeded, monkeypatch):
     assert {"accountant", "doctor"} <= set(User.objects.values_list("role__code", flat=True))
 
 
-def test_seed_demo_refuses_unless_enabled(seeded, monkeypatch):
+def test_seed_demo_refuses_unless_enabled_and_writes_nothing(db, monkeypatch):
     monkeypatch.delenv("DEMO_USERS_ENABLED", raising=False)
     with pytest.raises(CommandError):
         call_command("seed_demo")
-    assert not User.objects.exists()
+    assert not User.objects.exists() and not Branch.objects.exists()
+
+
+def test_demo_rerun_resets_passwords_and_marks_patients(seeded, monkeypatch):
+    from apps.patients.models import Patient
+
+    monkeypatch.setenv("DEMO_USERS_ENABLED", "1")
+    monkeypatch.setenv("DEMO_USER_PASSWORD", "first-demo-passphrase-1")
+    call_command("seed_demo")
+    monkeypatch.setenv("DEMO_USER_PASSWORD", "second-demo-passphrase-2")
+    call_command("seed_demo")
+    for u in User.objects.all():
+        assert u.check_password("second-demo-passphrase-2")
+    assert set(Patient.objects.values_list("source", flat=True)) == {"DEMO"}
+    manager = User.objects.get(employee_id="EMP-2001")
+    assert set(manager.branches.values_list("code", flat=True)) == {"MI", "SM", "NS"}

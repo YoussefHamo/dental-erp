@@ -10,9 +10,7 @@ help:
 	@echo "make audit     - pip-audit and npm audit"
 
 .env:
-	cp .env.example .env
-	$(PY) scripts/fill_env.py .env
-	@echo "Created .env with generated secrets."
+	docker compose -f docker-compose.setup.yml run --rm setup
 
 setup:
 	$(PY) -m venv .venv
@@ -20,7 +18,7 @@ setup:
 	cd frontend && npm ci
 
 up: .env
-	docker compose up --build -d --wait
+	docker compose up --build -d --wait --wait-timeout 300
 	docker compose exec api python manage.py seed_core
 
 # Explicit, local only: needs DEMO_USERS_ENABLED=1 and DEMO_USER_PASSWORD in .env.
@@ -28,9 +26,10 @@ seed-demo:
 	docker compose exec -e DEMO_USERS_ENABLED=1 -e DEMO_USER_PASSWORD="$$(grep ^DEMO_USER_PASSWORD= .env | cut -d= -f2)" api python manage.py seed_demo_users
 
 # One command for a click-through: start the stack, then seed synthetic demo data. Localhost only.
-demo: up
-	docker compose exec -e DEMO_USERS_ENABLED=1 -e DEMO_USER_PASSWORD="$$(grep ^DEMO_USER_PASSWORD= .env | cut -d= -f2)" api python manage.py seed_demo
-	@echo "Open http://localhost:8080 . Logins are printed above; the password is DEMO_USER_PASSWORD in the .env file."
+demo: .env
+	docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build -d --wait --wait-timeout 300
+	docker compose exec -e DEMO_USERS_ENABLED=1 api python manage.py seed_demo
+	@echo "Open http://localhost:8080 . The password is DEMO_USER_PASSWORD in the .env file."
 
 down:
 	docker compose down

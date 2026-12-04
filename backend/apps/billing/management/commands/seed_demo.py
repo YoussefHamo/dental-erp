@@ -12,6 +12,7 @@ from django.core.management.base import BaseCommand
 from apps.billing.models import Invoice, Procedure
 from apps.billing.services import invoices, payments, shifts
 from apps.billing.services.common import open_shift_of
+from apps.core.management.commands.seed_demo_users import check_demo_allowed
 from apps.core.models import Branch, User
 from apps.patients.models import Patient
 from apps.patients.services import patients as patient_service
@@ -31,6 +32,7 @@ class Command(BaseCommand):
     help = "Seed a complete local demo (synthetic data). Needs DEMO_USERS_ENABLED=1."
 
     def handle(self, *args, **options):
+        check_demo_allowed()  # first: a refused run must not write anything
         call_command("seed_core")
         call_command("seed_demo_users")  # refuses unless enabled, validates the password
         branch = Branch.objects.get(code="MI")
@@ -44,6 +46,7 @@ class Command(BaseCommand):
                         "phone_raw": phone,
                         "gender": gender,
                         "birth_date": born,
+                        "source": "DEMO",
                     },
                 )
         call_command("seed_demo_schedule")
