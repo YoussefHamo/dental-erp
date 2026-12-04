@@ -5,17 +5,22 @@ from __future__ import annotations
 from django.db.models import Q, QuerySet, Sum
 
 from apps.billing.models import (
+    Advance,
     DoctorBilling,
     Invoice,
     InvoiceStatus,
     Payment,
-    PaymentKind,
     Procedure,
     ProcedurePrice,
     Shift,
 )
-from apps.billing.services.common import net_paid, today_cairo
+from apps.billing.services.common import (
+    advance_remaining_pt,
+    paid_toward,
+    today_cairo,
+)
 from apps.billing.services.installments import plan_status
+from apps.chart.models import ProcedureStatus, ToothEntry
 from apps.core.models import User
 from apps.core.selectors import for_user
 
@@ -43,17 +48,32 @@ def paid_state(total_pt: int, paid_pt: int) -> str:
 
 
 def patient_balance_pt(user: User, patient_id: int) -> int:
-    """Total of issued invoices minus net paid, for one patient (MONEY-RULES 19). Void invoices
-    carry no balance. Deposits and completed-procedure pricing are not part of it."""
+    """What the patient still owes (MONEY-RULES 32).
+
+    The chart is the source: the patient share frozen on every completed procedure counts, whether
+    it is already on an invoice or not. What the patient has handed over comes off it - payments on
+    issued invoices and deposits still unapplied - so nothing is counted twice and a voided invoice
+    leaves only its completed procedures owing."""
+    # A procedure counts here while no ISSUED invoice carries it: unbilled, or sitting on a draft
+    # that could still be discarded. Only Completed counts (rule 27); outside has no price.
+    unbilled = (
+        ToothEntry.objects.filter(patient_id=patient_id, status=ProcedureStatus.COMPLETED)
+        .filter(Q(invoice_line__isnull=True) | Q(invoice_line__invoice__status=InvoiceStatus.DRAFT))
+        .aggregate(t=Sum("patient_share_pt"))["t"]
+        or 0
+    )
     invoices = for_user(
         Invoice.objects.filter(patient_id=patient_id, status=InvoiceStatus.ISSUED), user
     )
-    total = invoices.aggregate(t=Sum("total_pt"))["t"] or 0
-    pay = Payment.objects.filter(invoice__in=invoices).aggregate(
-        paid=Sum("amount_pt", filter=Q(kind=PaymentKind.PAYMENT)),
-        back=Sum("amount_pt", filter=Q(kind=PaymentKind.REFUND)),
-    )
-    return int(total) - (int(pay["paid"] or 0) - int(pay["back"] or 0))
+    unpaid = 0
+    for inv in invoices:
+        unpaid += inv.total_pt - paid_toward(inv.pk)
+    # Whatever of a deposit the invoices have not used yet is still the patient's money.
+    deposits = Advance.objects.filter(patient_id=patient_id, is_deleted=False)
+    deposit_pt = 0
+    for adv in deposits:
+        deposit_pt += advance_remaining_pt(adv)
+    return int(unbilled) + unpaid - deposit_pt
 
 
 def catalogue(user: User, branch_id: int, doctor_id: int | None, on, company=None) -> list[dict]:
@@ -92,7 +112,7 @@ def catalogue(user: User, branch_id: int, doctor_id: int | None, on, company=Non
 
 
 def invoice_money(inv: Invoice) -> dict:
-    paid = net_paid(inv.pk) if inv.status != InvoiceStatus.DRAFT else 0
+    paid = paid_toward(inv.pk) if inv.status != InvoiceStatus.DRAFT else 0
     return {
         "gross_pt": inv.gross_pt,
         "discount_pt": inv.discount_pt,

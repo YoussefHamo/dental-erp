@@ -25,5 +25,16 @@ urlpatterns = [
     path("shifts/<int:pk>/", views.ShiftDetailView.as_view(), name="shift-detail"),
     path("shifts/<int:pk>/close/", views.ShiftCloseView.as_view(), name="shift-close"),
     path("shifts/<int:pk>/review/", views.ShiftReviewView.as_view(), name="shift-review"),
+    path(
+        "invoices/from-completed/",
+        views.InvoiceFromCompletedView.as_view(),
+        name="invoice-from-completed",
+    ),
+    path("advances/", views.AdvanceListCreateView.as_view(), name="advance-list"),
     path("patients/<int:pk>/balance/", views.PatientBalanceView.as_view(), name="patient-balance"),
+    path(
+        "patients/<int:pk>/billable/",
+        views.PatientBillableView.as_view(),
+        name="patient-billable",
+    ),
 ]

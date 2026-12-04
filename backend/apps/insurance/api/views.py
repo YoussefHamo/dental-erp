@@ -34,7 +34,7 @@ class CompanyListCreateView(GenericAPIView):
         d = s.CompanyCreateSerializer(data=request.data)
         d.is_valid(raise_exception=True)
         company = service.create_company(
-            user=request.user, values=dict(d.validated_data), ip=client_ip(request)
+            user=request.user, values=s.percent_fields(d.validated_data), ip=client_ip(request)
         )
         return Response(s.company_out(company, request.user), status=201)
 
@@ -56,7 +56,7 @@ class CompanyDetailView(GenericAPIView):
         company = service.update_company(
             user=request.user,
             company_id=pk,
-            changes=dict(d.validated_data),
+            changes=s.percent_fields(d.validated_data),
             ip=client_ip(request),
         )
         return Response(s.company_out(company, request.user))

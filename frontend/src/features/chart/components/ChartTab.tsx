@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 
 import { t } from "../../../i18n";
+import { billError } from "../../billing/errors";
 import { useMe } from "../../auth/hooks";
 import type { Patient } from "../../patients/types";
 import { useAddEntry, useChart, usePlans, useSetToothCondition } from "../hooks";
@@ -157,7 +158,7 @@ export function ChartTab({ patient }: { patient: Patient }) {
         </div>
 
         {!canWrite && <p className="lock-note" role="status">{t("pt.chart.readonly")}</p>}
-        {addEntry.isError && <p className="lock-note" role="alert">{t("pt.chart.error")}</p>}
+        {addEntry.isError && <p className="lock-note" role="alert">{billError(addEntry.error)}</p>}
 
         <div className="chart__tools">
           <label className="chart__field">

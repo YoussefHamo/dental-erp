@@ -9,6 +9,7 @@ from apps.appointments.services.schedule import CAIRO
 from apps.billing import selectors
 from apps.billing.models import Invoice, InvoiceStatus, Payment, PaymentKind, PaymentMethod, Shift
 from apps.billing.money import fmt_egp, parse_egp
+from apps.billing.services.common import advance_remaining_pt
 from apps.billing.services.installments import plan_status
 from apps.billing.services.invoices import LineIn
 from apps.core.api.base import StrictSerializer
@@ -68,6 +69,20 @@ class PaymentCreateSerializer(StrictSerializer):
     reference = serializers.CharField(required=False, allow_blank=True, default="", max_length=80)
     payer_name = serializers.CharField(required=False, allow_blank=True, default="", max_length=120)
     note = serializers.CharField(required=False, allow_blank=True, default="", max_length=300)
+
+
+class AdvanceCreateSerializer(StrictSerializer):
+    patient = serializers.IntegerField()
+    method = serializers.ChoiceField(choices=PaymentMethod.values)
+    amount = EgpField()
+    reference = serializers.CharField(required=False, allow_blank=True, default="", max_length=80)
+    note = serializers.CharField(required=False, allow_blank=True, default="", max_length=300)
+
+
+class FromCompletedSerializer(StrictSerializer):
+    patient = serializers.IntegerField()
+    entries = serializers.ListField(child=serializers.IntegerField(), allow_empty=False)
+    notes = serializers.CharField(required=False, allow_blank=True, default="", max_length=500)
 
 
 class RefundSerializer(StrictSerializer):
@@ -328,4 +343,39 @@ def receipt_out(inv: Invoice, payment: Payment | None, user) -> dict:
             "late_collection": payment.late_collection,
             "cashier": payment.created_by.full_name if payment.created_by_id else "",
         },
+    }
+
+
+def advance_out(adv) -> dict:
+    left = advance_remaining_pt(adv)
+    return {
+        "id": adv.pk,
+        "patient": adv.patient_id,
+        "patient_name": adv.patient.full_name,
+        "method": adv.method,
+        "amount": fmt_egp(adv.amount_pt),
+        "reference": adv.reference,
+        "note": adv.note,
+        "received_at": adv.received_at.isoformat(),
+        "applied": fmt_egp(adv.amount_pt - left),
+        "left": fmt_egp(left),
+        "invoices": [
+            {"invoice": u.invoice_id, "amount": fmt_egp(u.amount_pt)}
+            for u in adv.uses.filter(is_deleted=False).order_by("pk")
+        ],
+    }
+
+
+def billable_row(entry) -> dict:
+    """One completed procedure the patient still owes for."""
+    return {
+        "id": entry.pk,
+        "tooth": entry.tooth,
+        "dentition": entry.dentition,
+        "procedure_type": entry.procedure_type.code,
+        "name_ar": entry.procedure_type.name_ar,
+        "completed_at": entry.updated_at.isoformat(),
+        "gross": fmt_egp(entry.gross_pt or 0),
+        "company_share": fmt_egp(entry.company_share_pt),
+        "patient_share": fmt_egp(entry.patient_share_pt),
     }

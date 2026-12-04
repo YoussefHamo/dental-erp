@@ -7,7 +7,7 @@ from datetime import date
 from django.db import transaction
 
 from apps.billing.models import Installment, InstallmentPlan, Invoice, InvoiceStatus
-from apps.billing.services.common import net_paid, not_found, today_cairo
+from apps.billing.services.common import not_found, paid_toward, today_cairo
 from apps.core.errors import InvariantViolation, ValidationFailed
 from apps.core.models import AuditAction, User
 from apps.core.selectors import for_user
@@ -27,7 +27,7 @@ def set_plan(
         raise not_found()
     if inv.status != InvoiceStatus.ISSUED:
         raise InvariantViolation("Only an issued invoice has a plan.", code="invoice_not_payable")
-    paid = net_paid(inv.pk)
+    paid = paid_toward(inv.pk)
     balance = inv.total_pt - paid
     if balance <= 0:
         raise InvariantViolation("Nothing is left to pay.", code="nothing_due")
@@ -74,7 +74,7 @@ def plan_status(inv: Invoice) -> dict | None:
     plan = InstallmentPlan.objects.filter(invoice=inv, is_active=True).first()
     if plan is None:
         return None
-    covered = max(0, net_paid(inv.pk) - plan.baseline_paid_pt)
+    covered = max(0, paid_toward(inv.pk) - plan.baseline_paid_pt)
     today = today_cairo()
     out, running, follow_up = [], 0, None
     for part in plan.parts.order_by("position"):
@@ -96,7 +96,7 @@ def plan_status(inv: Invoice) -> dict | None:
         )
     # The parts must cover exactly what is still owed. A refund of money paid before the plan
     # was made raises the debt without reopening any part: say so, never look paid-up.
-    remaining = inv.total_pt - net_paid(inv.pk)
+    remaining = inv.total_pt - paid_toward(inv.pk)
     uncovered = remaining - sum(p["outstanding_pt"] for p in out)
     if uncovered > 0:
         follow_up = today

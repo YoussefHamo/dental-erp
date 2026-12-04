@@ -1,0 +1,206 @@
+"""The money source at completion: MONEY-RULES 27-32 and the company kinds (Youssef 58900725)."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from apps.billing.models import Procedure, ProcedurePrice
+from apps.billing.services import pricing
+from apps.billing.tests.helpers import code_of
+from apps.chart.models import ProcedureType, ToothEntry
+from apps.insurance.models import Company, CompanyKind
+from apps.insurance.services import companies
+from apps.patients.tests.helpers import payload
+
+_phones = iter(f"0122 700 {n:04d}" for n in range(1000, 9999))
+
+
+def link(world, ctype, code="FILL", amount_pt=300_000, on=date(2026, 6, 1)):
+    """Link the chart's composite1 type to a priced billing procedure of 3000.00."""
+    procedure = Procedure.objects.get(pk=world["procs"][code])
+    ProcedurePrice.objects.create(
+        procedure=procedure,
+        branch=world["branch"],
+        grade=world["doctor"].billing.grade,
+        amount_pt=amount_pt,
+        effective_from=on,
+    )
+    ProcedureType.objects.filter(pk=ctype.pk).update(billing_procedure=procedure)
+    ctype.refresh_from_db()
+    return procedure
+
+
+def corporate_patient(world, company, card="NC-2026-0099"):
+    body = payload(
+        full_name="مروة عبد الرحمن",
+        phone_raw=next(_phones),
+        payer_type="corporate",
+        company=company.pk,
+        medical_card_number=card,
+    )
+    r = world["c"]["reception"].post("/api/v1/patients/", body, format="json")
+    assert r.status_code == 201, r.json()
+    return r.json()["id"]
+
+
+def complete(world, patient_id, ctype, tooth="16"):
+    r = world["c"]["doctor"].post(
+        f"/api/v1/patients/{patient_id}/chart/entries/",
+        {
+            "dentition": "permanent",
+            "tooth": tooth,
+            "procedure_type": ctype.pk,
+            "status": "completed",
+        },
+        format="json",
+    )
+    assert r.status_code == 201, r.json()
+    return ToothEntry.objects.get(pk=r.json()["id"])
+
+
+def test_a_percent_company_carries_its_percent_of_the_center_price(world, ctype):
+    """3000.00 service, 20% company: company 600.00, patient 2400.00 (voice 58900725)."""
+    link(world, ctype)
+    company = Company.objects.create(name="أكسا", kind=CompanyKind.PERCENT, share_percent_bp=2000)
+    entry = complete(world, corporate_patient(world, company), ctype)
+    assert entry.gross_pt == 300_000
+    assert entry.coverage_percent_bp == 2000
+    assert entry.company_share_pt == 60_000
+    assert entry.patient_share_pt == 240_000
+    assert entry.price_source == "cash"
+    assert entry.priced_at is not None
+
+
+def test_a_price_list_company_pays_its_own_listed_price(world, ctype):
+    procedure = link(world, ctype)
+    company = Company.objects.create(name="شركة النيل", kind=CompanyKind.PRICE_LIST)
+    ProcedurePrice.objects.create(
+        procedure=procedure,
+        branch=world["branch"],
+        grade=world["doctor"].billing.grade,
+        company=company,
+        amount_pt=250_000,
+        effective_from=date(2026, 1, 1),
+    )
+    entry = complete(world, corporate_patient(world, company), ctype)
+    assert entry.gross_pt == 250_000
+    assert entry.company_share_pt == 250_000
+    assert entry.patient_share_pt == 0
+    assert entry.coverage_percent_bp is None
+    assert entry.price_source == "company"
+
+
+def test_a_cash_patient_pays_the_whole_price(world, ctype):
+    link(world, ctype)
+    entry = complete(world, world["patient"], ctype)
+    assert entry.gross_pt == 300_000
+    assert entry.company_share_pt == 0
+    assert entry.patient_share_pt == 300_000
+
+
+def test_the_price_is_frozen_when_the_list_changes_later(world, ctype):
+    procedure = link(world, ctype)
+    entry = complete(world, world["patient"], ctype)
+    ProcedurePrice.objects.create(
+        procedure=procedure,
+        branch=world["branch"],
+        grade=world["doctor"].billing.grade,
+        amount_pt=500_000,
+        effective_from=date(2026, 12, 1),
+    )
+    entry.refresh_from_db()
+    assert entry.gross_pt == 300_000
+    assert entry.patient_share_pt == 300_000
+
+
+def test_a_percent_company_refuses_a_price_row(world):
+    company = Company.objects.create(name="أكسا", kind=CompanyKind.PERCENT, share_percent_bp=2000)
+    with pytest.raises(Exception) as exc:
+        pricing.add_price(
+            user=world["users"]["owner"],
+            procedure_id=world["procs"]["FILL"],
+            branch_id=world["branch"].pk,
+            grade_code="specialist",
+            amount_pt=100_000,
+            effective_from=date(2026, 1, 1),
+            company_id=company.pk,
+        )
+    assert getattr(exc.value, "code", "") == "percent_company_has_no_price_list"
+
+
+def test_a_price_list_company_cannot_turn_percent(world, ctype):
+    procedure = link(world, ctype)
+    company = Company.objects.create(name="شركة النيل", kind=CompanyKind.PRICE_LIST)
+    ProcedurePrice.objects.create(
+        procedure=procedure,
+        branch=world["branch"],
+        grade=world["doctor"].billing.grade,
+        company=company,
+        amount_pt=250_000,
+        effective_from=date(2026, 1, 1),
+    )
+    with pytest.raises(Exception) as exc:
+        companies.update_company(
+            user=world["users"]["owner"],
+            company_id=company.pk,
+            changes={"kind": "percent", "share_percent_bp": 2000},
+        )
+    assert getattr(exc.value, "code", "") == "company_has_prices"
+
+
+def test_completing_an_unpriced_procedure_type_is_refused(world, ctype):
+    r = world["c"]["doctor"].post(
+        f"/api/v1/patients/{world['patient']}/chart/entries/",
+        {
+            "dentition": "permanent",
+            "tooth": "16",
+            "procedure_type": ctype.pk,
+            "status": "completed",
+        },
+        format="json",
+    )
+    assert r.status_code == 400, r.json()
+    assert code_of(r) == "type_not_priced"
+    assert ToothEntry.objects.filter(patient_id=world["patient"]).count() == 0
+
+
+def test_a_second_completion_never_reprices(world, ctype):
+    """Rule 28: the freeze happens once; a later price list cannot move it."""
+    link(world, ctype)
+    entry = complete(world, world["patient"], ctype)
+    ProcedurePrice.objects.create(
+        procedure=Procedure.objects.get(pk=world["procs"]["FILL"]),
+        branch=world["branch"],
+        grade=world["doctor"].billing.grade,
+        amount_pt=500_000,
+        effective_from=date(2026, 6, 2),
+    )
+    c = world["c"]["doctor"]
+    left = c.patch(f"/api/v1/chart/entries/{entry.pk}/", {"status": "planned"}, format="json")
+    assert left.status_code == 200, left.content
+    again = c.patch(f"/api/v1/chart/entries/{entry.pk}/", {"status": "completed"}, format="json")
+    assert again.status_code == 200, again.content
+    entry.refresh_from_db()
+    assert entry.gross_pt == 300_000 and entry.patient_share_pt == 300_000
+
+
+def test_a_billed_procedure_cannot_leave_completed(world, ctype):
+    """Rule 30: an entry on an invoice is released by voiding it, not by editing the chart."""
+    from apps.billing.services.completed import create_draft_from_entries
+    from apps.billing.services.shifts import open_shift
+    from apps.chart.services import set_entry_status
+    from apps.core.errors import InvariantViolation
+    from apps.patients.models import Patient
+
+    link(world, ctype)
+    entry = complete(world, world["patient"], ctype)
+    patient = Patient.objects.get(pk=world["patient"])
+    open_shift(user=world["users"]["reception"], branch_id=world["branch"].pk, opening_float_pt=0)
+    create_draft_from_entries(
+        user=world["users"]["reception"], patient=patient, entry_ids=[entry.pk]
+    )
+    with pytest.raises(InvariantViolation) as exc:
+        set_entry_status(user=world["doctor"], entry=entry, status="planned")
+    assert exc.value.code == "entry_invoiced"

@@ -29,6 +29,7 @@ seed-demo:
 demo: .env
 	docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build -d --wait --wait-timeout 300
 	docker compose exec -e DEMO_USERS_ENABLED=1 api python manage.py seed_demo
+	docker compose exec -e DEMO_USERS_ENABLED=1 api python manage.py seed_demo_chart_money
 	@echo "Open http://localhost:8080 . The password is DEMO_USER_PASSWORD in the .env file."
 
 down:

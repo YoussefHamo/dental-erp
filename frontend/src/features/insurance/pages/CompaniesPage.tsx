@@ -10,7 +10,7 @@ import { billingApi } from "../../billing/hooks";
 import { formatEgp, parseAmountInput } from "../../billing/money";
 import { dmyToIso, isoToDmy, maskDmy } from "../../patients/validation";
 import { useAddCompanyPrice, useCompanies, useCompanyPrices, useSaveCompany } from "../hooks";
-import type { Company } from "../types";
+import type { Company, CompanyKind } from "../types";
 
 const GRADES = ["specialist", "consultant"] as const;
 
@@ -21,6 +21,8 @@ function CompanyForm({ company, onDone }: { company?: Company; onDone: (c: Compa
   const [start, setStart] = useState(isoToDmy(company?.contract_start));
   const [end, setEnd] = useState(isoToDmy(company?.contract_end));
   const [active, setActive] = useState(company?.is_active ?? true);
+  const [kind, setKind] = useState<CompanyKind>(company?.kind ?? "price_list");
+  const [percent, setPercent] = useState(company?.share_percent ?? "");
   const [msg, setMsg] = useState("");
 
   const submit = () => {
@@ -29,9 +31,21 @@ function CompanyForm({ company, onDone }: { company?: Company; onDone: (c: Compa
     if (!name.trim()) return setMsg(t("patients.err.required"));
     if ((start && s === null) || (end && e === null)) return setMsg(t("co.dates_hint"));
     if (s && e && e < s) return setMsg(t("co.err.dates"));
+    const share = kind === "percent" ? parseAmountInput(percent) : null;
+    if (kind === "percent" && (share === null || Number(share) <= 0 || Number(share) > 100)) {
+      return setMsg(t("co.err.percent"));
+    }
     setMsg("");
     save.mutate(
-      { name, contact, contract_start: s, contract_end: e, is_active: active },
+      {
+        name,
+        contact,
+        contract_start: s,
+        contract_end: e,
+        is_active: active,
+        kind,
+        share_percent: kind === "percent" ? share : null,
+      },
       {
         onSuccess: onDone,
         onError: (err) => setMsg(err instanceof ApiError && err.code === "duplicate_company" ? t("co.err.duplicate") : t("co.err.generic")),
@@ -49,6 +63,20 @@ function CompanyForm({ company, onDone }: { company?: Company; onDone: (c: Compa
           <label className="field__label" htmlFor="co-contact">{t("co.contact")}</label>
           <input className="input" id="co-contact" value={contact} onChange={(e) => setContact(e.target.value)} autoComplete="off" />
         </div>
+        <div className="field">
+          <label className="field__label" htmlFor="co-kind">{t("co.kind")}</label>
+          <select className="input" id="co-kind" value={kind} onChange={(e) => setKind(e.target.value as CompanyKind)}>
+            <option value="price_list">{t("co.kind.price_list")}</option>
+            <option value="percent">{t("co.kind.percent")}</option>
+          </select>
+        </div>
+        {kind === "percent" && (
+          <div className="field">
+            <label className="field__label" htmlFor="co-percent">{t("co.share_percent")}</label>
+            <input className="input input--num" id="co-percent" inputMode="decimal" value={percent} onChange={(e) => setPercent(e.target.value)} />
+            <span className="caption muted">{t("co.percent_hint")}</span>
+          </div>
+        )}
         <div className="field">
           <label className="field__label" htmlFor="co-start">{t("co.contract_start")}</label>
           <input className="input input--num" id="co-start" inputMode="numeric" maxLength={10} placeholder={t("patients.hint.birth")} value={start} onChange={(e) => setStart(maskDmy(e.target.value))} />
@@ -70,6 +98,20 @@ function CompanyForm({ company, onDone }: { company?: Company; onDone: (c: Compa
 }
 
 function PriceList({ company, canAdd }: { company: Company; canAdd: boolean }) {
+  if (company.kind === "percent") {
+    return (
+      <div className="card">
+        <div className="card__head">
+          <div className="card__title">{t("co.prices")} · {company.name}</div>
+        </div>
+        <p className="pt-pad muted">{t("co.percent_no_prices")}</p>
+      </div>
+    );
+  }
+  return <PriceRows company={company} canAdd={canAdd} />;
+}
+
+function PriceRows({ company, canAdd }: { company: Company; canAdd: boolean }) {
   const { branches, current } = useBranch();
   const prices = useCompanyPrices(company.id);
   const add = useAddCompanyPrice(company.id);

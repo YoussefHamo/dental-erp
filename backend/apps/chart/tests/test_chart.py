@@ -2,16 +2,9 @@
 
 from __future__ import annotations
 
-import pytest
-
 from apps.billing.tests.helpers import code_of
-from apps.chart.models import ProcedureType, ToothConditionRow, ToothEntry
+from apps.chart.models import ToothConditionRow, ToothEntry
 from apps.core.tests.helpers import logged_in_client
-
-
-@pytest.fixture
-def ctype(db):
-    return ProcedureType.objects.get(code="composite1")
 
 
 def url(patient_id: int) -> str:
@@ -56,8 +49,8 @@ def test_reception_reads_but_does_not_write_the_chart(world, ctype):
     assert r.status_code == 403
 
 
-def test_only_the_doctor_marks_completed(world, ctype):
-    entry_id = record(world, ctype).json()["id"]
+def test_only_the_doctor_marks_completed(world, priced_type):
+    entry_id = record(world, priced_type).json()["id"]
     patch = f"/api/v1/chart/entries/{entry_id}/"
     assert (
         world["c"]["doctor"].patch(patch, {"status": "in_progress"}, format="json").status_code
@@ -85,8 +78,8 @@ def test_arabic_indic_digits_are_not_a_tooth(world, ctype):
     assert code_of(r) == "bad_tooth"
 
 
-def test_leaving_completed_is_the_doctor_call_too(world, ctype):
-    entry_id = record(world, ctype).json()["id"]
+def test_leaving_completed_is_the_doctor_call_too(world, priced_type):
+    entry_id = record(world, priced_type).json()["id"]
     patch = f"/api/v1/chart/entries/{entry_id}/"
     assert (
         world["c"]["doctor"].patch(patch, {"status": "completed"}, format="json").status_code == 200

@@ -85,6 +85,33 @@ describe("Settings > Companies", () => {
     expect(await screen.findByText("120.00", { exact: false })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: ar["co.price.add"] })).toBeInTheDocument();
   });
+  it("creates a percent company from the kind choice and the percent field", async () => {
+    let sent: unknown;
+    server.use(signedIn(owner), http.get("/api/v1/companies/", () => HttpResponse.json(full)),
+      http.post("/api/v1/companies/", async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json({ id: 9, name: "أكسا", is_active: true, kind: "percent", share_percent: "20.00" }, { status: 201 });
+      }));
+    renderApp("/settings/companies");
+    await userEvent.click(await screen.findByRole("button", { name: ar["co.add"] }));
+    await userEvent.type(screen.getByLabelText(new RegExp(ar["co.name"])), "أكسا");
+    await userEvent.selectOptions(screen.getByLabelText(ar["co.kind"]), "percent");
+    await userEvent.type(screen.getByLabelText(ar["co.share_percent"]), "20");
+    await userEvent.click(screen.getByRole("button", { name: ar["co.save"] }));
+    await waitFor(() =>
+      expect(sent).toMatchObject({ name: "أكسا", kind: "percent", share_percent: "20.00" }),
+    );
+  });
+
+  it("says a percent company has no price list of its own", async () => {
+    const percent = [{ ...full[0]!, kind: "percent", share_percent: "20.00" }];
+    server.use(signedIn(owner), http.get("/api/v1/companies/", () => HttpResponse.json(percent)));
+    renderApp("/settings/companies");
+    await userEvent.click(await screen.findByRole("button", { name: ar["co.edit"] }));
+    expect(await screen.findByText(ar["co.percent_no_prices"])).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: ar["co.price.add"] })).toBeNull();
+  });
+
   it("shows prices read-only without pricing.manage", async () => {
     const acct = { ...owner, permissions: ["companies.read", "companies.pick", "branches.read"] };
     server.use(signedIn(acct), http.get("/api/v1/companies/", () => HttpResponse.json(full)),

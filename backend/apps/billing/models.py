@@ -239,6 +239,48 @@ class Payment(BranchScopedModel):
         indexes = [models.Index(fields=["shift", "kind"], name="pay_shift_kind")]
 
 
+class Advance(BranchScopedModel):
+    """Money a patient leaves before there is an invoice: a deposit (MONEY-RULES 27-30).
+
+    It is not a payment, because there is no invoice yet. When the first invoice is issued it is
+    applied to it in the order the deposits were taken, and the invoice counts it as received.
+    """
+
+    patient = models.ForeignKey(
+        "patients.Patient", on_delete=models.PROTECT, related_name="advances"
+    )
+    shift = models.ForeignKey(Shift, on_delete=models.PROTECT, related_name="advances")
+    method = models.CharField(max_length=14, choices=PaymentMethod.choices)
+    amount_pt = models.BigIntegerField()
+    reference = models.CharField(max_length=80, blank=True, default="")
+    note = models.CharField(max_length=300, blank=True, default="")
+    received_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(amount_pt__gt=0), name="advance_positive"),
+        ]
+
+
+class AdvanceUse(BaseModel):
+    """One invoice taking part of one deposit (MONEY-RULES 31).
+
+    A row per application, never a single "applied" number on the deposit: a deposit can be split
+    over several invoices, and a voided invoice deletes only its own rows, so the rest stays where
+    it belongs instead of being stranded or double-spent.
+    """
+
+    advance = models.ForeignKey(Advance, on_delete=models.PROTECT, related_name="uses")
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="advance_uses")
+    amount_pt = models.BigIntegerField()
+    used_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(amount_pt__gt=0), name="advance_use_positive"),
+        ]
+
+
 class InstallmentPlan(BaseModel):
     invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="plans")
     baseline_paid_pt = models.BigIntegerField()  # net paid when the plan was made
