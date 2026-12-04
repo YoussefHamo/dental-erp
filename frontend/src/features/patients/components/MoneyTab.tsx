@@ -33,7 +33,7 @@ export function MoneyTab({ patient }: { patient: Patient }) {
             {rows.map((r) => (
               <tr key={r.id}>
                 <td><Link className="ltr num" to={`/invoices/${r.id}`}>{r.number ?? t("bill.no_number")}</Link>{r.company && <span className="muted"> · {r.company.name}</span>}</td>
-                <td className="num">{isoToDmy(r.invoice_date)}</td>
+                <td><span className="num">{isoToDmy(r.invoice_date)}</span></td>
                 <td>{r.doctor.full_name}</td>
                 <td className="cell-num">{formatEgp(r.total)}</td>
                 <td className="cell-num">{formatEgp(r.paid)}</td>

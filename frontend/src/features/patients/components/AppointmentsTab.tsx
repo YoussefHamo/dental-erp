@@ -29,8 +29,8 @@ export function AppointmentsTab({ patient }: { patient: Patient }) {
             {rows.length === 0 && <tr><td colSpan={5} className="muted">{t("pt.appts.empty")}</td></tr>}
             {rows.map((a) => (
               <tr key={a.id}>
-                <td className="num">{isoToDmy(cairoDay(a.start))}</td>
-                <td className="num ltr">{hhmm(a.start)} - {hhmm(a.end)}</td>
+                <td><span className="num">{isoToDmy(cairoDay(a.start))}</span></td>
+                <td><span className="num ltr">{hhmm(a.start)} - {hhmm(a.end)}</span></td>
                 <td>{a.doctor.full_name}</td>
                 <td>{a.reason || "—"}</td>
                 <td>{t(`status.${a.status}` as MessageKey)}</td>
