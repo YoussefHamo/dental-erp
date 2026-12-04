@@ -1,7 +1,9 @@
+import { delay } from "msw";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { ar } from "../i18n/ar";
+import { MONEY_PERMISSIONS } from "../features/settings/types";
 import { renderApp } from "./render";
 import { BRANCH, http, HttpResponse, receptionMe, server } from "./server";
 
@@ -46,6 +48,16 @@ const ROLES = [
     users_count: 3,
   },
   {
+    id: 7,
+    code: "branch_manager",
+    name_ar: "مدير فرع",
+    name_en: "Branch manager",
+    all_branches: true,
+    is_system: true,
+    permissions: ["patients.read"],
+    users_count: 1,
+  },
+  {
     id: 9,
     code: "lab_coordinator",
     name_ar: "منسق معمل",
@@ -87,6 +99,17 @@ const STAFF = [
   },
 ];
 
+/** A second person, carrying one saved override of their own, so clearing it is a real change. */
+const STAFF_WITH_OVERRIDE = {
+  id: 2,
+  employee_id: "EMP-2001",
+  full_name: "كريم سامي",
+  role: { id: 4, code: "reception", name_ar: "استقبال", name_en: "Reception" },
+  branches: [{ id: 1, code: "MI", name_ar: "ميامي" }],
+  overrides: [{ codename: "invoices.void", effect: "grant" }],
+  permissions: ["patients.read", "invoices.void"],
+};
+
 const me = (user: typeof ownerMe) => http.get("/api/v1/auth/me/", () => HttpResponse.json(user));
 
 function mockSettings() {
@@ -94,7 +117,7 @@ function mockSettings() {
     me(ownerMe),
     http.get("/api/v1/roles/", () => HttpResponse.json(ROLES)),
     http.get("/api/v1/permissions/", () => HttpResponse.json(CATALOGUE)),
-    http.get("/api/v1/staff/", () => HttpResponse.json(STAFF)),
+    http.get("/api/v1/staff/", () => HttpResponse.json([...STAFF, STAFF_WITH_OVERRIDE])),
     http.get("/api/v1/branches/", () =>
       HttpResponse.json({ results: [BRANCH(1, "MI", "ميامي"), BRANCH(3, "NS", "نادي سموحة")], next: null }),
     ),
@@ -185,9 +208,84 @@ describe("settings → permissions", () => {
     renderApp("/settings/permissions");
     const row = (await screen.findByText("منى عبد الله")).closest("tr") as HTMLElement;
     await user.click(within(row).getByRole("button", { name: ar["perm.edit"] }));
-    await user.selectOptions(screen.getByLabelText(ar["perm.role"]), "1");
+    await user.selectOptions(screen.getByLabelText(ar["perm.role"]), "7");
     expect(await screen.findByText(ar["perm.all_branches_staff_warning"])).toBeInTheDocument();
     expect(screen.queryByLabelText("ميامي")).not.toBeInTheDocument();
+  });
+
+  it("clears the person's own overrides when the role changes, and says so", async () => {
+    mockSettings();
+    const patches: unknown[] = [];
+    server.use(
+      http.patch("/api/v1/staff/2/", async ({ request }) => {
+        patches.push(await request.json());
+        return HttpResponse.json(STAFF_WITH_OVERRIDE);
+      }),
+      http.patch("/api/v1/staff/2/permissions/", async ({ request }) => {
+        patches.push(await request.json());
+        return HttpResponse.json(STAFF_WITH_OVERRIDE);
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/settings/permissions");
+    const row = (await screen.findByText("كريم سامي")).closest("tr") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: ar["perm.edit"] }));
+    const override = screen.getByLabelText(/إلغاء فاتورة/) as HTMLSelectElement;
+    expect(override.value).toBe("grant");
+    expect(screen.queryByText(ar["perm.overrides_cleared"])).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText(ar["perm.role"]), "3");
+    expect(screen.getByText(ar["perm.overrides_cleared"])).toBeInTheDocument();
+    expect((screen.getByLabelText(/إلغاء فاتورة/) as HTMLSelectElement).value).toBe("");
+    await user.click(screen.getByRole("button", { name: ar["perm.save"] }));
+    await waitFor(() => expect(patches).toHaveLength(2));
+    expect(patches[0]).toMatchObject({ role: 3 });
+    expect(patches[1]).toEqual({ overrides: [] });
+  });
+
+  it("does not offer the owner role to a member of staff", async () => {
+    mockSettings();
+    const user = userEvent.setup();
+    renderApp("/settings/permissions");
+    const row = (await screen.findByText("منى عبد الله")).closest("tr") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: ar["perm.edit"] }));
+    const select = screen.getByLabelText(ar["perm.role"]) as HTMLSelectElement;
+    const labels = Array.from(select.options).map((o) => o.textContent);
+    expect(labels).not.toContain("مالك");
+    expect(labels).toContain("دكتور");
+  });
+
+  it("counts completing a procedure as a money permission", () => {
+    expect(MONEY_PERMISSIONS.has("chart.complete")).toBe(true);
+  });
+
+  it("waits for the session before it asks for roles and staff", async () => {
+    const asked: string[] = [];
+    server.use(
+      http.get("/api/v1/auth/me/", async () => {
+        await delay(120);
+        return HttpResponse.json(ownerMe);
+      }),
+      http.get("/api/v1/roles/", () => {
+        asked.push("roles");
+        return HttpResponse.json(ROLES);
+      }),
+      http.get("/api/v1/permissions/", () => {
+        asked.push("permissions");
+        return HttpResponse.json(CATALOGUE);
+      }),
+      http.get("/api/v1/staff/", () => {
+        asked.push("staff");
+        return HttpResponse.json(STAFF);
+      }),
+      http.get("/api/v1/branches/", () => {
+        asked.push("branches");
+        return HttpResponse.json({ results: [], next: null });
+      }),
+    );
+    renderApp("/settings/permissions");
+    expect(asked).toEqual([]);
+    expect(await screen.findByRole("heading", { name: ar["perm.title"] })).toBeInTheDocument();
+    await waitFor(() => expect(asked.length).toBeGreaterThan(0));
   });
 
   it("sends someone without roles.manage home", async () => {

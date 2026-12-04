@@ -33,14 +33,16 @@ function LoadError({ onRetry }: { onRetry: () => void }) {
 /** Settings → Permissions: the roles, and each person's role, branches and own overrides. */
 export function PermissionsPage() {
   const me = useMe();
-  const roles = useRoles();
-  const catalogue = useCatalogue();
-  const staff = useStaff();
-  const branches = useBranches();
+  const allowed = me.data?.permissions.includes("roles.manage") ?? false;
+  const roles = useRoles(allowed);
+  const catalogue = useCatalogue(allowed);
+  const staff = useStaff(allowed);
+  const branches = useBranches(allowed);
   const [editingRole, setEditingRole] = useState<number | "new" | null>(null);
   const [editingStaff, setEditingStaff] = useState<number | null>(null);
 
-  if (me.data && !me.data.permissions.includes("roles.manage")) {
+  if (me.isPending) return <Loading rows={4} />;
+  if (me.data && !allowed) {
     return <Navigate to="/" replace />;
   }
 
