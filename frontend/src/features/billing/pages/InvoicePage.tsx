@@ -293,7 +293,7 @@ export function InvoicePage() {
             <div className="card"><div className="card__head"><div className="card__title">{t("bill.follow_up")}: <span className="num">{server.installments.follow_up_date ? isoToDmy(server.installments.follow_up_date) : "—"}</span></div></div>
               {server.installments.needs_replan && <p className="field__error" role="alert">{t("bill.replan")} ({t("bill.uncovered")}: {formatEgp(server.installments.uncovered_amount)})</p>}
               <table className="lines"><tbody>{server.installments.parts.map((p) => (
-                <tr key={p.position}><td className="num">{isoToDmy(p.due_date)}</td><td className="cell-num">{formatEgp(p.amount)}</td>
+                <tr key={p.position}><td><span className="num">{isoToDmy(p.due_date)}</span></td><td className="cell-num">{formatEgp(p.amount)}</td>
                   <td>{p.overdue ? t("bill.overdue") : p.status === "paid" ? t("bill.part_paid") : p.status === "partial" ? t("bill.part_partial") : t("bill.part_due_status")}</td></tr>))}</tbody></table>
             </div>
           )}

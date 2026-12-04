@@ -53,6 +53,11 @@ class P:
     COMPANIES_PICK = "companies.pick"  # id and name of active companies, for registration
     COMPANIES_MANAGE = "companies.manage"  # create and edit company records
     COMPANY_PRICES_MANAGE = "companies.prices.manage"  # add rows to a company price list
+    # Dental chart (spec 04). Only the doctor marks a procedure Completed: the service checks
+    # the role as well as CHART_COMPLETE, so an owner account does not bypass it.
+    CHART_READ = "chart.read"
+    CHART_WRITE = "chart.write"  # record a procedure on a tooth, set a tooth's state
+    CHART_COMPLETE = "chart.complete"  # planned -> in progress / completed
 
 
 ALL_PERMISSIONS = frozenset(
@@ -98,6 +103,8 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.COMPANIES_PICK,
             P.COMPANIES_MANAGE,
             P.COMPANY_PRICES_MANAGE,
+            P.CHART_READ,
+            P.CHART_WRITE,
         }
     ),
     RoleCode.DOCTOR: frozenset(
@@ -108,6 +115,9 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.PATIENTS_MEDICAL,
             P.APPOINTMENTS_READ,
             P.APPOINTMENTS_COMPLETE,
+            P.CHART_READ,
+            P.CHART_WRITE,
+            P.CHART_COMPLETE,
         }
     ),
     RoleCode.RECEPTION: frozenset(
@@ -123,6 +133,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.INSTALLMENTS_MANAGE,
             P.SHIFTS_MANAGE,
             P.COMPANIES_PICK,
+            P.CHART_READ,
         }
     ),
     RoleCode.ACCOUNTANT: frozenset(

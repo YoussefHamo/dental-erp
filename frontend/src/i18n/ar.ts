@@ -376,6 +376,7 @@ export const ar = {
   "pt.appts.time": "الساعة",
   "pt.appts.doctor": "الدكتور",
   "pt.appts.reason": "سبب الزيارة",
+  "pt.appts.branch": "الفرع",
   "pt.money.title": "الفواتير والمدفوعات",
   "pt.money.empty": "لا توجد فواتير لهذا المريض.",
   "pt.money.denied": "ليس لديك صلاحية عرض الفواتير.",

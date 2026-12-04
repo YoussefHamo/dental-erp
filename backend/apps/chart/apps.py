@@ -1,0 +1,7 @@
+from django.apps import AppConfig
+
+
+class ChartConfig(AppConfig):
+    default_auto_field = "django.db.models.BigAutoField"
+    name = "apps.chart"
+    verbose_name = "Dental chart"
