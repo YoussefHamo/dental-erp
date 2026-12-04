@@ -20,6 +20,7 @@ const GROUPS: { label: MessageKey; items: Item[] }[] = [
   { label: "nav.group.accounts", items: [
     { label: "nav.invoices", icon: "receipt", to: "/invoices", needs: "invoices.read" },
     { label: "nav.approvals", icon: "shield", to: "/approvals", needs: "approvals.read" },
+    { label: "nav.claims", icon: "wallet", to: "/claims", needs: "claims.read" },
   ] },
   { label: "nav.group.admin", items: [
     { label: "nav.inventory", icon: "box" },

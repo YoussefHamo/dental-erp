@@ -159,6 +159,22 @@ def test_the_batch_collects_the_decided_procedures_of_the_month(world, priced_ty
     assert r.json()["lines_count"] == 2
 
 
+def test_a_batch_with_nothing_eligible_is_refused_and_creates_no_row(world, priced_type, reviewer):
+    company, patient_id = company_patient(world)
+    # Planned but never asked, so there is nothing the company carries this month.
+    planned_on(world, priced_type, patient_id, "26")
+
+    r = world["c"]["accountant"].post(
+        "/api/v1/claims/",
+        {"company": company.pk, "month": month_start().isoformat()},
+        format="json",
+    )
+    assert r.status_code == 400, r.json()
+    assert r.json()["error"]["code"] == "claim_batch_empty"
+    assert ClaimBatch.objects.count() == 0
+    assert ClaimLine.objects.count() == 0
+
+
 def test_one_batch_per_company_and_month(world, priced_type, reviewer):
     company, patient_id = company_patient(world)
     entry = completed_entry(world, reviewer, priced_type, patient_id, status="approved")

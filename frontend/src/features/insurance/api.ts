@@ -2,6 +2,10 @@ import { http } from "../../lib/http";
 import type {
   ApprovalDecisionBody,
   ApprovalRow,
+  ClaimBatchBody,
+  ClaimBatchDetail,
+  ClaimBatchRow,
+  ClaimSettleBody,
   Company,
   CompanyBody,
   CompanyPriceBody,
@@ -42,3 +46,20 @@ export const decideApproval = (id: number, body: ApprovalDecisionBody) =>
 
 export const cancelApproval = (id: number, body: { reason?: string } = {}) =>
   http.post<ApprovalRow>(`/approvals/${id}/cancel/`, body);
+export const claimKeys = {
+  all: ["claims"] as const,
+  list: (company: number | undefined) => ["claims", company ?? "all"] as const,
+  one: (id: number) => ["claims", "one", id] as const,
+};
+
+export const fetchClaimBatches = (company?: number) =>
+  http.get<ClaimBatchRow[]>(company ? `/claims/?company=${company}` : "/claims/");
+
+export const fetchClaimBatch = (id: number) => http.get<ClaimBatchDetail>(`/claims/${id}/`);
+
+export const createClaimBatch = (body: ClaimBatchBody) => http.post<ClaimBatchRow>("/claims/", body);
+
+export const submitClaimBatch = (id: number) => http.post<ClaimBatchRow>(`/claims/${id}/submit/`, {});
+
+export const settleClaimBatch = (id: number, body: ClaimSettleBody) =>
+  http.post<ClaimBatchRow>(`/claims/${id}/settle/`, body);

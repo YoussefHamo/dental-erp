@@ -5,18 +5,28 @@ import {
   addCompanyPrice,
   approvalKeys,
   cancelApproval,
+  claimKeys,
   companyKeys,
+  createClaimBatch,
   createCompany,
   decideApproval,
   fetchApprovals,
+  fetchClaimBatch,
+  fetchClaimBatches,
   fetchCompanies,
   fetchCompanyPrices,
   requestApproval,
+  settleClaimBatch,
+  submitClaimBatch,
   updateCompany,
 } from "./api";
 import type {
   ApprovalDecisionBody,
   ApprovalRow,
+  ClaimBatchBody,
+  ClaimBatchDetail,
+  ClaimBatchRow,
+  ClaimSettleBody,
   Company,
   CompanyBody,
   CompanyPriceBody,
@@ -58,6 +68,14 @@ export const useApprovals = (status: string | undefined, enabled = true) =>
     retry: false,
   });
 
+export const useClaimBatches = (company: number | undefined, enabled = true) =>
+  useQuery<ClaimBatchRow[], ApiError>({
+    queryKey: claimKeys.list(company),
+    queryFn: () => fetchClaimBatches(company),
+    enabled,
+    retry: false,
+  });
+
 /** One patient's approvals, so the chart's procedures table can show why an entry was rejected. */
 export const usePatientApprovals = (patient: number, enabled = true) =>
   useQuery<ApprovalRow[], ApiError>({
@@ -88,5 +106,44 @@ export function useCancelApproval(id: number) {
   return useMutation<ApprovalRow, ApiError, void>({
     mutationFn: () => cancelApproval(id),
     onSuccess: () => void qc.invalidateQueries({ queryKey: approvalKeys.all }),
+  });
+}
+
+export const useClaimBatch = (id: number | null) =>
+  useQuery<ClaimBatchDetail, ApiError>({
+    queryKey: claimKeys.one(id ?? 0),
+    queryFn: () => fetchClaimBatch(id as number),
+    enabled: id !== null,
+    retry: false,
+  });
+
+function useClaimInvalidate() {
+  const qc = useQueryClient();
+  return () => {
+    void qc.invalidateQueries({ queryKey: claimKeys.all });
+  };
+}
+
+export function useCreateClaimBatch() {
+  const invalidate = useClaimInvalidate();
+  return useMutation<ClaimBatchRow, ApiError, ClaimBatchBody>({
+    mutationFn: createClaimBatch,
+    onSuccess: invalidate,
+  });
+}
+
+export function useSubmitClaimBatch(id: number) {
+  const invalidate = useClaimInvalidate();
+  return useMutation<ClaimBatchRow, ApiError, void>({
+    mutationFn: () => submitClaimBatch(id),
+    onSuccess: invalidate,
+  });
+}
+
+export function useSettleClaimBatch(id: number) {
+  const invalidate = useClaimInvalidate();
+  return useMutation<ClaimBatchRow, ApiError, ClaimSettleBody>({
+    mutationFn: (body) => settleClaimBatch(id, body),
+    onSuccess: invalidate,
   });
 }

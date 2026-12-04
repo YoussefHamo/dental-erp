@@ -67,3 +67,43 @@ export interface ApprovalDecisionBody {
   approved_percent?: string | null;
   reason?: string;
 }
+
+/** ClaimBatchStatus: the month's batch with a company (spec 04: مدفوعة، جزئية، أو متأخرة). */
+export type ClaimBatchStatus = "open" | "submitted" | "paid" | "partial" | "late";
+
+export interface ClaimBatchRow {
+  id: number;
+  company: { id: number; name: string };
+  month: string;
+  status: ClaimBatchStatus;
+  claimed: string;
+  paid: string;
+  lines_count: number;
+  submitted_at: string | null;
+  settled_at: string | null;
+  notes: string;
+}
+
+export interface ClaimLine {
+  id: number;
+  entry: number;
+  patient: { id: number; full_name: string };
+  tooth: string;
+  procedure: string;
+  amount: string;
+  claim_status: string | null;
+}
+
+export interface ClaimBatchDetail extends ClaimBatchRow {
+  lines: ClaimLine[];
+}
+
+export interface ClaimBatchBody {
+  company: number;
+  month: string;
+}
+
+export interface ClaimSettleBody {
+  paid: string;
+  notes?: string;
+}

@@ -23,6 +23,12 @@ function errorText(err: unknown): string {
       not_a_company_patient: "approvals.err.not_company_patient",
       approval_answered: "approvals.err.answered",
       approval_percent_required: "approvals.err.percent_required",
+      approval_open: "approvals.err.open",
+      bad_approval_percent: "approvals.err.percent",
+      entry_not_planned: "approvals.err.not_planned",
+      entry_not_priced: "approvals.err.not_priced",
+      entry_invoiced: "approvals.err.invoiced",
+      claim_batch_sent: "approvals.err.batch_sent",
     };
     const key = known[err.code];
     if (key) return t(key as Parameters<typeof t>[0]);

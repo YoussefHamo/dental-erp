@@ -91,8 +91,13 @@ def open_batch(*, user: User, company_id: int, month: date, ip: str | None = Non
     if company is None:
         raise ValidationFailed("Unknown company.", code="unknown_company")
     start = first_of_month(month)
+    entries = eligible_entries(company, start)
     batch = ClaimBatch.objects.filter(company=company, month=start, is_deleted=False).first()
     if batch is None:
+        if not entries:
+            raise ValidationFailed(
+                "There is nothing to claim this month.", code="claim_batch_empty"
+            )
         batch = ClaimBatch.objects.create(
             company=company, month=start, created_by=user, updated_by=user
         )
@@ -108,7 +113,7 @@ def open_batch(*, user: User, company_id: int, month: date, ip: str | None = Non
         raise InvariantViolation(
             "This month's batch is already sent to the company.", code="claim_batch_closed"
         )
-    for entry in eligible_entries(company, start):
+    for entry in entries:
         ClaimLine.objects.create(
             batch=batch,
             entry=entry,
