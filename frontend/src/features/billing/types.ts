@@ -32,6 +32,17 @@ export interface Invoice extends InvoiceRow {
   payments: PaymentRow[]; installments: Plan | null; patient_balance: Egp;
   medical_card_number: string;
 }
+/** A completed procedure the patient still owes for (billed from the chart). */
+export interface BillableEntry {
+  id: number; tooth: string; dentition: string; procedure_type: string; name_ar: string;
+  completed_at: string; gross: Egp; company_share: Egp; patient_share: Egp;
+}
+/** Money the patient left before there was an invoice. */
+export interface Advance {
+  id: number; patient: number; patient_name: string; method: Method; amount: Egp;
+  reference: string; note: string; received_at: string; invoice: number | null;
+  applied: Egp; left: Egp;
+}
 export interface CatalogueItem { id: number; code: string; name_ar: string; category: string; unit_price: Egp | null }
 export interface MethodTotals { payments: Egp; refunds: Egp; net: Egp }
 export interface Shift {

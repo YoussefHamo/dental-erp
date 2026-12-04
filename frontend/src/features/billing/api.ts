@@ -1,5 +1,5 @@
 import { http } from "../../lib/http";
-import type { CatalogueItem, Invoice, InvoiceBody, InvoiceRow, Method, Receipt, Shift } from "./types";
+import type { Advance, BillableEntry, CatalogueItem, Invoice, InvoiceBody, InvoiceRow, Method, Receipt, Shift } from "./types";
 
 export const catalogue = (branch: number, doctor: number, patient?: number) =>
   http.get<CatalogueItem[]>(`/billing/procedures/?branch=${branch}&doctor=${doctor}${patient ? `&patient=${patient}` : ""}`);
@@ -26,3 +26,9 @@ export const getShift = (id: number) => http.get<Shift>(`/shifts/${id}/`);
 export const openShift = (b: { branch: number; opening_float: string }) => http.post<Shift>("/shifts/", b);
 export const closeShift = (id: number, b: { counted_cash: string; note: string }) =>
   http.post<Shift>(`/shifts/${id}/close/`, b);
+export const billable = (patient: number) => http.get<BillableEntry[]>(`/patients/${patient}/billable/`);
+export const invoiceFromCompleted = (patient: number, entries: number[], notes = "") =>
+  http.post<Invoice>("/invoices/from-completed/", { patient, entries, notes });
+export const listAdvances = (patient: number) => http.get<Advance[]>(`/advances/?patient=${patient}`);
+export const takeAdvance = (b: { patient: number; method: Method; amount: string; reference?: string; note?: string }) =>
+  http.post<Advance>("/advances/", b);

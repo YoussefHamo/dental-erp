@@ -28,3 +28,25 @@ export function useShiftActions(branch: number) {
   });
   return { open, close };
 }
+export const useBillable = (patient: number, enabled: boolean) =>
+  useQuery({ queryKey: ["billable", patient], queryFn: () => api.billable(patient), enabled, retry: false });
+export const useAdvances = (patient: number, enabled: boolean) =>
+  useQuery({ queryKey: ["advances", patient], queryFn: () => api.listAdvances(patient), enabled, retry: false });
+
+/** Billing from the chart and deposits: both change what the patient owes. */
+export function useMoneyActions(patient: number) {
+  const qc = useQueryClient();
+  const done = () => {
+    qc.invalidateQueries({ queryKey: ["billable", patient] });
+    qc.invalidateQueries({ queryKey: ["advances", patient] });
+    qc.invalidateQueries({ queryKey: ["balance", patient] });
+    qc.invalidateQueries({ queryKey: ["invoices", "patient", patient] });
+  };
+  const fromChart = useMutation<import("./types").Invoice, ApiError, { entries: number[]; notes?: string }>({
+    mutationFn: ({ entries, notes }) => api.invoiceFromCompleted(patient, entries, notes), onSettled: done,
+  });
+  const deposit = useMutation<import("./types").Advance, ApiError, { method: import("./types").Method; amount: string; reference?: string }>({
+    mutationFn: (b) => api.takeAdvance({ patient, ...b }), onSettled: done,
+  });
+  return { fromChart, deposit };
+}

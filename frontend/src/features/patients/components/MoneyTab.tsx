@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { t, type MessageKey } from "../../../i18n";
 import { useMe } from "../../auth/hooks";
 import { Balance } from "../../billing/components/Balance";
+import { BillFromChart } from "../../billing/components/BillFromChart";
+import { DepositPanel } from "../../billing/components/DepositPanel";
 import { usePatientInvoices } from "../../billing/hooks";
 import { formatEgp } from "../../billing/money";
 import { isoToDmy } from "../validation";
@@ -18,6 +20,8 @@ export function MoneyTab({ patient }: { patient: Patient }) {
   const rows = q.data;
   return (
     <div className="pt-body pt-body--scroll pt-body--single">
+      <BillFromChart patientId={patient.id} />
+      <DepositPanel patientId={patient.id} />
       <div className="card">
         <div className="card__head">
           <div className="card__title">{t("pt.money.title")}</div>
