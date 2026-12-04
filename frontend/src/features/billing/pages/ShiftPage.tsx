@@ -53,6 +53,7 @@ export function ShiftPage() {
                 <div className="totals__row" key={m}><span>{t(`bill.method.${m}` as MessageKey)}</span><span className="v">{formatEgp(s.by_method[m].net)}</span></div>
               ))}
               <div className="totals__row"><span>{t("shift.late")}</span><span className="v">{s.late_collections.count} · {formatEgp(s.late_collections.total)}</span></div>
+              <div className="totals__row"><span>{t("shift.late_refunds")}</span><span className="v">{s.late_refunds.count} · {formatEgp(s.late_refunds.total)}</span></div>
               <div className="totals__row"><span>{t("shift.invoices")}</span><span className="v num">{s.invoices_issued}</span></div>
               <div className="totals__row"><span>{t("shift.drafts")}</span><span className="v num">{s.drafts}</span></div>
             </div>

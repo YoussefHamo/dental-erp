@@ -356,7 +356,7 @@
 }
 
 /* ---- receipt barcode (real Code 128, replaces the prototype's striped placeholder) ---- */
-.receipt__barcode { display: block; width: 100%; height: 34px; margin-block-start: 6px; border: 0; background: none; }
+.receipt__barcode { display: block; max-width: 100%; margin: 6px auto 0; border: 0; background: none; }
 
 /* ---- print: only the receipt, on an 80 mm roll, black on white ---- */
 @page { size: 80mm 297mm; margin: 0; } /* Chrome rejects "auto" heights; thermal drivers trim to the content */
@@ -375,6 +375,5 @@
   #receipt .receipt__title, #receipt .receipt__sum .strong { font-weight: 700; }
   #receipt .receipt__sum .strong { font-size: 11.5pt; }
   #receipt hr { border-color: #000; border-style: dashed; }
-  #receipt .receipt__barcode { height: 12mm; }
   #receipt .receipt__logo { filter: grayscale(1) contrast(1.4); }
 }

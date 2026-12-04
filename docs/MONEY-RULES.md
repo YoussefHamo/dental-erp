@@ -29,8 +29,11 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
 ## Invoice life
 8. `draft -> issued -> void`. A draft is editable; an issued invoice is never edited (lines, prices,
    discounts, patient, doctor). Paid / partly paid / unpaid is derived from payments, not stored.
+   The invoice number is assigned at issue, never at draft: a draft has no number, and discarding
+   a draft (delete, by `invoices.write`, soft-deleted with an audit row) leaves no gap in the series.
+   A draft is deleted, never voided. Issued and void invoices keep their numbers.
 9. Void needs `invoices.void` (owner, branch manager), a reason, zero net paid, and the invoice's shift
-   still open. Rows are never deleted. After the shift closes, a correction is a refund (rule 14), never an edit.
+   still open. Rows are never deleted. A draft cannot be voided. After the shift closes, a correction is a refund (rule 14), never an edit.
 
 ## Payments
 10. Methods: cash, card, Vodafone Cash, InstaPay, Orange Cash (spec; no installment company). Non-cash
@@ -41,7 +44,8 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     Payment rows are immutable (a pre_save guard and a test).
 13. Late collection: a payment for an invoice whose shift is already closed goes to the collector's
     current open shift, flagged `late_collection`, listed in that shift's close and on the receipt.
-    It never goes into the closed shift.
+    It never goes into the closed shift. A refund of a closed-shift invoice carries the same flag and
+    is listed as a late refund in the close of the shift that paid it out.
 14. Refund needs `payments.refund` (accountant, owner), points at one payment, uses its method,
     total refunds on a payment are at most its amount, reason required. It is a new row (kind refund) in
     the refunder's open shift, visible in that shift's close, audited.
@@ -51,6 +55,10 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     due dates rise strictly and are not in the past. Only recorded payments settle parts (in order,
     after the amount paid when the plan was made). Overdue: due date before today (Cairo) and not settled.
     The follow-up date is the earliest unsettled due date. A new plan replaces the old one (kept, inactive).
+    Parts must always cover what is still owed. If a refund of money paid before the plan leaves the
+    debt above the parts, the plan is flagged `needs_replan`, the uncovered amount is shown, and the
+    follow-up date is today until a new plan is set. A void deactivates the plan. Setting a plan needs
+    `installments.manage` (owner, manager, reception, accountant).
 
 ## Shifts
 16. One open shift per user per branch. Opening float is zero or more.

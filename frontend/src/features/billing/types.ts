@@ -17,10 +17,10 @@ export interface Part {
   position: number; due_date: string; amount: Egp; status: "paid" | "partial" | "due";
   overdue: boolean; outstanding: Egp;
 }
-export interface Plan { follow_up_date: string | null; overdue: boolean; overdue_amount: Egp; parts: Part[] }
+export interface Plan { follow_up_date: string | null; overdue: boolean; overdue_amount: Egp; needs_replan: boolean; uncovered_amount: Egp; parts: Part[] }
 export type InvoiceStatus = "draft" | "issued" | "void";
 export interface InvoiceRow {
-  id: number; number: string; status: InvoiceStatus; paid_state: "unpaid" | "partial" | "paid" | "void";
+  id: number; number: string | null; status: InvoiceStatus; paid_state: "unpaid" | "partial" | "paid" | "void";
   invoice_date: string; branch: { id: number; code: string };
   patient: { id: number; full_name: string; file_number: string };
   doctor: { id: number; full_name: string }; total: Egp; paid: Egp; remaining: Egp;
@@ -37,7 +37,7 @@ export interface Shift {
   opened_at: string; closed_at: string | null; is_open: boolean; opening_float: Egp;
   cash_collected: Egp; cash_refunded: Egp; expected_cash: Egp; counted_cash: Egp | null;
   variance: Egp | null; by_method: Record<Method, MethodTotals>;
-  late_collections: { count: number; total: Egp }; invoices_issued: number; invoices_void: number;
+  late_collections: { count: number; total: Egp }; late_refunds: { count: number; total: Egp }; invoices_issued: number; invoices_void: number;
   drafts: number; note: string; reviewed_by: string | null; reviewed_at: string | null;
 }
 export interface Receipt {

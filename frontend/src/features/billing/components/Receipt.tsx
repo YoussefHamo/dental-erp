@@ -8,10 +8,13 @@ const timeFmt = new Intl.DateTimeFormat("ar-EG-u-nu-latn-ca-gregory", {
   day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Africa/Cairo",
 });
 
+/** One module is 0.25 mm: 5 dots at 203 dpi, so no bar is ever rounded to a different width. */
+export const MODULE_MM = 0.25;
+
 export function Barcode({ text }: { text: string }) {
   const { bars, width } = code128Bars(text);
   return (
-    <svg className="receipt__barcode" viewBox={`0 0 ${width} 40`} preserveAspectRatio="none" role="img" aria-label={text} data-testid="barcode">
+    <svg className="receipt__barcode" viewBox={`0 0 ${width} 40`} width={`${width * MODULE_MM}mm`} height="12mm" shapeRendering="crispEdges" role="img" aria-label={text} data-testid="barcode">
       {bars.map(([x, w]) => <rect key={x} x={x} y={0} width={w} height={40} fill="#000" />)}
     </svg>
   );
@@ -30,7 +33,7 @@ export function Receipt({ data }: { data: ReceiptData }) {
       <hr />
       <div className="receipt__title">{data.title}</div>
       <div className="receipt__meta">
-        <div><span className="k">{t("bill.number")}</span><span className="v num ltr">{data.number}</span></div>
+        <div><span className="k">{t("bill.number")}</span><span className="v num ltr">{data.number ?? ""}</span></div>
         <div><span className="k">التاريخ</span><span className="v num">{timeFmt.format(new Date(data.printed_for))}</span></div>
         <div><span className="k">المريض</span><span className="v">{data.patient.full_name} · <span className="num ltr">{data.patient.file_number}</span></span></div>
       </div>

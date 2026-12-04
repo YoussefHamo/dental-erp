@@ -7,6 +7,7 @@ export const listInvoices = (branch: number) => http.get<InvoiceRow[]>(`/invoice
 export const getInvoice = (id: number) => http.get<Invoice>(`/invoices/${id}/`);
 export const createInvoice = (b: InvoiceBody & { patient: number }) => http.post<Invoice>("/invoices/", b);
 export const updateInvoice = (id: number, b: InvoiceBody) => http.put<Invoice>(`/invoices/${id}/`, b);
+export const deleteDraft = (id: number) => http.delete<void>(`/invoices/${id}/`);
 export const issueInvoice = (id: number) => http.post<Invoice>(`/invoices/${id}/issue/`, {});
 export const voidInvoice = (id: number, reason: string) => http.post<Invoice>(`/invoices/${id}/void/`, { reason });
 export const takePayment = (id: number, b: { method: Method; amount: string; reference?: string; payer_name?: string; note?: string }) =>

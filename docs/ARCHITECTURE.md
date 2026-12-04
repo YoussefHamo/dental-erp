@@ -337,9 +337,10 @@ Rules live in `docs/MONEY-RULES.md` (22 numbered rules; test names carry the num
 - Five payment methods: cash, card, Vodafone Cash, InstaPay, Orange Cash. Non-cash needs a reference.
 - Discounts: owner and branch manager; above the setting (default 10% of the invoice) only the owner. Audited with before and after.
 - Installments are promises with due dates, not payments. The earliest unpaid part is the follow-up date.
-- Shifts: one open shift per user per branch. Close is refused while the shift has draft invoices (409 `shift_has_drafts`) and locks the shift. Lock order is shifts by id, then the invoice.
+- Shifts: one open shift per user per branch. Close is refused while the shift has draft invoices (409 `shift_has_drafts`) and locks the shift. Lock order is shifts by id, then the invoice, then (at issue only) the number counter, in every service (`common.lock_invoice_in_order`). The invoice lock is not redundant with the shift locks: a payment locks its cashier's shift and the invoice's shift, so two payments from different shifts share only the invoice row. A regression test runs issue, void, payment and refund against each other.
 - A payment on an invoice whose shift is closed goes to the collector's current open shift, flagged `late_collection`. A refund is a new negative row in the refunder's open shift (accountant or owner). A void is possible only while the invoice's shift is open and net paid is 0; after close the correction is a refund. Rows are never deleted.
 - The patient balance is derived only (invoiced minus paid), read-only, shown on the invoice and the patient header; a failed request shows a dash.
+- Invoice numbers are assigned at issue; a draft has none and is deleted, not voided (unbroken series for e-invoicing).
 - Receipt: 80 mm, black and white safe, real Code 128 barcode as SVG, print CSS with `@page` 80mm.
 
 Not built, by decision: completed-procedure pricing, deposits and auto-deduction, company and insurance price lists, ETA e-invoicing, tax numbers, credit notes, and a deposit-aware patient account.

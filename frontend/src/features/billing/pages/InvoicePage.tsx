@@ -1,11 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { Icon } from "../../../design-system/Icon";
 import { t, type MessageKey } from "../../../i18n";
 import { cairoToday } from "../../appointments/time";
 import { useSchedule } from "../../appointments/hooks";
+import { Dialog } from "../../appointments/components/Dialog";
 import { PatientPicker } from "../../appointments/components/PatientPicker";
 import { useMe } from "../../auth/hooks";
 import type { PatientRow } from "../../patients/types";
@@ -41,6 +42,7 @@ export function InvoicePage() {
   const me = useMe().data;
   const perms = me?.permissions ?? [];
   const navigate = useNavigate();
+  const notice = (useLocation().state as { notice?: string } | null)?.notice ?? "";
   const qc = useQueryClient();
   const existing = useInvoice(invoiceId);
   const inv = existing.data;
@@ -57,6 +59,9 @@ export function InvoicePage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [receiptPayment, setReceiptPayment] = useState<number | undefined>();
+  const [reasonFor, setReasonFor] = useState<null | { kind: "void" } | { kind: "refund"; paymentId: number; max: string }>(null);
+  const [reasonText, setReasonText] = useState("");
+  const [refundAmount, setRefundAmount] = useState("");
 
   const draft = !inv || inv.status === "draft";
   const catalogue = useCatalogue(branchId, doctor);
@@ -98,6 +103,8 @@ export function InvoicePage() {
     if (!doctor) return t("bill.need_doctor");
     if (lines.length === 0) return t("bill.need_lines");
     if (pay.amount.trim() && parseAmountInput(pay.amount) === null) return t("bill.bad_amount");
+    if (amountPt > remainingPt) return t("bill.err.over_remaining");
+    if (pay.method !== "cash" && amountPt > 0 && !pay.reference.trim()) return t("bill.err.invalid");
     return "";
   };
 
@@ -117,34 +124,49 @@ export function InvoicePage() {
   const collect = async () => {
     const msg = validate();
     if (msg) return setError(msg);
-    if (pay.method !== "cash" && amountPt > 0 && !pay.reference.trim()) return setError(t("bill.err.invalid"));
     setBusy(true); setError("");
     let current: Invoice | undefined = inv;
+    const seed = (i: Invoice) => { current = i; qc.setQueryData(["invoice", i.id], i); };
     try {
       if (!current || current.status === "draft") {
-        current = await saveDraft();
-        current = await api.issueInvoice(current.id);
+        seed(await saveDraft());
+        seed(await api.issueInvoice((current as Invoice).id));
       }
-      if (amountPt > 0) {
-        current = await api.takePayment(current.id, { method: pay.method, amount: fromPiasters(amountPt), reference: pay.reference, payer_name: pay.payer, note: pay.note });
-      }
-      if (pay.partsOn && pay.parts.length) {
-        current = await api.setPlan(current.id, pay.parts.map((p) => ({ due_date: dmyToIso(p.due) ?? "", amount: parseAmountInput(p.amount) ?? "0.00" })));
-      }
+      if (amountPt > 0) seed(await api.takePayment((current as Invoice).id, { method: pay.method, amount: fromPiasters(amountPt), reference: pay.reference, payer_name: pay.payer, note: pay.note }));
+      if (pay.partsOn && pay.parts.length) seed(await api.setPlan((current as Invoice).id, pay.parts.map((p) => ({ due_date: dmyToIso(p.due) ?? "", amount: parseAmountInput(p.amount) ?? "0.00" }))));
       await qc.invalidateQueries();
       setPay(emptyPay());
-      navigate(`/invoices/${current.id}`);
+      navigate(`/invoices/${(current as Invoice).id}`, { replace: true });
     } catch (e) {
-      setError(billError(e));
-      // the invoice may exist already (issued or partly paid): go to it rather than risk a duplicate
-      if (current && !inv) navigate(`/invoices/${current.id}`);
+      const msg = billError(e);
+      await qc.invalidateQueries();
+      const made = current as Invoice | undefined;
+      if (made && !inv) {
+        // The invoice exists (draft or issued, maybe part-paid): land on it with the reason, so a retry can never create a second one.
+        navigate(`/invoices/${made.id}`, { replace: true, state: { notice: made.status === "issued" ? t("bill.issued_not_paid") + msg : msg } });
+      } else setError(msg);
     } finally { setBusy(false); }
   };
 
-  const voidIt = async () => {
-    const reason = window.prompt(t("bill.void_reason"));
-    if (!inv || !reason) return;
-    try { await api.voidInvoice(inv.id, reason); await qc.invalidateQueries(); } catch (e) { setError(billError(e)); }
+  const discard = async () => {
+    if (!inv || !window.confirm(t("bill.delete_confirm"))) return;
+    try { await api.deleteDraft(inv.id); await qc.invalidateQueries(); navigate("/invoices", { replace: true }); } catch (e) { setError(billError(e)); }
+  };
+
+  const submitReason = async () => {
+    if (!inv || !reasonFor) return;
+    if (reasonText.trim().length < 3) return setError(t("bill.reason_needed"));
+    try {
+      if (reasonFor.kind === "void") await api.voidInvoice(inv.id, reasonText.trim());
+      else {
+        const amt = parseAmountInput(refundAmount);
+        if (!amt) return setError(t("bill.bad_amount"));
+        if (toPiasters(amt) > toPiasters(reasonFor.max)) return setError(t("bill.refund_over"));
+        await api.refundPayment(reasonFor.paymentId, { amount: amt, reason: reasonText.trim() });
+      }
+      setReasonFor(null); setReasonText(""); setRefundAmount(""); setError("");
+      await qc.invalidateQueries();
+    } catch (e) { setError(billError(e)); }
   };
 
   if (invoiceId && existing.isPending) return <main className="page" aria-busy="true" />;
@@ -157,8 +179,9 @@ export function InvoicePage() {
 
   return (
     <main className="page">
-      <div className="crumb"><Link to="/invoices">{t("bill.list")}</Link><Icon name="chevron" /><span>{inv ? inv.number : t("bill.title")}</span></div>
+      <div className="crumb"><Link to="/invoices">{t("bill.list")}</Link><Icon name="chevron" /><span>{inv ? (inv.number ?? t("bill.no_number")) : t("bill.title")}</span></div>
 
+      {notice && <p className="lock-note" role="alert">{notice}</p>}
       {!open && !shift.isPending && <p className="lock-note" role="alert"><Icon name="lock" /><span>{t("bill.shift_needed")} <Link to="/shift">{t("bill.nav_shift")}</Link></span></p>}
 
       <section className="inv-banner">
@@ -177,7 +200,7 @@ export function InvoicePage() {
           </div>
         </div>
         <div className="inv-banner__facts">
-          {inv && <div className="inv-fact"><span className="inv-fact__k">{t("bill.number")}</span><span className="inv-fact__v ltr">{inv.number}</span></div>}
+          {inv && <div className="inv-fact"><span className="inv-fact__k">{t("bill.number")}</span><span className="inv-fact__v ltr">{inv.number ?? t("bill.no_number")}</span></div>}
           <div className="inv-fact">
             <span className="inv-fact__k"><label htmlFor="inv-doctor">{t("bill.doctor")}</label></span>
             {draft ? (
@@ -191,7 +214,8 @@ export function InvoicePage() {
         </div>
         <div className="spacer" />
         <span className="pill pill--neutral"><span className="pill__dot" />{t(stateKey)}</span>
-        {inv?.status === "issued" && perms.includes("invoices.void") && <button className="btn btn--secondary btn--sm" type="button" onClick={voidIt}>{t("bill.void")}</button>}
+        {inv?.status === "issued" && perms.includes("invoices.void") && <button className="btn btn--secondary btn--sm" type="button" onClick={() => { setError(""); setReasonFor({ kind: "void" }); }}>{t("bill.void")}</button>}
+        {inv?.status === "draft" && <button className="btn btn--secondary btn--sm" type="button" onClick={discard}>{t("bill.delete_draft")}</button>}
       </section>
 
       <div className="inv">
@@ -249,8 +273,20 @@ export function InvoicePage() {
               {!canDiscount && <p className="lock-note"><Icon name="lock" /><span>{t("bill.discount_locked")}</span></p>}
             </PaymentPanel>
           )}
+          {server && server.payments.length > 0 && perms.includes("payments.refund") && (
+            <div className="card"><table className="lines"><tbody>{server.payments.filter((p) => p.kind === "payment").map((p) => {
+              const back = server.payments.filter((r) => r.refund_of === p.id).reduce((a, r) => a + toPiasters(r.amount), 0);
+              const left = toPiasters(p.amount) - back;
+              return (
+                <tr key={p.id}><td>{t(`bill.method.${p.method}` as MessageKey)}</td><td className="cell-num">{formatEgp(p.amount)}</td>
+                  <td>{p.late_collection ? t("bill.late_collection") : ""}</td>
+                  <td className="cell-end">{left > 0 && <button className="btn btn--secondary btn--sm" type="button" onClick={() => { setError(""); setRefundAmount(fromPiasters(left)); setReasonFor({ kind: "refund", paymentId: p.id, max: fromPiasters(left) }); }}>{t("bill.refund")}</button>}</td></tr>
+              );
+            })}</tbody></table></div>
+          )}
           {server && server.installments && (
             <div className="card"><div className="card__head"><div className="card__title">{t("bill.follow_up")}: <span className="num">{server.installments.follow_up_date ? isoToDmy(server.installments.follow_up_date) : "—"}</span></div></div>
+              {server.installments.needs_replan && <p className="field__error" role="alert">{t("bill.replan")} ({t("bill.uncovered")}: {formatEgp(server.installments.uncovered_amount)})</p>}
               <table className="lines"><tbody>{server.installments.parts.map((p) => (
                 <tr key={p.position}><td className="num">{isoToDmy(p.due_date)}</td><td className="cell-num">{formatEgp(p.amount)}</td>
                   <td>{p.overdue ? t("bill.overdue") : p.status === "paid" ? t("bill.part_paid") : p.status === "partial" ? t("bill.part_partial") : t("bill.part_due_status")}</td></tr>))}</tbody></table>
@@ -266,7 +302,7 @@ export function InvoicePage() {
             <div className="totals__row"><span>{t("bill.due")}</span><span className="v">{formatEgp(fromPiasters(showTotal))}</span></div>
             <div className="totals__row totals__row--paid"><span>{t("bill.paid")}</span><span className="v">{formatEgp(fromPiasters(showPaid + amountPt))}</span></div>
             <div className="totals__row totals__row--due"><span>{t("bill.remaining")}</span><span className="v">{(() => { const r = remainingAfter(remainingPt, pay); return formatEgp(fromPiasters(r ?? remainingPt)); })()}</span></div>
-            {error && <p className="field__error" role="alert">{error}</p>}
+            {error && !reasonFor && <p className="field__error" role="alert">{error}</p>}
             {canPay && inv?.status !== "void" && (
               <div className="totals__cta">
                 <button className="btn btn--glass btn--lg btn--block" type="button" disabled={busy || !open} onClick={collect}><Icon name="check" /><span>{t("bill.collect")}</span></button>
@@ -290,6 +326,20 @@ export function InvoicePage() {
           )}
         </div>
       </div>
+      {reasonFor && (
+        <Dialog title={reasonFor.kind === "void" ? t("bill.void") : t("bill.refund")} onClose={() => { setReasonFor(null); setError(""); }}
+          footer={<><button className="btn btn--secondary" type="button" onClick={() => setReasonFor(null)}>{t("bill.cancel")}</button>
+            <button className="btn btn--glass" type="button" onClick={submitReason}>{reasonFor.kind === "void" ? t("bill.void_confirm") : t("bill.refund_confirm")}</button></>}>
+          {reasonFor.kind === "refund" && (
+            <div className="field"><label className="field__label" htmlFor="rf-amt">{t("bill.refund_amount")}</label>
+              <input id="rf-amt" className="input input--num" value={refundAmount} onChange={(e) => setRefundAmount(e.target.value)} />
+              <span className="caption muted">{t("bill.refund_note")}</span></div>
+          )}
+          <div className="field"><label className="field__label" htmlFor="rf-reason">{reasonFor.kind === "void" ? t("bill.void_reason") : t("bill.refund_reason")}</label>
+            <input id="rf-reason" className="input" value={reasonText} onChange={(e) => setReasonText(e.target.value)} /></div>
+          {error && <p className="field__error" role="alert">{error}</p>}
+        </Dialog>
+      )}
     </main>
   );
 }

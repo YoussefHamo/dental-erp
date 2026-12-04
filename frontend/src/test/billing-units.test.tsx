@@ -91,3 +91,14 @@ describe("receipt", () => {
     expect(screen.getByTestId("receipt")).toHaveTextContent("تحصيل متأخر");
   });
 });
+
+describe("barcode size on the roll", () => {
+  it("draws one module as 0.25 mm and stays narrower than the 72 mm print area", () => {
+    render(<Receipt data={data} />);
+    const svg = screen.getByTestId("barcode");
+    const { width } = code128Bars(data.barcode);
+    expect(svg.getAttribute("width")).toBe(`${width * 0.25}mm`);
+    expect(width * 0.25).toBeLessThan(72);
+    expect(svg.getAttribute("preserveAspectRatio")).toBeNull();
+  });
+});
