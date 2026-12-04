@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime, time, timedelta
+
 from rest_framework.generics import GenericAPIView
 from rest_framework.response import Response
 
@@ -120,6 +122,8 @@ class InvoiceListCreateView(GenericAPIView):
             qs = qs.filter(patient_id=v["patient"])
         if "status" in v:
             qs = qs.filter(status=v["status"])
+        if "shift" in v:
+            qs = qs.filter(shift_id=v["shift"])
         return Response([s.invoice_row(i) for i in qs[: v["limit"]]])
 
     def post(self, request):
@@ -280,14 +284,32 @@ class ShiftListCreateView(GenericAPIView):
     serializer_class = s.ShiftOpenSerializer
 
     def get(self, request):
-        """Own shifts. Reviewers (manager, accountant, owner) list their branch's."""
+        """Own shifts; a reviewer sees the branch's (MONEY-RULES 18)."""
+        q = s.ShiftListQuerySerializer(data=request.query_params)
+        q.is_valid(raise_exception=True)
+        v = q.validated_data
         qs = selectors.shifts_for_user(request.user)
         if not request.user.has_permission_code(P.SHIFTS_REVIEW):
             qs = qs.filter(user=request.user)
-        branch = request.query_params.get("branch")
-        if branch and branch.isdigit():
-            qs = qs.filter(branch_id=int(branch))
-        return Response([s.shift_out(x) for x in qs[:60]])
+        if "branch" in v:
+            qs = qs.filter(branch_id=v["branch"])
+        # The business date is the Cairo day the drawer opened, not the UTC one.
+        if "date_from" in v:
+            start = datetime.combine(v["date_from"], time.min, tzinfo=CAIRO)
+            qs = qs.filter(opened_at__gte=start)
+        if "date_to" in v:
+            end = datetime.combine(v["date_to"] + timedelta(days=1), time.min, tzinfo=CAIRO)
+            qs = qs.filter(opened_at__lt=end)
+        if v.get("state") == "open":
+            qs = qs.filter(closed_at__isnull=True)
+        elif v.get("state") == "pending":
+            qs = qs.filter(closed_at__isnull=False, reviewed_at__isnull=True)
+        elif v.get("state") == "reviewed":
+            qs = qs.filter(reviewed_at__isnull=False)
+        unreviewed = qs.filter(closed_at__isnull=False, reviewed_at__isnull=True).count()
+        return Response(
+            {"results": [s.shift_out(x) for x in qs[: v["limit"]]], "unreviewed": unreviewed}
+        )
 
     def post(self, request):
         d = s.ShiftOpenSerializer(data=request.data)
@@ -355,10 +377,17 @@ class ShiftCloseView(GenericAPIView):
 class ShiftReviewView(GenericAPIView):
     permission_classes = [RolePermission]
     permission_map = {"POST": P.SHIFTS_REVIEW}
-    serializer_class = s.ShiftCloseSerializer
+    serializer_class = s.ShiftReviewSerializer
 
     def post(self, request, pk):
-        shifts.review_shift(user=request.user, shift_id=pk, ip=client_ip(request))
+        d = s.ShiftReviewSerializer(data=request.data)
+        d.is_valid(raise_exception=True)
+        shifts.review_shift(
+            user=request.user,
+            shift_id=pk,
+            note=d.validated_data["note"],
+            ip=client_ip(request),
+        )
         return Response(s.shift_out(selectors.shifts_for_user(request.user).get(pk=pk)))
 
 

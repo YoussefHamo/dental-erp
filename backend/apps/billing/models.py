@@ -115,6 +115,8 @@ class Shift(BranchScopedModel):
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
     reviewed_at = models.DateTimeField(null=True, blank=True)
+    # Why the counted cash differs from the expected cash, when it does (MONEY-RULES 18).
+    review_note = models.CharField(max_length=500, blank=True, default="")
 
     class Meta:
         constraints = [

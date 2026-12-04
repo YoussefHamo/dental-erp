@@ -129,7 +129,8 @@ def close_shift(
 
 
 @transaction.atomic
-def review_shift(*, user: User, shift_id: int, ip=None) -> Shift:
+def review_shift(*, user: User, shift_id: int, note: str = "", ip=None) -> Shift:
+    """A manager confirms a closed shift. Review never changes a number (MONEY-RULES 18)."""
     shift = (
         for_user(Shift.objects.select_for_update(of=("self",)), user).filter(pk=shift_id).first()
     )
@@ -137,18 +138,27 @@ def review_shift(*, user: User, shift_id: int, ip=None) -> Shift:
         raise not_found()
     if shift.closed_at is None:
         raise InvariantViolation("Only a closed shift is reviewed.", code="shift_open")
-    if shift.reviewed_at is None:
-        shift.reviewed_by = user
-        shift.reviewed_at = timezone.now()
-        shift.save()
-        record_audit(
-            action=AuditAction.UPDATE,
-            actor=user,
-            branch=shift.branch,
-            object_type="shift",
-            object_id=shift.pk,
-            before={"reviewed": False},
-            after={"reviewed": True},
-            ip=ip,
+    if shift.reviewed_at is not None:
+        raise InvariantViolation("This shift is already reviewed.", code="shift_already_reviewed")
+    note = (note or "").strip()[:500]
+    # A difference between the counted and the expected cash needs a reason on the record.
+    if shift.variance_pt not in (None, 0) and not note:
+        raise ValidationFailed(
+            "Write why the counted cash differs from the expected cash.",
+            code="review_note_required",
         )
+    shift.reviewed_by = user
+    shift.reviewed_at = timezone.now()
+    shift.review_note = note
+    shift.save(update_fields=["reviewed_by", "reviewed_at", "review_note"])
+    record_audit(
+        action=AuditAction.UPDATE,
+        actor=user,
+        branch=shift.branch,
+        object_type="shift",
+        object_id=shift.pk,
+        before={"reviewed": False},
+        after={"reviewed": True, "review_note": note, "variance_pt": shift.variance_pt},
+        ip=ip,
+    )
     return shift
