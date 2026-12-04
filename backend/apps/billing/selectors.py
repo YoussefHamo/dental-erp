@@ -1,0 +1,111 @@
+"""Money reads. Everything derived (paid, remaining, balances) is computed here, never stored."""
+
+from __future__ import annotations
+
+from django.db.models import Q, QuerySet, Sum
+
+from apps.billing.models import (
+    DoctorBilling,
+    Invoice,
+    InvoiceStatus,
+    Payment,
+    PaymentKind,
+    Procedure,
+    ProcedurePrice,
+    Shift,
+)
+from apps.billing.services.common import net_paid, today_cairo
+from apps.billing.services.installments import plan_status
+from apps.core.models import User
+from apps.core.selectors import for_user
+
+
+def invoices_for_user(user: User) -> QuerySet[Invoice]:
+    return for_user(
+        Invoice.objects.select_related("patient", "doctor", "branch", "shift"), user
+    ).order_by("-id")
+
+
+def payments_for_user(user: User) -> QuerySet[Payment]:
+    return for_user(Payment.objects.select_related("created_by", "shift"), user)
+
+
+def shifts_for_user(user: User) -> QuerySet[Shift]:
+    return for_user(Shift.objects.select_related("user", "branch", "reviewed_by"), user).order_by(
+        "-id"
+    )
+
+
+def paid_state(total_pt: int, paid_pt: int) -> str:
+    if paid_pt <= 0:
+        return "unpaid"
+    return "paid" if paid_pt >= total_pt else "partial"
+
+
+def patient_balance_pt(user: User, patient_id: int) -> int:
+    """Total of issued invoices minus net paid, for one patient (MONEY-RULES 19). Void invoices
+    carry no balance. Deposits and completed-procedure pricing are not part of it."""
+    invoices = for_user(
+        Invoice.objects.filter(patient_id=patient_id, status=InvoiceStatus.ISSUED), user
+    )
+    total = invoices.aggregate(t=Sum("total_pt"))["t"] or 0
+    pay = Payment.objects.filter(invoice__in=invoices).aggregate(
+        paid=Sum("amount_pt", filter=Q(kind=PaymentKind.PAYMENT)),
+        back=Sum("amount_pt", filter=Q(kind=PaymentKind.REFUND)),
+    )
+    return int(total) - (int(pay["paid"] or 0) - int(pay["back"] or 0))
+
+
+def catalogue(user: User, branch_id: int, doctor_id: int, on) -> list[dict]:
+    """Procedures with today's price for this branch and the doctor's grade."""
+    billing = DoctorBilling.objects.select_related("grade").filter(doctor_id=doctor_id).first()
+    rows = []
+    for proc in Procedure.objects.filter(is_active=True).order_by("category", "name_ar"):
+        price = None
+        if billing is not None:
+            price = (
+                ProcedurePrice.objects.filter(
+                    procedure=proc, branch_id=branch_id, grade=billing.grade, effective_from__lte=on
+                )
+                .order_by("-effective_from")
+                .first()
+            )
+        rows.append(
+            {
+                "id": proc.pk,
+                "code": proc.code,
+                "name_ar": proc.name_ar,
+                "category": proc.category,
+                "unit_price_pt": price.amount_pt if price else None,
+            }
+        )
+    return rows
+
+
+def invoice_money(inv: Invoice) -> dict:
+    paid = net_paid(inv.pk) if inv.status != InvoiceStatus.DRAFT else 0
+    return {
+        "gross_pt": inv.gross_pt,
+        "discount_pt": inv.discount_pt,
+        "invoice_discount_pt": inv.invoice_discount_pt,
+        "total_pt": inv.total_pt,
+        "paid_pt": paid,
+        "remaining_pt": 0 if inv.status == InvoiceStatus.VOID else inv.total_pt - paid,
+        "paid_state": "void"
+        if inv.status == InvoiceStatus.VOID
+        else paid_state(inv.total_pt, paid),
+    }
+
+
+def overdue_invoices(user: User, branch_id: int | None = None):
+    """Issued invoices with an overdue installment part."""
+    qs = invoices_for_user(user).filter(status=InvoiceStatus.ISSUED, plans__is_active=True)
+    qs = qs.filter(plans__parts__due_date__lt=today_cairo()).distinct()
+    if branch_id:
+        qs = qs.filter(branch_id=branch_id)
+    out = []
+    for inv in qs:
+        st = plan_status(inv)
+        if st and st["overdue"]:
+            out.append((inv, st))
+    return out

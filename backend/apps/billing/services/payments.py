@@ -1,0 +1,163 @@
+"""Payments and refunds (MONEY-RULES 10-14).
+
+Lock order is always: shifts by id, then the invoice."""
+
+from __future__ import annotations
+
+from django.db import transaction
+from django.db.models import Sum
+from django.utils import timezone
+
+from apps.billing.models import (
+    Invoice,
+    InvoiceStatus,
+    Payment,
+    PaymentKind,
+    PaymentMethod,
+)
+from apps.billing.services.common import lock_shifts, net_paid, not_found, require_open_shift
+from apps.billing.services.invoices import MIN_REASON
+from apps.core.errors import InvariantViolation, ValidationFailed
+from apps.core.models import AuditAction, User
+from apps.core.selectors import for_user
+from apps.core.services.audit import record_audit
+
+
+def _snapshot(p: Payment) -> dict:
+    return {
+        "kind": p.kind,
+        "method": p.method,
+        "amount_pt": p.amount_pt,
+        "reference": p.reference,
+        "invoice": p.invoice_id,
+        "shift": p.shift_id,
+        "late_collection": p.late_collection,
+    }
+
+
+def _invoice_unlocked(user: User, pk: int) -> Invoice:
+    inv = for_user(Invoice.objects.select_related("shift"), user).filter(pk=pk).first()
+    if inv is None:
+        raise not_found()
+    return inv
+
+
+@transaction.atomic
+def take_payment(
+    *,
+    user: User,
+    invoice_id: int,
+    method: str,
+    amount_pt: int,
+    reference: str = "",
+    payer_name: str = "",
+    note: str = "",
+    ip: str | None = None,
+) -> Payment:
+    if method not in PaymentMethod.values:
+        raise ValidationFailed("Unknown payment method.", field_errors={"method": ["invalid"]})
+    if amount_pt <= 0:
+        raise ValidationFailed("Amount must be above zero.", field_errors={"amount": ["invalid"]})
+    reference = reference.strip()
+    if method != PaymentMethod.CASH and not reference:
+        raise ValidationFailed(
+            "This method needs a reference.", field_errors={"reference": ["required"]}
+        )
+    probe = _invoice_unlocked(user, invoice_id)
+    mine = require_open_shift(user, probe.branch_id)
+    locked = lock_shifts(user, {mine.pk, probe.shift_id})
+    my_shift = locked.get(mine.pk)
+    if my_shift is None or my_shift.closed_at is not None:
+        raise InvariantViolation("Open your shift before taking money.", code="no_open_shift")
+    inv = for_user(Invoice.objects.select_for_update(of=("self",)), user).get(pk=invoice_id)
+    if inv.status != InvoiceStatus.ISSUED:
+        raise InvariantViolation(
+            "Only an issued invoice takes payments.", code="invoice_not_payable"
+        )
+    paid = net_paid(inv.pk)
+    if paid + amount_pt > inv.total_pt:
+        raise InvariantViolation(
+            "That is more than the invoice still needs.",
+            code="overpayment",
+            details={"remaining_pt": inv.total_pt - paid},
+        )
+    invoice_shift = locked[inv.shift_id]
+    pay = Payment.objects.create(
+        invoice=inv,
+        branch=inv.branch,
+        shift=my_shift,
+        kind=PaymentKind.PAYMENT,
+        method=method,
+        amount_pt=amount_pt,
+        reference=reference[:80],
+        payer_name=payer_name.strip()[:120],
+        note=note.strip()[:300],
+        late_collection=invoice_shift.closed_at is not None,
+        received_at=timezone.now(),
+        created_by=user,
+    )
+    record_audit(
+        action=AuditAction.CREATE,
+        actor=user,
+        branch=inv.branch,
+        object_type="payment",
+        object_id=pay.pk,
+        after=_snapshot(pay),
+        ip=ip,
+    )
+    return pay
+
+
+@transaction.atomic
+def refund(
+    *, user: User, payment_id: int, amount_pt: int, reason: str, ip: str | None = None
+) -> Payment:
+    if amount_pt <= 0:
+        raise ValidationFailed("Amount must be above zero.", field_errors={"amount": ["invalid"]})
+    if len(reason.strip()) < MIN_REASON:
+        raise ValidationFailed("A refund needs a reason.", field_errors={"reason": ["required"]})
+    orig = (
+        for_user(Payment.objects.select_related("invoice"), user)
+        .filter(pk=payment_id, kind=PaymentKind.PAYMENT)
+        .first()
+    )
+    if orig is None:
+        raise not_found()
+    mine = require_open_shift(user, orig.branch_id)
+    locked = lock_shifts(user, {mine.pk, orig.invoice.shift_id})
+    my_shift = locked.get(mine.pk)
+    if my_shift is None or my_shift.closed_at is not None:
+        raise InvariantViolation("Open your shift before taking money.", code="no_open_shift")
+    inv = for_user(Invoice.objects.select_for_update(of=("self",)), user).get(pk=orig.invoice_id)
+    back = Payment.objects.filter(refund_of=orig).aggregate(t=Sum("amount_pt"))["t"] or 0
+    if amount_pt > orig.amount_pt - back:
+        raise InvariantViolation(
+            "That is more than is left to refund on this payment.",
+            code="refund_too_big",
+            details={"refundable_pt": orig.amount_pt - back},
+        )
+    row = Payment.objects.create(
+        invoice=inv,
+        branch=inv.branch,
+        shift=my_shift,
+        kind=PaymentKind.REFUND,
+        method=orig.method,
+        amount_pt=amount_pt,
+        reference=orig.reference,
+        refund_of=orig,
+        reason=reason.strip(),
+        payer_name=orig.payer_name,
+        received_at=timezone.now(),
+        created_by=user,
+    )
+    record_audit(
+        action=AuditAction.CREATE,
+        actor=user,
+        branch=inv.branch,
+        object_type="payment",
+        object_id=row.pk,
+        after=_snapshot(row) | {"refund_of": orig.pk},
+        reason=row.reason,
+        ip=ip,
+    )
+    return row

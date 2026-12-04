@@ -1,0 +1,244 @@
+"""Invoicing, payments and shifts. The rules are in docs/MONEY-RULES.md; read them first.
+
+All money is whole piasters (`*_pt`). Totals on an invoice are computed by the service and stored
+so a printed number never changes; paid / remaining are derived from the payment rows.
+"""
+
+from __future__ import annotations
+
+from django.conf import settings
+from django.db import models
+from django.db.models import F, Q
+
+from apps.core.models import BaseModel, BranchScopedModel
+
+EGP_MAX = 10**13  # sanity ceiling in piasters
+
+
+class DoctorGrade(BaseModel):
+    """Spec 04: prices differ by doctor grade. Rows, not an enum, so a new grade is data."""
+
+    code = models.CharField(max_length=20, unique=True)
+    name_ar = models.CharField(max_length=60)
+    sort = models.PositiveSmallIntegerField(default=0)
+
+
+class DoctorBilling(BaseModel):
+    doctor = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="billing"
+    )
+    grade = models.ForeignKey(DoctorGrade, on_delete=models.PROTECT, related_name="+")
+
+
+class Procedure(BaseModel):
+    code = models.CharField(max_length=30, unique=True)
+    name_ar = models.CharField(max_length=120)
+    category = models.CharField(max_length=60, blank=True, default="")
+    is_active = models.BooleanField(default=True)
+
+
+class ProcedurePrice(BranchScopedModel):
+    """Effective-dated. Never updated: a change is a new row (MONEY-RULES 4)."""
+
+    procedure = models.ForeignKey(Procedure, on_delete=models.PROTECT, related_name="prices")
+    grade = models.ForeignKey(DoctorGrade, on_delete=models.PROTECT, related_name="+")
+    amount_pt = models.BigIntegerField()
+    effective_from = models.DateField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["procedure", "branch", "grade", "effective_from"], name="uniq_price_day"
+            ),
+            models.CheckConstraint(condition=Q(amount_pt__gte=0), name="price_not_negative"),
+        ]
+        indexes = [models.Index(fields=["procedure", "branch", "grade", "-effective_from"])]
+
+
+class BillingSettings(BaseModel):
+    """Center-wide numbers that are settings, not code (spec 05)."""
+
+    center = models.OneToOneField("core.Center", on_delete=models.PROTECT, related_name="+")
+    # Largest discount, as basis points of gross (1000 = 10%), a manager may give. Above it: owner.
+    manager_discount_limit_bp = models.PositiveIntegerField(default=1000)
+
+
+class InvoiceStatus(models.TextChoices):
+    DRAFT = "draft", "مسودة"
+    ISSUED = "issued", "صادرة"
+    VOID = "void", "ملغاة"
+
+
+class PaymentMethod(models.TextChoices):
+    CASH = "cash", "كاش"
+    CARD = "card", "فيزا"
+    VODAFONE_CASH = "vodafone_cash", "فودافون كاش"
+    INSTAPAY = "instapay", "إنستاباي"
+    ORANGE_CASH = "orange_cash", "أورنج كاش"
+
+
+class PaymentKind(models.TextChoices):
+    PAYMENT = "payment", "دفعة"
+    REFUND = "refund", "استرداد"
+
+
+class Shift(BranchScopedModel):
+    """One cashier's drawer in one branch, from open to close (spec 06 step 5)."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    opened_at = models.DateTimeField()
+    opening_float_pt = models.BigIntegerField(default=0)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    closed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    # Written at close and never again:
+    expected_cash_pt = models.BigIntegerField(null=True, blank=True)
+    counted_cash_pt = models.BigIntegerField(null=True, blank=True)
+    variance_pt = models.BigIntegerField(null=True, blank=True)
+    totals = models.JSONField(null=True, blank=True)
+    note = models.CharField(max_length=500, blank=True, default="")
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "branch"],
+                condition=Q(closed_at__isnull=True),
+                name="one_open_shift_per_user_branch",
+            ),
+            models.CheckConstraint(condition=Q(opening_float_pt__gte=0), name="float_not_negative"),
+        ]
+
+
+class InvoiceCounter(models.Model):
+    """Per-branch invoice sequence, incremented under a row lock."""
+
+    branch = models.OneToOneField("core.Branch", on_delete=models.PROTECT, related_name="+")
+    last = models.PositiveBigIntegerField(default=0)
+
+    def __str__(self) -> str:
+        return f"{self.branch_id}:{self.last}"
+
+
+class Invoice(BranchScopedModel):
+    number = models.CharField(max_length=24, unique=True)
+    patient = models.ForeignKey("patients.Patient", on_delete=models.PROTECT, related_name="+")
+    doctor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    appointment = models.ForeignKey(
+        "appointments.Appointment",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+    )
+    shift = models.ForeignKey(Shift, on_delete=models.PROTECT, related_name="invoices")
+    status = models.CharField(
+        max_length=8, choices=InvoiceStatus.choices, default=InvoiceStatus.DRAFT, db_index=True
+    )
+    invoice_date = models.DateField()
+    notes = models.CharField(max_length=500, blank=True, default="")
+    # Server-computed, rewritten only while the invoice is a draft (MONEY-RULES 3).
+    gross_pt = models.BigIntegerField(default=0)
+    invoice_discount_pt = models.BigIntegerField(default=0)
+    discount_pt = models.BigIntegerField(default=0)
+    total_pt = models.BigIntegerField(default=0)
+    discount_reason = models.CharField(max_length=300, blank=True, default="")
+    issued_at = models.DateTimeField(null=True, blank=True)
+    voided_at = models.DateTimeField(null=True, blank=True)
+    void_reason = models.CharField(max_length=300, blank=True, default="")
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(gross_pt__gte=0, invoice_discount_pt__gte=0, total_pt__gte=0)
+                & Q(discount_pt__lte=F("gross_pt")),
+                name="invoice_amounts_sane",
+            ),
+        ]
+        indexes = [models.Index(fields=["branch", "-invoice_date"], name="inv_branch_date")]
+
+
+class InvoiceLine(BaseModel):
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="lines")
+    position = models.PositiveSmallIntegerField()
+    procedure = models.ForeignKey(Procedure, on_delete=models.PROTECT, related_name="+")
+    name_ar = models.CharField(
+        max_length=120
+    )  # snapshot: a rename must not change a printed invoice
+    tooth = models.CharField(max_length=4, blank=True, default="")
+    doctor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    price = models.ForeignKey(ProcedurePrice, on_delete=models.PROTECT, related_name="+")
+    quantity = models.PositiveSmallIntegerField(default=1)
+    unit_price_pt = models.BigIntegerField()
+    discount_pt = models.BigIntegerField(default=0)
+    discount_reason = models.CharField(max_length=300, blank=True, default="")
+    total_pt = models.BigIntegerField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["invoice", "position"], name="uniq_line_position"),
+            models.CheckConstraint(condition=Q(quantity__gte=1), name="line_quantity_positive"),
+            models.CheckConstraint(
+                condition=Q(discount_pt__gte=0) & Q(total_pt__gte=0), name="line_amounts_sane"
+            ),
+        ]
+
+
+class Payment(BranchScopedModel):
+    """A payment or a refund. Immutable once written (MONEY-RULES 12)."""
+
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="payments")
+    shift = models.ForeignKey(Shift, on_delete=models.PROTECT, related_name="payments")
+    kind = models.CharField(max_length=8, choices=PaymentKind.choices, default=PaymentKind.PAYMENT)
+    method = models.CharField(max_length=14, choices=PaymentMethod.choices)
+    amount_pt = models.BigIntegerField()  # always positive; `kind` gives the sign
+    reference = models.CharField(max_length=80, blank=True, default="")
+    payer_name = models.CharField(max_length=120, blank=True, default="")
+    note = models.CharField(max_length=300, blank=True, default="")
+    refund_of = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="refunds"
+    )
+    reason = models.CharField(max_length=300, blank=True, default="")
+    late_collection = models.BooleanField(default=False)
+    received_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(amount_pt__gt=0), name="payment_amount_positive"),
+            models.CheckConstraint(
+                condition=Q(kind="payment", refund_of__isnull=True)
+                | Q(kind="refund", refund_of__isnull=False),
+                name="refund_points_at_a_payment",
+            ),
+        ]
+        indexes = [models.Index(fields=["shift", "kind"], name="pay_shift_kind")]
+
+
+class InstallmentPlan(BaseModel):
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="plans")
+    baseline_paid_pt = models.BigIntegerField()  # net paid when the plan was made
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["invoice"], condition=Q(is_active=True), name="one_active_plan"
+            ),
+        ]
+
+
+class Installment(BaseModel):
+    plan = models.ForeignKey(InstallmentPlan, on_delete=models.PROTECT, related_name="parts")
+    position = models.PositiveSmallIntegerField()
+    due_date = models.DateField()
+    amount_pt = models.BigIntegerField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["plan", "position"], name="uniq_part_position"),
+            models.CheckConstraint(condition=Q(amount_pt__gt=0), name="part_amount_positive"),
+        ]

@@ -1,0 +1,147 @@
+"""Shifts: open, total, close (MONEY-RULES 16-18)."""
+
+from __future__ import annotations
+
+from django.db import IntegrityError, transaction
+from django.db.models import Count, Sum
+from django.utils import timezone
+
+from apps.billing.models import Invoice, InvoiceStatus, Payment, PaymentKind, PaymentMethod, Shift
+from apps.billing.services.common import not_found
+from apps.core.errors import InvariantViolation, PermissionDeniedForRole, ValidationFailed
+from apps.core.models import AuditAction, Branch, User
+from apps.core.selectors import allowed_branch_ids, for_user
+from apps.core.services.audit import record_audit
+
+
+def shift_totals(shift: Shift) -> dict:
+    """Everything the close screen shows. Pure read of the payment rows."""
+    rows = Payment.objects.filter(shift=shift)
+    by_method = {m: {"payments_pt": 0, "refunds_pt": 0, "net_pt": 0} for m in PaymentMethod.values}
+    for r in rows.values("method", "kind").annotate(total=Sum("amount_pt")):
+        key = "payments_pt" if r["kind"] == PaymentKind.PAYMENT else "refunds_pt"
+        by_method[r["method"]][key] = int(r["total"])
+    for v in by_method.values():
+        v["net_pt"] = v["payments_pt"] - v["refunds_pt"]
+    cash = by_method[PaymentMethod.CASH]
+    late = rows.filter(late_collection=True).aggregate(n=Count("id"), total=Sum("amount_pt"))
+    invoices = Invoice.objects.filter(shift=shift)
+    expected = int(shift.opening_float_pt) + cash["net_pt"]
+    return {
+        "opening_float_pt": int(shift.opening_float_pt),
+        "cash_collected_pt": cash["payments_pt"],
+        "cash_refunded_pt": cash["refunds_pt"],
+        "expected_cash_pt": expected,
+        "by_method": by_method,
+        "late_collections": {"count": late["n"], "total_pt": int(late["total"] or 0)},
+        "invoices_issued": invoices.filter(status=InvoiceStatus.ISSUED).count(),
+        "invoices_void": invoices.filter(status=InvoiceStatus.VOID).count(),
+        "drafts": invoices.filter(status=InvoiceStatus.DRAFT).count(),
+    }
+
+
+@transaction.atomic
+def open_shift(*, user: User, branch_id: int, opening_float_pt: int, ip=None) -> Shift:
+    if branch_id not in allowed_branch_ids(user):
+        raise not_found()
+    branch = Branch.objects.get(pk=branch_id)
+    if opening_float_pt < 0:
+        raise ValidationFailed("Float cannot be negative.")
+    try:
+        with transaction.atomic():
+            shift = Shift.objects.create(
+                branch=branch,
+                user=user,
+                opened_at=timezone.now(),
+                opening_float_pt=opening_float_pt,
+                created_by=user,
+            )
+    except IntegrityError as exc:
+        raise InvariantViolation(
+            "You already have an open shift in this branch.", code="shift_already_open"
+        ) from exc
+    record_audit(
+        action=AuditAction.CREATE,
+        actor=user,
+        branch=branch,
+        object_type="shift",
+        object_id=shift.pk,
+        after={"opening_float_pt": opening_float_pt},
+        ip=ip,
+    )
+    return shift
+
+
+@transaction.atomic
+def close_shift(
+    *, user: User, shift_id: int, counted_cash_pt: int, note: str = "", ip=None
+) -> Shift:
+    shift = (
+        for_user(Shift.objects.select_for_update(of=("self",)), user).filter(pk=shift_id).first()
+    )
+    if shift is None:
+        raise not_found()
+    if shift.user_id != user.pk:
+        raise PermissionDeniedForRole("Only the cashier closes their own shift.")
+    if shift.closed_at is not None:
+        raise InvariantViolation("This shift is already closed.", code="shift_closed")
+    if counted_cash_pt < 0:
+        raise ValidationFailed("Counted cash cannot be negative.")
+    # Payments take this same row lock, so every payment that committed is in the totals and any
+    # that arrives later is refused (MONEY-RULES 17).
+    if Invoice.objects.filter(shift=shift, status=InvoiceStatus.DRAFT).exists():
+        raise InvariantViolation(
+            "Finish or void the draft invoices in this shift first.", code="shift_has_drafts"
+        )
+    totals = shift_totals(shift)
+    shift.expected_cash_pt = totals["expected_cash_pt"]
+    shift.counted_cash_pt = counted_cash_pt
+    shift.variance_pt = counted_cash_pt - totals["expected_cash_pt"]
+    shift.totals = totals
+    shift.note = note.strip()[:500]
+    shift.closed_at = timezone.now()
+    shift.closed_by = user
+    shift.save()
+    record_audit(
+        action=AuditAction.UPDATE,
+        actor=user,
+        branch=shift.branch,
+        object_type="shift",
+        object_id=shift.pk,
+        before={"closed": False},
+        after={
+            "closed": True,
+            "expected_cash_pt": shift.expected_cash_pt,
+            "counted_cash_pt": counted_cash_pt,
+            "variance_pt": shift.variance_pt,
+        },
+        reason=shift.note,
+        ip=ip,
+    )
+    return shift
+
+
+@transaction.atomic
+def review_shift(*, user: User, shift_id: int, ip=None) -> Shift:
+    shift = (
+        for_user(Shift.objects.select_for_update(of=("self",)), user).filter(pk=shift_id).first()
+    )
+    if shift is None:
+        raise not_found()
+    if shift.closed_at is None:
+        raise InvariantViolation("Only a closed shift is reviewed.", code="shift_open")
+    if shift.reviewed_at is None:
+        shift.reviewed_by = user
+        shift.reviewed_at = timezone.now()
+        shift.save()
+        record_audit(
+            action=AuditAction.UPDATE,
+            actor=user,
+            branch=shift.branch,
+            object_type="shift",
+            object_id=shift.pk,
+            before={"reviewed": False},
+            after={"reviewed": True},
+            ip=ip,
+        )
+    return shift
