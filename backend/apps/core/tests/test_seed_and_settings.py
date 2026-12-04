@@ -1,5 +1,6 @@
 import importlib
 import io
+import sys
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
@@ -51,17 +52,15 @@ def test_demo_users_get_only_their_branches(seeded, monkeypatch):
 # --- production settings checklist (SECURITY.md s11) ------------------------------------------
 def load_prod(monkeypatch, **env):
     base = {
-        "DJANGO_SECRET_KEY": "p" * 60,
+        "DJANGO_SECRET_KEY": "q7Zt-4kLmN2xVb9RwPcYdHs8UeJfG3aXoTiK6BnMrC1lDvEyWhA5uSgQzOpFjI0",
         "DATABASE_URL": "postgres://u:p@db:5432/x",
         "DJANGO_ALLOWED_HOSTS": "erp.example.test",
     }
     for key, value in {**base, **env}.items():
         monkeypatch.setenv(key, value)
-    import config.settings.base as base_mod
-    import config.settings.prod as prod_mod
-
-    importlib.reload(base_mod)
-    return importlib.reload(prod_mod)
+    for name in ("config.settings.prod", "config.settings.base"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    return importlib.import_module("config.settings.prod")
 
 
 def test_prod_settings_enforce_https_and_cookie_flags(monkeypatch):
@@ -80,10 +79,9 @@ def test_prod_refuses_to_start_without_a_secret_key(monkeypatch):
     monkeypatch.delenv("DJANGO_SECRET_KEY", raising=False)
     monkeypatch.setenv("DATABASE_URL", "postgres://u:p@db/x")
     monkeypatch.setenv("DJANGO_ALLOWED_HOSTS", "erp.example.test")
-    import config.settings.base as base_mod
-
+    monkeypatch.delitem(sys.modules, "config.settings.base", raising=False)
     with pytest.raises(ImproperlyConfigured):
-        importlib.reload(base_mod)
+        importlib.import_module("config.settings.base")
 
 
 def test_prod_refuses_to_start_without_allowed_hosts(monkeypatch):
