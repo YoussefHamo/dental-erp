@@ -57,15 +57,23 @@ const recentMonths = () => {
 };
 const monthOf = (iso: string) => iso.slice(0, 7);
 
+/** "2026-12" as "ديسمبر ٢٠٢٦", the month the batch carries. */
+const monthLabel = (iso: string) => {
+  const [year, month] = monthOf(iso).split("-");
+  return new Intl.DateTimeFormat("ar-EG", { month: "long", year: "numeric" }).format(
+    new Date(Number(year), Number(month) - 1, 1),
+  );
+};
+
 function errorText(err: unknown): string {
   if (err instanceof ApiError) {
     const known: Record<string, string> = {
-      duplicate_batch: "claims.err.duplicate",
-      batch_open: "claims.err.open",
-      batch_submitted: "claims.err.submitted",
-      nothing_to_claim: "claims.err.empty",
+      claim_batch_closed: "claims.err.closed",
+      claim_batch_empty: "claims.err.empty",
+      bad_paid_amount: "claims.err.paid",
+      paid_above_claim: "claims.err.paid_above",
+      unknown_claim_batch: "claims.err.unknown",
       unknown_company: "claims.err.company",
-      paid_negative: "claims.err.paid",
     };
     const key = known[err.code];
     if (key) return t(key as Parameters<typeof t>[0]);
@@ -193,7 +201,7 @@ function BatchDetail({
         </div>
         <div>
           <dt>{t("claims.month")}</dt>
-          <dd className="num">{monthOf(row.month)}</dd>
+          <dd className="num">{monthLabel(row.month)}</dd>
         </div>
         <div>
           <dt>{t("claims.claimed")}</dt>
@@ -393,7 +401,7 @@ export function ClaimsPage() {
                     <b>{row.company.name}</b>
                   </td>
                   <td>
-                    <span className="num">{monthOf(row.month)}</span>
+                    <span className="num">{monthLabel(row.month)}</span>
                   </td>
                   <td>
                     <span className={`pill ${PILL[row.status]}`}>{t(LABEL[row.status])}</span>

@@ -46,6 +46,14 @@ const DETAIL = {
 
 const COMPANIES = [{ id: 3, name: "شركة النيل للتأمين", is_active: true, kind: "percent" }];
 
+/** The month as the screen writes it: "2026-11" reads "نوفمبر ٢٠٢٦". */
+const monthLabel = (iso: string) => {
+  const [year, month] = iso.slice(0, 7).split("-");
+  return new Intl.DateTimeFormat("ar-EG", { month: "long", year: "numeric" }).format(
+    new Date(Number(year), Number(month) - 1, 1),
+  );
+};
+
 function mockClaims() {
   server.use(
     http.get("/api/v1/auth/me/", () => HttpResponse.json(managerMe)),
@@ -60,7 +68,7 @@ describe("claims", () => {
     mockClaims();
     renderApp("/claims");
     expect(await screen.findByRole("heading", { name: ar["claims.title"] })).toBeInTheDocument();
-    const row = (await screen.findByText("2026-11")).closest("tr") as HTMLElement;
+    const row = (await screen.findByText(monthLabel("2026-11-01"))).closest("tr") as HTMLElement;
     expect(within(row).getByText(ar["claims.status.submitted"])).toBeInTheDocument();
     expect(within(row).getByText("4,200.00")).toBeInTheDocument();
   });
@@ -69,12 +77,32 @@ describe("claims", () => {
     mockClaims();
     const user = userEvent.setup();
     renderApp("/claims");
-    const row = (await screen.findByText("2026-11")).closest("tr") as HTMLElement;
+    const row = (await screen.findByText(monthLabel("2026-11-01"))).closest("tr") as HTMLElement;
     await user.click(within(row).getByRole("button", { name: ar["perm.view"] }));
     const panel = await screen.findByRole("dialog");
     expect(await within(panel).findByText("نورهان سيد عبد الحميد")).toBeInTheDocument();
     expect(within(panel).getByText("علاج عصب")).toBeInTheDocument();
     expect(within(panel).getByText("1,200.00")).toBeInTheDocument();
+  });
+
+  it("says why a month with nothing to claim opens no batch", async () => {
+    mockClaims();
+    server.use(
+      http.post("/api/v1/claims/", () =>
+        HttpResponse.json(
+          { error: { code: "claim_batch_empty", message: "There is nothing to claim this month." } },
+          { status: 400 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp("/claims");
+    await user.click(await screen.findByRole("button", { name: ar["claims.new_batch"] }));
+    const panel = await screen.findByRole("dialog");
+    await user.selectOptions(within(panel).getByLabelText(ar["claims.company"]), "3");
+    await user.selectOptions(within(panel).getByLabelText(ar["claims.month"]), "2026-09");
+    await user.click(within(panel).getByRole("button", { name: ar["claims.open_batch"] }));
+    expect(await within(panel).findByText(ar["claims.err.empty"])).toBeInTheDocument();
   });
 
   it("opens a new batch for a company and a month", async () => {
@@ -109,7 +137,7 @@ describe("claims", () => {
     );
     const user = userEvent.setup();
     renderApp("/claims");
-    const row = (await screen.findByText("2026-12")).closest("tr") as HTMLElement;
+    const row = (await screen.findByText(monthLabel("2026-12-01"))).closest("tr") as HTMLElement;
     await user.click(within(row).getByRole("button", { name: ar["perm.view"] }));
     const panel = await screen.findByRole("dialog");
     await user.click(await within(panel).findByRole("button", { name: ar["claims.submit"] }));
@@ -129,7 +157,7 @@ describe("claims", () => {
     );
     const user = userEvent.setup();
     renderApp("/claims");
-    const row = (await screen.findByText("2026-11")).closest("tr") as HTMLElement;
+    const row = (await screen.findByText(monthLabel("2026-11-01"))).closest("tr") as HTMLElement;
     await user.click(within(row).getByRole("button", { name: ar["perm.view"] }));
     const panel = await screen.findByRole("dialog");
     await user.type(await within(panel).findByLabelText(ar["claims.paid_amount"]), "3000");
