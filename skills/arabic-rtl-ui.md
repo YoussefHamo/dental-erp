@@ -96,3 +96,9 @@ flip.
 - [ ] Keyboard/focus order verified in RTL.
 - [ ] Print preview rendered and checked for Arabic shaping (screen + PDF).
 - [ ] Screenshots attached to the PR: Arabic RTL, loaded and empty states.
+- [ ] Senior behaviours (see `CLAUDE.md`): thought before coding (assumptions stated,
+      questions asked); simplest solution that works, nothing speculative.
+- [ ] Surgical diff: every changed line traces to the task; work done in small atomic
+      steps.
+- [ ] The test is the proof: ran the checks and read the output; self-reviewed the
+      diff before reporting done.

@@ -77,3 +77,9 @@ a view.
 - [ ] No skips, no `.only`, no commented-out tests in the diff.
 - [ ] For phase closure: TESTING.md section 6 checklist completed and attached;
       open items reported explicitly.
+- [ ] Senior behaviours (see `CLAUDE.md`): thought before coding (assumptions stated,
+      questions asked); simplest solution that works, nothing speculative.
+- [ ] Surgical diff: every changed line traces to the task; work done in small atomic
+      steps.
+- [ ] The test is the proof: ran the checks and read the output; self-reviewed the
+      diff before reporting done.

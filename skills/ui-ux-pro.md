@@ -91,3 +91,9 @@ one second.
       print template, not only on screen.
 - [ ] Where the spec left a product question open, you raised it instead of
       inventing the answer.
+- [ ] Senior behaviours (see `CLAUDE.md`): thought before coding (assumptions stated,
+      questions asked); simplest solution that works, nothing speculative.
+- [ ] Surgical diff: every changed line traces to the task; work done in small atomic
+      steps.
+- [ ] The test is the proof: ran the checks and read the output; self-reviewed the
+      diff before reporting done.

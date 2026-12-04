@@ -88,3 +88,9 @@ exception process in that section applies.
 - [ ] Tests: service happy path + each domain error + invariant + API permission
       matrix + validation, per TESTING.md.
 - [ ] `ruff`/`mypy` clean; no prints, no commented-out code, no raw SQL.
+- [ ] Senior behaviours (see `CLAUDE.md`): thought before coding (assumptions stated,
+      questions asked); simplest solution that works, nothing speculative.
+- [ ] Surgical diff: every changed line traces to the task; work done in small atomic
+      steps.
+- [ ] The test is the proof: ran the checks and read the output; self-reviewed the
+      diff before reporting done.

@@ -76,3 +76,9 @@ assertions to hit a deadline. Fix the type or report the blocker.
 - [ ] New/changed strings in the i18n files, Arabic first.
 - [ ] RTL rendered and screenshot taken (load `arabic-rtl-ui` if layout changed).
 - [ ] Feature route lazy-loaded; no unexplained bundle growth.
+- [ ] Senior behaviours (see `CLAUDE.md`): thought before coding (assumptions stated,
+      questions asked); simplest solution that works, nothing speculative.
+- [ ] Surgical diff: every changed line traces to the task; work done in small atomic
+      steps.
+- [ ] The test is the proof: ran the checks and read the output; self-reviewed the
+      diff before reporting done.

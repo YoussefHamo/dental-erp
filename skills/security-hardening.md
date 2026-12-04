@@ -90,3 +90,9 @@ report.
       role needs.
 - [ ] Dependency changes: lockfiles with hashes, audit clean.
 - [ ] SECURITY.md still accurate; if I changed behavior it describes, I updated it.
+- [ ] Senior behaviours (see `CLAUDE.md`): thought before coding (assumptions stated,
+      questions asked); simplest solution that works, nothing speculative.
+- [ ] Surgical diff: every changed line traces to the task; work done in small atomic
+      steps.
+- [ ] The test is the proof: ran the checks and read the output; self-reviewed the
+      diff before reporting done.
