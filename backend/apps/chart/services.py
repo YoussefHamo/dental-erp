@@ -136,9 +136,10 @@ def set_entry_status(
     before = entry.status
     if before == status:
         return entry
-    if before == ProcedureStatus.COMPLETED and ToothEntry.objects.filter(
-        pk=entry.pk, invoice_line__isnull=False
-    ).exists():
+    if (
+        before == ProcedureStatus.COMPLETED
+        and ToothEntry.objects.filter(pk=entry.pk, invoice_line__isnull=False).exists()
+    ):
         raise InvariantViolation(
             "This procedure is on an invoice. Void the invoice first.",
             code="entry_invoiced",
