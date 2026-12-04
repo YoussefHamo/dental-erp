@@ -188,3 +188,117 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
         }
     ),
 }
+
+
+# The roles spec 03-roles names. They are seeded, editable (the owner role excepted) and cannot be
+# deleted; a role the owner creates is none of those.
+SYSTEM_ROLE_CODES = frozenset(RoleCode.values)
+
+# What the Settings screen shows: the modules of the system, in reading order, and the permissions
+# of each with their two labels. Every permission appears exactly once (a test holds that).
+PERMISSION_CATALOGUE: tuple[tuple[str, str, tuple[tuple[str, str, str], ...]], ...] = (
+    (
+        "الفروع",
+        "Branches",
+        (
+            (P.BRANCHES_READ, "عرض الفروع", "See branches"),
+            (P.BRANCHES_MANAGE, "إدارة الفروع", "Manage branches"),
+        ),
+    ),
+    (
+        "الأمان والصلاحيات",
+        "Security and permissions",
+        (
+            (P.ROLES_MANAGE, "إدارة الأدوار والصلاحيات", "Manage roles and permissions"),
+            (P.AUDIT_READ, "عرض سجل التدقيق", "Read the audit log"),
+        ),
+    ),
+    (
+        "المرضى",
+        "Patients",
+        (
+            (P.PATIENTS_READ, "عرض المرضى", "See patients"),
+            (P.PATIENTS_WRITE, "تسجيل وتعديل المرضى", "Register and edit patients"),
+            (P.PATIENTS_DELETE, "حذف مريض", "Delete a patient"),
+            (P.PATIENTS_MEDICAL, "الملف الطبي", "The medical file"),
+        ),
+    ),
+    (
+        "المواعيد",
+        "Appointments",
+        (
+            (P.APPOINTMENTS_READ, "عرض المواعيد", "See appointments"),
+            (P.APPOINTMENTS_WRITE, "حجز وتعديل المواعيد", "Book and change appointments"),
+            (P.APPOINTMENTS_COMPLETE, "دخول الكرسي وإنهاء الزيارة", "In chair and done"),
+        ),
+    ),
+    (
+        "الفواتير والمدفوعات",
+        "Invoices and payments",
+        (
+            (P.INVOICES_READ, "عرض الفواتير", "See invoices"),
+            (P.INVOICES_WRITE, "إنشاء الفواتير وإصدارها", "Create and issue invoices"),
+            (P.INVOICES_DISCOUNT, "خصم في حدود المدير", "Discount up to the manager limit"),
+            (P.INVOICES_DISCOUNT_UNLIMITED, "خصم بلا حد", "Unlimited discount"),
+            (P.INVOICES_VOID, "إلغاء فاتورة", "Void an invoice"),
+            (P.PAYMENTS_TAKE, "تحصيل دفعة", "Take a payment"),
+            (P.PAYMENTS_REFUND, "استرداد", "Refund"),
+            (P.INSTALLMENTS_MANAGE, "تقسيط المتبقي", "Set an installment plan"),
+        ),
+    ),
+    (
+        "الشفتات",
+        "Shifts",
+        (
+            (P.SHIFTS_MANAGE, "فتح وإغلاق الشفت", "Open and close a shift"),
+            (P.SHIFTS_REVIEW, "مراجعة الشفتات", "Review shifts"),
+        ),
+    ),
+    (
+        "الأسعار",
+        "Pricing",
+        ((P.PRICING_MANAGE, "إدارة قوائم الأسعار", "Manage the price lists"),),
+    ),
+    (
+        "الشركات والتأمين",
+        "Companies and insurance",
+        (
+            (P.COMPANIES_READ, "عرض الشركات", "See companies"),
+            (P.COMPANIES_PICK, "اختيار شركة", "Pick a company"),
+            (P.COMPANIES_MANAGE, "إدارة الشركات", "Manage companies"),
+            (P.COMPANY_PRICES_MANAGE, "قوائم أسعار الشركات", "Company price lists"),
+            (P.APPROVALS_REQUEST, "طلب موافقة", "Ask for an approval"),
+            (P.APPROVALS_READ, "عرض الموافقات", "See approvals"),
+            (P.APPROVALS_DECIDE, "الرد على الموافقة", "Answer an approval"),
+            (P.CLAIMS_READ, "عرض المطالبات", "See claims"),
+            (P.CLAIMS_MANAGE, "إدارة مطالبات الشهر", "Manage the month's claims"),
+        ),
+    ),
+    (
+        "الشارت وخطط العلاج",
+        "Chart and treatment plans",
+        (
+            (P.CHART_READ, "عرض الشارت", "See the chart"),
+            (P.CHART_WRITE, "تسجيل إجراء", "Record a procedure"),
+            (P.CHART_COMPLETE, "إنهاء إجراء", "Complete a procedure"),
+            (P.PLANS_READ, "عرض الخطط", "See plans"),
+            (P.PLANS_WRITE, "كتابة خطة", "Write a plan"),
+            (P.PLANS_ACCEPT, "تسجيل موافقة المريض", "Record the patient's consent"),
+        ),
+    ),
+)
+
+
+def catalogue() -> list[dict]:
+    """The permission catalogue the Settings screen renders, grouped by module."""
+    return [
+        {
+            "module_ar": name_ar,
+            "module_en": name_en,
+            "permissions": [
+                {"codename": codename, "name_ar": label_ar, "name_en": label_en}
+                for codename, label_ar, label_en in permissions
+            ],
+        }
+        for name_ar, name_en, permissions in PERMISSION_CATALOGUE
+    ]
