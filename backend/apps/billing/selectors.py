@@ -56,10 +56,17 @@ def patient_balance_pt(user: User, patient_id: int) -> int:
     leaves only its completed procedures owing."""
     # A procedure counts here while no ISSUED invoice carries it: unbilled, or sitting on a draft
     # that could still be discarded. Only Completed counts (rule 27); outside has no price.
-    unbilled = (
-        ToothEntry.objects.filter(patient_id=patient_id, status=ProcedureStatus.COMPLETED)
-        .filter(Q(invoice_line__isnull=True) | Q(invoice_line__invoice__status=InvoiceStatus.DRAFT))
-        .aggregate(t=Sum("patient_share_pt"))["t"]
+    counts_here = ToothEntry.objects.filter(
+        patient_id=patient_id, status=ProcedureStatus.COMPLETED
+    ).filter(Q(invoice_line__isnull=True) | Q(invoice_line__invoice__status=InvoiceStatus.DRAFT))
+    unbilled = counts_here.aggregate(t=Sum("patient_share_pt"))["t"] or 0
+    # A decision that arrived after completion moves the money beside the snapshot (rule 35).
+    from apps.insurance.models import EntryAdjustment
+
+    unbilled += (
+        EntryAdjustment.objects.filter(entry__in=counts_here).aggregate(
+            t=Sum("patient_share_delta_pt")
+        )["t"]
         or 0
     )
     invoices = for_user(

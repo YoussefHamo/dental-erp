@@ -8,6 +8,7 @@ draft releases its entries, so they can be billed again on a corrected invoice.
 from __future__ import annotations
 
 from django.db import transaction
+from django.db.models import Q, Sum
 
 from apps.billing.models import Invoice, InvoiceLine
 from apps.billing.services.common import (
@@ -26,6 +27,15 @@ from apps.core.services.audit import record_audit
 COMPLETED = (ProcedureStatus.COMPLETED,)  # rule 27: completed outside carries no price
 
 
+def patient_share_pt(entry: ToothEntry) -> int:
+    """What the patient owes on this procedure: the frozen share plus any later adjustment.
+
+    A company's answer that arrives after completion moves the money in an adjustment row beside
+    the snapshot (MONEY-RULES 35), so both the balance and the invoice read the sum of the two."""
+    delta = entry.adjustments.aggregate(t=Sum("patient_share_delta_pt"))["t"] or 0
+    return entry.patient_share_pt + delta
+
+
 def billable_entries(patient) -> list[ToothEntry]:
     """Completed, priced, patient-billable and not yet on an invoice."""
     return list(
@@ -33,8 +43,9 @@ def billable_entries(patient) -> list[ToothEntry]:
             patient=patient,
             status__in=COMPLETED,
             invoice_line__isnull=True,
-            patient_share_pt__gt=0,
         )
+        .filter(Q(patient_share_pt__gt=0) | Q(adjustments__isnull=False))
+        .distinct()
         .select_related("procedure_type", "price")
         .order_by("pk")
     )
@@ -70,7 +81,7 @@ def create_draft_from_entries(
             raise InvariantViolation(
                 "That procedure is already on an invoice.", code="entry_already_invoiced"
             )
-        if entry.patient_share_pt <= 0:
+        if patient_share_pt(entry) <= 0:
             raise InvariantViolation(
                 "That procedure has nothing left for the patient to pay.",
                 code="entry_nothing_to_pay",
@@ -97,6 +108,7 @@ def create_draft_from_entries(
     total = 0
     for position, entry in enumerate(entries, start=1):
         procedure = entry.procedure_type.billing_procedure
+        share = patient_share_pt(entry)
         line = InvoiceLine.objects.create(
             invoice=inv,
             position=position,
@@ -106,15 +118,15 @@ def create_draft_from_entries(
             doctor_id=entry.completed_by_id or entry.doctor_id or user.pk,
             price=entry.price,
             quantity=1,
-            unit_price_pt=entry.patient_share_pt,
+            unit_price_pt=share,
             discount_pt=0,
             discount_reason="",
-            total_pt=entry.patient_share_pt,
+            total_pt=share,
         )
         entry.invoice_line = line
         entry.updated_by = user
         entry.save(update_fields=["invoice_line", "updated_by", "updated_at"])
-        total += entry.patient_share_pt
+        total += share
     inv.gross_pt = total
     inv.discount_pt = 0
     inv.invoice_discount_pt = 0

@@ -200,7 +200,9 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     not answered holds the procedure: completing it answers 409 `approval_pending`, and reception
     takes the request back (`POST /api/v1/approvals/<id>/cancel/`, audited) when the company never
     answers. After a rejection the clinic may ask again; the new request needs a reason and shows
-    the rejection it answers.
+    the rejection it answers. A second ask may be made on an already completed procedure, which is
+    the only way a decision lands after the freeze: the money then moves in an adjustment row beside
+    the frozen shares, never inside them, and the balance and the invoice read snapshot plus rows.
 
 ## Not built here (recorded)
 Per-patient service-group overrides, a decision on an already completed procedure (the adjustment

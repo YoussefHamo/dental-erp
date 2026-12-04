@@ -5,7 +5,13 @@ from rest_framework import serializers
 from apps.billing.api.serializers import EgpField
 from apps.core.api.base import StrictSerializer
 from apps.core.permissions_registry import P
-from apps.insurance.models import ApprovalRequest, ApprovalStatus, Company, CompanyKind
+from apps.insurance.models import (
+    ApprovalRequest,
+    ApprovalStatus,
+    ClaimBatch,
+    Company,
+    CompanyKind,
+)
 
 
 class CompanyCreateSerializer(StrictSerializer):
@@ -140,4 +146,47 @@ def _previous_rejection(request: ApprovalRequest) -> dict | None:
     return {
         "reason": row.reason,
         "decided_at": row.decided_at.isoformat() if row.decided_at else None,
+    }
+
+
+class ClaimBatchCreateSerializer(StrictSerializer):
+    company = serializers.IntegerField()
+    month = serializers.DateField()
+
+
+class ClaimBatchSettleSerializer(StrictSerializer):
+    paid = EgpField()
+    notes = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
+
+
+def claim_line_out(line) -> dict:
+    from apps.billing.money import fmt_egp
+    from apps.insurance.services.approvals import claim_status_of
+
+    entry = line.entry
+    return {
+        "id": line.pk,
+        "entry": entry.pk,
+        "patient": {"id": entry.patient_id, "full_name": entry.patient.full_name},
+        "tooth": entry.tooth,
+        "procedure": entry.procedure_type.name_ar,
+        "amount": fmt_egp(line.amount_pt),
+        "claim_status": claim_status_of(entry),
+    }
+
+
+def claim_batch_out(batch: ClaimBatch, *, line_count: int | None = None) -> dict:
+    from apps.billing.money import fmt_egp
+
+    return {
+        "id": batch.pk,
+        "company": {"id": batch.company_id, "name": batch.company.name},
+        "month": batch.month.isoformat(),
+        "status": batch.status,
+        "claimed": fmt_egp(batch.claimed_pt),
+        "paid": fmt_egp(batch.paid_pt),
+        "lines_count": batch.lines.count() if line_count is None else line_count,
+        "submitted_at": batch.submitted_at.isoformat() if batch.submitted_at else None,
+        "settled_at": batch.settled_at.isoformat() if batch.settled_at else None,
+        "notes": batch.notes,
     }

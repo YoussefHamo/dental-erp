@@ -12,6 +12,18 @@ urlpatterns = [
         name="entry-approval",
     ),
     path("approvals/", views.ApprovalListView.as_view(), name="approval-list"),
+    path("claims/", views.ClaimBatchListCreateView.as_view(), name="claim-batch-list"),
+    path("claims/<int:pk>/", views.ClaimBatchDetailView.as_view(), name="claim-batch-detail"),
+    path(
+        "claims/<int:pk>/submit/",
+        views.ClaimBatchSubmitView.as_view(),
+        name="claim-batch-submit",
+    ),
+    path(
+        "claims/<int:pk>/settle/",
+        views.ClaimBatchSettleView.as_view(),
+        name="claim-batch-settle",
+    ),
     path(
         "approvals/<int:pk>/cancel/",
         views.ApprovalCancelView.as_view(),
