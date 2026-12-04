@@ -164,3 +164,43 @@ def test_completing_an_unpriced_procedure_type_is_refused(world, ctype):
     assert r.status_code == 400, r.json()
     assert code_of(r) == "type_not_priced"
     assert ToothEntry.objects.filter(patient_id=world["patient"]).count() == 0
+
+
+def test_a_second_completion_never_reprices(world, ctype):
+    """Rule 28: the freeze happens once; a later price list cannot move it."""
+    link(world, ctype)
+    entry = complete(world, world["patient"], ctype)
+    ProcedurePrice.objects.create(
+        procedure=Procedure.objects.get(pk=world["procs"]["FILL"]),
+        branch=world["branch"],
+        grade=world["doctor"].billing.grade,
+        amount_pt=500_000,
+        effective_from=date(2026, 6, 2),
+    )
+    c = world["c"]["doctor"]
+    left = c.patch(f"/api/v1/chart/entries/{entry.pk}/", {"status": "planned"}, format="json")
+    assert left.status_code == 200, left.content
+    again = c.patch(f"/api/v1/chart/entries/{entry.pk}/", {"status": "completed"}, format="json")
+    assert again.status_code == 200, again.content
+    entry.refresh_from_db()
+    assert entry.gross_pt == 300_000 and entry.patient_share_pt == 300_000
+
+
+def test_a_billed_procedure_cannot_leave_completed(world, ctype):
+    """Rule 30: an entry on an invoice is released by voiding it, not by editing the chart."""
+    from apps.billing.services.completed import create_draft_from_entries
+    from apps.billing.services.shifts import open_shift
+    from apps.chart.services import set_entry_status
+    from apps.core.errors import InvariantViolation
+    from apps.patients.models import Patient
+
+    link(world, ctype)
+    entry = complete(world, world["patient"], ctype)
+    patient = Patient.objects.get(pk=world["patient"])
+    open_shift(user=world["users"]["reception"], branch_id=world["branch"].pk, opening_float_pt=0)
+    create_draft_from_entries(
+        user=world["users"]["reception"], patient=patient, entry_ids=[entry.pk]
+    )
+    with pytest.raises(InvariantViolation) as exc:
+        set_entry_status(user=world["doctor"], entry=entry, status="planned")
+    assert exc.value.code == "entry_invoiced"

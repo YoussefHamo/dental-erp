@@ -10,8 +10,9 @@ from __future__ import annotations
 from django.db import transaction
 from django.utils import timezone
 
-from apps.billing.models import Advance, Invoice, PaymentMethod
+from apps.billing.models import Advance, AdvanceUse, Invoice, PaymentMethod
 from apps.billing.services.common import (
+    advance_remaining_pt,
     advances_applied_pt,
     lock_shifts,
     net_paid,
@@ -30,8 +31,7 @@ def _snapshot(adv: Advance) -> dict:
         "method": adv.method,
         "amount_pt": adv.amount_pt,
         "reference": adv.reference,
-        "invoice": adv.invoice_id,
-        "applied_pt": adv.applied_pt,
+        "remaining_pt": advance_remaining_pt(adv),
     }
 
 
@@ -93,17 +93,19 @@ def apply_advances(inv: Invoice, *, user: User | None = None) -> int:
         return 0
     rows = (
         Advance.objects.select_for_update(of=("self",))
-        .filter(patient_id=inv.patient_id, applied_pt=0, is_deleted=False)
+        .filter(patient_id=inv.patient_id, is_deleted=False)
         .order_by("pk")
     )
     for adv in rows:
         if owing <= 0:
             break
-        amount = min(adv.amount_pt, owing)
-        adv.invoice = inv
-        adv.applied_pt = amount
-        adv.applied_at = timezone.now()
-        adv.save(update_fields=["invoice", "applied_pt", "applied_at", "updated_at"])
+        left = advance_remaining_pt(adv)
+        if left <= 0:
+            continue
+        amount = min(left, owing)
+        AdvanceUse.objects.create(
+            advance=adv, invoice=inv, amount_pt=amount, used_at=timezone.now()
+        )
         owing -= amount
         applied += amount
         record_audit(
@@ -118,18 +120,13 @@ def apply_advances(inv: Invoice, *, user: User | None = None) -> int:
 
 
 def release_advances(invoice_id: int) -> None:
-    """A voided invoice gives its deposits back, unapplied, ready for the corrected invoice."""
-    for adv in Advance.objects.filter(invoice_id=invoice_id):
-        adv.invoice = None
-        adv.applied_pt = 0
-        adv.applied_at = None
-        adv.save(update_fields=["invoice", "applied_pt", "applied_at", "updated_at"])
+    """A voided invoice gives back exactly the deposits it took, and only its own part of them."""
+    for use in AdvanceUse.objects.filter(invoice_id=invoice_id, is_deleted=False):
+        use.delete()
 
 
 def advances_for_user(user: User):
-    return for_user(Advance.objects.select_related("patient", "shift", "invoice"), user).order_by(
-        "-id"
-    )
+    return for_user(Advance.objects.select_related("patient", "shift"), user).order_by("-id")
 
 
 def advance_or_404(user: User, pk: int) -> Advance:

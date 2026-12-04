@@ -23,7 +23,7 @@ from apps.core.models import AuditAction, User
 from apps.core.selectors import for_user
 from apps.core.services.audit import record_audit
 
-COMPLETED = (ProcedureStatus.COMPLETED, ProcedureStatus.COMPLETED_OUTSIDE)
+COMPLETED = (ProcedureStatus.COMPLETED,)  # rule 27: completed outside carries no price
 
 
 def billable_entries(patient) -> list[ToothEntry]:

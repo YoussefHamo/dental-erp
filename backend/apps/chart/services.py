@@ -20,7 +20,7 @@ from apps.chart.models import (
     ToothEntry,
     TreatmentPlan,
 )
-from apps.core.errors import PermissionDeniedForRole, ValidationFailed
+from apps.core.errors import InvariantViolation, PermissionDeniedForRole, ValidationFailed
 from apps.core.models import User
 from apps.core.permissions_registry import P, RoleCode
 from apps.core.services.audit import record_audit
@@ -99,7 +99,7 @@ def record_entry(
         created_by=user,
         updated_by=user,
     )
-    if entry.status in (ProcedureStatus.COMPLETED, ProcedureStatus.COMPLETED_OUTSIDE):
+    if entry.status == ProcedureStatus.COMPLETED:
         _freeze_price(entry, user)
     record_audit(
         action="chart.entry.create",
@@ -136,10 +136,18 @@ def set_entry_status(
     before = entry.status
     if before == status:
         return entry
+    if before == ProcedureStatus.COMPLETED and ToothEntry.objects.filter(
+        pk=entry.pk, invoice_line__isnull=False
+    ).exists():
+        raise InvariantViolation(
+            "This procedure is on an invoice. Void the invoice first.",
+            code="entry_invoiced",
+        )
     entry.status = status
     entry.updated_by = user
     entry.save(update_fields=["status", "updated_by", "updated_at"])
-    if status in (ProcedureStatus.COMPLETED, ProcedureStatus.COMPLETED_OUTSIDE):
+    if status == ProcedureStatus.COMPLETED:
+        # Only Completed carries money (rule 27): completed outside is recorded, not billed.
         _freeze_price(entry, user)
     record_audit(
         action="chart.entry.status",
@@ -221,6 +229,8 @@ def _freeze_price(entry: ToothEntry, user: User) -> None:
     A percent company carries its percent of the center price and the patient the rest; a
     price-list company is priced from its own list and carries all of it (no copay yet).
     """
+    if entry.gross_pt is not None:
+        return  # already frozen: a second completion never re-prices a procedure
     procedure = entry.procedure_type.billing_procedure
     if procedure is None:
         raise ValidationFailed(
@@ -229,7 +239,8 @@ def _freeze_price(entry: ToothEntry, user: User) -> None:
         )
     patient = entry.patient
     company = patient.company if patient.payer_type == "corporate" else None
-    grade = grade_of(entry.doctor_id or user.pk)
+    # Completion is doctor-only: the completing user's grade is the one that prices it (rule 27).
+    grade = grade_of(user.pk)
     today = timezone.localdate()
     percent_bp = None
     if company is not None and company.kind == CompanyKind.PERCENT:

@@ -255,20 +255,29 @@ class Advance(BranchScopedModel):
     reference = models.CharField(max_length=80, blank=True, default="")
     note = models.CharField(max_length=300, blank=True, default="")
     received_at = models.DateTimeField()
-    # Where it went, and how much of it. An invoice voided later sends it back to unapplied.
-    invoice = models.ForeignKey(
-        Invoice, null=True, blank=True, on_delete=models.PROTECT, related_name="advances"
-    )
-    applied_pt = models.BigIntegerField(default=0)
-    applied_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [
             models.CheckConstraint(condition=Q(amount_pt__gt=0), name="advance_positive"),
-            models.CheckConstraint(
-                condition=Q(applied_pt__gte=0) & Q(applied_pt__lte=F("amount_pt")),
-                name="advance_applied_sane",
-            ),
+        ]
+
+
+class AdvanceUse(BaseModel):
+    """One invoice taking part of one deposit (MONEY-RULES 31).
+
+    A row per application, never a single "applied" number on the deposit: a deposit can be split
+    over several invoices, and a voided invoice deletes only its own rows, so the rest stays where
+    it belongs instead of being stranded or double-spent.
+    """
+
+    advance = models.ForeignKey(Advance, on_delete=models.PROTECT, related_name="uses")
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="advance_uses")
+    amount_pt = models.BigIntegerField()
+    used_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(amount_pt__gt=0), name="advance_use_positive"),
         ]
 
 

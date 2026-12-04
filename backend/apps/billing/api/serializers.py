@@ -9,6 +9,7 @@ from apps.appointments.services.schedule import CAIRO
 from apps.billing import selectors
 from apps.billing.models import Invoice, InvoiceStatus, Payment, PaymentKind, PaymentMethod, Shift
 from apps.billing.money import fmt_egp, parse_egp
+from apps.billing.services.common import advance_remaining_pt
 from apps.billing.services.installments import plan_status
 from apps.billing.services.invoices import LineIn
 from apps.core.api.base import StrictSerializer
@@ -346,6 +347,7 @@ def receipt_out(inv: Invoice, payment: Payment | None, user) -> dict:
 
 
 def advance_out(adv) -> dict:
+    left = advance_remaining_pt(adv)
     return {
         "id": adv.pk,
         "patient": adv.patient_id,
@@ -355,9 +357,12 @@ def advance_out(adv) -> dict:
         "reference": adv.reference,
         "note": adv.note,
         "received_at": adv.received_at.isoformat(),
-        "invoice": adv.invoice_id,
-        "applied": fmt_egp(adv.applied_pt),
-        "left": fmt_egp(adv.amount_pt - adv.applied_pt),
+        "applied": fmt_egp(adv.amount_pt - left),
+        "left": fmt_egp(left),
+        "invoices": [
+            {"invoice": u.invoice_id, "amount": fmt_egp(u.amount_pt)}
+            for u in adv.uses.filter(is_deleted=False).order_by("pk")
+        ],
     }
 
 

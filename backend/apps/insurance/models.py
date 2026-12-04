@@ -39,7 +39,12 @@ class Company(BaseModel):
             ),
             models.CheckConstraint(
                 condition=(
-                    Q(kind="percent", share_percent_bp__gte=1, share_percent_bp__lte=10000)
+                    Q(
+                        kind="percent",
+                        share_percent_bp__isnull=False,
+                        share_percent_bp__gte=1,
+                        share_percent_bp__lte=10000,
+                    )
                     | Q(kind="price_list", share_percent_bp__isnull=True)
                 ),
                 name="company_kind_fields",

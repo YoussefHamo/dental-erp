@@ -144,6 +144,6 @@ def test_a_deposit_is_taken_through_the_api(world, type_with_fill):
         format="json",
     )
     assert made.status_code == 201, made.content
-    assert made.json()["left"] == "500.00" and made.json()["invoice"] is None
+    assert made.json()["left"] == "500.00" and made.json()["invoices"] == []
     listed = c.get(f"/api/v1/advances/?patient={patient.pk}").json()
     assert len(listed) == 1

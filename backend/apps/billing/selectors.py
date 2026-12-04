@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from django.db.models import QuerySet, Sum
+from django.db.models import Q, QuerySet, Sum
 
 from apps.billing.models import (
     Advance,
@@ -14,7 +14,11 @@ from apps.billing.models import (
     ProcedurePrice,
     Shift,
 )
-from apps.billing.services.common import paid_toward, today_cairo
+from apps.billing.services.common import (
+    advance_remaining_pt,
+    paid_toward,
+    today_cairo,
+)
 from apps.billing.services.installments import plan_status
 from apps.chart.models import ProcedureStatus, ToothEntry
 from apps.core.models import User
@@ -50,12 +54,12 @@ def patient_balance_pt(user: User, patient_id: int) -> int:
     it is already on an invoice or not. What the patient has handed over comes off it - payments on
     issued invoices and deposits still unapplied - so nothing is counted twice and a voided invoice
     leaves only its completed procedures owing."""
+    # A procedure counts here while no ISSUED invoice carries it: unbilled, or sitting on a draft
+    # that could still be discarded. Only Completed counts (rule 27); outside has no price.
     unbilled = (
-        ToothEntry.objects.filter(
-            patient_id=patient_id,
-            status__in=(ProcedureStatus.COMPLETED, ProcedureStatus.COMPLETED_OUTSIDE),
-            invoice_line__isnull=True,
-        ).aggregate(t=Sum("patient_share_pt"))["t"]
+        ToothEntry.objects.filter(patient_id=patient_id, status=ProcedureStatus.COMPLETED)
+        .filter(Q(invoice_line__isnull=True) | Q(invoice_line__invoice__status=InvoiceStatus.DRAFT))
+        .aggregate(t=Sum("patient_share_pt"))["t"]
         or 0
     )
     invoices = for_user(
@@ -68,7 +72,7 @@ def patient_balance_pt(user: User, patient_id: int) -> int:
     deposits = Advance.objects.filter(patient_id=patient_id, is_deleted=False)
     deposit_pt = 0
     for adv in deposits:
-        deposit_pt += adv.amount_pt - adv.applied_pt
+        deposit_pt += advance_remaining_pt(adv)
     return int(unbilled) + unpaid - deposit_pt
 
 
