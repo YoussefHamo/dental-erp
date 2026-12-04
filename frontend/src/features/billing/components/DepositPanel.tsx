@@ -56,45 +56,65 @@ export function DepositPanel({ patientId }: { patientId: number }) {
         </tbody>
       </table>
       {canWrite && (
-        <div className="form-row pt-pad">
-          <label>
-            {t("bill.method")}
-            <select aria-label={t("bill.method")} value={method} onChange={(e) => setMethod(e.target.value as Method)}>
-              {METHODS.map((m) => (
-                <option key={m} value={m}>{t(`bill.method.${m}` as MessageKey)}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {t("pt.money.deposit_amount")}
-            <input
-              aria-label={t("pt.money.deposit_amount")}
-              inputMode="decimal"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-            />
-          </label>
-          <label>
-            {t("pt.money.deposit_reference")}
-            <input
-              aria-label={t("pt.money.deposit_reference")}
-              value={reference}
-              onChange={(e) => setReference(e.target.value)}
-            />
-          </label>
-          <button
-            type="button"
-            className="btn btn--glass btn--sm"
-            disabled={!clean || needsReference || deposit.isPending}
-            onClick={() =>
-              deposit.mutate(
-                { method, amount: clean as string, reference: reference.trim() },
-                { onSuccess: () => { setAmount(""); setReference(""); } },
-              )
-            }
-          >
-            {t("pt.money.deposit_action")}
-          </button>
+        <div className="pay__body">
+          <div className="pay__row">
+            <div className="field">
+              <label className="field__label" htmlFor="dep-method">{t("bill.method")}</label>
+              <select
+                className="input"
+                id="dep-method"
+                value={method}
+                onChange={(e) => setMethod(e.target.value as Method)}
+              >
+                {METHODS.map((m) => (
+                  <option key={m} value={m}>{t(`bill.method.${m}` as MessageKey)}</option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label className="field__label" htmlFor="dep-amount">{t("pt.money.deposit_amount")}</label>
+              <div className="input-group">
+                <input
+                  className="input input--num"
+                  id="dep-amount"
+                  type="text"
+                  inputMode="decimal"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                />
+                <span className="input-group__suffix">EGP</span>
+              </div>
+            </div>
+          </div>
+          {method !== "cash" && (
+            <div className="field">
+              <label className="field__label" htmlFor="dep-ref">
+                {t("pt.money.deposit_reference")}<span className="req" aria-hidden="true">*</span>
+              </label>
+              <input
+                className="input input--num"
+                id="dep-ref"
+                type="text"
+                value={reference}
+                onChange={(e) => setReference(e.target.value)}
+              />
+            </div>
+          )}
+          <div className="pt-pad">
+            <button
+              type="button"
+              className="btn btn--glass btn--sm"
+              disabled={!clean || needsReference || deposit.isPending}
+              onClick={() =>
+                deposit.mutate(
+                  { method, amount: clean as string, reference: reference.trim() },
+                  { onSuccess: () => { setAmount(""); setReference(""); } },
+                )
+              }
+            >
+              {t("pt.money.deposit_action")}
+            </button>
+          </div>
         </div>
       )}
       {deposit.isError && <p className="lock-note" role="alert">{billError(deposit.error)}</p>}
