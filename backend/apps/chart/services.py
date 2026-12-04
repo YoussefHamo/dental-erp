@@ -269,8 +269,10 @@ def _freeze_price(entry: ToothEntry, user: User) -> None:
     entry.price_source = source
     entry.priced_at = timezone.now()
     entry.price = row
+    entry.completed_by = user
     entry.save(
         update_fields=[
+            "completed_by",
             "gross_pt",
             "discount_pt",
             "coverage_percent_bp",

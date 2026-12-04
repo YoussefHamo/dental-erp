@@ -115,7 +115,9 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
 27. The chart is where money starts. A procedure type carries a link to a billing procedure; a
     type with no link cannot be marked Completed (400 `type_not_priced`) instead of completing at
     zero. Only the doctor marks a procedure Completed (spec 04), and the grade the price is read at
-    is the grade of the doctor who completes, since completion is doctor-only. Only Completed
+    is the grade of the doctor who completes, since completion is doctor-only; that doctor is
+    remembered on the entry (`completed_by`) and is the doctor an invoice line carries, even when
+    someone else recorded the procedure. Only Completed
     carries money: `completed_outside` is recorded with no price, is not billable and does not move
     the balance.
 28. The price and the split are frozen on the entry at the moment it is Completed: `gross_pt`,
@@ -132,7 +134,9 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     A cash patient carries the whole price. The percent is stored in basis points.
 30. An invoice is made from selected completed procedures of one patient
     (`create_draft_from_entries`). Each line carries that entry's `patient_share_pt` at the price row
-    frozen on the entry, so the invoice adds up to what the patient owes and never re-prices. An entry
+    frozen on the entry, so the invoice adds up to what the patient owes and never re-prices. The
+    line's doctor is the one who completed the entry (`completed_by`), not the one who recorded it,
+    so the money follows the doctor whose grade priced it. An entry
     is billed at most once (`entry_already_invoiced`), only when Completed (`entry_not_completed`) and
     only when it has something left for the patient (`entry_nothing_to_pay`). Voiding or discarding
     the invoice releases its entries, and the corrected invoice bills them again. While an invoice
