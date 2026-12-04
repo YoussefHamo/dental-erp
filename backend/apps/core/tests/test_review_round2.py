@@ -142,7 +142,7 @@ def test_login_and_throttling_run_against_the_database_cache(make_user):
         client = APIClient()
         assert post_login(client, user.employee_id, TEST_PASSWORD).status_code == 200
         codes = [post_login(APIClient(), "nobody").status_code for _ in range(40)]
-        assert 429 in codes  # the DB-cache-backed throttle trips
+        assert 429 in codes  # 429 comes from the IP budget; throttle ran on the DB cache
         with connection.cursor() as cur:  # the cache really is the database table
             cur.execute("SELECT count(*) FROM django_cache")
             assert cur.fetchone()[0] > 0
@@ -182,6 +182,15 @@ def test_existing_records_in_a_branch_that_later_closes_stay_editable(guarded_ta
     note.body = "closed out"
     note.save()
     assert GuardedNote.objects.get(pk=note.pk).body == "closed out"
+
+
+def test_a_soft_deleted_branch_refuses_new_records(guarded_table, seeded):
+    branch = Branch.objects.get(code="HV")
+    branch.delete()  # soft delete; is_active stays True
+    assert Branch.all_objects.get(pk=branch.pk).is_active
+    with pytest.raises(InactiveBranchError):
+        GuardedNote.objects.create(branch=branch)
+    assert GuardedNote.objects.count() == 0
 
 
 def test_active_branches_accept_records(guarded_table, seeded):

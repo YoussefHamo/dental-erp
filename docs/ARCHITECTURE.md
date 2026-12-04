@@ -240,8 +240,7 @@ Rules:
 - **Login refusals:** unknown, inactive, wrong-password and locked accounts all return the same 401
   `invalid_credentials`; the audit log keeps the real reason. The lock check, password check, counter
   and success audit run in one transaction under a row lock.
-- **Throttling:** DRF throttles and the "20 failed logins per IP per hour" budget use the Django cache,
-  which is the database cache by default so every gunicorn worker and container shares it (a Redis
+- **Throttling:** DRF throttles use the Django cache, which is the database cache by default so every gunicorn worker and container shares it (a Redis
   cache can replace it later). The client IP is read from the right of `X-Forwarded-For` using
   `NUM_PROXIES`, which is 1 in compose (nginx is the only trusted hop; it appends the real peer
   address, so entries a client forges on the left are ignored). It becomes 2 only if a TLS
@@ -259,6 +258,9 @@ Rules:
   ends 30 days after the password login however often it is refreshed (`session_start` claim);
   refresh is refused for a deactivated or locked user; `POST /auth/token/logout/` blacklists the
   refresh token. Issuing a token and its audit row commit in one transaction.
+- **Open item for the first business model:** `QuerySet.update()` and `bulk_update()` bypass
+  `save`, so they can move existing rows into an inactive branch. Services must not do that; add a
+  guard (or a queryset method) when the first branch-scoped model lands.
 - **Open items (not done here):** a Content-Security-Policy and HSTS on the nginx static responses
   (HSTS is set by Django for API responses only); the database-level append-only grant on the audit
   table (INSERT/SELECT only for the app role, a deploy-time step); MFA; password reset; a Redis cache

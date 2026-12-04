@@ -98,7 +98,8 @@ class InactiveBranchError(InvariantViolation):
 
 
 def _refuse_inactive(branch_ids) -> None:
-    if Branch.all_objects.filter(pk__in=set(branch_ids), is_active=False).exists():
+    closed = Q(is_active=False) | Q(is_deleted=True)  # a soft-deleted branch is closed too
+    if Branch.all_objects.filter(closed, pk__in=set(branch_ids)).exists():
         raise InactiveBranchError("New records cannot be created in an inactive branch.")
 
 
