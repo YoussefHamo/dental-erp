@@ -42,17 +42,30 @@ class ProcedurePrice(BranchScopedModel):
 
     procedure = models.ForeignKey(Procedure, on_delete=models.PROTECT, related_name="prices")
     grade = models.ForeignKey(DoctorGrade, on_delete=models.PROTECT, related_name="+")
+    # NULL is the cash list; a company's own list is the rows that point at it (MONEY-RULES 23).
+    company = models.ForeignKey(
+        "insurance.Company", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
     amount_pt = models.BigIntegerField()
     effective_from = models.DateField()
 
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["procedure", "branch", "grade", "effective_from"], name="uniq_price_day"
+                fields=["procedure", "branch", "grade", "effective_from"],
+                condition=Q(company__isnull=True),
+                name="uniq_price_day",
+            ),
+            models.UniqueConstraint(
+                fields=["procedure", "branch", "grade", "company", "effective_from"],
+                condition=Q(company__isnull=False),
+                name="uniq_company_price_day",
             ),
             models.CheckConstraint(condition=Q(amount_pt__gte=0), name="price_not_negative"),
         ]
-        indexes = [models.Index(fields=["procedure", "branch", "grade", "-effective_from"])]
+        indexes = [
+            models.Index(fields=["procedure", "branch", "grade", "company", "-effective_from"])
+        ]
 
 
 class BillingSettings(BaseModel):
@@ -142,6 +155,13 @@ class Invoice(BranchScopedModel):
     )
     invoice_date = models.DateField()
     notes = models.CharField(max_length=500, blank=True, default="")
+    # Who pays, copied from the patient when the draft is made and never read from the patient
+    # again (MONEY-RULES 24). A corporate invoice is priced from this company's list only.
+    payer_type = models.CharField(max_length=9, default="cash")
+    company = models.ForeignKey(
+        "insurance.Company", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    medical_card_number = models.CharField(max_length=30, blank=True, default="")
     # Server-computed, rewritten only while the invoice is a draft (MONEY-RULES 3).
     gross_pt = models.BigIntegerField(default=0)
     invoice_discount_pt = models.BigIntegerField(default=0)

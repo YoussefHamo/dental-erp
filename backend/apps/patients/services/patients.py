@@ -19,10 +19,14 @@ from apps.core.models import AuditAction, Branch, User
 from apps.core.permissions_registry import P
 from apps.core.selectors import allowed_branch_ids
 from apps.core.services.audit import record_audit
-from apps.patients.models import Patient, PatientFileCounter
+from apps.insurance.models import Company
+from apps.insurance.selectors import in_contract
+from apps.patients.models import Patient, PatientFileCounter, PayerType
 from apps.patients.normalize import (
+    InvalidCardNumber,
     InvalidNationalId,
     InvalidPhone,
+    normalize_card_number,
     normalize_name,
     normalize_phone,
     parse_national_id,
@@ -47,6 +51,9 @@ EDITABLE_FIELDS = (
     "is_smoker",
     "medical_notes",
     "notes",
+    "payer_type",
+    "company_id",
+    "medical_card_number",
 )
 MEDICAL_WRITE_FIELDS = (
     "allergies",
@@ -86,7 +93,9 @@ def next_file_number(branch: Branch) -> str:
     return f"{branch.code}-{counter.last_number:06d}"
 
 
-def _check(data: dict[str, Any], *, today: date | None = None) -> dict[str, Any]:
+def _check(
+    data: dict[str, Any], *, today: date | None = None, current_company_id: int | None = None
+) -> dict[str, Any]:
     """Validate and derive canonical values. Raises ValidationFailed with per-field messages;
     never repairs a wrong value."""
     errors: dict[str, list[str]] = {}
@@ -131,10 +140,64 @@ def _check(data: dict[str, Any], *, today: date | None = None) -> dict[str, Any]
                 errors["birth_date"] = ["Does not match the national ID."]
             if data.get("gender") and data["gender"] != gender:
                 errors["gender"] = ["Does not match the national ID."]
+    _check_payer(out, errors, today=today, current_company_id=current_company_id)
     if errors:
         raise ValidationFailed("Some fields are invalid.", field_errors=errors)
     out["name_search"] = normalize_name(name)
     return out
+
+
+def _check_payer(
+    out: dict[str, Any],
+    errors: dict[str, list[str]],
+    *,
+    today: date | None,
+    current_company_id: int | None,
+) -> None:
+    """Cash: no company, no card. Corporate: an active company in contract and a card number. An
+    unchanged company is not re-checked, so editing an address does not trip on an expired
+    contract."""
+    payer = out.get("payer_type") or PayerType.CASH
+    out["payer_type"] = payer
+    company_id = out.get("company_id")
+    card_raw = str(out.get("medical_card_number") or "").strip()
+    if payer == PayerType.CASH:
+        if company_id or card_raw:
+            errors["payer_type"] = ["A cash patient has no company or card number."]
+        out["company_id"], out["medical_card_number"] = None, ""
+        return
+    if not company_id:
+        errors["company"] = ["Choose the company."]
+        return
+    company = Company.objects.filter(pk=company_id).first()
+    if company is None:
+        errors["company"] = ["Unknown company."]
+        return
+    if company.pk != current_company_id:
+        if not company.is_active:
+            errors["company"] = ["This company is not active."]
+        elif not in_contract(company, today or timezone.localdate()):
+            errors["company"] = ["This company has no contract in force today."]
+    try:
+        out["medical_card_number"] = normalize_card_number(card_raw)
+    except InvalidCardNumber as exc:
+        errors["medical_card_number"] = [str(exc)]
+
+
+def _card_taken(company_id: int | None, card: str, exclude_pk: int | None = None) -> bool:
+    if not company_id or not card:
+        return False
+    rows = Patient.objects.filter(company_id=company_id, medical_card_number=card)
+    return (rows.exclude(pk=exclude_pk) if exclude_pk else rows).exists()
+
+
+def _refuse_taken_card(company_id: int | None, card: str, exclude_pk: int | None = None) -> None:
+    if _card_taken(company_id, card, exclude_pk):
+        raise ValidationFailed(
+            "That card number is already registered for this company.",
+            field_errors={"medical_card_number": ["Already registered for this company."]},
+            code="duplicate_card",
+        )
 
 
 def _summary(patient: Patient) -> dict[str, Any]:
@@ -240,6 +303,7 @@ def _create_patient(
     override = (shared_phone_confirmed or family_of is not None) and not id_match
     if (visible or hidden) and not override:
         _raise_duplicate(visible, hidden, id_match)
+    _refuse_taken_card(clean["company_id"], clean["medical_card_number"])
     fields = {
         k: v for k, v in clean.items() if k in EDITABLE_FIELDS + ("phone", "phone2", "name_search")
     }
@@ -312,6 +376,7 @@ def update_patient(
     patient: Patient,
     changes: dict[str, Any],
     shared_phone_confirmed: bool = False,
+    payer_change_reason: str = "",
     ip: str | None = None,
 ) -> Patient:
     patient = _lock_patient(user, patient.pk)
@@ -319,7 +384,17 @@ def update_patient(
     _require_medical_rights(user, changes, current=patient)
     merged = {f: getattr(patient, f) for f in EDITABLE_FIELDS if f != "family_of_id"}
     merged.update({k: v for k, v in changes.items() if k in merged})
-    clean = _check(merged)
+    if changes.get("payer_type") == PayerType.CASH:
+        # Switching to cash is the user's explicit change: the old company and card go with it.
+        merged["company_id"], merged["medical_card_number"] = None, ""
+    clean = _check(merged, current_company_id=patient.company_id)
+    payer_changed = (clean["payer_type"], clean["company_id"]) != (
+        patient.payer_type,
+        patient.company_id,
+    )
+    card_changed = clean["medical_card_number"] != patient.medical_card_number
+    if payer_changed or card_changed:
+        _guard_payer_change(patient, clean, payer_changed, payer_change_reason)
     if {"phone_raw", "phone2_raw", "national_id"} & set(changes):
         visible, hidden, id_match = find_duplicates(
             user,
@@ -369,9 +444,32 @@ def update_patient(
         object_id=patient.pk,
         before={k: before.get(k) for k in keys},
         after={k: after[k] for k in keys},
+        reason=payer_change_reason.strip() if payer_changed else "",
         ip=ip,
     )
     return patient
+
+
+def _guard_payer_change(
+    patient: Patient, clean: dict[str, Any], payer_changed: bool, reason: str
+) -> None:
+    """MONEY-RULES 26: a later payer change needs a reason, and not while a draft invoice is open
+    (it was priced for the old payer; nothing is silently re-priced)."""
+    from apps.billing.models import Invoice, InvoiceStatus
+
+    if payer_changed and len(reason.strip()) < 3:
+        raise ValidationFailed(
+            "Changing who pays needs a reason.",
+            field_errors={"payer_change_reason": ["Required."]},
+            code="payer_reason_required",
+        )
+    if Invoice.objects.filter(patient=patient, status=InvoiceStatus.DRAFT).exists():
+        raise InvariantViolation(
+            "This patient has a draft invoice. Issue or delete it before changing the payer.",
+            code="payer_change_with_draft",
+        )
+    _lock_creation()
+    _refuse_taken_card(clean["company_id"], clean["medical_card_number"], patient.pk)
 
 
 @transaction.atomic

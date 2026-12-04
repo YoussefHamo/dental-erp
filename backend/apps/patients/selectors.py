@@ -20,7 +20,7 @@ FILE_NUMBER = re.compile(r"^([A-Za-z]{2})[\s\-]*(\d{1,6})$")
 
 
 def patients_for_user(user: User) -> QuerySet[Patient]:
-    return for_user(Patient.objects.select_related("branch"), user)
+    return for_user(Patient.objects.select_related("branch", "company"), user)
 
 
 def _phone_fragment(digits: str) -> str:

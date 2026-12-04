@@ -47,6 +47,10 @@ class P:
     SHIFTS_MANAGE = "shifts.manage"  # open and close your own shift
     SHIFTS_REVIEW = "shifts.review"
     PRICING_MANAGE = "pricing.manage"
+    # Contracted companies (MONEY-RULES 23-26). Their price rows need PRICING_MANAGE (owner only).
+    COMPANIES_READ = "companies.read"  # full record: contact and contract terms
+    COMPANIES_PICK = "companies.pick"  # id and name of active companies, for registration
+    COMPANIES_MANAGE = "companies.manage"  # create and edit company records
 
 
 ALL_PERMISSIONS = frozenset(
@@ -88,6 +92,9 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.INSTALLMENTS_MANAGE,
             P.SHIFTS_MANAGE,
             P.SHIFTS_REVIEW,
+            P.COMPANIES_READ,
+            P.COMPANIES_PICK,
+            P.COMPANIES_MANAGE,
         }
     ),
     RoleCode.DOCTOR: frozenset(
@@ -112,6 +119,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.PAYMENTS_TAKE,
             P.INSTALLMENTS_MANAGE,
             P.SHIFTS_MANAGE,
+            P.COMPANIES_PICK,
         }
     ),
     RoleCode.ACCOUNTANT: frozenset(
@@ -123,9 +131,11 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.INSTALLMENTS_MANAGE,
             P.SHIFTS_MANAGE,
             P.SHIFTS_REVIEW,
+            P.COMPANIES_READ,
+            P.COMPANIES_PICK,
         }
     ),
     RoleCode.WAREHOUSE: frozenset({P.BRANCHES_READ}),
     RoleCode.HR: frozenset({P.BRANCHES_READ}),
-    RoleCode.INSURANCE_AUDITOR: frozenset({P.BRANCHES_READ}),
+    RoleCode.INSURANCE_AUDITOR: frozenset({P.BRANCHES_READ, P.COMPANIES_READ, P.COMPANIES_PICK}),
 }

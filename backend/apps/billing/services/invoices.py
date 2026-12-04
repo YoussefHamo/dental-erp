@@ -31,7 +31,8 @@ from apps.core.models import AuditAction, Center, User
 from apps.core.permissions_registry import P
 from apps.core.selectors import for_user
 from apps.core.services.audit import record_audit
-from apps.patients.models import Patient
+from apps.insurance.selectors import in_contract
+from apps.patients.models import Patient, PayerType
 
 MAX_LINES = 40
 MAX_QUANTITY = 99
@@ -113,6 +114,8 @@ def _snapshot(inv: Invoice) -> dict:
         "invoice_discount_pt": inv.invoice_discount_pt,
         "total_pt": inv.total_pt,
         "discount_reason": inv.discount_reason,
+        "payer_type": inv.payer_type,
+        "company_id": inv.company_id,
         "lines": [
             {
                 "procedure": ln.procedure.code,
@@ -144,7 +147,7 @@ def _write_lines(
         doctor_id = ln.doctor_id or inv.doctor_id
         grade = grade_cache.get(doctor_id) or grade_of(doctor_id)
         grade_cache[doctor_id] = grade
-        price = price_for(proc, inv.branch_id, grade, inv.invoice_date)
+        price = price_for(proc, inv.branch_id, grade, inv.invoice_date, inv.company)
         built.append((ln, proc, doctor_id, price))
     totals = compute_totals(
         [(ln.quantity, p.amount_pt, ln.discount_pt) for ln, _, _, p in built], invoice_discount_pt
@@ -185,6 +188,23 @@ def _lock_invoice(user: User, pk: int) -> Invoice:
     return inv
 
 
+def _check_payer(patient: Patient) -> None:
+    """A corporate invoice needs a company that is active and under contract today."""
+    if patient.payer_type != PayerType.CORPORATE:
+        return
+    company = patient.company
+    if company is None or not company.is_active:
+        raise InvariantViolation(
+            "This patient's company is not active. Change the payer first.",
+            code="company_inactive",
+        )
+    if not in_contract(company, today_cairo()):
+        raise InvariantViolation(
+            f"{company.name} has no contract in force today. Change the payer first.",
+            code="company_contract_ended",
+        )
+
+
 @transaction.atomic
 def create_draft(
     *,
@@ -208,8 +228,12 @@ def create_draft(
             raise ValidationFailed(
                 "That appointment is not this patient's.", code="bad_appointment"
             )
+    _check_payer(patient)
     inv = Invoice(
         patient=patient,
+        payer_type=patient.payer_type,
+        company_id=patient.company_id,
+        medical_card_number=patient.medical_card_number,
         branch=patient.branch,
         doctor_id=doctor_id,
         appointment_id=appointment_id,

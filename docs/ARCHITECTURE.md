@@ -343,4 +343,4 @@ Rules live in `docs/MONEY-RULES.md` (22 numbered rules; test names carry the num
 - Invoice numbers are assigned at issue; a draft has none and is deleted, not voided (unbroken series for e-invoicing).
 - Receipt: 80 mm, black and white safe, real Code 128 barcode as SVG, print CSS with `@page` 80mm.
 
-Not built, by decision: completed-procedure pricing, deposits and auto-deduction, company and insurance price lists, ETA e-invoicing, tax numbers, credit notes, and a deposit-aware patient account.
+Not built, by decision: completed-procedure pricing, deposits and auto-deduction, the company/patient split, copay, claims and company statements (company price lists exist: MONEY-RULES 23-26), ETA e-invoicing, tax numbers, credit notes, and a deposit-aware patient account.

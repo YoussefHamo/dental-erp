@@ -115,6 +115,7 @@ class PriceCreateSerializer(StrictSerializer):
 class CatalogueQuerySerializer(StrictSerializer):
     branch = serializers.IntegerField()
     doctor = serializers.IntegerField()
+    patient = serializers.IntegerField(required=False)
 
 
 class ListQuerySerializer(StrictSerializer):
@@ -163,6 +164,10 @@ def invoice_row(inv: Invoice) -> dict:
             "file_number": inv.patient.file_number,
         },
         "doctor": {"id": inv.doctor_id, "full_name": inv.doctor.full_name},
+        "payer_type": inv.payer_type,
+        "company": None
+        if inv.company_id is None
+        else {"id": inv.company_id, "name": inv.company.name},
         "total": fmt_egp(m["total_pt"]),
         "paid": fmt_egp(m["paid_pt"]),
         "remaining": fmt_egp(m["remaining_pt"]),
@@ -203,6 +208,7 @@ def invoice_out(inv: Invoice, user) -> dict:
     pays = inv.payments.select_related("created_by").order_by("received_at", "id")
     return invoice_row(inv) | {
         "appointment": inv.appointment_id,
+        "medical_card_number": inv.medical_card_number,
         "shift": inv.shift_id,
         "notes": inv.notes,
         "discount_reason": inv.discount_reason,
@@ -292,6 +298,9 @@ def receipt_out(inv: Invoice, payment: Payment | None, user) -> dict:
         "status": inv.status,
         "printed_for": when.isoformat(),
         "patient": {"full_name": inv.patient.full_name, "file_number": inv.patient.file_number},
+        "payer": None
+        if inv.company_id is None
+        else {"company": inv.company.name, "medical_card_number": inv.medical_card_number},
         "lines": [
             {
                 "name_ar": ln.name_ar,

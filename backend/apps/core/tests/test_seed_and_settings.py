@@ -112,8 +112,13 @@ def test_seed_demo_builds_a_full_demo_and_is_repeatable(seeded, monkeypatch):
     monkeypatch.setenv("DEMO_USER_PASSWORD", "local-demo-passphrase-1")
     call_command("seed_demo")
     call_command("seed_demo")
-    assert Patient.objects.count() == 6
-    assert Invoice.objects.count() == 1 and Invoice.objects.get().number
+    assert Patient.objects.count() == 7  # 6 cash + 1 corporate
+    assert Invoice.objects.count() == 2 and not Invoice.objects.filter(number=None).exists()
+    corporate = Invoice.objects.get(company__isnull=False)
+    assert corporate.medical_card_number == "NC-2026-0042" and corporate.total_pt > 0
+    from apps.insurance.models import Company
+
+    assert Company.objects.count() == 2
     assert Shift.objects.filter(closed_at__isnull=True).count() == 1
     assert {"accountant", "doctor"} <= set(User.objects.values_list("role__code", flat=True))
 

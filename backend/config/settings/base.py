@@ -54,6 +54,7 @@ INSTALLED_APPS = [
     "apps.patients",
     "apps.appointments",
     "apps.billing",
+    "apps.insurance",
 ]
 
 MIDDLEWARE = [
