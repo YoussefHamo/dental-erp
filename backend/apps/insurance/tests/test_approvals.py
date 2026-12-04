@@ -201,6 +201,28 @@ def test_a_partial_decision_needs_its_percent(world, priced_type, reviewer):
     assert r.json()["error"]["code"] == "approval_percent_required"
 
 
+def test_a_partial_decision_is_a_percent_from_1_to_99(world, priced_type, reviewer):
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    request_id = ask(world, entry).json()["id"]
+
+    zero = decide(reviewer, request_id, status="partial", approved_percent="0", reason="جزئي")
+    assert zero.status_code == 400, zero.json()
+    assert zero.json()["error"]["code"] == "bad_approval_percent"
+
+    full = decide(reviewer, request_id, status="partial", approved_percent="100")
+    assert full.status_code == 400, full.json()
+    assert full.json()["error"]["code"] == "bad_approval_percent"
+
+    over = decide(reviewer, request_id, status="partial", approved_percent="120")
+    assert over.status_code == 400, over.json()
+    assert over.json()["error"]["code"] == "bad_approval_percent"
+
+    top = decide(reviewer, request_id, status="partial", approved_percent="99")
+    assert top.status_code == 200, top.json()
+    assert top.json()["approved_percent"] == "99.00"
+
+
 def test_a_completed_procedure_takes_the_late_decision(world, priced_type, reviewer):
     """A second ask answered after the freeze moves the money beside it (MONEY-RULES 35)."""
     from apps.insurance.models import EntryAdjustment
