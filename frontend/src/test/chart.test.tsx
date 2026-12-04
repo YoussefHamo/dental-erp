@@ -10,7 +10,7 @@ const patient: Patient = {
   id: 7, file_number: "MI-000007", full_name: "نورهان سيد عبد الحميد", branch: { id: 1, code: "MI" },
   phone: "+201002748815", phone_raw: "0100 274 8815", phone2: "", phone2_raw: "", age: 34, gender: "female",
   national_id: null, birth_date: "1992-11-02", has_medical_alerts: false, can_read_medical: true, address: "", source: "", family_of: null,
-  payer_type: "cash", company: null, medical_card_number: "", company_name: null,
+  payer_type: "cash", company: null, medical_card_number: "", coverage_percent: "100.00", company_name: null,
   allergies: "", chronic_conditions: "", current_medication: "", is_pregnant: null, is_smoker: false,
   medical_notes: "", notes: "", created_at: "2026-12-04T07:00:00Z", updated_at: "2026-12-04T07:00:00Z",
 };

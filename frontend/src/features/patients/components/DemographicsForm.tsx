@@ -5,7 +5,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { t } from "../../../i18n";
 import { useCompanies } from "../../insurance/hooks";
 import type { Company } from "../../insurance/types";
-import { demographicsSchema, normalizeCard, type DemographicsValues } from "../schema";
+import { demographicsSchema, normalizeCard, percentValue, type DemographicsValues } from "../schema";
 import { maskDmy } from "../validation";
 import { describedBy, Field } from "./Field";
 
@@ -44,6 +44,7 @@ export function DemographicsForm({
   const corporate = useWatch({ control, name: "corporate" });
   const company = useWatch({ control, name: "company" });
   const cardRaw = useWatch({ control, name: "medical_card_number" });
+  const coverageRaw = useWatch({ control, name: "coverage_percent" });
   const companies = useCompanies(corporate);
   const options: { id: number; name: string; active: boolean }[] = (companies.data ?? [])
     .filter((c) => c.is_active)
@@ -56,7 +57,10 @@ export function DemographicsForm({
   const needsReason =
     editing &&
     (initial.corporate !== corporate ||
-      (corporate && (initial.company !== company || normalizeCard(initial.medical_card_number) !== cardNow)));
+      (corporate &&
+        (initial.company !== company ||
+          normalizeCard(initial.medical_card_number) !== cardNow ||
+          percentValue(initial.coverage_percent) !== percentValue(coverageRaw ?? "100"))));
 
   const submit = (values: DemographicsValues) => {
     if (needsReason && values.payer_change_reason.trim().length < 3) {
@@ -133,9 +137,14 @@ export function DemographicsForm({
               {companies.data && options.length === 0 && <span className="field__hint">{t("patients.payer.no_companies")}</span>}
             </Field>
             {company && (
-              <Field id="medical_card_number" label={t("patients.payer.card")} required hint={t("patients.payer.card_hint")} error={e("medical_card_number")}>
-                <input className="input input--num ltr" id="medical_card_number" dir="ltr" autoComplete="off" {...describedBy("medical_card_number", e("medical_card_number"))} {...register("medical_card_number")} />
-              </Field>
+              <>
+                <Field id="medical_card_number" label={t("patients.payer.card")} required hint={t("patients.payer.card_hint")} error={e("medical_card_number")}>
+                  <input className="input input--num ltr" id="medical_card_number" dir="ltr" autoComplete="off" {...describedBy("medical_card_number", e("medical_card_number"))} {...register("medical_card_number")} />
+                </Field>
+                <Field id="coverage_percent" label={t("patients.payer.coverage")} hint={t("patients.payer.coverage_hint")} error={e("coverage_percent")}>
+                  <input className="input input--num" id="coverage_percent" inputMode="decimal" autoComplete="off" {...describedBy("coverage_percent", e("coverage_percent"))} {...register("coverage_percent")} />
+                </Field>
+              </>
             )}
           </>
         )}

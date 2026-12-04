@@ -25,6 +25,7 @@ export interface Patient extends PatientRow {
   payer_type: "cash" | "corporate";
   company: { id: number; name: string; is_active: boolean } | null;
   medical_card_number: string;
+  coverage_percent: string;
   has_medical_alerts: boolean;
   can_read_medical: boolean;
   /** Medical block: present only with patients.medical. */

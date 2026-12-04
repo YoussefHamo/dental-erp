@@ -5,7 +5,7 @@ import {
   dmyToIso, formatPhone, isoToDmy, localToday, maskDmy,
 } from "../features/patients/validation";
 
-const base = { full_name: "نورهان سيد عبد الحميد", phone_raw: "01002748815", phone2_raw: "", national_id: "", gender: "female", address: "", source: "", corporate: false, company: "", medical_card_number: "", payer_change_reason: "" };
+const base = { full_name: "نورهان سيد عبد الحميد", phone_raw: "01002748815", phone2_raw: "", national_id: "", gender: "female", address: "", source: "", corporate: false, company: "", medical_card_number: "", coverage_percent: "100", payer_change_reason: "" };
 
 describe("dates are day/month/year", () => {
   it("round-trips and never uses US order", () => {

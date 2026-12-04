@@ -7,6 +7,7 @@ from apps.core.api.base import DefaultPagination
 from apps.core.api.exception_handler import client_ip
 from apps.core.permissions import BranchScopedPermission, RolePermission
 from apps.core.permissions_registry import P
+from apps.insurance.api.serializers import percent_to_bp
 from apps.patients import selectors
 from apps.patients.api.serializers import (
     PatientCreateSerializer,
@@ -52,6 +53,10 @@ class PatientListCreateView(GenericAPIView):
         confirmed = values.pop("shared_phone_confirmed", False)
         if "company" in values:
             values["company_id"] = values.pop("company")
+        if values.get("coverage_percent") is not None:
+            values["coverage_percent_bp"] = percent_to_bp(values.pop("coverage_percent"))
+        else:
+            values.pop("coverage_percent", None)
         patient = service.create_patient(
             user=request.user,
             data=values,
@@ -89,6 +94,10 @@ class PatientDetailView(GenericAPIView):
         reason = changes.pop("payer_change_reason", "")
         if "company" in changes:
             changes["company_id"] = changes.pop("company")
+        if changes.get("coverage_percent") is not None:
+            changes["coverage_percent_bp"] = percent_to_bp(changes.pop("coverage_percent"))
+        else:
+            changes.pop("coverage_percent", None)
         patient = service.update_patient(
             user=request.user,
             patient=patient,
