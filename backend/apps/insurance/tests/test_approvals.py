@@ -289,3 +289,48 @@ def test_a_percent_company_patient_carries_no_card_coverage(world, priced_type):
     entry.refresh_from_db()
     assert entry.coverage_percent_bp == 2000  # the company's own percent, not the card's
     assert entry.company_share_percent_bp == 2000
+
+
+def test_cancelling_a_re_ask_keeps_the_earlier_rejection(world, priced_type, reviewer):
+    """A cancelled second ask erases nothing: the procedure is still carried by the patient."""
+    from apps.insurance.services.approvals import claim_status_of
+
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    first = ask(world, entry).json()["id"]
+    decide(reviewer, first, status="rejected", reason="غير مغطى")
+    again = world["c"]["reception"].post(
+        f"/api/v1/chart/entries/{entry.pk}/approval/",
+        {"reason": "خطاب جديد من الشركة"},
+        format="json",
+    )
+    second = again.json()["id"]
+    assert world["c"]["reception"].post(f"/api/v1/approvals/{second}/cancel/").status_code == 200
+    assert claim_status_of(entry) == ApprovalStatus.REJECTED
+    set_entry_status(user=world["doctor"], entry=entry, status="completed")
+    entry.refresh_from_db()
+    assert entry.coverage_percent_bp == 0
+    assert entry.company_share_pt == 0
+    assert entry.patient_share_pt == 250_000
+
+
+def test_cancelling_a_re_ask_keeps_the_earlier_partial_decision(world, priced_type, reviewer):
+    from apps.insurance.services.approvals import claim_status_of
+
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    first = ask(world, entry).json()["id"]
+    decide(reviewer, first, status="partial", approved_percent="60.00", reason="جزئي")
+    again = world["c"]["reception"].post(
+        f"/api/v1/chart/entries/{entry.pk}/approval/",
+        {"reason": "مراجعة تانية"},
+        format="json",
+    )
+    second = again.json()["id"]
+    assert world["c"]["reception"].post(f"/api/v1/approvals/{second}/cancel/").status_code == 200
+    assert claim_status_of(entry) == ApprovalStatus.PARTIAL
+    set_entry_status(user=world["doctor"], entry=entry, status="completed")
+    entry.refresh_from_db()
+    assert entry.coverage_percent_bp == 6_000
+    assert entry.company_share_pt == 150_000
+    assert entry.patient_share_pt == 100_000

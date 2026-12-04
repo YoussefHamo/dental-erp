@@ -190,28 +190,31 @@ def decide_approval(
     return request
 
 
+def _last_answer(entry: ToothEntry) -> ApprovalRequest | None:
+    """The last request that still says something.
+
+    A cancelled request says nothing: cancelling a second ask must not erase the rejection or the
+    partial decision it was asked after (rule 35)."""
+    return (
+        ApprovalRequest.objects.filter(entry=entry, is_deleted=False)
+        .exclude(status=ApprovalStatus.CANCELED)
+        .order_by("-sent_at", "-pk")
+        .first()
+    )
+
+
 def claim_status_of(entry: ToothEntry) -> str | None:
     """The colour the chart shows next to the procedure (spec 04): None for a cash patient."""
     if entry.patient.payer_type != "corporate":
         return None
-    last = (
-        ApprovalRequest.objects.filter(entry=entry, is_deleted=False)
-        .order_by("-sent_at", "-pk")
-        .first()
-    )
-    if last is None or last.status == ApprovalStatus.CANCELED:
-        return "none"
-    return last.status
+    last = _last_answer(entry)
+    return last.status if last is not None else "none"
 
 
 def coverage_from_approval(entry: ToothEntry, card_coverage: int) -> int:
     """What the company actually carries: the decision wins over the card (rules 34-35)."""
-    last = (
-        ApprovalRequest.objects.filter(entry=entry, is_deleted=False)
-        .order_by("-sent_at", "-pk")
-        .first()
-    )
-    if last is None or last.status == ApprovalStatus.CANCELED:
+    last = _last_answer(entry)
+    if last is None:
         return card_coverage
     if last.status == ApprovalStatus.REJECTED:
         return 0
