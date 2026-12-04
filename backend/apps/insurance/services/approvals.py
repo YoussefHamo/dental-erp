@@ -285,8 +285,24 @@ def _apply_late_decision(
     """Move the frozen share of a completed procedure when the answer arrives late (rule 35).
 
     The company's share becomes its coverage of the gross under the decision, and the difference
-    goes to the patient in an adjustment row. Returns the company share it comes to.
+    against what the entry carries *now* - the freeze plus the adjustments already beside it - goes
+    to the patient in an adjustment row. Reading the frozen share alone would count a second
+    decision twice. Returns the company share the entry comes to.
     """
+    from django.db.models import Sum
+
+    from apps.insurance.models import ClaimBatchStatus, ClaimLine
+
+    if entry.invoice_line_id is not None:
+        raise InvariantViolation(
+            "This procedure is already on an invoice; the decision cannot move billed money.",
+            code="entry_invoiced",
+        )
+    line = ClaimLine.objects.filter(entry=entry).select_related("batch").first()
+    if line is not None and line.batch.status != ClaimBatchStatus.OPEN:
+        raise InvariantViolation(
+            "This month's claim was already sent to the company.", code="claim_batch_sent"
+        )
     company = request.company
     if status == ApprovalStatus.REJECTED:
         coverage = 0
@@ -297,7 +313,10 @@ def _apply_late_decision(
     else:
         coverage = entry.patient.coverage_percent_bp
     company_share = entry.gross_pt * coverage // 10_000
-    delta = company_share - entry.company_share_pt
+    carried = entry.company_share_pt + (
+        entry.adjustments.aggregate(t=Sum("company_share_delta_pt"))["t"] or 0
+    )
+    delta = company_share - carried
     if delta:
         EntryAdjustment.objects.create(
             entry=entry,
@@ -309,9 +328,8 @@ def _apply_late_decision(
             created_by=user,
             updated_by=user,
         )
-    if status == ApprovalStatus.REJECTED:
-        # A rejection takes the procedure out of the month's claim (spec 04).
-        from apps.insurance.services.claims import drop_line
+    # The month's claim follows the decision while the batch is still open (rule 36).
+    from apps.insurance.services.claims import sync_line
 
-        drop_line(entry=entry, user=user)
+    sync_line(entry=entry, user=user)
     return company_share

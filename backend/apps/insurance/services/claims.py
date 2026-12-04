@@ -195,11 +195,33 @@ def settle_batch(
     return batch
 
 
-def drop_line(*, entry: ToothEntry, user: User | None = None) -> None:
-    """A rejection takes the procedure out of the month's claim while the batch is still open."""
-    line = ClaimLine.objects.filter(entry=entry, batch__status=ClaimBatchStatus.OPEN).first()
+def sync_line(*, entry: ToothEntry, user: User | None = None) -> None:
+    """Keep an open batch's line on the share the entry actually carries (rule 36).
+
+    A late decision changes what the company owes for the month, so the line follows it: rewritten
+    to the new share, or dropped when the company owes nothing (a rejection)."""
+    line = (
+        ClaimLine.objects.filter(entry=entry, batch__status=ClaimBatchStatus.OPEN)
+        .select_related("batch")
+        .first()
+    )
     if line is None:
         return
     batch = line.batch
-    line.delete()
-    _recount(batch, user or batch.created_by)
+    amount = company_share_pt(entry)
+    if amount <= 0:
+        line.delete()
+        _recount(batch, user or batch.created_by)
+        return
+    if line.amount_pt != amount:
+        line.amount_pt = amount
+        if user is not None:
+            line.updated_by = user
+        line.save(update_fields=["amount_pt", "updated_by", "updated_at"])
+        _recount(batch, user or batch.created_by)
+
+
+def open_batch_for(entry: ToothEntry) -> ClaimBatch | None:
+    """The open batch carrying this procedure, if one does."""
+    line = ClaimLine.objects.filter(entry=entry).select_related("batch").first()
+    return None if line is None else line.batch

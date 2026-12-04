@@ -16,9 +16,11 @@ import pytest
 from django.utils import timezone
 
 from apps.billing.selectors import patient_balance_pt
-from apps.billing.services.completed import patient_share_pt
+from apps.billing.services.completed import create_draft_from_entries, patient_share_pt
 from apps.billing.tests.conftest import world as billing_world  # noqa: F401
+from apps.billing.tests.helpers import open_shift
 from apps.chart.services import record_entry, set_entry_status
+from apps.core.tests.helpers import logged_in_client
 from apps.insurance.models import (
     ApprovalRequest,
     ClaimBatch,
@@ -218,3 +220,84 @@ def test_a_rejection_takes_the_procedure_out_of_an_open_batch(world, priced_type
     decide(reviewer, late_ask(world, entry), status="rejected", reason="غير مغطى")
     assert ClaimLine.objects.filter(entry=entry).count() == 0
     assert ClaimBatch.objects.get(pk=batch.pk).claimed_pt == 0
+
+
+def test_a_repeated_late_decision_writes_nothing_new(world, priced_type, reviewer):
+    """The second decision is measured against the share the entry carries now (rule 35)."""
+    _, patient_id = company_patient(world)
+    entry = completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    decide(reviewer, late_ask(world, entry), status="partial", approved_percent="60.00")
+    entry.refresh_from_db()
+    assert claim_service.company_share_pt(entry) == 150_000
+    decide(reviewer, late_ask(world, entry), status="partial", approved_percent="60.00")
+    entry.refresh_from_db()
+    assert claim_service.company_share_pt(entry) == 150_000
+    assert patient_share_pt(entry) == 100_000
+    assert EntryAdjustment.objects.filter(entry=entry).count() == 1
+
+
+def test_a_late_approval_after_a_late_rejection_restores_the_company_share(
+    world, priced_type, reviewer
+):
+    _, patient_id = company_patient(world)
+    entry = completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    decide(reviewer, late_ask(world, entry), status="rejected", reason="غير مغطى")
+    entry.refresh_from_db()
+    assert claim_service.company_share_pt(entry) == 0
+    decide(reviewer, late_ask(world, entry), status="approved")
+    entry.refresh_from_db()
+    assert claim_service.company_share_pt(entry) == 250_000
+    assert patient_share_pt(entry) == 0
+
+
+def test_a_late_decision_on_an_invoiced_procedure_is_refused(world, priced_type, reviewer):
+    _, patient_id = company_patient(world)
+    entry = completed_entry(
+        world, reviewer, priced_type, patient_id, status="partial", approved_percent="60.00"
+    )
+    open_shift(world)
+    create_draft_from_entries(
+        user=world["users"]["reception"],
+        patient=Patient.objects.get(pk=patient_id),
+        entry_ids=[entry.pk],
+    )
+    r = decide(reviewer, late_ask(world, entry), status="rejected", reason="غير مغطى")
+    assert r.status_code == 409, r.json()
+    assert r.json()["error"]["code"] == "entry_invoiced"
+
+
+def test_an_open_batch_line_follows_a_later_decision(world, priced_type, reviewer):
+    company, patient_id = company_patient(world)
+    entry = completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    batch = claim_service.open_batch(
+        user=world["users"]["owner"], company_id=company.pk, month=month_start()
+    )
+    assert ClaimLine.objects.get(entry=entry).amount_pt == 250_000
+    decide(reviewer, late_ask(world, entry), status="partial", approved_percent="60.00")
+    assert ClaimLine.objects.get(entry=entry).amount_pt == 150_000
+    assert ClaimBatch.objects.get(pk=batch.pk).claimed_pt == 150_000
+
+
+def test_a_late_decision_after_the_batch_is_sent_is_refused(world, priced_type, reviewer):
+    company, patient_id = company_patient(world)
+    entry = completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    batch = claim_service.open_batch(
+        user=world["users"]["owner"], company_id=company.pk, month=month_start()
+    )
+    claim_service.submit_batch(user=world["users"]["owner"], batch_id=batch.pk)
+    r = decide(reviewer, late_ask(world, entry), status="rejected", reason="غير مغطى")
+    assert r.status_code == 409, r.json()
+    assert r.json()["error"]["code"] == "claim_batch_sent"
+
+
+def test_claims_are_centre_wide_and_closed_to_reception_and_doctors(world, priced_type, reviewer):
+    company, patient_id = company_patient(world)
+    completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    reviewer.post(
+        "/api/v1/claims/",
+        {"company": company.pk, "month": month_start().isoformat()},
+        format="json",
+    )
+    assert reviewer.get("/api/v1/claims/").status_code == 200
+    assert world["c"]["reception"].get("/api/v1/claims/").status_code == 403
+    assert logged_in_client(world["doctor"]).get("/api/v1/claims/").status_code == 403

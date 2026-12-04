@@ -203,6 +203,18 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     the rejection it answers. A second ask may be made on an already completed procedure, which is
     the only way a decision lands after the freeze: the money then moves in an adjustment row beside
     the frozen shares, never inside them, and the balance and the invoice read snapshot plus rows.
+    A second decision is measured against what the entry carries now - the freeze plus the rows
+    already beside it - so repeating a decision writes nothing, and a late approval after a late
+    rejection restores the company's share. A procedure already on an invoice takes no late decision
+    at all (409 `entry_invoiced`).
+36. The month's claim batch is the company's side of the money, and it is centre-wide: it is not
+    branch-scoped, so only the owner, the branch manager, the accountant and the insurance auditor
+    read or manage it (`claims.read` / `claims.manage`); reception and doctors do not. One batch per
+    company per month carries the company share of every decided procedure completed in that month
+    (`priced_at`); a rejected, undecided or cash procedure never enters. The batch stays open until
+    it is sent, and a sent batch is never rebuilt or re-priced: a late decision after it answers 409
+    `claim_batch_sent`, while a late decision on an open batch rewrites its line, or drops it on a
+    rejection. `settle_batch` records what the company paid and derives `paid`, `partial` or `late`.
 
 ## Not built here (recorded)
 Per-patient service-group overrides, a decision on an already completed procedure (the adjustment

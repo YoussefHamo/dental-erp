@@ -139,7 +139,6 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.PLANS_READ,
             P.PLANS_WRITE,
             P.APPROVALS_READ,
-            P.CLAIMS_READ,
         }
     ),
     RoleCode.RECEPTION: frozenset(
@@ -160,7 +159,6 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.PLANS_ACCEPT,
             P.APPROVALS_REQUEST,
             P.APPROVALS_READ,
-            P.CLAIMS_READ,
         }
     ),
     RoleCode.ACCOUNTANT: frozenset(
