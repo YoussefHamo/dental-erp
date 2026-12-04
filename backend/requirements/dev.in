@@ -1,0 +1,7 @@
+-r base.in
+pytest~=8.3
+pytest-django~=4.10
+factory-boy~=3.3
+freezegun~=1.5
+ruff~=0.8
+pip-audit~=2.7
