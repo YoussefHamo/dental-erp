@@ -179,6 +179,34 @@ class RolePermission(models.Model):
         return f"{self.role_id}:{self.codename}"
 
 
+class UserPermission(models.Model):
+    """One permission given to or taken from one person, on top of their role (spec 03-roles).
+
+    A deny wins over a grant. Overrides exist so one person can be trusted with one extra action,
+    or held back from one, without inventing a role for it."""
+
+    class Effect(models.TextChoices):
+        GRANT = "grant", "منح"
+        DENY = "deny", "سحب"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="permission_overrides"
+    )
+    codename = models.CharField(max_length=64)
+    effect = models.CharField(max_length=5, choices=Effect.choices)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "codename"], name="uniq_user_permission_override"
+            )
+        ]
+        ordering = ["codename"]
+
+    def __str__(self) -> str:
+        return f"{self.user_id}:{self.codename}:{self.effect}"
+
+
 class UserManager(BaseUserManager["User"]):
     def create_user(self, employee_id: str, password: str, **extra) -> User:
         if not employee_id or not password:
@@ -227,9 +255,16 @@ class User(AbstractBaseUser):
         return self.locked_until is not None and self.locked_until > timezone.now()
 
     def permission_codes(self) -> frozenset[str]:
+        """What this person may do: the role's permissions, with their own overrides applied.
+
+        A deny takes one away, a grant adds one; a deny wins over a grant."""
         cached = getattr(self, "_permission_codes", None)
         if cached is None:
-            cached = frozenset(self.role.permissions.values_list("codename", flat=True))
+            held = set(self.role.permissions.values_list("codename", flat=True))
+            overrides = dict(self.permission_overrides.values_list("codename", "effect"))
+            held = {code for code in held if overrides.get(code) != "deny"}
+            held |= {code for code, effect in overrides.items() if effect == "grant"}
+            cached = frozenset(held)
             self._permission_codes = cached
         return cached
 

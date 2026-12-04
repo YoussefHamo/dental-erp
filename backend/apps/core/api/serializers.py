@@ -4,7 +4,7 @@ from rest_framework import serializers
 
 from apps.core.api.base import StrictSerializer
 from apps.core.audit_redaction import redact
-from apps.core.models import AuditLog, Branch, Role, User
+from apps.core.models import AuditLog, Branch, Role, User, UserPermission
 
 
 class LoginInSerializer(StrictSerializer):
@@ -109,3 +109,14 @@ class RoleUpdateSerializer(StrictSerializer):
     name_en = serializers.CharField(max_length=60, required=False)
     permissions = serializers.ListField(child=serializers.CharField(max_length=64), required=False)
     all_branches = serializers.BooleanField(required=False)
+
+
+class OverrideSerializer(StrictSerializer):
+    codename = serializers.CharField(max_length=64)
+    effect = serializers.ChoiceField(choices=UserPermission.Effect.choices)
+
+
+class StaffPermissionSerializer(StrictSerializer):
+    """The whole override set for one person: what is not listed is not overridden."""
+
+    overrides = OverrideSerializer(many=True)

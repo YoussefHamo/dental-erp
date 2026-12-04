@@ -276,7 +276,8 @@ def test_audit_list_query_count_is_bounded(make_user, django_assert_max_num_quer
         client.patch(
             f"/api/v1/branches/{branch_id('MI')}/", {"name_ar": f"ميامي {i}"}, format="json"
         )
-    with django_assert_max_num_queries(8):
+    # 9: the extra one is the person's own overrides lookup in User.permission_codes().
+    with django_assert_max_num_queries(9):
         response = client.get("/api/v1/audit-logs/?page_size=50")
     assert response.status_code == 200 and len(response.json()["results"]) >= 30
 
