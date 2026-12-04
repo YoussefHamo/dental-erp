@@ -4,6 +4,7 @@ from rest_framework.generics import ListAPIView
 
 from apps.core.api.base import DefaultPagination
 from apps.core.api.serializers import AuditLogOutSerializer
+from apps.core.errors import ValidationFailed
 from apps.core.models import AuditAction
 from apps.core.permissions import RolePermission
 from apps.core.permissions_registry import P
@@ -24,7 +25,13 @@ class AuditLogListView(ListAPIView):
         qs = audit_logs_for_user(self.request.user)
         params = self.request.query_params
         action = params.get("action")
-        if action in AuditAction.values:
+        if action is not None:
+            if action not in AuditAction.values:
+                raise ValidationFailed(
+                    "Unknown action.",
+                    code="validation_error",
+                    field_errors={"action": ["Unknown action."]},
+                )
             qs = qs.filter(action=action)
         for param in ("object_type", "object_id"):
             if value := params.get(param):
