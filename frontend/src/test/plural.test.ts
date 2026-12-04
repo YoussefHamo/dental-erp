@@ -9,13 +9,20 @@ describe("Arabic counted nouns", () => {
     expect(doctorsCount(5)).toBe("5 أطباء");
     expect(doctorsCount(10)).toBe("10 أطباء");
     expect(doctorsCount(11)).toBe("11 طبيبًا");
-    expect(doctorsCount(102)).toBe("102 طبيبًا".replace("102", "102")); // 102 -> 2 in the hundred: still counted
+    expect(doctorsCount(100)).toBe("100 طبيبًا");
+    expect(doctorsCount(101)).toBe("101 طبيبًا");
+    expect(doctorsCount(102)).toBe("102 طبيبين");
+    expect(doctorsCount(103)).toBe("103 أطباء");
+    expect(doctorsCount(110)).toBe("110 أطباء");
+    expect(doctorsCount(111)).toBe("111 طبيبًا");
   });
   it("appointments too", () => {
     expect(appointmentsCount(1)).toBe("موعد واحد");
     expect(appointmentsCount(2)).toBe("موعدان");
     expect(appointmentsCount(4)).toBe("4 مواعيد");
     expect(appointmentsCount(56)).toBe("56 موعدًا");
+    expect(appointmentsCount(102)).toBe("102 موعدين");
+    expect(appointmentsCount(101)).toBe("101 موعدًا");
   });
   it("durations and ranges are wrapped in direction isolates", () => {
     expect(minutesText(30)).toBe("\u206730 د\u2069");
