@@ -234,7 +234,10 @@ def shift_out(shift: Shift, totals: dict | None = None) -> dict:
     from apps.billing.services.shifts import shift_totals
 
     t = shift.totals or totals or shift_totals(shift)
-    by = {k: {kk: fmt_egp(vv) for kk, vv in v.items()} for k, v in t["by_method"].items()}
+    by = {
+        k: {kk.removesuffix("_pt"): fmt_egp(vv) for kk, vv in v.items()}
+        for k, v in t["by_method"].items()
+    }
     return {
         "id": shift.pk,
         "branch": {"id": shift.branch_id, "code": shift.branch.code},
