@@ -469,3 +469,107 @@ def test_coverage_above_a_hundred_percent_is_refused(make_user):
     )
     assert r.status_code == 400, r.json()
     assert "coverage_percent" in r.json()["error"]["field_errors"]
+
+
+# --- switching payers and changing the card's coverage (MONEY-RULES 26, 33) -------------------
+def _corporate(make_user, coverage="60.00"):
+    from apps.insurance.models import Company
+
+    company = Company.objects.create(name=f"شركة {coverage}")
+    client = client_for(make_user)
+    r = create(
+        client,
+        payer_type="corporate",
+        company=company.pk,
+        medical_card_number="NC-2026-0050",
+        coverage_percent=coverage,
+    )
+    assert r.status_code == 201, r.json()
+    return client, r.json()
+
+
+def test_a_corporate_patient_switched_to_cash_is_fully_charged_again(make_user):
+    client, patient = _corporate(make_user)
+    assert patient["coverage_percent"] == "60.00"
+    r = client.patch(
+        f"{URL}{patient['id']}/",
+        {"payer_type": "cash", "payer_change_reason": "ترك الشركة"},
+        format="json",
+    )
+    assert r.status_code == 200, r.json()
+    assert r.json()["coverage_percent"] == "100.00"
+    assert Patient.objects.get(pk=patient["id"]).coverage_percent_bp == 10_000
+
+
+def test_cash_and_back_to_a_company_starts_from_a_hundred_percent(make_user):
+    from apps.insurance.models import Company
+
+    client, patient = _corporate(make_user)
+    assert (
+        client.patch(
+            f"{URL}{patient['id']}/",
+            {"payer_type": "cash", "payer_change_reason": "ترك الشركة"},
+            format="json",
+        ).status_code
+        == 200
+    )
+    other = Company.objects.create(name="شركة العودة")
+    back = client.patch(
+        f"{URL}{patient['id']}/",
+        {
+            "payer_type": "corporate",
+            "company": other.pk,
+            "medical_card_number": "NC-2026-0051",
+            "payer_change_reason": "عودة للشركة",
+        },
+        format="json",
+    )
+    assert back.status_code == 200, back.json()
+    assert back.json()["coverage_percent"] == "100.00"
+
+
+def test_changing_the_coverage_needs_a_reason_and_is_audited(make_user):
+    client, patient = _corporate(make_user)
+    url = f"{URL}{patient['id']}/"
+    refused = client.patch(url, {"coverage_percent": "80.00"}, format="json")
+    assert refused.status_code == 400, refused.json()
+    assert "payer_change_reason" in refused.json()["error"]["field_errors"]
+    changed = client.patch(
+        url, {"coverage_percent": "80.00", "payer_change_reason": "خطاب الشركة"}, format="json"
+    )
+    assert changed.status_code == 200, changed.json()
+    assert changed.json()["coverage_percent"] == "80.00"
+    row = AuditLog.objects.filter(object_type="patient", object_id=patient["id"]).latest("pk")
+    assert row.reason == "خطاب الشركة"
+    assert row.before["coverage_percent_bp"] == 6_000 and row.after["coverage_percent_bp"] == 8_000
+
+
+def test_the_coverage_cannot_move_while_a_draft_invoice_is_open(make_user):
+    from apps.billing.models import Invoice, InvoiceStatus, Shift
+    from apps.billing.services.common import today_cairo
+
+    client, patient = _corporate(make_user)
+    row = Patient.objects.get(pk=patient["id"])
+    shift = Shift.objects.create(
+        branch=row.branch,
+        user=make_user("reception", ["MI"]),
+        opened_at="2026-12-04T09:00:00Z",
+    )
+    Invoice.objects.create(
+        patient=row,
+        doctor=make_user("doctor", ["MI"]),
+        shift=shift,
+        branch=row.branch,
+        status=InvoiceStatus.DRAFT,
+        invoice_date=today_cairo(),
+        payer_type="corporate",
+        company=row.company,
+        medical_card_number=row.medical_card_number,
+    )
+    refused = client.patch(
+        f"{URL}{patient['id']}/",
+        {"coverage_percent": "80.00", "payer_change_reason": "خطاب الشركة"},
+        format="json",
+    )
+    assert refused.status_code == 409, refused.json()
+    assert refused.json()["error"]["code"] == "payer_change_with_draft"

@@ -166,7 +166,7 @@ def _check_payer(
         if company_id or card_raw:
             errors["payer_type"] = ["A cash patient has no company or card number."]
         if out.get("coverage_percent_bp") not in (None, 10_000):
-            errors["coverage_percent"] = ["A cash patient is not covered by a company."]
+            errors["coverage_percent"] = ["المريض النقدي لا يغطيه أي شركة."]
         out["company_id"], out["medical_card_number"] = None, ""
         out["coverage_percent_bp"] = 10_000
         return
@@ -190,7 +190,7 @@ def _check_payer(
     if coverage is None:
         out["coverage_percent_bp"] = 10_000  # the card covers the whole listed price by default
     elif not 0 <= int(coverage) <= 10_000:
-        errors["coverage_percent"] = ["Coverage is a percent between 0 and 100."]
+        errors["coverage_percent"] = ["نسبة التغطية: رقم من 0 إلى 100."]
 
 
 def _card_taken(company_id: int | None, card: str, exclude_pk: int | None = None) -> bool:
@@ -394,16 +394,21 @@ def update_patient(
     merged = {f: getattr(patient, f) for f in EDITABLE_FIELDS if f != "family_of_id"}
     merged.update({k: v for k, v in changes.items() if k in merged})
     if changes.get("payer_type") == PayerType.CASH:
-        # Switching to cash is the user's explicit change: the old company and card go with it.
+        # Switching to cash is the user's explicit change: the old company, card and coverage go
+        # with it, so a card that covered part of the price does not leave a cash patient covered.
         merged["company_id"], merged["medical_card_number"] = None, ""
+        merged["coverage_percent_bp"] = 10_000
     clean = _check(merged, current_company_id=patient.company_id)
     payer_changed = (clean["payer_type"], clean["company_id"]) != (
         patient.payer_type,
         patient.company_id,
     )
     card_changed = clean["medical_card_number"] != patient.medical_card_number
-    if payer_changed or card_changed:
-        _guard_payer_change(patient, clean, payer_changed, payer_change_reason)
+    coverage_changed = clean["coverage_percent_bp"] != patient.coverage_percent_bp
+    if payer_changed or card_changed or coverage_changed:
+        _guard_payer_change(
+            patient, clean, payer_changed, payer_change_reason, coverage_changed=coverage_changed
+        )
     if {"phone_raw", "phone2_raw", "national_id"} & set(changes):
         visible, hidden, id_match = find_duplicates(
             user,
@@ -453,22 +458,28 @@ def update_patient(
         object_id=patient.pk,
         before={k: before.get(k) for k in keys},
         after={k: after[k] for k in keys},
-        reason=payer_change_reason.strip() if payer_changed else "",
+        reason=payer_change_reason.strip() if payer_changed or coverage_changed else "",
         ip=ip,
     )
     return patient
 
 
 def _guard_payer_change(
-    patient: Patient, clean: dict[str, Any], payer_changed: bool, reason: str
+    patient: Patient,
+    clean: dict[str, Any],
+    payer_changed: bool,
+    reason: str,
+    *,
+    coverage_changed: bool = False,
 ) -> None:
-    """MONEY-RULES 26: a later payer change needs a reason, and not while a draft invoice is open
-    (it was priced for the old payer; nothing is silently re-priced)."""
+    """MONEY-RULES 26 and 33: a later payer, card or coverage change needs a reason, and none of
+    them while a draft invoice is open (it was priced for the old payer; nothing is silently
+    re-priced)."""
     from apps.billing.models import Invoice, InvoiceStatus
 
-    if payer_changed and len(reason.strip()) < 3:
+    if (payer_changed or coverage_changed) and len(reason.strip()) < 3:
         raise ValidationFailed(
-            "Changing who pays needs a reason.",
+            "Changing who pays or what the card covers needs a reason.",
             field_errors={"payer_change_reason": ["Required."]},
             code="payer_reason_required",
         )

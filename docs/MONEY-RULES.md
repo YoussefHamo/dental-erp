@@ -103,9 +103,11 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     The invoice catalogue for a patient shows the company price, or none.
 26. A draft for a corporate patient is refused (409) when the company is inactive
     (`company_inactive`) or has no contract in force today (`company_contract_ended`). A later change
-    of a patient's payer type or company needs a reason (400 `payer_reason_required`) and is audited
-    with it; any payer or card change is refused while the patient has a draft invoice
-    (409 `payer_change_with_draft`). Switching to cash clears company and card. An unchanged company is
+    of a patient's payer type, company or card coverage needs a reason (400 `payer_reason_required`)
+    and is audited with it; any payer, card or coverage change is refused while the patient has a
+    draft invoice (409 `payer_change_with_draft`). Switching to cash clears company and card and puts
+    the coverage back to 100%, so a card that covered part of the price never leaves a cash patient
+    covered. An unchanged company is
     not re-checked, so editing an address never trips on an expired contract. Out of scope: company vs
     patient share, copay, claims, monthly company statements; a corporate invoice is collected in full
     like any invoice.
@@ -159,9 +161,10 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     patient nothing (Youssef, voice 59382664). Reception records it from the physical card, speaks
     it as a percent (`coverage_percent`, 0 to 100) and the patient file shows it. A cash patient is
     never covered and keeps 100%. Coverage is recorded here and the freeze reads it in the next
-    slice (PR 2 of slice 5); changing it never moves money already frozen on a completed
-    procedure. Per-service-group overrides for one patient are the extension after this, not
-    part of it.
+    slice (PR 2 of slice 5); changing it is a payer change (rule 26): it needs a reason, is audited
+    with it, and is refused while a draft invoice is open. It never moves money already frozen on a
+    completed procedure. Per-service-group overrides for one patient are the extension after this,
+    not part of it.
 
 ## Not built here (recorded)
 Per-patient service-group overrides, the approval and claim cycle, monthly company

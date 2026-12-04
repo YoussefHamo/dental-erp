@@ -5,7 +5,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { t } from "../../../i18n";
 import { useCompanies } from "../../insurance/hooks";
 import type { Company } from "../../insurance/types";
-import { demographicsSchema, normalizeCard, type DemographicsValues } from "../schema";
+import { demographicsSchema, normalizeCard, percentValue, type DemographicsValues } from "../schema";
 import { maskDmy } from "../validation";
 import { describedBy, Field } from "./Field";
 
@@ -44,6 +44,7 @@ export function DemographicsForm({
   const corporate = useWatch({ control, name: "corporate" });
   const company = useWatch({ control, name: "company" });
   const cardRaw = useWatch({ control, name: "medical_card_number" });
+  const coverageRaw = useWatch({ control, name: "coverage_percent" });
   const companies = useCompanies(corporate);
   const options: { id: number; name: string; active: boolean }[] = (companies.data ?? [])
     .filter((c) => c.is_active)
@@ -56,7 +57,10 @@ export function DemographicsForm({
   const needsReason =
     editing &&
     (initial.corporate !== corporate ||
-      (corporate && (initial.company !== company || normalizeCard(initial.medical_card_number) !== cardNow)));
+      (corporate &&
+        (initial.company !== company ||
+          normalizeCard(initial.medical_card_number) !== cardNow ||
+          percentValue(initial.coverage_percent) !== percentValue(coverageRaw ?? "100"))));
 
   const submit = (values: DemographicsValues) => {
     if (needsReason && values.payer_change_reason.trim().length < 3) {
