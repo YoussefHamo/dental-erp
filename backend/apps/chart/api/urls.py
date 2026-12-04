@@ -10,6 +10,8 @@ urlpatterns = [
         name="patient-chart-entry",
     ),
     path("chart/entries/<int:pk>/", views.ChartEntryStatusView.as_view(), name="chart-entry"),
+    path("patients/<int:pk>/plans/", views.PlanListCreateView.as_view(), name="patient-plans"),
+    path("plans/<int:pk>/accept/", views.PlanAcceptView.as_view(), name="plan-accept"),
     path(
         "patients/<int:pk>/chart/tooth/",
         views.ToothConditionView.as_view(),

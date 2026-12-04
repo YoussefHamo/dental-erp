@@ -58,6 +58,10 @@ class P:
     CHART_READ = "chart.read"
     CHART_WRITE = "chart.write"  # record a procedure on a tooth, set a tooth's state
     CHART_COMPLETE = "chart.complete"  # planned -> in progress / completed
+    # Treatment plans (spec 04): the doctor writes the plan, reception records the patient's consent.
+    PLANS_READ = "plans.read"
+    PLANS_WRITE = "plans.write"
+    PLANS_ACCEPT = "plans.accept"
 
 
 ALL_PERMISSIONS = frozenset(
@@ -105,6 +109,8 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.COMPANY_PRICES_MANAGE,
             P.CHART_READ,
             P.CHART_WRITE,
+            P.PLANS_READ,
+            P.PLANS_ACCEPT,
         }
     ),
     RoleCode.DOCTOR: frozenset(
@@ -118,6 +124,8 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.CHART_READ,
             P.CHART_WRITE,
             P.CHART_COMPLETE,
+            P.PLANS_READ,
+            P.PLANS_WRITE,
         }
     ),
     RoleCode.RECEPTION: frozenset(
@@ -134,6 +142,8 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.SHIFTS_MANAGE,
             P.COMPANIES_PICK,
             P.CHART_READ,
+            P.PLANS_READ,
+            P.PLANS_ACCEPT,
         }
     ),
     RoleCode.ACCOUNTANT: frozenset(

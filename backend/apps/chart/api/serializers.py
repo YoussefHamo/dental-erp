@@ -10,6 +10,7 @@ from apps.chart.models import (
     ToothCondition,
     ToothConditionRow,
     ToothEntry,
+    TreatmentPlan,
 )
 
 
@@ -20,6 +21,7 @@ class EntryCreateSerializer(serializers.Serializer):
     surface = serializers.ChoiceField(choices=Surface.choices, required=False)
     status = serializers.ChoiceField(choices=ProcedureStatus.choices, required=False)
     note = serializers.CharField(max_length=300, required=False, allow_blank=True)
+    plan = serializers.IntegerField(required=False, allow_null=True)
 
 
 class EntryStatusSerializer(serializers.Serializer):
@@ -49,6 +51,33 @@ def entry_out(e: ToothEntry) -> dict:
         "doctor": {"id": e.doctor_id, "name": e.doctor.full_name} if e.doctor_id else None,
         "note": e.note,
         "created_at": e.created_at.isoformat(),
+    }
+
+
+class PlanCreateSerializer(serializers.Serializer):
+    title = serializers.CharField(max_length=120)
+    note = serializers.CharField(max_length=300, required=False, allow_blank=True)
+
+
+def plan_out(p: TreatmentPlan) -> dict:
+    entries = list(p.entries.all())
+    return {
+        "id": p.pk,
+        "title": p.title,
+        "status": p.status,
+        "note": p.note,
+        "doctor": {"id": p.doctor_id, "name": p.doctor.full_name} if p.doctor_id else None,
+        "accepted_at": p.accepted_at.isoformat() if p.accepted_at else None,
+        "accepted_by": (
+            {"id": p.accepted_by_id, "name": p.accepted_by.full_name} if p.accepted_by_id else None
+        ),
+        "created_at": p.created_at.isoformat(),
+        "entries": [entry_out(e) for e in entries],
+        "summary": {
+            "count": len(entries),
+            "teeth": sorted({e.tooth for e in entries}),
+            "types": sorted({e.procedure_type.name_ar for e in entries}),
+        },
     }
 
 

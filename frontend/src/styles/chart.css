@@ -47,3 +47,7 @@
 .chart__legend-title { color: var(--color-text-muted); }
 .chart__legend-item { display: inline-flex; align-items: center; gap: 6px; }
 .chart__dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+.plan-row { padding: var(--space-3); border-top: 1px solid var(--color-border); }
+.plan-row__head { display: flex; align-items: center; gap: var(--space-2); }
+.plan-row__meta { font-size: var(--text-small); margin-top: 4px; }
