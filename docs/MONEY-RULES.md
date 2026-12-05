@@ -79,8 +79,8 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     `variance = counted - expected`. Totals per method are net of refunds, and the per-method table
     carries the deposits taken in that method. A deposit's cash belongs to the shift that took it
     and to no other: an invoice spending the deposit later moves no cash, so the shift where it is
-    spent does not count it a second time. A deposit handed back in cash comes out of the drawer of
-    the shift that hands it back.
+    spent does not count it a second time. When a path to hand a deposit back in cash is built, that
+    cash comes out of the drawer of the shift that hands it back.
 17. Closing locks the shift row, writes the snapshot (expected, counted, variance, per method), and
     refuses any later payment, refund or invoice in it. Close is refused with drafts still in the shift
     (409 `shift_has_drafts`). A payment in flight and a close are serialised on the shift row: the

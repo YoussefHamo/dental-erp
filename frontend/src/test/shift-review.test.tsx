@@ -113,33 +113,39 @@ describe("the shift review screen", () => {
     expect(link).toHaveAttribute("href", "/invoices?shift=9");
   });
 
-  it("makes the drawer column add up to the expected cash when a deposit is in the shift", async () => {
-    const withDeposit = shift({
-      cash_deposits: "500.00",
-      deposits: { count: 1, total: "500.00" },
-      expected_cash: "1350.00",
-      counted_cash: "1350.00",
+  it("foots the column and leaves the drawer to its own line", async () => {
+    const withDeposits = shift({
+      cash_deposits: "600.00",
+      deposits: { count: 2, total: "1200.00" },
+      expected_cash: "700.00",
+      counted_cash: "700.00",
       variance: "0.00",
       by_method: {
         ...shift().by_method,
-        cash: { payments: "850.00", refunds: "0.00", net: "850.00", deposits: "500.00" },
+        cash: { payments: "100.00", refunds: "0.00", net: "100.00", deposits: "600.00" },
+        card: { payments: "0.00", refunds: "0.00", net: "0.00", deposits: "600.00" },
       },
     });
     server.use(
       ...base,
-      http.get("/api/v1/shifts/9/", () => HttpResponse.json(withDeposit)),
-      http.get("/api/v1/shifts/", () => HttpResponse.json({ results: [withDeposit], unreviewed: 0, unreviewed_in_range: 0 })),
+      http.get("/api/v1/shifts/9/", () => HttpResponse.json(withDeposits)),
+      http.get("/api/v1/shifts/", () => HttpResponse.json({ results: [withDeposits], unreviewed: 0, unreviewed_in_range: 0 })),
     );
     renderApp("/shift/review/9");
-    // the total line closes the page on the same figure the variance is read from
-    expect(await screen.findByTestId("drawer-total")).toHaveTextContent("1,350.00");
-    expect(screen.getByTestId("expected")).toHaveTextContent("1,350.00");
-    // and the cash row carries its deposit, so adding the column down gives the drawer
-    const cashRow = screen
-      .getAllByRole("row")
-      .find((r) => within(r).queryByText(ar["bill.method.cash"])) as HTMLElement;
-    const cells = within(cashRow).getAllByRole("cell");
-    expect(cells[cells.length - 1]?.textContent).toContain("1,350.00");
+    // the footer is the column's own total: cash 700.00 + card 600.00, float and the drawer excluded
+    expect(await screen.findByTestId("column-total")).toHaveTextContent("1,300.00");
+    // the drawer is its own line, and the cash row is what makes it up
+    expect(screen.getByTestId("expected")).toHaveTextContent("700.00");
+    const cells = (name: string) => {
+      const row = screen.getAllByRole("row").find((r) => within(r).queryByText(name)) as HTMLElement;
+      return within(row).getAllByRole("cell");
+    };
+    const last = (name: string) => {
+      const c = cells(name);
+      return c[c.length - 1]?.textContent;
+    };
+    expect(last(ar["bill.method.cash"])).toContain("700.00");
+    expect(last(ar["bill.method.card"])).toContain("600.00");
   });
 
   it("refuses a review without a reason, then records it", async () => {

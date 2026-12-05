@@ -36,6 +36,12 @@ export function ShiftReviewDetailPage() {
   const needsNote = variancePt !== 0;
   const canReview = perms.includes("shifts.review") && s.review_state === "pending";
   const shown = variancePt > 0 ? `+${formatEgp(s.variance as string)}` : formatEgp(s.variance ?? "0.00");
+  // The table answers what each method collected. Its footer is the column's own total, and the
+  // drawer is the summary line beside it: float plus the cash row.
+  const columnTotalPt = METHODS.reduce(
+    (sum, m) => sum + toPiasters(s.by_method[m].net) + toPiasters(s.by_method[m].deposits ?? "0.00"),
+    0,
+  );
 
   const submit = () => {
     if (needsNote && !note.trim()) {
@@ -115,8 +121,8 @@ export function ShiftReviewDetailPage() {
               </tbody>
               <tfoot>
                 <tr>
-                  <td colSpan={4}>{t("shift.review.drawer_total")}</td>
-                  <td className="cell-num" data-testid="drawer-total">{formatEgp(s.expected_cash)}</td>
+                  <td colSpan={4}>{t("shift.review.column_total")}</td>
+                  <td className="cell-num" data-testid="column-total">{formatEgp(fromPiasters(columnTotalPt))}</td>
                 </tr>
               </tfoot>
             </table>
