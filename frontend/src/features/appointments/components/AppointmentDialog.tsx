@@ -6,8 +6,8 @@ import { clockFromIso, clockText } from "../../../lib/clock";
 import { rangeText } from "../../../lib/plural";
 import { Field } from "../../patients/components/Field";
 import { dmyToIso, formatPhone, isoToDmy, maskDmy } from "../../patients/validation";
-import { usePostpone, useStatus } from "../hooks";
-import { addDays, cairoDay, cairoIso, cairoMinutes } from "../time";
+import { usePostpone, useSchedule, useStatus } from "../hooks";
+import { addDays, cairoDay, cairoIso, cairoMinutes, dayWindow, type DayWindow } from "../time";
 import type { Appointment, DoctorColumn, Status } from "../types";
 import { bookingError } from "./errors";
 import { Dialog } from "./Dialog";
@@ -23,7 +23,7 @@ const NEXT: Record<Status, Status[]> = {
 };
 const CLINICAL = new Set<Status>(["progress", "done"]);
 
-export function AppointmentDialog({ appt, doctors, canWrite, canComplete, onClose }: { appt: Appointment; doctors: DoctorColumn[]; canWrite: boolean; canComplete: boolean; onClose: () => void }) {
+export function AppointmentDialog({ appt, doctors, canWrite, canComplete, window, onClose }: { appt: Appointment; doctors: DoctorColumn[]; canWrite: boolean; canComplete: boolean; window?: DayWindow; onClose: () => void }) {
   const status = useStatus();
   const postpone = usePostpone();
   const [error, setError] = useState("");
@@ -31,7 +31,14 @@ export function AppointmentDialog({ appt, doctors, canWrite, canComplete, onClos
   const start = cairoMinutes(appt.start);
   const day = cairoDay(appt.start);
   const [date, setDate] = useState(isoToDmy(addDays(day, 1)));
-  const [slot, setSlot] = useState<SlotValue>({ doctor: appt.doctor.id, start, dur: cairoMinutes(appt.end) - start });
+  // Postponing picks a day we have not loaded: ask for that day, so the times offered there are
+  // that day's, and a time someone already holds shows as taken.
+  const targetDay = dmyToIso(date) ?? addDays(day, 1);
+  const target = useSchedule(appt.branch.id, targetDay);
+  const targetWindow = dayWindow(target.data?.hours ?? null, target.data?.doctors ?? []);
+  // Timestamps, not clock minutes: a visit that ends at midnight must keep its real length.
+  const dur = (new Date(appt.end).getTime() - new Date(appt.start).getTime()) / 60000;
+  const [slot, setSlot] = useState<SlotValue>({ doctor: appt.doctor.id, start, dur });
 
   const go = (s: Status) => {
     setError("");
@@ -75,7 +82,7 @@ export function AppointmentDialog({ appt, doctors, canWrite, canComplete, onClos
           <Field id="pp-date" label={t("booking.new_date")} required>
             <input id="pp-date" className="input input--num" inputMode="numeric" placeholder="dd/mm/yyyy" value={date} onChange={(e) => setDate(maskDmy(e.target.value))} />
           </Field>
-          <SlotFields idp="pp" doctors={doctors} value={slot} onChange={setSlot} />
+          <SlotFields idp="pp" doctors={doctors} value={slot} onChange={setSlot} window={target.data ? targetWindow : window} appointments={target.data?.appointments ?? []} excludeId={appt.id} />
         </>
       ) : (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>

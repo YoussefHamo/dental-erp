@@ -52,31 +52,68 @@ def day(weekday, start, end):
     return {"weekday": weekday, "open_time": time(*start), "close_time": time(*end)}
 
 
-# --- the fallback: a branch with no rows behaves exactly as it does today ----------------------
-def test_a_branch_with_no_rows_keeps_nine_to_eleven_and_still_books_both_edges(world):
+# --- the fallback: a branch that never set its own hours is open around the clock --------------
+def test_a_branch_with_no_rows_is_open_all_day_and_still_books_both_edges(world):
     branch = world["branch"]
     assert BranchHours.objects.filter(branch=branch).count() == 0
-    assert service.branch_window(branch.pk, 0) == (time(9), time(23))
+    assert service.branch_window(branch.pk, 0) == (0, 24 * 60)
     rows = service.branch_hours(branch.pk)
     assert len(rows) == 7 and all(r["is_default"] for r in rows)
-    assert {(r["open_time"], r["close_time"]) for r in rows} == {(time(9), time(23))}
-
-    early = world["reception"].post(
-        URL, book_body(world["patient"], world["doctor"], hh=9), format="json"
-    )
-    assert early.status_code == 201, early.json()
+    assert {(r["open_time"], r["close_time"]) for r in rows} == {(time(0), time(0))}
 
     long_day = world["make_user"]("doctor", ["MI"])
-    give_hours(long_day, start=(9, 0), end=(23, 0), brk=None)
-    late = world["reception"].post(URL, book_body(world["patient"], long_day, hh=22), format="json")
+    give_hours(long_day, start=(7, 0), end=(23, 45), brk=None)
+    early = world["reception"].post(
+        URL, book_body(world["patient"], long_day, hh=7), format="json"
+    )
+    assert early.status_code == 201, early.json()
+    late = world["reception"].post(URL, book_body(world["patient"], long_day, hh=23), format="json")
     assert late.status_code == 201, late.json()
+
+
+def test_a_branch_can_open_before_nine_and_close_at_midnight(world):
+    """The centre sets its own hours (spec 05): 7am and midnight are ordinary days now.
+
+    The window used to be fixed at 9am to 11pm, so this week was refused outright.
+    """
+    clear_doctor_hours(world)
+    rows = set_hours(world, [day(0, (7, 0), (0, 0)), day(1, (0, 0), (23, 45))])
+    assert service.branch_window(world["branch"].pk, 0) == (7 * 60, 24 * 60)
+    assert service.branch_window(world["branch"].pk, 1) == (0, 23 * 60 + 45)
+    # A closing time of 00:00 is stored as 00:00 and read as midnight at the end of the day.
+    assert rows[0]["close_time"] == time(0, 0)
+
+
+def test_a_branch_that_closes_before_it_opens_is_refused_as_overnight(world):
+    """Trading past midnight is not supported, so 18:00 to 02:00 is refused, not read as 18-26."""
+    clear_doctor_hours(world)
+    with pytest.raises(ValidationFailed) as caught:
+        set_hours(world, [day(0, (18, 0), (2, 0))])
+    assert caught.value.code == "hours_order"
+    assert "midnight" in caught.value.message
+    assert BranchHours.objects.filter(branch=world["branch"]).count() == 0
+
+
+def test_a_visit_can_book_the_last_quarter_of_a_day_that_closes_at_midnight(world):
+    """23:30 to 00:00 is inside a branch open 07:00 to 00:00 and outside the old 9-to-11 window."""
+    clear_doctor_hours(world)
+    set_hours(world, [day(0, (7, 0), (0, 0))])
+    set_doctor(world, [doctor_days(0, (7, 0), (0, 0))])
+    booked = world["reception"].post(
+        URL, book_body(world["patient"], world["doctor"], hh=23, mm=30, minutes=30), format="json"
+    )
+    assert booked.status_code == 201, booked.json()
+    early = world["reception"].post(
+        URL, book_body(world["patient"], world["doctor"], hh=7), format="json"
+    )
+    assert early.status_code == 201, early.json()
 
 
 def test_a_branch_week_replaces_the_fallback_and_leaves_the_other_days_shut(world):
     clear_doctor_hours(world)
     rows = set_hours(world, [day(0, (10, 0), (18, 0))])
     assert rows[0]["is_default"] is False
-    assert service.branch_window(world["branch"].pk, 0) == (time(10), time(18))
+    assert service.branch_window(world["branch"].pk, 0) == (10 * 60, 18 * 60)
     assert service.branch_window(world["branch"].pk, 1) is None
     assert BranchHours.objects.filter(branch=world["branch"]).count() == 1
     assert AuditLog.objects.filter(object_type="appointments.branch_hours").exists()
@@ -88,8 +125,6 @@ def test_a_branch_week_replaces_the_fallback_and_leaves_the_other_days_shut(worl
     [
         ([day(7, (10, 0), (18, 0))], "bad_weekday"),
         ([day(0, (10, 0), (18, 0)), day(0, (11, 0), (19, 0))], "duplicate_weekday"),
-        ([day(0, (8, 0), (18, 0))], "hours_outside_day"),
-        ([day(0, (10, 0), (23, 30))], "hours_outside_day"),
         ([day(0, (18, 0), (10, 0))], "hours_order"),
         ([day(0, (10, 0), (10, 0))], "hours_order"),
     ],
@@ -263,26 +298,37 @@ def test_a_day_off_is_saved_and_can_be_taken_back(world):
     assert service.exceptions_for(world["doctor"].pk, world["branch"].pk) == []
 
 
-@pytest.mark.parametrize(
-    ("day_off", "start", "end", "code"),
-    [
-        (False, None, None, "exception_incomplete"),
-        (False, time(8, 0), time(12, 0), "exception_outside_branch"),
-        (False, time(10, 0), time(23, 30), "exception_outside_branch"),
-    ],
-)
-def test_a_bad_exception_is_refused_and_writes_nothing(world, day_off, start, end, code):
-    with pytest.raises((ValidationFailed, InvariantViolation)) as caught:
+def test_an_incomplete_exception_is_refused_and_writes_nothing(world):
+    with pytest.raises(ValidationFailed) as caught:
         service.set_doctor_exception(
             user=world["owner"],
             doctor_id=world["doctor"].pk,
             branch_id=world["branch"].pk,
             date=MONDAY,
-            day_off=day_off,
+            day_off=False,
+            start_time=None,
+            end_time=None,
+        )
+    assert caught.value.code == "exception_incomplete"
+    assert not DoctorException.objects.filter(doctor=world["doctor"]).exists()
+
+
+@pytest.mark.parametrize(("start", "end"), [(time(8, 0), time(12, 0)), (time(10, 0), time(18, 30))])
+def test_an_exception_outside_the_branch_hours_is_refused_and_writes_nothing(world, start, end):
+    """The branch's own hours decide, whatever they are: this one trades 10:00 to 18:00."""
+    clear_doctor_hours(world)
+    set_hours(world, [day(0, (10, 0), (18, 0))])
+    with pytest.raises(InvariantViolation) as caught:
+        service.set_doctor_exception(
+            user=world["owner"],
+            doctor_id=world["doctor"].pk,
+            branch_id=world["branch"].pk,
+            date=MONDAY,
+            day_off=False,
             start_time=start,
             end_time=end,
         )
-    assert caught.value.code == code
+    assert caught.value.code == "exception_outside_branch"
     assert not DoctorException.objects.filter(doctor=world["doctor"]).exists()
 
 

@@ -1,4 +1,8 @@
-import { addDays, cairoDay, cairoIso, cairoMinutes, DURATIONS, fitsHours, hhmm, isLate, resizeDuration, slotAt, snapStart } from "../features/appointments/time";
+import { addDays, cairoDay, cairoIso, cairoMinutes, dayWindow, DURATIONS, endMinutes, fitsHours, hhmm, isLate, resizeDuration, slotAt, snapStart } from "../features/appointments/time";
+
+// The old fixed 9-to-11 day, used here as one window among others: the grid takes whatever the
+// branch trades that day.
+const NINE_TO_ELEVEN = { open: 9 * 60, close: 23 * 60 };
 
 describe("clinic time (Africa/Cairo, whatever the browser zone is)", () => {
   it("reads minutes and day in Cairo from an instant", () => {
@@ -19,25 +23,63 @@ describe("clinic time (Africa/Cairo, whatever the browser zone is)", () => {
 
 describe("grid snapping (56 rows of 15 minutes, 09:00 to 23:00, column 1120px)", () => {
   it("snaps a drop to the nearest quarter hour", () => {
-    expect(snapStart(0, 1120, 30)).toBe(9 * 60);
-    expect(snapStart(160, 1120, 30)).toBe(11 * 60);
-    expect(snapStart(169, 1120, 30)).toBe(11 * 60);
-    expect(snapStart(171, 1120, 30)).toBe(11 * 60 + 15);
+    expect(snapStart(0, 1120, 30, NINE_TO_ELEVEN)).toBe(9 * 60);
+    expect(snapStart(160, 1120, 30, NINE_TO_ELEVEN)).toBe(11 * 60);
+    expect(snapStart(169, 1120, 30, NINE_TO_ELEVEN)).toBe(11 * 60);
+    expect(snapStart(171, 1120, 30, NINE_TO_ELEVEN)).toBe(11 * 60 + 15);
   });
   it("keeps the whole visit inside opening hours", () => {
-    expect(snapStart(5000, 1120, 60)).toBe(22 * 60);
-    expect(snapStart(-300, 1120, 60)).toBe(9 * 60);
+    expect(snapStart(5000, 1120, 60, NINE_TO_ELEVEN)).toBe(22 * 60);
+    expect(snapStart(-300, 1120, 60, NINE_TO_ELEVEN)).toBe(9 * 60);
   });
   it("picks the slot under the pointer for an empty-slot click", () => {
-    expect(slotAt(169, 1120)).toBe(11 * 60);
-    expect(slotAt(1119, 1120)).toBe(22 * 60 + 45);
+    expect(slotAt(169, 1120, NINE_TO_ELEVEN)).toBe(11 * 60);
+    expect(slotAt(1119, 1120, NINE_TO_ELEVEN)).toBe(22 * 60 + 45);
   });
   it("resizes only to the allowed durations", () => {
     expect(DURATIONS).toEqual([15, 30, 45, 60, 90, 120]);
-    expect(resizeDuration(160, 1120, 10 * 60)).toBe(60); // bottom edge at 11:00
-    expect(resizeDuration(200, 1120, 10 * 60)).toBe(90); // 11:30
-    expect(resizeDuration(5, 1120, 10 * 60)).toBe(15);
-    expect(resizeDuration(5000, 1120, 22 * 60)).toBe(60); // cannot run past 23:00
+    expect(resizeDuration(160, 1120, 10 * 60, DURATIONS, NINE_TO_ELEVEN)).toBe(60); // bottom edge at 11:00
+    expect(resizeDuration(200, 1120, 10 * 60, DURATIONS, NINE_TO_ELEVEN)).toBe(90); // 11:30
+    expect(resizeDuration(5, 1120, 10 * 60, DURATIONS, NINE_TO_ELEVEN)).toBe(15);
+    expect(resizeDuration(5000, 1120, 22 * 60, DURATIONS, NINE_TO_ELEVEN)).toBe(60); // cannot run past 23:00
+  });
+});
+
+describe("the day the branch actually trades (spec 05: the centre sets its own hours)", () => {
+  it("reads a closing 00:00 as midnight at the end of the day", () => {
+    expect(endMinutes("00:00")).toBe(24 * 60);
+    expect(endMinutes("23:45")).toBe(23 * 60 + 45);
+    expect(endMinutes("09:00")).toBe(9 * 60);
+  });
+  it("draws the branch's own hours, whatever they are", () => {
+    expect(dayWindow({ open: "07:00", close: "00:00", is_default: false }, [])).toEqual({
+      open: 7 * 60,
+      close: 24 * 60,
+    });
+    expect(dayWindow({ open: "10:00", close: "18:00", is_default: false }, [])).toEqual({
+      open: 10 * 60,
+      close: 18 * 60,
+    });
+  });
+  it("draws the hours someone works while the branch has not set its own week", () => {
+    const doctors = [
+      { hours: { start: "09:00", end: "17:00" } },
+      { hours: { start: "10:00", end: "21:30" } },
+      { hours: null },
+    ];
+    expect(dayWindow({ open: "00:00", close: "00:00", is_default: true }, doctors)).toEqual({
+      open: 9 * 60,
+      close: 21 * 60 + 30,
+    });
+  });
+  it("falls back to the whole day when nobody works and the branch is shut", () => {
+    expect(dayWindow(null, [{ hours: null }])).toEqual({ open: 0, close: 24 * 60 });
+  });
+  it("snaps inside a 7-to-midnight day and never past its close", () => {
+    const win = { open: 7 * 60, close: 24 * 60 };
+    expect(snapStart(0, 1360, 30, win)).toBe(7 * 60);
+    expect(snapStart(5000, 1360, 30, win)).toBe(24 * 60 - 30); // the last slot before midnight
+    expect(slotAt(1359, 1360, win)).toBe(23 * 60 + 45);
   });
 });
 

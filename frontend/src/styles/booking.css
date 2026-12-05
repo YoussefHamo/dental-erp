@@ -22,8 +22,48 @@
   overflow: hidden;
   --slot: 20px;
   --gutter: 52px;
-  --day-h: calc(56 * var(--slot));
+  /* The day's own height: one row per quarter hour between the branch's opening and closing
+     time (DayCalendar sets --rows), not a fixed 56-row 9-to-11 day. */
+  --day-h: calc(var(--rows, 96) * var(--slot));
 }
+
+/* ---- the booking dialog's list of the day's times --------------------- */
+.slot-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 6px;
+  max-height: 216px;
+  overflow-y: auto;
+  padding: 2px;
+}
+.slot-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 6px 4px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-1);
+  font-size: 12px;
+  cursor: pointer;
+}
+.slot-chip:hover:not(:disabled) { border-color: var(--color-accent); }
+.slot-chip.is-picked {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft, var(--color-surface-3));
+  font-weight: var(--weight-bold);
+}
+/* A time someone is already booked into: visible, yellow, and it cannot be picked. */
+.slot-chip--booked,
+.slot-chip--booked:disabled {
+  background: var(--color-warning-soft, #fdf3d3);
+  border-color: var(--color-warning);
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+  opacity: 1;
+}
+.slot-chip__flag { font-size: 10px; color: var(--color-warning-strong, #8a6d1b); }
 
 /* ---- column headers -------------------------------------------------- */
 .cal__head {

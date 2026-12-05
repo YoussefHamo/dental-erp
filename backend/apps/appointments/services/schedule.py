@@ -7,11 +7,11 @@ from zoneinfo import ZoneInfo
 
 from apps.appointments.models import (
     ALLOWED_DURATIONS,
-    DAY_END_HOUR,
-    DAY_START_HOUR,
     SLOT_MINUTES,
     DoctorException,
     DoctorHours,
+    close_minutes,
+    open_minutes,
 )
 from apps.core.errors import InvariantViolation, ValidationFailed
 
@@ -31,8 +31,12 @@ def day_bounds(day: date) -> tuple[datetime, datetime]:
 
 
 def validate_times(start: datetime, end: datetime) -> None:
-    """Shape of a booking: aware, on the 15-minute grid, an approved length, inside one local
-    day and the centre's 9:00 to 23:00 window. A wrong value is refused, never rounded."""
+    """Shape of a booking: aware, on the 15-minute grid, an approved length, inside one local day.
+
+    The day runs from midnight to midnight. A visit may end at 00:00, which is how a branch that
+    closes at midnight books its last slot, but it may not start at midnight of the next day or
+    run past it. Which hours inside the day a branch actually trades is its own week, enforced by
+    require_working against the doctor's hours. A wrong value is refused, never rounded."""
     if start.tzinfo is None or end.tzinfo is None:
         raise ValidationFailed("Times need a UTC offset.", field_errors={"start": ["No offset."]})
     ls, le = to_local(start), to_local(end)
@@ -48,14 +52,11 @@ def validate_times(start: datetime, end: datetime) -> None:
             field_errors={"end": ["Length not allowed."]},
             code="duration_not_allowed",
         )
-    if (
-        ls.date() != le.date()
-        or ls.hour < DAY_START_HOUR
-        or (le.hour * 60 + le.minute > DAY_END_HOUR * 60)
-    ):
+    ends_at_midnight = le.date() == ls.date() + timedelta(days=1) and le.time() == time(0, 0)
+    if ls.date() != le.date() and not ends_at_midnight:
         raise ValidationFailed(
-            "Appointments run between 09:00 and 23:00 on one day.",
-            field_errors={"start": ["Outside 09:00 to 23:00."]},
+            "An appointment has to sit inside one day.",
+            field_errors={"start": ["The visit crosses midnight."]},
             code="outside_centre_hours",
         )
 
@@ -99,7 +100,10 @@ def hours_on(doctor_id: int, branch_id: int, day: date) -> dict | None:
 
 def require_working(doctor_id: int, branch_id: int, start: datetime, end: datetime) -> None:
     """409 outside_working_hours unless the whole booking sits inside the doctor's hours and
-    clear of the break."""
+    clear of the break.
+
+    Compared in minutes from the start of that local day, so a doctor whose day ends at 00:00 is
+    on until midnight and the centre's clock decides it, not the server's UTC offset."""
     ls, le = to_local(start), to_local(end)
     hours = hours_on(doctor_id, branch_id, ls.date())
     refuse = InvariantViolation(
@@ -107,8 +111,11 @@ def require_working(doctor_id: int, branch_id: int, start: datetime, end: dateti
     )
     if hours is None:
         raise refuse
-    if ls.time() < hours["start"] or le.time() > hours["end"]:
+    midnight = datetime.combine(ls.date(), time(0, 0), tzinfo=CAIRO)
+    start_min = int((ls - midnight).total_seconds() // 60)
+    end_min = int((le - midnight).total_seconds() // 60)
+    if start_min < open_minutes(hours["start"]) or end_min > close_minutes(hours["end"]):
         raise refuse
     bs, be = hours["break_start"], hours["break_end"]
-    if bs and be and ls.time() < be and le.time() > bs:
+    if bs and be and start_min < close_minutes(be) and end_min > open_minutes(bs):
         raise refuse

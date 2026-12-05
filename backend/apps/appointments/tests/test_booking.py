@@ -90,13 +90,28 @@ def test_a_weekday_without_hours_is_not_bookable(make_user):
         {"minutes": 20},
         {"minutes": 75},
         {"mm": 10},
-        {"hh": 7},
-        {"hh": 8, "mm": 30},
-        {"hh": 22, "mm": 45, "minutes": 30},
     ],
 )
 def test_wrong_lengths_and_off_grid_times_are_400_not_rounded(world, over):
     assert book(world, **over).status_code == 400
+
+
+def test_a_visit_may_end_at_midnight_but_not_run_past_it(make_user):
+    """The bookable day is midnight to midnight now, not 9 to 11.
+
+    A branch that closes at midnight books its last slot as 23:00 to 00:00; a visit that would
+    spill into the next morning is still refused, because a branch trading past midnight is not
+    supported yet.
+    """
+    doctor = make_user("doctor", ["MI"])
+    give_hours(doctor, start=(20, 0), end=(0, 0), brk=None)
+    client = client_for(make_user)
+    patient = new_patient(make_user)
+    last = client.post(URL, book_body(patient, doctor, hh=23, minutes=60), format="json")
+    assert last.status_code == 201, last.json()
+    past = client.post(URL, book_body(patient, doctor, hh=23, mm=30, minutes=90), format="json")
+    assert past.status_code == 400
+    assert past.json()["error"]["code"] == "outside_centre_hours"
 
 
 # --- no double booking -------------------------------------------------------------------------

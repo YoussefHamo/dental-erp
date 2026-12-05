@@ -68,9 +68,78 @@ describe("booking page", () => {
     const u = user();
     await u.click(screen.getByRole("button", { name: "حجز ميعاد منتظر 2" }));
     const dlg = await screen.findByRole("dialog");
-    await u.selectOptions(within(dlg).getByLabelText(/الوقت/), "14:00");
+    await u.click(within(dlg).getByRole("button", { name: /^2:00 PM$/ }));
     await u.click(within(dlg).getByRole("button", { name: "حجز الميعاد" }));
     await waitFor(() => expect(body).toMatchObject({ doctor: 10, start: "2026-12-07T12:00:00.000Z", end: "2026-12-07T12:30:00.000Z" }));
+  });
+
+  it("offers the doctor's day cut to the branch's hours: a 7-to-midnight branch lists 7:00 AM on", async () => {
+    const openAllDay = { start: "07:00", end: "00:00", break_start: null, break_end: null, clinic_number: 12 };
+    schedule = {
+      ...schedule,
+      hours: { open: "07:00", close: "00:00", is_default: false },
+      doctors: [{ id: 10, full_name: "د. أحمد", hours: openAllDay }],
+    };
+    renderApp("/appointments");
+    await loaded();
+    const labels = Array.from(document.querySelectorAll(".hour-label")).map((el) => el.textContent);
+    expect(labels[0]).toBe("7 AM");
+    expect(labels[labels.length - 1]).toBe("11 PM");
+
+    const u = user();
+    await u.click(screen.getByRole("button", { name: "حجز موعد" }));
+    const dlg = await screen.findByRole("dialog");
+    const chips = Array.from(dlg.querySelectorAll(".slot-picker button"));
+    expect(chips[0].textContent).toContain("7:00 AM");
+    expect(chips[chips.length - 1].textContent).toContain("11:30 PM"); // 23:30 + 30 ends at midnight
+  });
+
+  it("shows a time someone already holds in yellow, says it is booked, and will not pick it", async () => {
+    // A 45-minute visit at 9:30. A 60-minute booking at 9:00 or 9:15 would land on it: overlap,
+    // not equality, is what makes a time taken.
+    schedule = {
+      ...schedule,
+      hours: { open: "07:00", close: "00:00", is_default: false },
+      doctors: [{ id: 10, full_name: "د. أحمد", hours: { start: "07:00", end: "00:00", break_start: null, break_end: null, clinic_number: 12 } }],
+      appointments: [appt(7, "confirmed", "2026-12-07T07:30:00Z", "2026-12-07T08:15:00Z")],
+    };
+    renderApp("/appointments");
+    await loaded();
+    const u = user();
+    await u.click(screen.getByRole("button", { name: "حجز موعد" }));
+    const dlg = await screen.findByRole("dialog");
+    await u.selectOptions(within(dlg).getByLabelText(/المدة/), "60");
+    const chip = (label: string) =>
+      Array.from(dlg.querySelectorAll(".slot-picker button")).find((b) => b.textContent?.startsWith(label)) as HTMLButtonElement;
+    for (const label of ["9:00 AM", "9:15 AM", "9:30 AM"]) {
+      expect(chip(label)).toBeDisabled();
+      expect(chip(label)).toHaveClass("slot-chip--booked");
+      expect(chip(label).textContent).toContain("محجوز");
+    }
+    expect(chip("10:15 AM")).toBeEnabled(); // ends 11:15, clear of the 9:30-10:15 visit
+    expect(chip("8:15 AM")).toBeEnabled(); // ends 9:15, before it starts
+    expect(chip("8:45 AM")).toBeDisabled(); // ends 9:45, lands on it
+    await u.click(chip("10:15 AM"));
+    expect(chip("10:15 AM")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("offers a 10-to-6 branch 10:00 AM to 5:30 PM, not the old 9 to 11 list", async () => {
+    schedule = {
+      ...schedule,
+      hours: { open: "10:00", close: "18:00", is_default: false },
+      doctors: [{ id: 10, full_name: "د. أحمد", hours: { start: "10:00", end: "18:00", break_start: null, break_end: null, clinic_number: 12 } }],
+      appointments: [],
+    };
+    renderApp("/appointments");
+    await loaded();
+    const u = user();
+    await u.click(screen.getByRole("button", { name: "حجز موعد" }));
+    const dlg = await screen.findByRole("dialog");
+    const times = Array.from(dlg.querySelectorAll(".slot-picker button")).map((b) => b.textContent);
+    expect(times[0]).toContain("10:00 AM");
+    expect(times[times.length - 1]).toContain("5:30 PM");
+    expect(times.join(" ")).not.toContain("9:00 AM");
+    expect(times.join(" ")).not.toContain("11:00 PM");
   });
 
   it("a taken slot is explained and the person stays on the list", async () => {
