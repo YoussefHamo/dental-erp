@@ -120,6 +120,18 @@ img { max-width: 100%; }
   unicode-bidi: isolate;
   display: inline-block;
 }
+/* A date in words - "29 نوفمبر 2026" - is an Arabic phrase, not a number: it reads day first at
+   the right. It shares the numerals' font and tabular widths with .num, but not its LTR
+   direction, which is what turned the field into "2026 نوفمبر 29" (Youssef, 5 Dec). */
+.date {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  direction: rtl;
+  unicode-bidi: isolate;
+  display: inline-block;
+  white-space: nowrap; /* a date never breaks across lines */
+}
 /* Codes and phones keep LTR internal order inside RTL text. */
 .ltr {
   direction: ltr;

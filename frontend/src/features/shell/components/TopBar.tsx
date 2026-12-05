@@ -39,7 +39,7 @@ export function TopBar() {
       )}
       <div className="spacer" />
       <span className="caption muted">
-        {t("shell.today")} <span className="num">{formatLongDate(new Date())}</span>
+        {t("shell.today")} <span className="date">{formatLongDate(new Date())}</span>
       </span>
       <div className="divider-v u-h22" />
       {me && (

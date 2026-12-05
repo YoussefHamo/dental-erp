@@ -36,7 +36,7 @@ export function DateField({
     <span className={`date-field${className ? ` ${className}` : ""}`}>
       <button
         type="button"
-        className="input date-field__value num"
+        className="input date-field__value date"
         aria-label={label}
         onClick={() => {
           const input = picker.current;
