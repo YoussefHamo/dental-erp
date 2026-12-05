@@ -482,8 +482,10 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
 
     A completed entry does not always sit on an invoice: completing freezes the price, and the
     invoice is made from entries later (rule 30). An unbilled entry therefore leaves no reversal
-    line and no credit; the undo still needs the actor's open shift, so the act always belongs to
-    a shift even when no money moves.
+    line and no credit, and needs no shift: the most common undo is a wrong tooth on work that was
+    never billed, and a purely clinical correction should not send the doctor to open a shift
+    first. Only an undo that moves money - a reversal line or a credit on an issued invoice -
+    needs the actor's open shift.
     """
     from apps.billing.models import Invoice, InvoiceLine, InvoiceStatus, LineKind, PatientCredit
     from apps.billing.services.common import lock_shifts, open_shift_of, paid_toward
@@ -491,9 +493,6 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
 
     if undo.status != UndoStatus.REQUESTED:
         raise InvariantViolation("طلب التراجع ده اتقفل خلاص.", code="undo_not_requested")
-    shift = open_shift_of(user, undo.branch_id)
-    if shift is None:
-        raise InvariantViolation("افتح شفت الأول عشان التراجع يتسجل.", code="no_open_shift")
     entry = ToothEntry.objects.select_for_update().get(pk=undo.entry_id)
     if entry.status != ProcedureStatus.COMPLETED:
         raise InvariantViolation("الإجراء مش مكتمل.", code="entry_not_completed")
@@ -504,12 +503,10 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
     invoice_before = None
     invoice_after = None
     if line is not None:
-        # Lock order everywhere in billing: shifts by id, then the invoice (common.py).
-        lock_shifts(user, {shift.pk, line.invoice.shift_id})
-        inv = Invoice.objects.select_for_update(of=("self",)).get(pk=line.invoice_id)
-        invoice_before = {"gross_pt": inv.gross_pt, "total_pt": inv.total_pt}
+        invoice_before = {"gross_pt": line.invoice.gross_pt, "total_pt": line.invoice.total_pt}
         amount = line.total_pt
-        if inv.status == InvoiceStatus.DRAFT:
+        if line.invoice.status == InvoiceStatus.DRAFT:
+            inv = Invoice.objects.select_for_update(of=("self",)).get(pk=line.invoice_id)
             # A draft is editable (rule 8): the line leaves it and the draft is recomputed.
             line.delete()  # soft: the draft keeps its history
             totals = compute_totals(
@@ -522,12 +519,20 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
             inv.updated_by = user
             inv.save()
         else:
+            # Only an undo that moves money needs a shift to belong to (rule 37). Lock order
+            # everywhere in billing: shifts by id, then the invoice (common.py).
+            shift = open_shift_of(user, undo.branch_id)
+            if shift is None:
+                raise InvariantViolation("افتح شفت الأول عشان التراجع يتسجل.", code="no_open_shift")
+            lock_shifts(user, {shift.pk, line.invoice.shift_id})
+            inv = Invoice.objects.select_for_update(of=("self",)).get(pk=line.invoice_id)
+            invoice_before = {"gross_pt": inv.gross_pt, "total_pt": inv.total_pt}
             if inv.gross_pt - amount < inv.discount_pt:
                 # Rule 3 (the discount is at most what the lines leave) would break, and an
                 # issued invoice's discount is never recomputed. Rare: an invoice-level discount
                 # over procedures that are then undone.
                 raise InvariantViolation(
-                    "الفاتورة عليها خصم إجمالي. راجع الأدمن قبل التراجع.",
+                    "الفاتورة عليها خصم على الإجمالي، والتراجع هنا لازم يتعمل من الإدارة.",
                     code="invoice_discount_blocks_undo",
                 )
             top = max([x.position for x in InvoiceLine.all_objects.filter(invoice=inv)] + [0])

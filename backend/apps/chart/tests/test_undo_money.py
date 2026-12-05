@@ -58,18 +58,20 @@ def invoiced(world, patient, entry, issue=True):
     return Invoice.objects.get(pk=inv_id)
 
 
-def approve(world, entry, reason="السن الغلط", who="manager"):
+def approve(world, entry, reason="السن الغلط", who="manager", with_shift=True):
     undo = request_undo(user=world["doctor"], entry=entry, reason=reason)
     actor = world["users"][who]
-    if who != "owner":
+    if with_shift and who != "owner":
         open_shift(world, who)
     return apply_undo(user=actor, undo=undo)
 
 
-def test_an_unbilled_entry_leaves_no_line_and_no_credit(world, completed):
+def test_an_unbilled_undo_needs_no_shift_and_writes_no_line_and_no_credit(world, completed):
+    """A purely clinical correction: no invoice exists, so no money moves and no shift is asked
+    for. The approval flow is the same, because the audit is the point."""
     before = patient_balance_pt(world["users"]["owner"], completed.patient_id)
     assert before == 300_000  # the unbilled patient share
-    undo = approve(world, completed)
+    undo = approve(world, completed, with_shift=False)
     assert undo.status == UndoStatus.APPROVED
     assert undo.reversal_line is None
     assert not PatientCredit.objects.exists()
@@ -136,7 +138,7 @@ def test_a_partly_paid_invoice_credits_only_what_was_overpaid(world, patient, co
 def test_a_draft_loses_the_line_and_is_recomputed(world, patient, completed):
     inv = invoiced(world, patient, completed, issue=False)
     charge_id = completed.invoice_line_id
-    undo = approve(world, completed)
+    undo = approve(world, completed, with_shift=False)  # a draft moves no money: no shift
     inv.refresh_from_db()
     assert inv.status == "draft"
     assert inv.total_pt == 0
