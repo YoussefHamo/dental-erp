@@ -63,6 +63,15 @@ class P:
     CHART_READ = "chart.read"
     CHART_WRITE = "chart.write"  # record a procedure on a tooth, set a tooth's state
     CHART_COMPLETE = "chart.complete"  # planned -> in progress / completed; the clinician's call
+    # Undoing a completed procedure (spec 04, 07; MONEY-RULES 37). Four rows, because the spec
+    # splits the act in two: 04 says the doctor has no undo by default and the request goes to
+    # reception then the manager, while 03 says the doctor accepts or rejects it. Asking, the
+    # money decision (a manager's) and the clinical confirmation (the completing doctor's) are
+    # therefore separate, and the owner can hand one named doctor the direct path from Settings.
+    CHART_UNDO_REQUEST = "chart.undo_request"  # ask to undo a completed procedure
+    CHART_UNDO_APPROVE = "chart.undo_approve"  # decide a clinician's request: the money side
+    CHART_UNDO_CONFIRM = "chart.undo_confirm"  # answer a reception request: the clinical fact
+    CHART_UNDO_DIRECT = "chart.undo_direct"  # undo at once, no request; owner, grantable
     # Treatment plans (spec 04): the doctor writes the plan; reception records the patient's
     # consent (the manager and the owner may record it too).
     PLANS_READ = "plans.read"
@@ -123,6 +132,8 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.PRICING_READ,
             P.CHART_READ,
             P.CHART_WRITE,
+            P.CHART_UNDO_REQUEST,
+            P.CHART_UNDO_APPROVE,
             P.PLANS_READ,
             P.PLANS_ACCEPT,
             P.APPROVALS_REQUEST,
@@ -141,6 +152,8 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.CHART_READ,
             P.CHART_WRITE,
             P.CHART_COMPLETE,
+            P.CHART_UNDO_REQUEST,
+            P.CHART_UNDO_CONFIRM,
             P.PLANS_READ,
             P.PLANS_WRITE,
             P.APPROVALS_READ,
@@ -161,6 +174,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.PRICING_READ,
             P.COMPANIES_PICK,
             P.CHART_READ,
+            P.CHART_UNDO_REQUEST,
             P.PLANS_READ,
             P.PLANS_ACCEPT,
             P.APPROVALS_REQUEST,
@@ -293,6 +307,10 @@ PERMISSION_CATALOGUE: tuple[tuple[str, str, tuple[tuple[str, str, str], ...]], .
             (P.CHART_READ, "عرض الشارت", "See the chart"),
             (P.CHART_WRITE, "تسجيل إجراء", "Record a procedure"),
             (P.CHART_COMPLETE, "إنهاء إجراء", "Complete a procedure"),
+            (P.CHART_UNDO_REQUEST, "طلب تراجع عن إكمال", "Ask to undo a completion"),
+            (P.CHART_UNDO_APPROVE, "اعتماد تراجع (الفلوس)", "Approve an undo: the money"),
+            (P.CHART_UNDO_CONFIRM, "تأكيد تراجع (طبي)", "Confirm an undo: the clinical fact"),
+            (P.CHART_UNDO_DIRECT, "تراجع مباشر عن إكمال", "Undo a completion directly"),
             (P.PLANS_READ, "عرض الخطط", "See plans"),
             (P.PLANS_WRITE, "كتابة خطة", "Write a plan"),
             (P.PLANS_ACCEPT, "تسجيل موافقة المريض", "Record the patient's consent"),

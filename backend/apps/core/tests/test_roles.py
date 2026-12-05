@@ -9,6 +9,7 @@ from apps.core.models import AuditLog, Role, RolePermission
 from apps.core.permissions_registry import (
     ALL_PERMISSIONS,
     PERMISSION_CATALOGUE,
+    P,
     catalogue,
 )
 from apps.core.services.bootstrap import sync_roles
@@ -202,3 +203,33 @@ def test_a_patch_with_no_changes_writes_no_audit_row(owner):
     r = owner.patch(f"/api/v1/roles/{role.pk}/", {}, format="json")
     assert r.status_code == 200, r.json()
     assert AuditLog.objects.filter(object_type="core.Role").count() == before
+
+
+def test_the_undo_permissions_split_asking_from_the_two_decisions():
+    """Spec 04 says the doctor has no undo by default and reception then the manager decide;
+    03 says the doctor accepts or rejects. Asking, the money decision and the clinical
+    confirmation are therefore three rows, and no role holds a decision it would answer for
+    itself (MONEY-RULES 37)."""
+    doctor = registry.ROLE_MATRIX[registry.RoleCode.DOCTOR]
+    reception = registry.ROLE_MATRIX[registry.RoleCode.RECEPTION]
+    manager = registry.ROLE_MATRIX[registry.RoleCode.BRANCH_MANAGER]
+    owner = registry.ROLE_MATRIX[registry.RoleCode.OWNER]
+
+    assert P.CHART_UNDO_REQUEST in doctor
+    assert P.CHART_UNDO_CONFIRM in doctor
+    assert P.CHART_UNDO_APPROVE not in doctor
+    assert P.CHART_UNDO_DIRECT not in doctor
+
+    assert P.CHART_UNDO_REQUEST in reception
+    assert P.CHART_UNDO_CONFIRM not in reception
+    assert P.CHART_UNDO_APPROVE not in reception
+
+    assert P.CHART_UNDO_APPROVE in manager
+    assert P.CHART_UNDO_CONFIRM not in manager
+
+    assert {
+        P.CHART_UNDO_REQUEST,
+        P.CHART_UNDO_APPROVE,
+        P.CHART_UNDO_CONFIRM,
+        P.CHART_UNDO_DIRECT,
+    } <= owner
