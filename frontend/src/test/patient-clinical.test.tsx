@@ -241,7 +241,7 @@ describe("the medical file's clinical documents", () => {
     const rows = await screen.findAllByRole("row");
     // 10:00Z is noon in Cairo; the machine's ISO string never reaches the screen.
     expect(within(rows[1] as HTMLElement).getAllByRole("cell")[0]?.textContent).toBe(
-      "04/12/2026 12:00 PM",
+      "4 ديسمبر 2026 12:00 PM",
     );
     // A stored "HH:mm" in the change list reads as the same 12-hour time the screen it came from shows.
     const changed = within(rows[1] as HTMLElement).getAllByRole("cell").at(-1) as HTMLElement;

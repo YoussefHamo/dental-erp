@@ -163,7 +163,7 @@ def _outside_message(appointments: list) -> str:
     first = appointments[0]
     local = to_local(first.start)  # the centre's clock, not the server's UTC
     # 12-hour with the letters AM and PM, the same way every screen shows a time.
-    when = local.strftime("%d/%m/%Y %-I:%M %p")
+    when = local.strftime("%d %B %Y %-I:%M %p")
     name = first.patient.full_name if first.patient_id else ""
     more = len(appointments) - 1
     tail = f" (and {more} more)" if more else ""

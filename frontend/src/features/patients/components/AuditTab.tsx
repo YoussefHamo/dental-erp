@@ -1,3 +1,4 @@
+import { shortDate } from "../../../lib/format";
 import { useState } from "react";
 
 import { Icon } from "../../../design-system/Icon";
@@ -7,7 +8,6 @@ import { cairoDay } from "../../appointments/time";
 import { formatEgp, fromPiasters } from "../../billing/money";
 import type { AuditRow } from "../clinicalTypes";
 import { usePatientAudit } from "../hooks";
-import { isoToDmy } from "../validation";
 
 /** The entity, in Arabic, for the object types a patient's file can produce. */
 const ENTITY: Record<string, string> = {
@@ -356,7 +356,7 @@ function asText(key: string, value: unknown, ctx: Ctx): string | null {
   if (text === "") return t("patients.audit.empty_value");
   // A timestamp reads as a date and a time on the centre's clock, never as the machine's ISO string.
   if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(text)) {
-    return `${isoToDmy(cairoDay(text))} ${clockFromIso(text)}`;
+    return `${shortDate(cairoDay(text))} ${clockFromIso(text)}`;
   }
   // A stored "HH:mm" - branch hours, a shift's start - reads like the same time on the screen it
   // came from, not as "14:30".
@@ -455,7 +455,7 @@ export function AuditTab({ patient, patientName }: { patient: number; patientNam
           <tbody>
             {rows.data.results.map((row) => (
               <tr key={row.id}>
-                <td className="num">{isoToDmy(cairoDay(row.timestamp))} {clockFromIso(row.timestamp)}</td>
+                <td><span className="date">{shortDate(cairoDay(row.timestamp))}</span> <span className="num ltr">{clockFromIso(row.timestamp)}</span></td>
                 <td>
                   {row.actor_name || row.actor_employee_id || "—"}
                   {row.role_name || row.role_at_time ? (

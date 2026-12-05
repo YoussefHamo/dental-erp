@@ -87,7 +87,7 @@ describe("Settings > Prices", () => {
     expect(within(root).getByText(ar["pr.src.center"])).toBeInTheDocument();
     // The change dated 2027 is not in force yet, so it sits under today's price.
     expect(within(root).getByText(/من/)).toHaveTextContent("5,500.00");
-    expect(within(root).getByText(/من/)).toHaveTextContent(isoToDmy("2027-01-01"));
+    expect(within(root).getByText(/من/)).toHaveTextContent("1 يناير 2027");
     // The queued line says where its number will come from, like the price in force does.
     expect(within(root).getByText(/من/)).toHaveTextContent(ar["pr.src.branch"]);
 

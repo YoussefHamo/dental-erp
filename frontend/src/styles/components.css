@@ -389,10 +389,12 @@
   gap: var(--space-1);
   border-block-end: 1px solid var(--color-border);
   padding-inline: var(--space-4);
-  overflow-x: auto;
-  scrollbar-width: none;
+  /* The tabs wrap onto a second line instead of scrolling sideways (Main, 5 Dec): a hidden
+     scroller inside a rail that also scrolls is a thing people miss, and at 900 the last tab
+     looked cut rather than further along. */
+  flex-wrap: wrap;
+  row-gap: var(--space-1);
 }
-.tabs::-webkit-scrollbar { display: none; }
 .tab {
   position: relative;
   display: inline-flex;

@@ -1,3 +1,4 @@
+import { shortDate } from "../../../lib/format";
 import { useMemo, useState } from "react";
 
 import { t } from "../../../i18n";
@@ -47,7 +48,7 @@ export function DemographicsTab({ patient, canWrite }: { patient: Patient; canWr
       [t("patients.field.phone"), formatPhone(patient.phone)],
       [t("patients.field.phone2"), formatPhone(patient.phone2)],
       [t("patients.field.gender"), patient.gender === "female" ? t("patients.female") : t("patients.male")],
-      [t("patients.field.birth_date"), isoToDmy(patient.birth_date)],
+      [t("patients.field.birth_date"), shortDate(patient.birth_date)],
       [t("patients.field.national_id"), patient.national_id ?? ""],
       [t("patients.field.address"), patient.address],
       [t("patients.field.source"), patient.source],

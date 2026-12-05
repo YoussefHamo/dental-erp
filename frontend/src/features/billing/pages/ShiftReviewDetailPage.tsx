@@ -1,10 +1,10 @@
+import { shortDate } from "../../../lib/format";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { t, type MessageKey } from "../../../i18n";
 import { Dialog } from "../../appointments/components/Dialog";
 import { useMe } from "../../auth/hooks";
-import { isoToDmy } from "../../patients/validation";
 import { billError } from "../errors";
 import { cairoStamp } from "../format";
 import { useReviewShift, useShift } from "../hooks";
@@ -60,7 +60,7 @@ export function ShiftReviewDetailPage() {
       <div className="card">
         <div className="card__head">
           <div className="card__title">
-            {t("shift.review.detail_title")} · {isoToDmy(s.business_date)} · {s.branch.code}
+            {t("shift.review.detail_title")} · {shortDate(s.business_date)} · {s.branch.code}
           </div>
           <div className="spacer" />
           <Link className="btn btn--secondary btn--sm" to="/shift/review">{t("shift.review.back")}</Link>

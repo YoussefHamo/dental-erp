@@ -1,9 +1,9 @@
+import { shortDate } from "../../../lib/format";
 import { t, type MessageKey } from "../../../i18n";
 import { usePatientAppointments } from "../../appointments/hooks";
 import { clockFromIso } from "../../../lib/clock";
 import { cairoDay } from "../../appointments/time";
 import { useMe } from "../../auth/hooks";
-import { isoToDmy } from "../validation";
 import type { Patient } from "../types";
 
 /** Tab 7 of the file: this patient's visits, newest first. Read only; booking stays on the calendar. */
@@ -28,7 +28,7 @@ export function AppointmentsTab({ patient }: { patient: Patient }) {
             {rows.length === 0 && <tr><td colSpan={showBranch ? 6 : 5} className="muted">{t("pt.appts.empty")}</td></tr>}
             {rows.map((a) => (
               <tr key={a.id}>
-                <td><span className="num">{isoToDmy(cairoDay(a.start))}</span></td>
+                <td><span className="date">{shortDate(cairoDay(a.start))}</span></td>
                 <td><span className="num ltr">{clockFromIso(a.start)} - {clockFromIso(a.end)}</span></td>
                 {showBranch && <td><span className="num ltr">{a.branch.code}</span></td>}
                 <td>{a.doctor.full_name}</td>

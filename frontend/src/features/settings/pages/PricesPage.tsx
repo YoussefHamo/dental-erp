@@ -1,3 +1,4 @@
+import { shortDate } from "../../../lib/format";
 import { Fragment, useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 
@@ -269,7 +270,7 @@ export function PricesPage() {
                         )}
                         {r.pending && (
                           <div className="caption">
-                            {t("pr.pending_from")} {isoToDmy(r.pending.effective_from)}:{" "}
+                            {t("pr.pending_from")} <span className="date">{shortDate(r.pending.effective_from)}</span>:{" "}
                             <span className="num">{formatEgp(r.pending.amount)}</span>
                             {" · "}
                             {r.pending.source === "branch"
@@ -281,7 +282,7 @@ export function PricesPage() {
                       <td>{r.source ? <SourceLabel source={r.source} /> : "—"}</td>
                       <td>
                         <span className="num">
-                          {r.effective_from ? isoToDmy(r.effective_from) : "—"}
+                          {r.effective_from ? shortDate(r.effective_from) : "—"}
                         </span>
                       </td>
                       <td>

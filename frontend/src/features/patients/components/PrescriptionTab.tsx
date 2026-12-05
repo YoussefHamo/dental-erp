@@ -1,3 +1,4 @@
+import { shortDate } from "../../../lib/format";
 import { DateField } from "../../../design-system/DateField";
 import { useState } from "react";
 import { createPortal } from "react-dom";
@@ -39,7 +40,7 @@ export function PrintSheet({ row }: { row: PrescriptionRow }) {
           {t("patients.rx.file")}: {row.file_number}
         </span>
         <span>
-          {t("patients.rx.date")}: {row.issued_on}
+          {t("patients.rx.date")}: {shortDate(row.issued_on)}
         </span>
       </div>
       <h2 className="print-sheet__title">{t("patients.tab.rx")}</h2>

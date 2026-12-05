@@ -1,3 +1,4 @@
+import { shortDate } from "../../../lib/format";
 import { useState } from "react";
 
 import { t, type MessageKey } from "../../../i18n";
@@ -6,7 +7,6 @@ import { billError } from "../errors";
 import { useAdvances, useMoneyActions } from "../hooks";
 import { formatEgp, parseAmountInput } from "../money";
 import { METHODS, type Method } from "../types";
-import { isoToDmy } from "../../patients/validation";
 
 /** Money the patient leaves before there is an invoice (MONEY-RULES 31). */
 export function DepositPanel({ patientId }: { patientId: number }) {
@@ -47,7 +47,7 @@ export function DepositPanel({ patientId }: { patientId: number }) {
           )}
           {rows.map((a) => (
             <tr key={a.id}>
-              <td><span className="num">{isoToDmy(a.received_at.slice(0, 10))}</span></td>
+              <td><span className="date">{shortDate(a.received_at.slice(0, 10))}</span></td>
               <td>{t(`bill.method.${a.method}` as MessageKey)}</td>
               <td>{a.reference || "—"}</td>
               <td className="cell-num">{formatEgp(a.amount)}</td>

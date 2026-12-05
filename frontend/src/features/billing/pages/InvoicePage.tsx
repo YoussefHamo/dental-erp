@@ -1,3 +1,4 @@
+import { shortDate } from "../../../lib/format";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
@@ -11,7 +12,7 @@ import { PatientPicker } from "../../appointments/components/PatientPicker";
 import { useMe } from "../../auth/hooks";
 import { printSurface, RECEIPT_ROLL } from "../../../lib/print";
 import type { PatientRow } from "../../patients/types";
-import { dmyToIso, formatPhone, isoToDmy } from "../../patients/validation";
+import { dmyToIso, formatPhone } from "../../patients/validation";
 import { useBranch } from "../../shell/branchContext";
 import { Balance } from "../components/Balance";
 import { emptyPay, PaymentPanel, remainingAfter, type PayState } from "../components/PaymentPanel";
@@ -308,10 +309,10 @@ export function InvoicePage() {
             })}</tbody></table></div>
           )}
           {server && server.installments && (
-            <div className="card"><div className="card__head"><div className="card__title">{t("bill.follow_up")}: <span className="num">{server.installments.follow_up_date ? isoToDmy(server.installments.follow_up_date) : "—"}</span></div></div>
+            <div className="card"><div className="card__head"><div className="card__title">{t("bill.follow_up")}: <span className="date">{server.installments.follow_up_date ? shortDate(server.installments.follow_up_date) : "—"}</span></div></div>
               {server.installments.needs_replan && <p className="field__error" role="alert">{t("bill.replan")} ({t("bill.uncovered")}: {formatEgp(server.installments.uncovered_amount)})</p>}
               <table className="lines"><tbody>{server.installments.parts.map((p) => (
-                <tr key={p.position}><td><span className="num">{isoToDmy(p.due_date)}</span></td><td className="cell-num">{formatEgp(p.amount)}</td>
+                <tr key={p.position}><td><span className="date">{shortDate(p.due_date)}</span></td><td className="cell-num">{formatEgp(p.amount)}</td>
                   <td>{p.overdue ? t("bill.overdue") : p.status === "paid" ? t("bill.part_paid") : p.status === "partial" ? t("bill.part_partial") : t("bill.part_due_status")}</td></tr>))}</tbody></table>
             </div>
           )}

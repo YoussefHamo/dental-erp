@@ -200,8 +200,8 @@ describe("patient file: appointments and invoices tabs", () => {
       http.get("/api/v1/patients/7/appointments/", () => HttpResponse.json({ count: 2, limit: 200, results: [appt(2, "2026-12-07T10:00:00+02:00", "booked"), appt(1, "2026-11-01T10:00:00+02:00", "done")] })));
     renderApp("/patients/7");
     await userEvent.click(await screen.findByRole("tab", { name: ar["patients.tab.appts"] }));
-    expect(await screen.findByText("07/12/2026")).toBeInTheDocument();
-    expect(screen.getByText("01/11/2026")).toBeInTheDocument();
+    expect(await screen.findByText("7 ديسمبر 2026")).toBeInTheDocument();
+    expect(screen.getByText("1 نوفمبر 2026")).toBeInTheDocument();
     expect(screen.getAllByText("10:00 AM - 10:30 AM")).toHaveLength(2);
     expect(screen.getByText(ar["status.done"])).toBeInTheDocument();
   });
@@ -221,7 +221,7 @@ describe("patient file: appointments and invoices tabs", () => {
       http.get("/api/v1/patients/7/appointments/", () => HttpResponse.json({ count: 1, limit: 200, results: [appt(1, "2026-11-01T10:00:00+02:00", "done")] })));
     renderApp("/patients/7");
     await userEvent.click(await screen.findByRole("tab", { name: ar["patients.tab.appts"] }));
-    expect(await screen.findByText("01/11/2026")).toBeInTheDocument();
+    expect(await screen.findByText("1 نوفمبر 2026")).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: ar["pt.appts.branch"] })).not.toBeInTheDocument();
   });
 

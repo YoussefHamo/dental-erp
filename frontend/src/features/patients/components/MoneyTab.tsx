@@ -1,3 +1,4 @@
+import { shortDate } from "../../../lib/format";
 import { Link } from "react-router-dom";
 
 import { t, type MessageKey } from "../../../i18n";
@@ -7,7 +8,6 @@ import { BillFromChart } from "../../billing/components/BillFromChart";
 import { DepositPanel } from "../../billing/components/DepositPanel";
 import { usePatientInvoices } from "../../billing/hooks";
 import { formatEgp } from "../../billing/money";
-import { isoToDmy } from "../validation";
 import type { Patient } from "../types";
 
 /** Tab 8 of the file: this patient's invoices and what is still owed. Read only. */
@@ -37,7 +37,7 @@ export function MoneyTab({ patient }: { patient: Patient }) {
             {rows.map((r) => (
               <tr key={r.id}>
                 <td><Link className="ltr num" to={`/invoices/${r.id}`}>{r.number ?? t("bill.no_number")}</Link>{r.company && <span className="muted"> · {r.company.name}</span>}</td>
-                <td><span className="num">{isoToDmy(r.invoice_date)}</span></td>
+                <td><span className="date">{shortDate(r.invoice_date)}</span></td>
                 <td>{r.doctor.full_name}</td>
                 <td className="cell-num">{formatEgp(r.total)}</td>
                 <td className="cell-num">{formatEgp(r.paid)}</td>

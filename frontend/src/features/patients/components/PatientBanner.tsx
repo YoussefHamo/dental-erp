@@ -1,10 +1,11 @@
+import { shortDate } from "../../../lib/format";
 import { Link } from "react-router-dom";
 
 import { Icon } from "../../../design-system/Icon";
 import { t } from "../../../i18n";
 import type { Patient } from "../types";
 import { Balance } from "../../billing/components/Balance";
-import { formatPhone, isoToDmy } from "../validation";
+import { formatPhone } from "../validation";
 
 function initials(name: string): string {
   return name.trim().split(/\s+/).slice(0, 2).map((p) => p.charAt(0)).join("");
@@ -14,7 +15,7 @@ function initials(name: string): string {
  *  insurance, doctor and last visit belong to modules that are not built yet and are left out
  *  rather than shown as made-up numbers. */
 export function PatientBanner({ patient }: { patient: Patient }) {
-  const born = isoToDmy(patient.birth_date) || null;
+  const born = shortDate(patient.birth_date) || null;
   return (
     <section className="pt-banner">
       <div className="pt-banner__top">
