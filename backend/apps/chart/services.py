@@ -27,6 +27,7 @@ from apps.core.errors import InvariantViolation, PermissionDeniedForRole, Valida
 from apps.core.models import User
 from apps.core.permissions_registry import P, RoleCode
 from apps.core.services.audit import record_audit
+from apps.core.services.notifications import holders_of, notify
 from apps.insurance.models import CompanyKind
 from apps.patients.models import Patient
 
@@ -475,7 +476,38 @@ def request_undo(
     if direct:
         # chart.undo_direct: no request behind it, still a reason, still audited, still alerted.
         apply_undo(user=user, undo=row, ip=ip)
+    else:
+        _notify_undo_requested(row)
     return row
+
+
+def _owners():
+    return list(User.objects.filter(is_active=True, role__code=RoleCode.OWNER.value))
+
+
+def _notify_undo_requested(row: UndoRequest) -> None:
+    """The people who must answer hear at once (spec 03)."""
+    entry = row.entry
+    if row.requested_by.has_permission_code(P.CHART_COMPLETE):
+        deciders = holders_of(P.CHART_UNDO_APPROVE, entry.branch)
+    else:
+        completer = entry.completed_by or entry.doctor
+        if completer is not None and completer.is_active:
+            deciders = [completer, *_owners()]
+        else:
+            deciders = holders_of(P.CHART_UNDO_CONFIRM, entry.branch)
+    notify(
+        users=[u for u in deciders if u.pk != row.requested_by_id],
+        kind="undo_requested",
+        title_ar="طلب تراجع عن إجراء مكتمل",
+        body_ar=(
+            f"{row.requested_by.full_name} طلب التراجع عن {entry.procedure_type.name_ar} "
+            f"للمريض {entry.patient.full_name}. السبب: {row.reason}"
+        ),
+        object_type="chart.UndoRequest",
+        object_id=row.pk,
+        branch=row.branch,
+    )
 
 
 def _decider_error(user: User, undo: UndoRequest) -> str | None:
@@ -524,6 +556,7 @@ def decide_undo(
     undo.decision_note = text
     if approve:
         apply_undo(user=user, undo=undo, ip=ip)
+        _notify_undo_decided(undo, approved=True)
         return undo
     undo.status = UndoStatus.REFUSED
     undo.decided_by = user
@@ -540,7 +573,27 @@ def decide_undo(
         after={"status": "refused", "decision_note": text},
         ip=ip,
     )
+    _notify_undo_decided(undo, approved=False)
     return undo
+
+
+def _notify_undo_decided(row: UndoRequest, *, approved: bool) -> None:
+    """The requester hears the accept or the reject (spec 03)."""
+    if row.decided_by_id == row.requested_by_id:
+        return  # a direct undo: the actor already knows
+    notify(
+        users=[row.requested_by],
+        kind="undo_decided",
+        title_ar="اتقبل طلب التراجع" if approved else "اترفض طلب التراجع",
+        body_ar=(
+            f"{row.decided_by.full_name} "
+            + ("وافق" if approved else "رفض")
+            + (f". {row.decision_note}" if row.decision_note else "")
+        ),
+        object_type="chart.UndoRequest",
+        object_id=row.pk,
+        branch=row.branch,
+    )
 
 
 @transaction.atomic
@@ -716,5 +769,19 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
             "patient_credit": credit.pk if credit else None,
         },
         ip=ip,
+    )
+    # A sensitive action (spec 03): the owner hears of every applied undo, direct or approved.
+    # The actor is left out - they know what they just did.
+    notify(
+        users=[u for u in _owners() if u.pk != user.pk],
+        kind="undo_applied",
+        title_ar="تراجع عن إجراء مكتمل",
+        body_ar=(
+            f"{user.full_name} رجّع {entry.procedure_type.name_ar} للمريض "
+            f"{entry.patient.full_name} إلى مخطط. السبب: {undo.reason}"
+        ),
+        object_type="chart.UndoRequest",
+        object_id=undo.pk,
+        branch=entry.branch,
     )
     return undo
