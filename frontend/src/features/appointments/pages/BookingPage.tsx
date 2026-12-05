@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Icon } from "../../../design-system/Icon";
 import { t, type MessageKey } from "../../../i18n";
 import { appointmentsCount, doctorsCount } from "../../../lib/plural";
-import { isoToDmy } from "../../patients/validation";
+import { shortDate } from "../../../lib/format";
 import { useMe } from "../../auth/hooks";
 import { useBranch } from "../../shell/branchContext";
 import { AppointmentDialog } from "../components/AppointmentDialog";
@@ -73,7 +73,7 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
         <div className="grow">
           <h1 className="page-head__title">
             {t("booking.title")}
-            <span className="pill pill--neutral"><Icon name="calendar" /> {weekday(day)} <span className="num">{isoToDmy(day)}</span></span>
+            <span className="pill pill--neutral"><Icon name="calendar" /> {weekday(day)} <span className="date">{shortDate(day)}</span></span>
           </h1>
           <div className="page-head__sub">
             {t("shell.branch_label")} {current.name_ar} · {doctorsCount(data?.doctors.length ?? 0)} · {appointmentsCount(counts.all ?? 0)} · <span className="num">{data?.waiting_count ?? 0}</span> {t("booking.in_waitlist")}

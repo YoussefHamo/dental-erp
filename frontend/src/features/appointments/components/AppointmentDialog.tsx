@@ -6,6 +6,7 @@ import { useMe } from "../../auth/hooks";
 import { clockFromIso, clockText } from "../../../lib/clock";
 import { rangeText } from "../../../lib/plural";
 import { Field } from "../../patients/components/Field";
+import { shortDate } from "../../../lib/format";
 import { dmyToIso, formatPhone, isoToDmy, maskDmy } from "../../patients/validation";
 import { usePostpone, useSchedule, useStatus } from "../hooks";
 import { addDays, cairoDay, cairoMinutes, cairoSpan, dayWindow, type DayWindow } from "../time";
@@ -76,7 +77,7 @@ export function AppointmentDialog({ appt, doctors, canWrite, canComplete, window
         <div className="dlg__kv"><dt>{t("patients.col.file")}</dt><dd className="num">{appt.patient.file_number}</dd></div>
         <div className="dlg__kv"><dt>{t("patients.col.phone")}</dt><dd className="num ltr">{formatPhone(appt.patient.phone)}</dd></div>
         <div className="dlg__kv"><dt>{t("booking.doctor")}</dt><dd>{appt.doctor.full_name}</dd></div>
-        <div className="dlg__kv"><dt>{t("booking.date")}</dt><dd className="num">{isoToDmy(day)}</dd></div>
+        <div className="dlg__kv"><dt>{t("booking.date")}</dt><dd className="date">{shortDate(day)}</dd></div>
         <div className="dlg__kv"><dt>{t("booking.time")}</dt><dd className="num">{rangeText(clockText(start), clockFromIso(appt.end))}</dd></div>
         <div className="dlg__kv"><dt>{t("booking.reason")}</dt><dd>{appt.reason || "—"}</dd></div>
         <div className="dlg__kv"><dt>{t("booking.status")}</dt><dd><span className={`pill pill--${appt.status}`}><span className="pill__dot" />{t(`status.${appt.status}` as MessageKey)}</span></dd></div>

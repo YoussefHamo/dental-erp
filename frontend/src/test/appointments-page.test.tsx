@@ -43,9 +43,10 @@ describe("booking page", () => {
     expect(screen.getByRole("link", { name: "المواعيد" })).toHaveAttribute("href", "/appointments");
   });
 
-  it("dates are dd/mm/yyyy", async () => {
+  it("the day reads as words, not as digits that could be read either way round", async () => {
     renderApp("/appointments");
-    expect(await screen.findByText("07/12/2026")).toBeInTheDocument();
+    expect(await screen.findByText("7 ديسمبر 2026")).toBeInTheDocument();
+    expect(screen.queryByText("07/12/2026")).toBeNull();
   });
 
   it("lists a visit whose time has passed as late, without any status change", async () => {
