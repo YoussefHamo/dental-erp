@@ -30,6 +30,7 @@ class MeOutSerializer(serializers.ModelSerializer):
     role = RoleOutSerializer(read_only=True)
     permissions = serializers.SerializerMethodField()
     branches = serializers.SerializerMethodField()
+    money_own_shift = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -41,12 +42,23 @@ class MeOutSerializer(serializers.ModelSerializer):
             "role",
             "permissions",
             "branches",
+            "money_own_shift",
             "must_change_password",
         ]
         read_only_fields = fields
 
     def get_permissions(self, user: User) -> list[str]:
         return sorted(user.permission_codes())
+
+    def get_money_own_shift(self, user: User) -> bool:
+        """Whether this person's money lists answer for their own shifts (MONEY-RULES 38).
+
+        The screens read this one answer instead of re-deriving the rule from the permission list:
+        the owner holds every permission and is never narrowed, so `money.own_shift` alone would
+        say the wrong thing about the owner."""
+        from apps.billing.selectors import scoped_to_own_shifts
+
+        return scoped_to_own_shifts(user)
 
     def get_branches(self, user: User) -> list[dict]:
         from apps.core.selectors import branches_for_user

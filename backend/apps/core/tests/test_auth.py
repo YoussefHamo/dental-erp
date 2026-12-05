@@ -32,6 +32,7 @@ def test_login_succeeds_and_returns_me_with_only_permitted_branches(make_user):
         "installments.manage",
         "invoices.read",
         "invoices.write",
+        "money.own_shift",
         "patients.read",
         "patients.write",
         "payments.take",

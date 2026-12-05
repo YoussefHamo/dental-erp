@@ -2,15 +2,29 @@
 
 from __future__ import annotations
 
-from django.db.models import Q, QuerySet, Sum
+from django.db.models import (
+    Case,
+    F,
+    IntegerField,
+    OuterRef,
+    Q,
+    QuerySet,
+    Subquery,
+    Sum,
+    Value,
+    When,
+)
+from django.db.models.functions import Coalesce
 
 from apps.billing.models import (
     Advance,
+    AdvanceUse,
     DoctorBilling,
     Invoice,
     InvoiceStatus,
     PatientCredit,
     Payment,
+    PaymentKind,
     Procedure,
     ProcedurePrice,
     Shift,
@@ -24,6 +38,7 @@ from apps.billing.services.installments import plan_status
 from apps.billing.services.pricing import newest_price
 from apps.chart.models import ProcedureStatus, ToothEntry
 from apps.core.models import User
+from apps.core.permissions_registry import P, RoleCode
 from apps.core.selectors import for_user
 
 
@@ -37,10 +52,95 @@ def payments_for_user(user: User) -> QuerySet[Payment]:
     return for_user(Payment.objects.select_related("created_by", "shift"), user)
 
 
+def scoped_to_own_shifts(user: User) -> bool:
+    """Whether this person's money lists answer for their own shifts only (MONEY-RULES 38).
+
+    Reception holds `money.own_shift`; the manager, the accountant and the auditor do not. The owner
+    is never narrowed: they hold every permission by construction, and spec 03 has the owner
+    reading every branch. It narrows what a list shows, never what one invoice allows: collecting
+    on an old debt and reprinting a patient's receipt stay the desk's work, so `invoices_for_user`
+    and `payments_for_user` keep their branch scope and only the lists below narrow."""
+    if user is None or not getattr(user, "is_authenticated", False):
+        return False
+    if user.role.code == RoleCode.OWNER.value:
+        return False
+    return user.has_permission_code(P.MONEY_OWN_SHIFT)
+
+
+def _received_pt() -> object:
+    """What an invoice has received, as SQL: payments minus refunds plus the deposits it took.
+
+    The same arithmetic as `invoice_money`'s `paid`, so a list filtered by it and a row printed by
+    it cannot disagree."""
+    signed = Case(
+        When(kind=PaymentKind.PAYMENT, then=F("amount_pt")),
+        default=-F("amount_pt"),
+        output_field=IntegerField(),
+    )
+    payments = (
+        Payment.objects.filter(invoice=OuterRef("pk"))
+        .order_by()
+        .values("invoice")
+        .annotate(t=Sum(signed))
+        .values("t")
+    )
+    uses = (
+        AdvanceUse.objects.filter(invoice=OuterRef("pk"), is_deleted=False)
+        .order_by()
+        .values("invoice")
+        .annotate(t=Sum("amount_pt"))
+        .values("t")
+    )
+    return Coalesce(Subquery(payments, output_field=IntegerField()), Value(0)) + Coalesce(
+        Subquery(uses, output_field=IntegerField()), Value(0)
+    )
+
+
+def invoices_in_money_scope(user: User) -> QuerySet[Invoice]:
+    """The invoices a money list shows (MONEY-RULES 38).
+
+    Without the capability, the branch's invoices, as before. With it, the ones this shift can act
+    on: an issued invoice that still owes something (collecting an old debt is today's cash), an
+    invoice of the user's own shift (their drawer's history, draft to void), and an invoice they
+    have taken money on (so the last payment does not make the row vanish under the receipt).
+
+    A patient's own file is not this list: it asks for that patient and reads `invoices_for_user`,
+    because the balance printed beside it is the patient's whole debt, not a shift's."""
+    qs = invoices_for_user(user)
+    if not scoped_to_own_shifts(user):
+        return qs
+    return (
+        qs.annotate(received_pt=_received_pt())
+        .filter(
+            Q(status=InvoiceStatus.ISSUED, total_pt__gt=F("received_pt"))
+            | Q(shift__user=user)
+            | Q(payments__shift__user=user)
+        )
+        .distinct()
+    )
+
+
+def payments_in_money_scope(user: User) -> QuerySet[Payment]:
+    """The payments a money list shows: the branch's, or with the capability the ones this person
+    took in their own shifts (MONEY-RULES 38). A receipt for one named payment is not a list and
+    keeps the branch scope, so a patient can always have a copy of what they paid."""
+    qs = payments_for_user(user)
+    if scoped_to_own_shifts(user):
+        qs = qs.filter(shift__user=user)
+    return qs
+
+
 def shifts_for_user(user: User) -> QuerySet[Shift]:
-    return for_user(
+    """A reviewer sees the branch's drawers; everyone else sees the ones they stood behind.
+
+    The money capability narrows a reviewer too, if a branch ever hands it to one (MONEY-RULES 38).
+    """
+    qs = for_user(
         Shift.objects.select_related("user", "branch", "reviewed_by", "closed_by"), user
     ).order_by("-opened_at", "-id")
+    if scoped_to_own_shifts(user) or not user.has_permission_code(P.SHIFTS_REVIEW):
+        qs = qs.filter(user=user)
+    return qs
 
 
 def paid_state(total_pt: int, paid_pt: int) -> str:

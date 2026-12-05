@@ -11,6 +11,7 @@ export const receptionMe: Me = {
   id: 1, employee_id: "EMP-1042", full_name: "منى عبد الله", email: "",
   role: { code: "reception", name_ar: "استقبال", name_en: "Reception", all_branches: false },
   permissions: [],
+  money_own_shift: false,
   branches: [BRANCH(1, "MI", "ميامي")],
 };
 

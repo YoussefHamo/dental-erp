@@ -9,7 +9,8 @@ import { shortDate } from "../../../lib/format";
 
 export function InvoiceListPage() {
   const { current } = useBranch();
-  const perms = useMe().data?.permissions ?? [];
+  const me = useMe().data;
+  const perms = me?.permissions ?? [];
   const [params] = useSearchParams();
   const shift = Number(params.get("shift")) || undefined;
   // The shift screen links here with status=draft when drafts are blocking the close, so the
@@ -32,6 +33,11 @@ export function InvoiceListPage() {
           <Link className="btn btn--secondary btn--sm" to="/shift">{t("bill.nav_shift")}</Link>
           {perms.includes("invoices.write") && <Link className="btn btn--glass btn--sm" to="/invoices/new">{t("bill.new")}</Link>}
         </div>
+        {me?.money_own_shift && !shift && (
+          // The list is narrowed to what this shift can act on (MONEY-RULES 38); say so, or the
+          // cashier reads an empty row as a missing invoice.
+          <p className="caption muted" data-testid="money-scope">{t("bill.scope_own_shift")}</p>
+        )}
         <table className="lines">
           <thead><tr><th>{t("bill.number")}</th><th>{t("booking.patient")}</th><th>{t("bill.doctor")}</th><th>{t("bill.date")}</th><th className="cell-num">{t("bill.due")}</th><th className="cell-num">{t("bill.paid")}</th><th>{t("bill.status")}</th></tr></thead>
           <tbody>

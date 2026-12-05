@@ -59,6 +59,10 @@ checklist.
      Implemented in one place: `core.permissions.BranchScopedPermission` plus a
      `for_user(queryset, user)` selector helper. No view writes its own ad-hoc branch
      filter.
+  3. **Shift check, on money lists only** - a cashier's list answers for the drawers they
+     stood behind (`money.own_shift`, MONEY-RULES 38). It lives in `billing.selectors`
+     beside `for_user`, never in a view, and it narrows lists only: one record still
+     answers by branch, so an old debt stays collectable and a receipt still prints.
 - Object-level checks on detail endpoints: fetching `/api/v1/patients/123/` for a
   patient in another branch returns **404**, not 403 (do not leak existence).
 - Every endpoint test suite includes an IDOR test: user from branch A requests a

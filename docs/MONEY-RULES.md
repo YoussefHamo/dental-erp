@@ -86,7 +86,6 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     (409 `shift_has_drafts`). A payment in flight and a close are serialised on the shift row: the
     payment is either in the close or refused with `no_open_shift`, never lost.
 18. The branch manager reviews a closed shift (`shifts.review`); review does not change numbers.
-
 ## Everything else
 19. Patient balance = what the chart says the patient still owes (rule 32): the patient share frozen
     on every completed procedure no issued invoice carries, plus the unpaid remainder of each issued
@@ -337,6 +336,26 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     column for column onto the undo row, and a later completion freezes anew at the price of that
     day. The decision and the application commit together: an approved request is always an
     applied one.
+
+## Whose money a screen shows
+38. A shift's money is the cashier's own. `money.own_shift` (reception holds it by default)
+    narrows every money list to the shifts that person stood behind: the payments and deposits they
+    took, the drawers they opened, and the invoices their shift can act on - an issued invoice that
+    still owes something (an old debt is collectable at any desk, rule 19), an invoice of their own
+    shift, and one they have taken money on, so the last payment does not make the row vanish under
+    its receipt. Without it a list is the branch's, as before. The manager, the accountant and the
+    auditor do not hold it, and the owner never does: the owner holds every permission by
+    construction and spec 03 has them reading every branch, so the selector exempts them and
+    `/auth/me/` answers `money_own_shift: false`. It narrows lists, never an act: one invoice of the
+    branch still opens by id, so an old debt can be collected and a patient's receipt reprinted,
+    and a payment lands in the drawer that took it (rule 16) whoever issued the invoice - which is
+    the case the desk cares about, an invoice from an older shift paid today, whose cash is in
+    today's expected cash and today's late collections. A patient's own file is whole - invoices,
+    deposits and the balance (rule 32) - because a balance that counts only your own shift is a
+    number nobody can use at the desk. Company money (approvals, claims) is branch money, not
+    drawer money, and stays branch-scoped. A branch that wants its cashiers to see the branch's
+    money takes the permission away in Settings; it ships held, so a fresh install never opens
+    reception on the whole branch's takings.
 
 ## Not built here (recorded)
 Per-patient service-group overrides, a decision on an already completed procedure (the adjustment

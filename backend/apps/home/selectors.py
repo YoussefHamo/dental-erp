@@ -1,13 +1,15 @@
 """The home screen's reads.
 
 Every number here is borrowed from the app that owns it: appointments from
-`appointments.selectors`, money from `billing.selectors` (the same `payments_for_user` /
-`invoices_for_user` / `invoice_money` the invoice and shift screens read), patients from
+`appointments.selectors`, money from `billing.selectors` (the same `payments_in_money_scope` /
+`invoices_in_money_scope` / `invoice_money` the invoice and shift screens read), patients from
 `patients.selectors`. Nothing is stored and no table is added: if a number cannot be computed
 from what already exists, it is left out rather than invented.
 
 Scoping is `for_user` everywhere, through those selectors, so an owner sees every branch and a
-manager only their own. A doctor's appointments come back narrowed to their own schedule by
+manager only their own. A cashier's money block answers for the drawer they stood behind: the
+money selectors carry `money.own_shift` (MONEY-RULES 38), so reception counts its own shift's
+collections and no one else's. A doctor's appointments come back narrowed to their own schedule by
 `appointments_for_user` (they hold no booking right), and the money block is absent for anyone
 without `invoices.read` - a doctor never sees money, not even their own branch's.
 """
@@ -23,7 +25,11 @@ from apps.appointments.models import Status
 from apps.appointments.selectors import appointments_for_user
 from apps.appointments.services.schedule import day_bounds
 from apps.billing.models import InvoiceStatus, PaymentKind, PaymentMethod
-from apps.billing.selectors import invoice_money, invoices_for_user, payments_for_user
+from apps.billing.selectors import (
+    invoice_money,
+    invoices_in_money_scope,
+    payments_in_money_scope,
+)
 from apps.billing.services.common import today_cairo
 from apps.core.models import User
 from apps.core.permissions_registry import P
@@ -62,7 +68,7 @@ def appointments_on(user: User, day: date):
 
 def payments_on(user: User, day: date):
     start, end = day_bounds(day)
-    return payments_for_user(user).filter(received_at__gte=start, received_at__lt=end)
+    return payments_in_money_scope(user).filter(received_at__gte=start, received_at__lt=end)
 
 
 def status_counts(appointments) -> dict[str, int]:
@@ -91,7 +97,9 @@ def money_on(user: User, day: date) -> dict | None:
             "amount_pt", filter=Q(kind=PaymentKind.REFUND, method=PaymentMethod.CASH)
         ),
     )
-    issued = list(invoices_for_user(user).filter(status=InvoiceStatus.ISSUED, invoice_date=day))
+    issued = list(
+        invoices_in_money_scope(user).filter(status=InvoiceStatus.ISSUED, invoice_date=day)
+    )
     # `invoice_money` is the invoice screen's own arithmetic: the remaining it prints per invoice.
     outstanding = sum(invoice_money(inv)["remaining_pt"] for inv in issued)
     return {

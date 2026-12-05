@@ -802,6 +802,7 @@ export const ar = {
   "bill.balance_in": "مستحق على المريض",
   "bill.nav_shift": "الوردية",
   "bill.empty": "مفيش فواتير لسه.",
+  "bill.scope_own_shift": "الفواتير اللي عليها باقي، وفواتير شفتك بس.",
   "bill.search": "رقم الفاتورة",
   "bill.date": "التاريخ",
   "bill.status": "الحالة",

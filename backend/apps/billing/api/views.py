@@ -187,11 +187,14 @@ class InvoiceListCreateView(GenericAPIView):
         q = s.ListQuerySerializer(data=request.query_params)
         q.is_valid(raise_exception=True)
         v = q.validated_data
-        qs = selectors.invoices_for_user(request.user)
+        # A patient asked for is the patient's own file: whole, because the balance beside it is
+        # whole. Without one this is a money list and follows MONEY-RULES 38.
+        if "patient" in v:
+            qs = selectors.invoices_for_user(request.user).filter(patient_id=v["patient"])
+        else:
+            qs = selectors.invoices_in_money_scope(request.user)
         if "branch" in v:
             qs = qs.filter(branch_id=v["branch"])
-        if "patient" in v:
-            qs = qs.filter(patient_id=v["patient"])
         if "status" in v:
             qs = qs.filter(status=v["status"])
         if "shift" in v:
@@ -367,9 +370,9 @@ class ShiftListCreateView(GenericAPIView):
         q = s.ShiftListQuerySerializer(data=request.query_params)
         q.is_valid(raise_exception=True)
         v = q.validated_data
+        # Own shifts; a reviewer sees the branch's, and the money capability narrows either one
+        # (MONEY-RULES 18, 38). The selector owns that rule.
         qs = selectors.shifts_for_user(request.user)
-        if not request.user.has_permission_code(P.SHIFTS_REVIEW):
-            qs = qs.filter(user=request.user)
         if "branch" in v:
             qs = qs.filter(branch_id=v["branch"])
         # Every pending shift in scope, whatever the window: the badge must be clearable.
@@ -432,11 +435,9 @@ class ShiftDetailView(GenericAPIView):
     serializer_class = s.ShiftOpenSerializer
 
     def get(self, request, pk):
+        # The selector decides whose drawers this person sees (MONEY-RULES 18, 38).
         shift = selectors.shifts_for_user(request.user).filter(pk=pk).first()
-        if shift is None or (
-            shift.user_id != request.user.pk
-            and not request.user.has_permission_code(P.SHIFTS_REVIEW)
-        ):
+        if shift is None:
             raise NotFoundInBranch("Not found.")
         return Response(s.shift_out(shift))
 
