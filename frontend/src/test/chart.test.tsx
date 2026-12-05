@@ -120,13 +120,13 @@ describe("dental chart", () => {
     renderApp("/patients/7?tab=chart");
     await userEvent.click(await screen.findByTestId("tooth-16"));
 
-    const block = await screen.findByTestId("repeat-approval");
+    const block = await screen.findByRole("dialog");
     // The doctor is shown the earlier approval's date, in words, before anything is written.
     expect(block.textContent).toContain("14 سبتمبر 2026");
     expect(posts).toHaveLength(0);
 
     await userEvent.click(screen.getByTestId("repeat-cancel"));
-    expect(screen.queryByTestId("repeat-approval")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(posts).toHaveLength(0); // cancelling records nothing at all
 
     await userEvent.click(screen.getByTestId("tooth-16"));

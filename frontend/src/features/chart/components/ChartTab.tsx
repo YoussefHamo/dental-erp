@@ -8,6 +8,7 @@ import { useMe } from "../../auth/hooks";
 import type { Patient } from "../../patients/types";
 import { usePatientApprovals } from "../../insurance/hooks";
 import { usePatientAppointments } from "../../appointments/hooks";
+import { Dialog } from "../../appointments/components/Dialog";
 import { cairoDay } from "../../appointments/time";
 import { EntriesTable } from "./EntriesTable";
 import { useAddEntry, useChart, usePlans, useSetToothCondition } from "../hooks";
@@ -220,38 +221,46 @@ export function ChartTab({ patient, appointment }: { patient: Patient; appointme
           </p>
         )}
         {repeat && (
-          <div className="lock-note" role="alertdialog" data-testid="repeat-approval">
-            <b>{t("pt.chart.repeat_title")}</b>
-            <div>
+          // A modal, not a strip: the doctor either approves and it goes to the reviewer, or
+          // cancels and nothing is recorded. Clicking outside, Escape and the close button are all
+          // off, so there is no way to carry on entering the procedure behind it (Youssef, 5 Dec).
+          <Dialog
+            title={t("pt.chart.repeat_title")}
+            onClose={() => setRepeat(null)}
+            dismissible={false}
+            footer={
+              <>
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  data-testid="repeat-approve"
+                  disabled={addEntry.isPending}
+                  onClick={async () => {
+                    const tooth = repeat.tooth;
+                    await writeEntry(tooth, true);
+                    setRepeat(null);
+                  }}
+                >
+                  {t("pt.chart.repeat_approve")}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--secondary"
+                  data-testid="repeat-cancel"
+                  disabled={addEntry.isPending}
+                  onClick={() => setRepeat(null)}
+                >
+                  {t("pt.chart.repeat_cancel")}
+                </button>
+              </>
+            }
+          >
+            <p style={{ margin: 0 }}>
               {t("pt.chart.repeat_body")}{" "}
               <span className="date">{shortDate(repeat.prior.decided_on ?? "")}</span>
               {repeat.prior.company ? ` · ${repeat.prior.company}` : ""}
-            </div>
-            <div className="caption muted">{t("pt.chart.repeat_ask")}</div>
-            <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-              <button
-                type="button"
-                className="btn btn--primary btn--sm"
-                data-testid="repeat-approve"
-                disabled={addEntry.isPending}
-                onClick={async () => {
-                  const tooth = repeat.tooth;
-                  setRepeat(null);
-                  await writeEntry(tooth, true);
-                }}
-              >
-                {t("pt.chart.repeat_approve")}
-              </button>
-              <button
-                type="button"
-                className="btn btn--secondary btn--sm"
-                data-testid="repeat-cancel"
-                onClick={() => setRepeat(null)}
-              >
-                {t("pt.chart.repeat_cancel")}
-              </button>
-            </div>
-          </div>
+            </p>
+          </Dialog>
         )}
         {!canWrite && <p className="lock-note" role="status">{t("pt.chart.readonly")}</p>}
         {addEntry.isError && <p className="lock-note" role="alert">{billError(addEntry.error)}</p>}
