@@ -682,6 +682,16 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
         raise InvariantViolation("الإجراء مش مكتمل.", code="entry_not_completed")
     _refuse_company_money(entry)
     line = entry.invoice_line
+    if line is not None:
+        # The pointer must name a live line of its invoice: a draft edit rewrites the draft's
+        # lines, and trusting a deleted row would price the reversal from history and judge the
+        # discount guard against a line that is gone.
+        line = InvoiceLine.objects.filter(pk=line.pk, invoice_id=line.invoice_id).first()
+        if line is None:
+            raise InvariantViolation(
+                "سطر الإجراء على الفاتورة اتغير، والتراجع هنا لازم يتعمل من الإدارة.",
+                code="entry_invoice_line_stale",
+            )
     reversal = None
     credit = None
     invoice_before = None

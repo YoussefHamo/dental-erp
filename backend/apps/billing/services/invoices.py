@@ -26,6 +26,7 @@ from apps.billing.services.common import (
     today_cairo,
 )
 from apps.billing.services.pricing import grade_of, price_for
+from apps.chart.models import ToothEntry
 from apps.core.errors import InvariantViolation, PermissionDeniedForRole, ValidationFailed
 from apps.core.models import AuditAction, Center, User
 from apps.core.permissions_registry import P
@@ -169,24 +170,56 @@ def _write_lines(
     _check_discount_rights(user, totals)
     existing = list(InvoiceLine.all_objects.filter(invoice=inv))
     top = max([x.position for x in existing], default=0)
+    # Entries billed into this draft point at its lines; the rewrite must not orphan them.
+    linked = (
+        list(
+            ToothEntry.objects.select_for_update(of=("self",)).filter(invoice_line__in=existing)
+        )
+        if existing
+        else []
+    )
     for old in existing:
         if not old.is_deleted:
             old.delete()  # soft: the draft's history stays
+    created = []
     for i, (ln, proc, doctor_id, price) in enumerate(built, start=1):
-        InvoiceLine.objects.create(
-            invoice=inv,
-            position=top + i,
-            procedure=proc,
-            name_ar=proc.name_ar,
-            tooth=ln.tooth.strip()[:4],
-            doctor_id=doctor_id,
-            price=price,
-            quantity=ln.quantity,
-            unit_price_pt=price.amount_pt,
-            discount_pt=ln.discount_pt,
-            discount_reason=ln.discount_reason.strip(),
-            total_pt=ln.quantity * price.amount_pt - ln.discount_pt,
+        created.append(
+            InvoiceLine.objects.create(
+                invoice=inv,
+                position=top + i,
+                procedure=proc,
+                name_ar=proc.name_ar,
+                tooth=ln.tooth.strip()[:4],
+                doctor_id=doctor_id,
+                price=price,
+                quantity=ln.quantity,
+                unit_price_pt=price.amount_pt,
+                discount_pt=ln.discount_pt,
+                discount_reason=ln.discount_reason.strip(),
+                total_pt=ln.quantity * price.amount_pt - ln.discount_pt,
+            )
         )
+    # An entry follows the line this rewrite wrote for it; an entry the edit dropped is
+    # released, so it can be billed again (its old line is deleted history, never a pointer).
+    taken: set[int] = set()
+    for entry in linked:
+        match = next(
+            (
+                c
+                for c in created
+                if c.pk not in taken
+                and c.procedure_id == entry.procedure_type.billing_procedure_id
+                and c.tooth == entry.tooth
+            ),
+            None,
+        )
+        if match is not None:
+            taken.add(match.pk)
+            entry.invoice_line = match
+        else:
+            entry.invoice_line = None
+        entry.updated_by = user
+        entry.save(update_fields=["invoice_line", "updated_by", "updated_at"])
     inv.gross_pt = totals["gross_pt"]
     inv.discount_pt = totals["discount_pt"]
     inv.total_pt = totals["total_pt"]

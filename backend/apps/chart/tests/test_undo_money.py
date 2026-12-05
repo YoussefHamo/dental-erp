@@ -250,3 +250,54 @@ def test_a_later_completion_freezes_anew(world, patient, completed, priced_type)
     assert completed.status == "completed"
     assert completed.gross_pt == 300_000
     assert completed.patient_share_pt == 300_000
+
+
+def test_a_draft_edit_relinks_the_entry_and_the_undo_uses_the_live_line(world, patient, completed):
+    """The reviewer's sequence: edit the draft, issue, pay, undo - the live line rules."""
+    inv = invoiced(world, patient, completed, issue=False)
+    proc = completed.procedure_type.billing_procedure_id
+    r = world["c"]["manager"].put(
+        f"/api/v1/invoices/{inv.pk}/",
+        {
+            "doctor": world["doctor"].pk,
+            "lines": [
+                {
+                    "procedure": proc,
+                    "quantity": 1,
+                    "tooth": "16",
+                    "discount": "2.00",
+                    "discount_reason": "تسوية بسيطة",
+                }
+            ],
+        },
+        format="json",
+    )
+    assert r.status_code == 200, r.json()
+    completed.refresh_from_db()
+    live = completed.invoice_line
+    assert live is not None and not live.is_deleted
+    assert live.total_pt == 299_800  # 3000.00 minus the 2.00 line discount, the rewritten line
+    i = world["c"]["reception"].post(f"/api/v1/invoices/{inv.pk}/issue/")
+    assert i.status_code == 200, i.json()
+    assert pay(world, inv.pk, 650).status_code == 201
+    undo = approve(world, completed)
+    inv.refresh_from_db()
+    assert inv.total_pt == 0
+    assert undo.reversal_line.total_pt == 299_800
+    credit = PatientCredit.objects.get(undo_request=undo)
+    assert credit.amount_pt == 650
+
+
+def test_a_stale_line_pointer_refuses_honestly_and_writes_nothing(world, patient, completed):
+    inv = invoiced(world, patient, completed)
+    completed.invoice_line.delete()  # soft: history an old pointer could name
+    undo = request_undo(user=world["doctor"], entry=completed, reason="السن الغلط")
+    before_total = inv.total_pt
+    with pytest.raises(InvariantViolation) as caught:
+        apply_undo(user=world["users"]["manager"], undo=undo)
+    assert caught.value.code == "entry_invoice_line_stale"
+    inv.refresh_from_db()
+    assert inv.total_pt == before_total
+    completed.refresh_from_db()
+    assert completed.status == "completed"
+    assert not PatientCredit.objects.exists()
