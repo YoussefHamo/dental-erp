@@ -344,6 +344,80 @@ def test_16_the_refund_shows_in_the_refunders_own_shift_cash(world):
     assert j["expected_cash"] == "150.00" and j["by_method"]["cash"]["refunds"] == "50.00"
 
 
+def _advance(world, amount_pt, who="reception", method="cash", reference=""):
+    body = {"patient": world["patient"], "method": method, "amount": egp(amount_pt)}
+    if reference:
+        body["reference"] = reference
+    r = world["c"][who].post("/api/v1/advances/", body, format="json")
+    assert r.status_code == 201, r.json()
+    return r.json()
+
+
+def test_16_a_cash_deposit_is_cash_in_the_drawer(world):
+    s = open_shift(world, float_pt=10_000)
+    inv = issued(world)
+    pay(world, inv["id"], 20_000)
+    _advance(world, 50_000)
+    j = world["c"]["reception"].get(f"/api/v1/shifts/{s['id']}/").json()
+    assert j["cash_deposits"] == "500.00" and j["deposits"] == {"count": 1, "total": "500.00"}
+    assert j["by_method"]["cash"]["deposits"] == "500.00"
+    assert j["expected_cash"] == "800.00"  # 100.00 float + 200.00 paid + 500.00 deposit
+
+
+def test_16_a_card_deposit_is_not_cash_in_the_drawer(world):
+    s = open_shift(world, float_pt=0)
+    _advance(world, 50_000, method="card", reference="TX-1")
+    j = world["c"]["reception"].get(f"/api/v1/shifts/{s['id']}/").json()
+    assert j["expected_cash"] == "0.00" and j["cash_deposits"] == "0.00"
+    assert j["by_method"]["card"]["deposits"] == "500.00"
+
+
+def test_16_the_close_matches_the_money_in_the_drawer_with_a_deposit_in_it(world):
+    s = open_shift(world, float_pt=10_000)
+    inv = issued(world)
+    pay(world, inv["id"], 20_000)
+    _advance(world, 50_000)
+    closed = world["c"]["reception"].post(
+        f"/api/v1/shifts/{s['id']}/close/", {"counted_cash": "800.00", "note": ""}, format="json"
+    )
+    assert closed.status_code == 200
+    j = closed.json()
+    assert j["expected_cash"] == "800.00" and j["variance"] == "0.00"
+    snap = Shift.objects.get(pk=s["id"])
+    assert snap.totals["cash_deposits_pt"] == 50_000 and snap.totals["deposits_count"] == 1
+
+
+def test_16_a_closed_shift_keeps_its_deposit_when_the_patient_is_touched_later(world):
+    s = open_shift(world, float_pt=0)
+    _advance(world, 50_000)
+    world["c"]["reception"].post(
+        f"/api/v1/shifts/{s['id']}/close/", {"counted_cash": "500.00"}, format="json"
+    )
+    open_shift(world)
+    _advance(world, 20_000)
+    after = world["c"]["reception"].get(f"/api/v1/shifts/{s['id']}/").json()
+    assert after["expected_cash"] == "500.00"
+    assert after["deposits"] == {"count": 1, "total": "500.00"}
+    snap = Shift.objects.get(pk=s["id"])
+    assert snap.expected_cash_pt == 50_000 and snap.variance_pt == 0
+
+
+def test_16_a_deposit_spent_on_an_invoice_is_not_counted_again(world):
+    a = open_shift(world, float_pt=0)
+    _advance(world, 50_000)
+    world["c"]["reception"].post(
+        f"/api/v1/shifts/{a['id']}/close/", {"counted_cash": "500.00"}, format="json"
+    )
+    b = open_shift(world, float_pt=0)
+    inv = issued(world)
+    assert inv["paid"] == "500.00" and inv["remaining"] == "350.00"
+    pay(world, inv["id"], 35_000)
+    spent = world["c"]["reception"].get(f"/api/v1/shifts/{b['id']}/").json()
+    assert spent["cash_deposits"] == "0.00" and spent["expected_cash"] == "350.00"
+    kept = world["c"]["reception"].get(f"/api/v1/shifts/{a['id']}/").json()
+    assert kept["expected_cash"] == "500.00" and kept["deposits"]["count"] == 1
+
+
 def test_17_a_closed_shift_takes_nothing_more_and_keeps_its_snapshot(world):
     s = open_shift(world)
     inv = issued(world)

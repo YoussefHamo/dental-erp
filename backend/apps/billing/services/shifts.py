@@ -6,7 +6,15 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, Sum
 from django.utils import timezone
 
-from apps.billing.models import Invoice, InvoiceStatus, Payment, PaymentKind, PaymentMethod, Shift
+from apps.billing.models import (
+    Advance,
+    Invoice,
+    InvoiceStatus,
+    Payment,
+    PaymentKind,
+    PaymentMethod,
+    Shift,
+)
 from apps.billing.services.common import not_found
 from apps.core.errors import InvariantViolation, PermissionDeniedForRole, ValidationFailed
 from apps.core.models import AuditAction, Branch, User
@@ -15,12 +23,23 @@ from apps.core.services.audit import record_audit
 
 
 def shift_totals(shift: Shift) -> dict:
-    """Everything the close screen shows. Pure read of the payment rows."""
+    """Everything the close screen shows.
+
+    A pure read of the payment rows and of the deposits taken in the shift."""
     rows = Payment.objects.filter(shift=shift)
-    by_method = {m: {"payments_pt": 0, "refunds_pt": 0, "net_pt": 0} for m in PaymentMethod.values}
+    by_method = {
+        m: {"payments_pt": 0, "refunds_pt": 0, "net_pt": 0, "deposits_pt": 0}
+        for m in PaymentMethod.values
+    }
     for r in rows.values("method", "kind").annotate(total=Sum("amount_pt")):
         key = "payments_pt" if r["kind"] == PaymentKind.PAYMENT else "refunds_pt"
         by_method[r["method"]][key] = int(r["total"])
+    # A deposit is not a payment: it has no invoice yet. But its cash went into this drawer, so the
+    # drawer owes it (MONEY-RULES 16 and 31). It belongs to the shift that took it, which is the
+    # shift stored on the deposit row, and to no other: an invoice spending it later moves no cash.
+    deposits = Advance.objects.filter(shift=shift, is_deleted=False)
+    for r in deposits.values("method").annotate(total=Sum("amount_pt")):
+        by_method[r["method"]]["deposits_pt"] = int(r["total"])
     for v in by_method.values():
         v["net_pt"] = v["payments_pt"] - v["refunds_pt"]
     cash = by_method[PaymentMethod.CASH]
@@ -32,11 +51,15 @@ def shift_totals(shift: Shift) -> dict:
         n=Count("id"), total=Sum("amount_pt")
     )
     invoices = Invoice.objects.filter(shift=shift)
-    expected = int(shift.opening_float_pt) + cash["net_pt"]
+    cash_deposits = cash["deposits_pt"]
+    expected = int(shift.opening_float_pt) + cash["net_pt"] + cash_deposits
     return {
         "opening_float_pt": int(shift.opening_float_pt),
         "cash_collected_pt": cash["payments_pt"],
         "cash_refunded_pt": cash["refunds_pt"],
+        "cash_deposits_pt": cash_deposits,
+        "deposits_pt": sum(v["deposits_pt"] for v in by_method.values()),
+        "deposits_count": deposits.count(),
         "expected_cash_pt": expected,
         "by_method": by_method,
         "late_collections": {"count": late["n"], "total_pt": int(late["total"] or 0)},
