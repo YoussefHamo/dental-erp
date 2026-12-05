@@ -2,6 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { ar } from "../i18n/ar";
+import { formatLongDate } from "../lib/format";
 import type { Report } from "../features/reports/types";
 import { BRANCH, http, HttpResponse, managerMe, receptionMe, server } from "./server";
 import { renderApp } from "./render";
@@ -55,7 +56,9 @@ describe("the reports screen", () => {
     // day in words rather than a bare numeric date that could be read month-first.
     expect(screen.getAllByText(/1 ديسمبر/).length).toBeGreaterThan(0);
     expect(screen.getByText("1 ديسمبر 2026")).toBeInTheDocument();
-    expect(screen.getByText("5 ديسمبر 2026")).toBeInTheDocument();
+    // The period ends today, so the end date is built from the same clock the screen reads: a
+    // literal date here is right on the day it is written and wrong the next morning.
+    expect(screen.getByText(formatLongDate(new Date()))).toBeInTheDocument();
     // What the database cannot answer is named in the owner's words, not left as a zero.
     expect(screen.getByText(ar["reports.gaps"])).toBeInTheDocument();
     // The bridge is three short lines, one idea each: the equation with all four figures, then
