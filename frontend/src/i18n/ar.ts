@@ -910,7 +910,7 @@ export const ar = {
   "pt.chart.awaiting_reviewer": "بانتظار موافقة مراجع التأمين",
   "pt.chart.repeat_title": "موافقة قديمة على نفس الإجراء على السن ده",
   "pt.chart.repeat_body": "الشركة وافقت عليه بتاريخ",
-  "pt.chart.repeat_approve": "موافقة",
+  "pt.chart.repeat_approve": "موافقة وابعت للمراجع",
   "pt.chart.repeat_cancel": "إلغاء",
   "pt.chart.visit_plain": "الشارت مفتوح من زيارة، والإجراءات هنا تُسجَّل على هذه الزيارة.",
   "pt.chart.title": "شارت الأسنان",
