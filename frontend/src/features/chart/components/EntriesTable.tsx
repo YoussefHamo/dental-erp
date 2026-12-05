@@ -6,13 +6,15 @@ import { ApiError } from "../../../lib/http";
 import { ClaimPill } from "../../insurance/components/ClaimPill";
 import { useRequestApproval } from "../../insurance/hooks";
 import type { ApprovalRow } from "../../insurance/types";
-import type { ToothEntry } from "../types";
+import { useRequestUndo } from "../hooks";
+import type { ToothEntry, UndoRow } from "../types";
 
 interface Props {
   patient: number;
   entries: ToothEntry[];
   approvals: ApprovalRow[];
   canRequest: boolean;
+  canUndo: boolean;
 }
 
 function errorText(err: unknown): string {
@@ -29,6 +31,13 @@ function errorText(err: unknown): string {
       entry_not_priced: "approvals.err.not_priced",
       entry_invoiced: "approvals.err.invoiced",
       claim_batch_sent: "approvals.err.batch_sent",
+      undo_reason_required: "undo.err.reason",
+      undo_open: "undo.err.open",
+      entry_not_completed: "undo.err.not_completed",
+      entry_company_share: "undo.err.company_share",
+      no_open_shift: "undo.err.no_shift",
+      undo_not_requested: "undo.err.closed",
+      invoice_discount_blocks_undo: "undo.err.discount",
     };
     const key = known[err.code];
     if (key) return t(key as Parameters<typeof t>[0]);
@@ -55,11 +64,14 @@ const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
  * The procedures on this chart, with the company's answer beside each one (spec 04). A rejected
  * procedure keeps its reason and date visible here, and this is where a request is asked for.
  */
-export function EntriesTable({ patient, entries, approvals, canRequest }: Props) {
+export function EntriesTable({ patient, entries, approvals, canRequest, canUndo }: Props) {
   const qc = useQueryClient();
   const request = useRequestApproval();
+  const undoRequest = useRequestUndo(patient);
   const [asking, setAsking] = useState<number | null>(null);
   const [reason, setReason] = useState("");
+  const [undoing, setUndoing] = useState<number | null>(null);
+  const [undoReason, setUndoReason] = useState("");
   const [msg, setMsg] = useState("");
 
   const answers = latestByEntry(approvals);
@@ -73,6 +85,20 @@ export function EntriesTable({ patient, entries, approvals, canRequest }: Props)
           setAsking(null);
           setReason("");
           void qc.invalidateQueries({ queryKey: ["chart", patient] });
+        },
+        onError: (err) => setMsg(errorText(err)),
+      },
+    );
+  };
+
+  const sendUndo = (entry: number) => {
+    setMsg("");
+    undoRequest.mutate(
+      { entry, reason: undoReason },
+      {
+        onSuccess: () => {
+          setUndoing(null);
+          setUndoReason("");
         },
         onError: (err) => setMsg(errorText(err)),
       },
@@ -120,6 +146,46 @@ export function EntriesTable({ patient, entries, approvals, canRequest }: Props)
                 <td>{entry.doctor?.name ?? "—"}</td>
                 <td>{claim && claim !== "none" ? <ClaimPill status={claim} /> : <span className="muted">{t("pt.chart.claim_none")}</span>}</td>
                 <td>
+                  {entry.undo && <UndoStrip undo={entry.undo} />}
+                  {canUndo && entry.status === "completed" && entry.undo?.status !== "requested" && undoing !== entry.id && (
+                    <button
+                      className="btn btn--secondary btn--sm"
+                      type="button"
+                      onClick={() => {
+                        setMsg("");
+                        setUndoReason("");
+                        setUndoing(entry.id);
+                      }}
+                      disabled={undoRequest.isPending}
+                    >
+                      {t("pt.chart.undo")}
+                    </button>
+                  )}
+                  {undoing === entry.id && (
+                    <div className="chart-entries__ask">
+                      <input
+                        className="input"
+                        aria-label={t("pt.chart.undo_reason")}
+                        placeholder={t("pt.chart.undo_reason")}
+                        value={undoReason}
+                        onChange={(e) => setUndoReason(e.target.value)}
+                      />
+                      <button
+                        className="btn btn--glass btn--sm"
+                        type="button"
+                        disabled={undoRequest.isPending}
+                        onClick={() => {
+                          if (!undoReason.trim()) {
+                            setMsg(t("undo.err.reason"));
+                            return;
+                          }
+                          sendUndo(entry.id);
+                        }}
+                      >
+                        {t("pt.chart.undo_send")}
+                      </button>
+                    </div>
+                  )}
                   {askable && asking !== entry.id && (
                     <button
                       className="btn btn--secondary btn--sm"
@@ -173,4 +239,39 @@ export function EntriesTable({ patient, entries, approvals, canRequest }: Props)
       )}
     </>
   );
+}
+
+/** The undo, right on the entry: what is waiting, or what was undone and why (spec 04). */
+function UndoStrip({ undo }: { undo: UndoRow }) {
+  const when = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
+  if (undo.status === "requested") {
+    return (
+      <div className="chart-entries__why">
+        {t("pt.chart.undo_waiting")} {t("pt.chart.undo_by")} {undo.requested_by.name}: {undo.reason}
+      </div>
+    );
+  }
+  if (undo.status === "approved") {
+    return (
+      <div className="chart-entries__why">
+        {t("pt.chart.undo_done")} {t("pt.chart.undo_by")} {undo.requested_by.name}
+        {undo.decided_by && (
+          <>
+            {" "}
+            {t("pt.chart.undo_decided_by")} {undo.decided_by.name}
+          </>
+        )}{" "}
+        <span className="num">{when(undo.applied_at)}</span>: {undo.reason}
+      </div>
+    );
+  }
+  if (undo.status === "refused") {
+    return (
+      <div className="chart-entries__why">
+        {t("pt.chart.undo_refused")}
+        {undo.decision_note ? `: ${undo.decision_note}` : ""}
+      </div>
+    );
+  }
+  return null;
 }

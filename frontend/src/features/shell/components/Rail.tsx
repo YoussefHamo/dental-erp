@@ -4,6 +4,7 @@ import { Icon } from "../../../design-system/Icon";
 import { t, type MessageKey } from "../../../i18n";
 import { useMe } from "../../auth/hooks";
 import { useShifts } from "../../billing/hooks";
+import { useUndoQueue } from "../../chart/hooks";
 import { useBranch } from "../branchContext";
 import logoUrl from "../../../img/logo.jpg";
 
@@ -23,6 +24,7 @@ const GROUPS: { label: MessageKey; items: Item[] }[] = [
     { label: "nav.invoices", icon: "receipt", to: "/invoices", needs: "invoices.read" },
     { label: "nav.shift_review", icon: "history", to: "/shift/review", needs: "shifts.review" },
     { label: "nav.approvals", icon: "shield", to: "/approvals", needs: "approvals.read" },
+    { label: "nav.undos", icon: "history", to: "/undos", needs: "chart.read" },
     { label: "nav.claims", icon: "wallet", to: "/claims", needs: "claims.read" },
   ] },
   { label: "nav.group.admin", items: [
@@ -45,6 +47,9 @@ export function Rail() {
       : { branch: undefined },
   );
   const unreviewed = pending.data?.unreviewed ?? 0;
+  // Undo requests waiting on this caller, visible from anywhere (spec 04).
+  const undos = useUndoQueue(permissions.includes("chart.read"));
+  const undoCount = (undos.data?.results ?? []).filter((r) => r.can_decide).length;
   return (
     <aside className="rail">
       <div className="rail__brand">
@@ -66,6 +71,11 @@ export function Rail() {
                   {i.to === "/shift/review" && unreviewed > 0 && (
                     <span className="nav-item__badge" aria-label={t("nav.shift_review_pending")}>
                       {unreviewed}
+                    </span>
+                  )}
+                  {i.to === "/undos" && undoCount > 0 && (
+                    <span className="nav-item__badge" aria-label={t("nav.undos_pending")}>
+                      {undoCount}
                     </span>
                   )}
                 </NavLink>

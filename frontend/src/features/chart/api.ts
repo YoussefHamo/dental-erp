@@ -1,5 +1,13 @@
 import { http } from "../../lib/http";
-import type { ChartData, Dentition, ToothCondition, ToothEntry, TreatmentPlan } from "./types";
+import type {
+  ChartData,
+  Dentition,
+  ToothCondition,
+  ToothEntry,
+  TreatmentPlan,
+  UndoQueueRow,
+  UndoRow,
+} from "./types";
 
 export const chartKeys = {
   one: (patient: number, dentition: Dentition) => ["chart", patient, dentition] as const,
@@ -31,3 +39,19 @@ export const createPlan = (patient: number, body: { title: string; note?: string
 
 export const acceptPlan = (plan: number) =>
   http.post<TreatmentPlan>(`/plans/${plan}/accept/`, {});
+
+export const undoKeys = {
+  queue: ["undo-requests"] as const,
+};
+
+export const requestUndo = (entry: number, reason: string) =>
+  http.post<UndoRow>(`/chart/entries/${entry}/undo/`, { reason });
+
+export const fetchUndoRequests = (status = "requested") =>
+  http.get<{ results: UndoQueueRow[] }>(`/chart/undo-requests/?status=${status}`);
+
+export const decideUndo = (undo: number, body: { decision: "approve" | "refuse"; note?: string }) =>
+  http.post<UndoRow>(`/chart/undo-requests/${undo}/decide/`, body);
+
+export const cancelUndo = (undo: number) =>
+  http.post<UndoRow>(`/chart/undo-requests/${undo}/cancel/`, {});

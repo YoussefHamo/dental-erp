@@ -10,6 +10,32 @@ export interface ProcedureType {
   sort: number;
 }
 
+export type UndoStatus = "requested" | "approved" | "refused" | "cancelled";
+
+/** The undo, right on the entry (MONEY-RULES 37): reason, who asked, who decided, when. */
+export interface UndoRow {
+  id: number;
+  entry: number;
+  status: UndoStatus;
+  reason: string;
+  requested_by: { id: number; name: string };
+  requested_at: string;
+  decided_by: { id: number; name: string } | null;
+  decided_at: string | null;
+  decision_note: string;
+  direct: boolean;
+  applied_at: string | null;
+  patient: number;
+  branch: number;
+  tooth: string;
+  procedure: string;
+}
+
+/** A row of the queue: an UndoRow plus whether this caller may answer it. */
+export interface UndoQueueRow extends UndoRow {
+  can_decide: boolean;
+}
+
 export interface ToothEntry {
   id: number;
   dentition: Dentition;
@@ -21,6 +47,8 @@ export interface ToothEntry {
   note: string;
   /** Spec 04's claim colour: null for a cash patient, else the last answer's status. */
   claim_status: ClaimStatus | null;
+  /** The latest undo that was not taken back; null when none was ever asked. */
+  undo: UndoRow | null;
   created_at: string;
 }
 

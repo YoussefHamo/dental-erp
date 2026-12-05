@@ -80,3 +80,9 @@
 .chart-entries__why { font-size: var(--text-caption); color: var(--color-danger); margin-block-start: 2px; }
 .chart-entries__ask { display: flex; gap: var(--space-1); align-items: center; }
 .chart-entries__ask .input { min-width: 180px; }
+
+/* Undo queue (spec 04). */
+.undos__row { margin-bottom: var(--space-2); }
+.undos__head { display: flex; gap: var(--space-2); align-items: center; margin-bottom: var(--space-1); }
+.undos__why { color: var(--ink-2); margin-bottom: var(--space-2); }
+.undos__actions { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }

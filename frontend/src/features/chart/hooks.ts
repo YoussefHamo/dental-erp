@@ -56,3 +56,39 @@ export function useSetToothCondition(patient: number) {
   const invalidate = useInvalidate(patient);
   return useMutation({ mutationFn: (b: Parameters<typeof api.setToothCondition>[1]) => api.setToothCondition(patient, b), onSuccess: invalidate });
 }
+
+export function useRequestUndo(patient: number) {
+  const invalidate = useInvalidate(patient);
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { entry: number; reason: string }) => api.requestUndo(v.entry, v.reason),
+    onSuccess: () => {
+      invalidate();
+      void qc.invalidateQueries({ queryKey: api.undoKeys.queue });
+    },
+  });
+}
+
+export const useUndoQueue = (enabled: boolean) =>
+  useQuery({
+    queryKey: api.undoKeys.queue,
+    queryFn: () => api.fetchUndoRequests(),
+    enabled,
+    retry: false,
+    refetchInterval: 60_000,
+  });
+
+export function useUndoQueueActions() {
+  const qc = useQueryClient();
+  const done = () => {
+    void qc.invalidateQueries({ queryKey: api.undoKeys.queue });
+    void qc.invalidateQueries({ queryKey: ["chart"] });
+  };
+  const decide = useMutation({
+    mutationFn: (v: { undo: number; decision: "approve" | "refuse"; note?: string }) =>
+      api.decideUndo(v.undo, { decision: v.decision, note: v.note }),
+    onSuccess: done,
+  });
+  const cancel = useMutation({ mutationFn: (undo: number) => api.cancelUndo(undo), onSuccess: done });
+  return { decide, cancel };
+}
