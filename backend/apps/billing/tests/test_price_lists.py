@@ -260,3 +260,38 @@ def test_a_json_number_amount_is_refused_with_the_same_code_as_a_bad_string(worl
     text = owner.post("/api/v1/billing/prices/", {**body, "amount": "8.5.0"}, format="json")
     assert text.status_code == 400
     assert text.json()["error"]["field_errors"]["amount"] == ["invalid_amount"]
+
+
+def test_the_plan_read_is_bounded_by_the_dates_not_by_the_history(world, django_assert_num_queries):
+    """Forty years of price changes must not make the price list read any bigger.
+
+    The plan is two reads, each answering at most one row per service and grade (DISTINCT ON): the
+    price in force and the one queued behind it. Nothing older than the price in force is loaded,
+    so a clinic that changes prices monthly for years still reads two rows per cell.
+    """
+    owner = world["c"]["owner"]
+    proc = Procedure.objects.create(code="PLAN", name_ar="خدمة لاختبار الخطة", category="اختبار")
+    grade = DoctorGrade.objects.get(code="specialist")
+    for year in range(1986, 2026):
+        made = add_price(
+            owner,
+            proc.pk,
+            "specialist",
+            100_000 + year,
+            on=date(year, 1, 1),
+            branch=world["branch"].pk,
+        )
+        assert made.status_code == 201, made.json()
+    queued = add_price(
+        owner, proc.pk, "specialist", 250_000, on=date(2027, 1, 1), branch=world["branch"].pk
+    )
+    assert queued.status_code == 201, queued.json()
+
+    with django_assert_num_queries(2):
+        plan = pricing.price_plan(world["branch"].pk, TODAY)
+
+    slot = plan[(proc.pk, grade.pk)]
+    assert slot["current"].effective_from == date(2025, 1, 1)
+    assert slot["current"].amount_pt == 100_000 + 2025
+    assert slot["pending"].effective_from == date(2027, 1, 1)
+    assert slot["pending"].amount_pt == 250_000

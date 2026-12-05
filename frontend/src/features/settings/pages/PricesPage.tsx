@@ -7,15 +7,13 @@ import { cairoToday } from "../../appointments/time";
 import { formatEgp, parseAmountInput } from "../../billing/money";
 import { dmyToIso, isoToDmy, maskDmy } from "../../patients/validation";
 import { useBranch } from "../../shell/branchContext";
-import { useAddPrice, usePriceBook } from "../hooks";
+import { useAddPrice, useGradeList, usePriceBook } from "../hooks";
 import type { PriceBookRow, PriceSource } from "../types";
 
 /** "سعر الفرع" or "سعر المركز": where the number on the row came from (MONEY-RULES 4). */
 function SourceLabel({ source }: { source: PriceSource }) {
   return (
-    <span
-      className={`pill ${source === "branch" ? "pill--success" : "pill--neutral"}`}
-    >
+    <span className={`pill ${source === "branch" ? "pill--success" : "pill--neutral"}`}>
       <span className="pill__dot" />
       {source === "branch" ? t("pr.src.branch") : t("pr.src.center")}
     </span>
@@ -66,10 +64,7 @@ function ChangePriceForm({
     >
       <div className="pt-form__grid">
         <div className="field">
-          <label
-            className="field__label"
-            htmlFor={`pr-amount-${row.procedure}-${row.grade}`}
-          >
+          <label className="field__label" htmlFor={`pr-amount-${row.procedure}-${row.grade}`}>
             {t("pr.amount")}
           </label>
           <input
@@ -82,10 +77,7 @@ function ChangePriceForm({
           />
         </div>
         <div className="field">
-          <label
-            className="field__label"
-            htmlFor={`pr-from-${row.procedure}-${row.grade}`}
-          >
+          <label className="field__label" htmlFor={`pr-from-${row.procedure}-${row.grade}`}>
             {t("pr.from")}
           </label>
           <input
@@ -106,18 +98,10 @@ function ChangePriceForm({
         </p>
       )}
       <div className="pt-form__actions">
-        <button
-          className="btn btn--secondary btn--sm"
-          type="submit"
-          disabled={save.isPending}
-        >
+        <button className="btn btn--secondary btn--sm" type="submit" disabled={save.isPending}>
           {t("pr.save")}
         </button>
-        <button
-          className="btn btn--ghost btn--sm"
-          type="button"
-          onClick={onDone}
-        >
+        <button className="btn btn--ghost btn--sm" type="button" onClick={onDone}>
           {t("pr.cancel")}
         </button>
       </div>
@@ -145,13 +129,14 @@ export function PricesPage() {
   }, [typed]);
 
   const book = usePriceBook(branch, grade, needle, canRead);
+  // The tabs are not the rows: their own read keeps them when a filtered row load fails.
+  const gradeList = useGradeList(branch, canRead);
 
   if (me && !canRead) return <Navigate to="/" replace />;
 
   const rows = book.data?.rows ?? [];
-  const grades = book.data?.grades ?? [];
-  const gradeName = (code: string) =>
-    grades.find((g) => g.code === code)?.name_ar ?? code;
+  const grades = gradeList.data ?? book.data?.grades ?? [];
+  const gradeName = (code: string) => grades.find((g) => g.code === code)?.name_ar ?? code;
 
   return (
     <main className="page">
@@ -188,9 +173,7 @@ export function PricesPage() {
       <div className="card">
         <div className="card__head">
           <div>
-            <div className="card__title">
-              {book.data?.branch.name_ar ?? t("pr.title")}
-            </div>
+            <div className="card__title">{book.data?.branch.name_ar ?? t("pr.title")}</div>
             <div className="caption muted">
               {canManage ? t("pr.sub_owner") : t("pr.owner_only")}
             </div>
@@ -243,9 +226,7 @@ export function PricesPage() {
             </button>
           </div>
         )}
-        {book.isPending && (
-          <p className="card__body caption muted">{t("common.loading")}</p>
-        )}
+        {book.isPending && <p className="card__body caption muted">{t("common.loading")}</p>}
 
         {!book.isPending && !book.isError && (
           <table className="lines">
@@ -288,17 +269,12 @@ export function PricesPage() {
                         )}
                         {r.pending && (
                           <div className="caption">
-                            {t("pr.pending_from")}{" "}
-                            {isoToDmy(r.pending.effective_from)}:{" "}
-                            <span className="num">
-                              {formatEgp(r.pending.amount)}
-                            </span>
+                            {t("pr.pending_from")} {isoToDmy(r.pending.effective_from)}:{" "}
+                            <span className="num">{formatEgp(r.pending.amount)}</span>
                           </div>
                         )}
                       </td>
-                      <td>
-                        {r.source ? <SourceLabel source={r.source} /> : "—"}
-                      </td>
+                      <td>{r.source ? <SourceLabel source={r.source} /> : "—"}</td>
                       <td>
                         <span className="num">
                           {r.effective_from ? isoToDmy(r.effective_from) : "—"}

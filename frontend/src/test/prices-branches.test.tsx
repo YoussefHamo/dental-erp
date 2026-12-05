@@ -12,7 +12,10 @@ const owner = {
   employee_id: "EMP-9001",
   permissions: ["branches.read", "branches.manage", "pricing.read", "pricing.manage"],
 };
-const accountant = { ...receptionMe, permissions: ["pricing.read", "branches.read"] };
+const accountant = {
+  ...receptionMe,
+  permissions: ["pricing.read", "branches.read"],
+};
 const signedIn = (me: typeof receptionMe) =>
   http.get("/api/v1/auth/me/", () => HttpResponse.json(me));
 
@@ -45,7 +48,11 @@ const book = {
       amount: "5000.00",
       effective_from: "2026-01-01",
       source: "center",
-      pending: { amount: "5500.00", effective_from: "2027-01-01", source: "branch" },
+      pending: {
+        amount: "5500.00",
+        effective_from: "2027-01-01",
+        source: "branch",
+      },
     },
     {
       procedure: 3,
@@ -89,9 +96,7 @@ describe("Settings > Prices", () => {
   it("says so when the branch has no prices yet", async () => {
     server.use(
       signedIn(owner),
-      http.get("/api/v1/billing/prices/", () =>
-        HttpResponse.json({ ...book, rows: [] }),
-      ),
+      http.get("/api/v1/billing/prices/", () => HttpResponse.json({ ...book, rows: [] })),
     );
     renderApp("/settings/prices");
     expect(await screen.findByText(ar["pr.empty"])).toBeInTheDocument();
@@ -102,7 +107,14 @@ describe("Settings > Prices", () => {
       signedIn(owner),
       http.get("/api/v1/billing/prices/", () =>
         HttpResponse.json(
-          { error: { code: "server_error", message: "x", field_errors: {}, trace_id: "tr-1" } },
+          {
+            error: {
+              code: "server_error",
+              message: "x",
+              field_errors: {},
+              trace_id: "tr-1",
+            },
+          },
           { status: 500 },
         ),
       ),
@@ -227,7 +239,10 @@ describe("Settings > Branches", () => {
     await userEvent.click(screen.getByRole("button", { name: ar["br.confirm_stop"] }));
     expect(await screen.findByText(ar["br.err.reason"])).toBeInTheDocument();
     expect(bodies).toHaveLength(0);
-    await userEvent.type(container.querySelector("#br-reason-1") as HTMLInputElement, "الفرع اتقفل");
+    await userEvent.type(
+      container.querySelector("#br-reason-1") as HTMLInputElement,
+      "الفرع اتقفل",
+    );
     await userEvent.click(screen.getByRole("button", { name: ar["br.confirm_stop"] }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toEqual({ is_active: false, reason: "الفرع اتقفل" });
@@ -251,7 +266,10 @@ describe("Settings > Branches", () => {
     await userEvent.type(address, "شارع ١٠، ميامي");
     await userEvent.click(screen.getByRole("button", { name: ar["br.save"] }));
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toMatchObject({ address: "شارع ١٠، ميامي", name_ar: "ميامي" });
+    expect(bodies[0]).toMatchObject({
+      address: "شارع ١٠، ميامي",
+      name_ar: "ميامي",
+    });
     expect(bodies[0]).not.toHaveProperty("code");
   });
 
@@ -281,5 +299,28 @@ describe("Settings > Branches", () => {
     expect(screen.queryByRole("button", { name: ar["br.add"] })).toBeNull();
     expect(screen.queryByRole("button", { name: ar["br.edit"] })).toBeNull();
     expect(screen.getByText(ar["br.manage_only"])).toBeInTheDocument();
+  });
+});
+
+describe("Settings > Prices, a row load that fails", () => {
+  it("keeps the grade tabs when the filtered rows fail", async () => {
+    server.use(
+      signedIn(owner),
+      http.get("/api/v1/billing/prices/", ({ request }) => {
+        const filtered = new URL(request.url).searchParams.get("grade");
+        return filtered
+          ? HttpResponse.json(
+              { error: { code: "server_error", message: "x", field_errors: {}, trace_id: "tr-2" } },
+              { status: 500 },
+            )
+          : HttpResponse.json(book);
+      }),
+    );
+    renderApp("/settings/prices");
+    await screen.findByText("حشو");
+    await userEvent.click(screen.getByRole("tab", { name: "استشاري" }));
+    expect(await screen.findByText(ar["pr.error"])).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "أخصائي" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "استشاري" })).toBeInTheDocument();
   });
 });

@@ -22,7 +22,12 @@ function BranchForm({ branch, onDone }: { branch?: BranchRow; onDone: () => void
     if (!nameAr.trim()) return setMsg(t("br.err.name"));
     if (!branch && !/^[A-Z]{2}$/.test(code.trim())) return setMsg(t("br.err.code"));
     setMsg("");
-    const body = { name_ar: nameAr.trim(), name_en: nameEn.trim(), address: address.trim(), phone: phone.trim() };
+    const body = {
+      name_ar: nameAr.trim(),
+      name_en: nameEn.trim(),
+      address: address.trim(),
+      phone: phone.trim(),
+    };
     save.mutate(branch ? body : { ...body, code: code.trim() }, {
       onSuccess: onDone,
       onError: (err) => setMsg(err instanceof ApiError ? err.message : t("br.err.generic")),
@@ -242,7 +247,11 @@ export function BranchesPage() {
         </div>
         <div className="spacer" />
         {canManage && (
-          <button className="btn btn--glass btn--sm" type="button" onClick={() => setSelected("new")}>
+          <button
+            className="btn btn--glass btn--sm"
+            type="button"
+            onClick={() => setSelected("new")}
+          >
             {t("br.add")}
           </button>
         )}
@@ -254,7 +263,11 @@ export function BranchesPage() {
             <p className="field__error" role="alert">
               {t("br.error")}
             </p>
-            <button className="btn btn--secondary btn--sm" type="button" onClick={() => void list.refetch()}>
+            <button
+              className="btn btn--secondary btn--sm"
+              type="button"
+              onClick={() => void list.refetch()}
+            >
               {t("common.retry")}
             </button>
           </div>
@@ -340,8 +353,16 @@ export function BranchesPage() {
             </div>
           </div>
           <div className="card__body">
-            <BranchForm key={`${branch.id}-${branch.address}-${branch.phone}-${branch.name_ar}`} branch={branch} onDone={() => undefined} />
-            <StopBranch key={`stop-${branch.id}-${branch.is_active}`} branch={branch} onDone={() => undefined} />
+            <BranchForm
+              key={`${branch.id}-${branch.address}-${branch.phone}-${branch.name_ar}`}
+              branch={branch}
+              onDone={() => undefined}
+            />
+            <StopBranch
+              key={`stop-${branch.id}-${branch.is_active}`}
+              branch={branch}
+              onDone={() => undefined}
+            />
           </div>
         </div>
       )}

@@ -69,39 +69,32 @@ def newest_price(
 
 
 def price_plan(branch_id: int | None, on: date, company=None) -> dict[tuple[int, int], dict]:
-    """Per (procedure, grade): the price that applies today and the next one dated after today.
+    """Per (procedure, grade): the price in force and the next one dated after today.
 
-    One query for a whole list. Both slots resolve the same way: this branch's row first, then the
-    center row, newest first for the current one and earliest first for the queued one. A queued
-    change has to be visible, or the owner sets it a second time (MONEY-RULES 4).
+    Two bounded reads, each answering at most one row per service and grade (DISTINCT ON), so the
+    price table can grow for years without this list growing with it: the price in force is the
+    newest row at or before `on`, the queued one the earliest row after it. In both, this branch's
+    row outranks the center row it would otherwise inherit. A queued change has to be visible, or
+    the owner sets it a second time (MONEY-RULES 4).
     """
-    rows = list(
-        ProcedurePrice.objects.filter(
-            Q(branch_id=branch_id) | Q(branch__isnull=True),
-            company=company,
-        )
+    scope = Q(branch_id=branch_id) | Q(branch__isnull=True)
+    # This branch's own row before the center row it would otherwise inherit, then newest first.
+    priority = (F("branch_id").asc(nulls_last=True),)
+    current = (
+        ProcedurePrice.objects.filter(scope, company=company, effective_from__lte=on)
+        .order_by("procedure_id", "grade_id", *priority, "-effective_from", "-id")
+        .distinct("procedure_id", "grade_id")
+    )
+    pending = (
+        ProcedurePrice.objects.filter(scope, company=company, effective_from__gt=on)
+        .order_by("procedure_id", "grade_id", *priority, "effective_from", "id")
+        .distinct("procedure_id", "grade_id")
     )
     out: dict[tuple[int, int], dict] = {}
-    # Two passes, one order each: the price in force is the newest row dated on or before `on`,
-    # the queued one is the earliest row dated after it. In both, this branch's row outranks the
-    # center row it would otherwise inherit.
-    for slot_name, rows_in_order in (
-        (
-            "current",
-            sorted(rows, key=lambda r: (r.branch_id is None, -r.effective_from.toordinal(), -r.id)),
-        ),
-        (
-            "pending",
-            sorted(rows, key=lambda r: (r.branch_id is None, r.effective_from.toordinal(), r.id)),
-        ),
-    ):
-        for row in rows_in_order:
-            if (row.effective_from > on) != (slot_name == "pending"):
-                continue
+    for slot_name, rows in (("current", current), ("pending", pending)):
+        for row in rows:
             key = (row.procedure_id, row.grade_id)
-            slot = out.setdefault(key, {"current": None, "pending": None})
-            if slot[slot_name] is None:
-                slot[slot_name] = row
+            out.setdefault(key, {"current": None, "pending": None})[slot_name] = row
     return out
 
 

@@ -70,6 +70,16 @@ export const usePriceBook = (branch: number | null, grade: string, q: string, en
     enabled: enabled && !!branch,
   });
 
+/** The grade tabs, read separately from the rows: a filter or a failed row read never empties
+ *  them. One request per branch, cached. */
+export const useGradeList = (branch: number | null, enabled = true) =>
+  useQuery<{ code: string; name_ar: string }[], ApiError>({
+    queryKey: [...settingsKeys.priceBook, branch, "grades"],
+    queryFn: () => fetchPriceBook(branch as number, {}).then((b) => b.grades),
+    retry: false,
+    enabled: enabled && !!branch,
+  });
+
 /** A price change is a new row dated from the chosen day (MONEY-RULES 1), so nothing is patched. */
 export function useAddPrice() {
   const qc = useQueryClient();
