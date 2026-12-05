@@ -547,6 +547,8 @@ export const ar = {
   "bill.price": "السعر",
   "bill.discount": "الخصم",
   "bill.line_total": "الإجمالي",
+  "bill.line_before_discount": "قبل الخصم",
+  "bill.line_net": "الصافي",
   "bill.qty": "الكمية",
   "bill.add_line": "إضافة إجراء من قائمة الأسعار",
   "bill.pick_proc": "اختار الإجراء",

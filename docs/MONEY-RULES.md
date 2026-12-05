@@ -12,7 +12,9 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
    computes everything.
 3. `line_total = quantity x unit_price - line_discount`, with `0 <= line_discount <= quantity x unit_price`.
    `gross = sum(quantity x unit_price)`. `discount = sum(line_discount) + invoice_discount`, and the invoice
-   discount is at most the sum of the line totals. `total = gross - discount >= 0`.
+   discount is at most the sum of the line totals. `total = gross - discount >= 0`. `line_total` is
+   the net the data carries; the paper prints the line's pre-discount price (`quantity x unit_price`)
+   so the printed lines sum to `gross`, and a reversal prints its charge's price so the two cancel.
 
 ## Prices
 4. The unit price is frozen on the line when it is added: the newest `effective_from <= invoice date`
@@ -50,7 +52,7 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     drops the total below what was already received (rule 37): the difference is written as a
     patient credit in the same transaction, so nothing is ever overpaid and nothing is refunded
     behind the patient's back. A settled invoice takes no further payment - 409 `invoice_settled`,
-    naming the credit - because paying it would mean nothing.
+    whose `details` carry `remaining_pt` 0 and the `credit_pt` - because paying it would mean nothing.
 12. Every payment and refund is recorded in the collector's open shift. No open shift: 409 `no_open_shift`.
     Payment rows are immutable (a pre_save guard and a test).
 13. Late collection: a payment for an invoice whose shift is already closed goes to the collector's

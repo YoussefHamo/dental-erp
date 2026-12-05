@@ -238,16 +238,18 @@ export function InvoicePage() {
             <table className="lines">
               <thead><tr>
                 <th className="lines__idx">#</th><th>{t("bill.proc")}</th><th>{t("bill.tooth")}</th><th className="cell-num">{t("bill.qty")}</th>
-                <th className="cell-num">{t("bill.price")}</th><th className="cell-num">{t("bill.discount")}</th><th className="cell-num">{t("bill.line_total")}</th><th />
+                <th className="cell-num">{t("bill.price")}</th><th className="cell-num">{t("bill.discount")}</th><th className="cell-num">{t("bill.line_before_discount")}</th><th className="cell-num">{t("bill.line_net")}</th><th />
               </tr></thead>
               <tbody>
                 {(draft ? lines : (inv?.lines ?? []).map((l) => ({ key: l.id, procedure: l.procedure, name_ar: l.name_ar, unit_price: l.unit_price, quantity: l.quantity, tooth: l.tooth, discount: l.discount, discount_reason: l.discount_reason, is_reversal: l.is_reversal, total: l.total } as LineDraft))).map((l, i) => {
                   const gross = toPiasters(l.unit_price ?? "0") * l.quantity;
                   const dpt = toPiasters(parseAmountInput(l.discount) ?? "0");
-                  // A saved line shows the server's own total, never arithmetic done here: a
+                  // A saved line shows the server's own numbers, never arithmetic done here: a
                   // reversal's discount lives on its charge, so unit x qty - discount would
-                  // over-reverse it. Only a draft, which has no server line yet, previews.
-                  const lineTotal = l.total !== undefined ? toPiasters(l.total) : Math.max(0, gross - dpt);
+                  // over-reverse it. A draft previews with the same two numbers the server will
+                  // send, so a line never changes value when it is issued.
+                  const before = l.total !== undefined ? toPiasters(l.total) : gross;
+                  const net = l.net !== undefined ? toPiasters(l.net) : Math.max(0, gross - dpt);
                   return (
                     <tr key={l.key} className={l.is_reversal ? "lines__row--reversal" : undefined}>
                       <td className="lines__idx num">{i + 1}</td>
@@ -256,13 +258,14 @@ export function InvoicePage() {
                       <td className="cell-num">{draft ? <input className="input input--num" aria-label={t("bill.qty")} size={2} value={l.quantity} onChange={(e) => patchLine(l.key, { quantity: Math.max(1, Math.min(99, Number(e.target.value) || 1)) })} /> : l.quantity}</td>
                       <td className="cell-num">{formatEgp(l.unit_price ?? "0")}</td>
                       <td className="cell-num">{draft && canDiscount ? <input className="input input--num" aria-label={t("bill.discount")} size={6} value={l.discount} onChange={(e) => patchLine(l.key, { discount: e.target.value })} /> : formatEgp(parseAmountInput(l.discount) ?? "0.00")}</td>
-                      <td className="cell-num">{formatEgp(fromPiasters(l.is_reversal ? -lineTotal : lineTotal))}</td>
+                      <td className="cell-num">{formatEgp(fromPiasters(l.is_reversal ? -before : before))}</td>
+                      <td className="cell-num">{formatEgp(fromPiasters(l.is_reversal ? -net : net))}</td>
                       <td className="cell-end">{draft && <button className="icon-btn icon-btn--sm lines__del" type="button" aria-label={t("bill.remove_line")} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}><Icon name="x" /></button>}</td>
                     </tr>
                   );
                 })}
               </tbody>
-              <tfoot><tr><td colSpan={6}>{t("bill.gross")} (EGP)</td><td className="cell-num bold">{formatEgp(fromPiasters(server ? toPiasters(server.gross) : totals.gross))}</td><td /></tr></tfoot>
+              <tfoot><tr><td colSpan={7}>{t("bill.gross")} (EGP)</td><td className="cell-num bold">{formatEgp(fromPiasters(server ? toPiasters(server.gross) : totals.gross))}</td><td /></tr></tfoot>
             </table>
             {draft && (
               <div className="add-line">

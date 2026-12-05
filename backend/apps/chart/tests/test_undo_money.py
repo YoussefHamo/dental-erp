@@ -82,6 +82,13 @@ def assert_paper(world, invoice_id):
             url,
             doc,
         )
+        if "net" in doc["lines"][0]:
+            # The screen's الصافي column: the net the data carries, and it sums to المطلوب.
+            nets = sum(
+                parse_egp(ln["net"]) if not ln["is_reversal"] else -parse_egp(ln["net"])
+                for ln in doc["lines"]
+            )
+            assert nets == parse_egp(doc["total"]), (url, doc)
 
 
 def test_an_unbilled_undo_needs_no_shift_and_writes_no_line_and_no_credit(world, completed):
