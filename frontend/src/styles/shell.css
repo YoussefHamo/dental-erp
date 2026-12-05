@@ -16,15 +16,22 @@
    rather than a page pinned to the edge of a wide window. */
 .app--gate .app__main {
   grid-column: 1;
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow-y: auto;
   padding: var(--space-4);
 }
 
-.page--gate {
+/* Centred by an auto margin, not by the parent's alignment: a margin keeps the top of a block
+   that is taller than a short window reachable, where centring would push it off both ends. */
+.app--gate .page--gate {
+  flex: 0 0 auto;
   width: 100%;
   max-width: 30rem;
+  margin-block: auto;
   justify-content: center;
+  overflow: visible;
 }
 
 /* ---------- Rail (inline-start in RTL = the right edge) ---------------- */
