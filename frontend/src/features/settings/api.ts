@@ -1,6 +1,13 @@
 import { http } from "../../lib/http";
 import type {
   BranchBody,
+  BranchSchedule,
+  DoctorDay,
+  DoctorExceptionRow,
+  DoctorOption,
+  DoctorWeek,
+  HoursBody,
+  PasswordBody,
   BranchCreateBody,
   BranchRow,
   CatalogueModule,
@@ -9,17 +16,24 @@ import type {
   PriceBook,
   PriceBookRow,
   RoleBody,
+  RoleOption,
   RoleRow,
   StaffBody,
+  StaffCreateBody,
   StaffRow,
+  StatusRow,
 } from "./types";
 
 export const settingsKeys = {
   roles: ["settings", "roles"] as const,
+  roleOptions: ["settings", "role-options"] as const,
   catalogue: ["settings", "catalogue"] as const,
   staff: ["settings", "staff"] as const,
   branches: ["settings", "branches"] as const,
   priceBook: ["settings", "price-book"] as const,
+  schedule: ["settings", "schedule"] as const,
+  doctorWeek: ["settings", "doctor-week"] as const,
+  statuses: ["settings", "statuses"] as const,
 };
 
 interface Page<T> {
@@ -28,6 +42,9 @@ interface Page<T> {
 }
 
 export const fetchRoles = () => http.get<RoleRow[]>("/roles/");
+
+/** The roles a staff.manage person may hand out (names only: the permission sets are the owner's). */
+export const fetchRoleOptions = () => http.get<RoleOption[]>("/staff/role-options/");
 
 export const createRole = (body: RoleBody) => http.post<RoleRow>("/roles/", body);
 
@@ -64,3 +81,47 @@ export const fetchPriceBook = (branch: number, q: { grade?: string; q?: string }
 };
 
 export const addPrice = (body: PriceBody) => http.post<PriceBookRow>("/billing/prices/", body);
+
+/** Add a person. The server sets must_change_password, so their first sign-in must replace it. */
+export const createStaff = (body: StaffCreateBody) => http.post<StaffRow>("/staff/", body);
+
+/** Hand someone a temporary password (staff.manage: owner, branch manager, HR). */
+export const resetStaffPassword = (id: number, password: string) =>
+  http.post<StaffRow>(`/staff/${id}/password/`, { password });
+
+/** The person changes their own password. */
+export const changeOwnPassword = (body: PasswordBody) => http.post<unknown>("/auth/password/", body);
+
+export const fetchBranchSchedule = (branchId: number) =>
+  http.get<BranchSchedule>(`/settings/branches/${branchId}/`);
+
+export const saveBranchHours = (branchId: number, days: HoursBody[]) =>
+  http.put<BranchSchedule>(`/settings/branches/${branchId}/hours/`, { days });
+
+export const saveBranchSettings = (
+  branchId: number,
+  body: { clinics_count: number; slot_durations: number[] },
+) => http.put<BranchSchedule>(`/settings/branches/${branchId}/appointments/`, body);
+
+export const fetchDoctorWeek = (branchId: number, doctorId: number) =>
+  http.get<DoctorWeek>(`/settings/branches/${branchId}/doctors/${doctorId}/`);
+
+export const saveDoctorWeek = (branchId: number, doctorId: number, days: DoctorDay[]) =>
+  http.put<DoctorWeek>(`/settings/branches/${branchId}/doctors/${doctorId}/`, { days });
+
+export const addDoctorException = (
+  branchId: number,
+  doctorId: number,
+  body: { date: string; day_off: boolean; start_time?: string | null; end_time?: string | null; note?: string },
+) => http.post<DoctorExceptionRow>(`/settings/branches/${branchId}/doctors/${doctorId}/exceptions/`, body);
+
+export const removeDoctorException = (id: number) =>
+  http.delete<void>(`/settings/exceptions/${id}/`);
+
+export const fetchStatuses = () => http.get<StatusRow[]>("/statuses/");
+
+export const fetchBranchDoctors = (branchId: number) =>
+  http.get<DoctorOption[]>(`/settings/branches/${branchId}/doctors/`);
+
+export const fetchGrades = () =>
+  http.get<{ code: string; name_ar: string }[]>("/billing/grades/");

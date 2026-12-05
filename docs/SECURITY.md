@@ -66,6 +66,38 @@ checklist.
 - Frontend hides what the user cannot do, but this is UX only; the API is the
   boundary.
 
+### 4a. The settings codenames, and who holds them
+
+Three codenames share one screen and are not the same power. They are easy to conflate, and
+conflating them is how a branch manager ends up either locked out of their own staff list or
+holding the owner's role editor.
+
+| Codename | What it allows | Owner | Branch manager | HR |
+|---|---|---|---|---|
+| `staff.manage` | Add a person, set their branch and grade, reset a password. Read and write `/api/v1/staff/`, read `/api/v1/staff/role-options/` | yes | yes | yes |
+| `schedule.manage` | Branch hours, clinic count, booking durations, a doctor's week and dated exceptions (`/api/v1/settings/...`) | yes | yes | no |
+| `roles.manage` | The roles themselves (`/api/v1/roles/`), the permission catalogue (`/api/v1/permissions/`), and anyone's own overrides (`/api/v1/staff/<id>/permissions/`) | yes | no | no |
+
+Rules that follow from the split:
+
+- A role is scoped by branch. `staff.manage` reads and writes only the people in the caller's own
+  branches; another branch's person is a **404** on read and on write. `roles.manage` is a
+  whole-centre power and reads everyone.
+- Changing an **existing** person's role is `roles.manage`, not `staff.manage`: a role is a set of
+  powers, and `staff.manage` gives someone a branch and a grade. Adding a person still needs a
+  role chosen, and the picker (`/staff/role-options/`) returns names only, never the permission
+  sets, and never the owner role.
+- `staff.manage` cannot place anyone outside the caller's branches (404, the same answer as a
+  branch they cannot see).
+
+### 4b. A temporary password
+
+`User.must_change_password` is set by every reset and every new person. It is enforced by
+`core.middleware.MustChangePasswordMiddleware`, not by the browser: while it is set, every endpoint
+answers `403 must_change_password` except `/api/v1/auth/me/`, `/api/v1/auth/password/`,
+`/api/v1/auth/logout/`, `/api/v1/auth/token/logout/` and `/api/v1/auth/csrf/`. Both the session
+cookie and a bearer token are checked. Each refusal writes a `permission_denied` audit row.
+
 ## 5. Input validation and data access
 
 - Serializers are the validation boundary: every write endpoint has an input

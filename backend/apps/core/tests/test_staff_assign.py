@@ -62,8 +62,8 @@ def test_a_role_and_branches_change_together(owner, reception_user):
     assert r.json()["role"]["code"] == "doctor"
     assert [b["code"] for b in r.json()["branches"]] == ["NS"]
     row = AuditLog.objects.get(action="staff.update", object_id=str(reception_user.pk))
-    assert row.before == {"role": "reception", "branches": ["MI"], "overrides": {}}
-    assert row.after == {"role": "doctor", "branches": ["NS"], "overrides": {}}
+    assert row.before == {"role": "reception", "branches": ["MI"], "overrides": {}, "grade": ""}
+    assert row.after == {"role": "doctor", "branches": ["NS"], "overrides": {}, "grade": ""}
 
 
 def test_a_new_role_clears_the_overrides_set_against_the_old_one(owner, reception_user):

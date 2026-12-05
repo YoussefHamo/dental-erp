@@ -23,6 +23,7 @@ from apps.appointments.services.schedule import (
     to_local,
     validate_times,
 )
+from apps.appointments.services.settings import require_enabled_duration
 from apps.core.errors import (
     InvariantViolation,
     NotFoundInBranch,
@@ -48,6 +49,10 @@ def snapshot(a: Appointment) -> dict[str, Any]:
         "status": a.status,
         "notes": a.notes,
     }
+
+
+def _minutes(start: datetime, end: datetime) -> int:
+    return int((end - start).total_seconds() // 60)
 
 
 def _doctor_for_branch(doctor_id: int, branch_id: int) -> User:
@@ -134,6 +139,7 @@ def create_appointment(
     branch = patient.branch
     doctor = _doctor_for_branch(doctor_id, branch.pk)
     validate_times(start, end)
+    require_enabled_duration(branch.pk, _minutes(start, end), branch.name_ar)
     require_working(doctor.pk, branch.pk, start, end)
     appt = Appointment.objects.create(
         branch=branch,
@@ -181,6 +187,9 @@ def update_appointment(
         appt.start = changes.get("start", appt.start)
         appt.end = changes.get("end", appt.end)
         validate_times(appt.start, appt.end)
+        require_enabled_duration(
+            appt.branch_id, _minutes(appt.start, appt.end), appt.branch.name_ar
+        )
         require_working(appt.doctor_id, appt.branch_id, appt.start, appt.end)
         if appt.status not in RELEASING:
             _release(appt)

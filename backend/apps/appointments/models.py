@@ -69,7 +69,9 @@ class DoctorHours(BranchScopedModel):
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["doctor", "branch", "weekday"], name="uniq_doctor_hours_day"
+                fields=["doctor", "branch", "weekday"],
+                condition=Q(is_deleted=False),
+                name="uniq_doctor_hours_day",
             ),
             models.CheckConstraint(
                 condition=Q(weekday__gte=0, weekday__lte=6), name="doctor_hours_weekday"
@@ -101,7 +103,9 @@ class DoctorException(BranchScopedModel):
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["doctor", "branch", "date"], name="uniq_doctor_exception_day"
+                fields=["doctor", "branch", "date"],
+                condition=Q(is_deleted=False),
+                name="uniq_doctor_exception_day",
             ),
             models.CheckConstraint(
                 condition=Q(day_off=True)
@@ -112,6 +116,56 @@ class DoctorException(BranchScopedModel):
                 name="exception_is_off_or_has_hours",
             ),
         ]
+
+
+class BranchHours(BranchScopedModel):
+    """The branch's opening hours on one weekday (0 = Monday ... 6 = Sunday), spec 05.
+
+    A branch with no rows at all keeps the spec's 9am-to-11pm range, so a fresh install is not
+    closed for business. Once it has rows, the weekdays without one are days the branch is shut.
+    A doctor's hours must sit inside the branch's hours for that weekday.
+    """
+
+    weekday = models.PositiveSmallIntegerField()
+    open_time = models.TimeField()
+    close_time = models.TimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["branch", "weekday"],
+                condition=Q(is_deleted=False),
+                name="uniq_branch_hours_day",
+            ),
+            models.CheckConstraint(
+                condition=Q(weekday__gte=0, weekday__lte=6), name="branch_hours_weekday"
+            ),
+            models.CheckConstraint(
+                condition=Q(close_time__gt=F("open_time")), name="branch_hours_order"
+            ),
+        ]
+
+
+class BranchSettings(models.Model):
+    """What the appointments settings screen owns for one branch (spec 05): how many clinics the
+    branch runs, and which booking durations it offers."""
+
+    branch = models.OneToOneField(
+        "core.Branch", on_delete=models.CASCADE, related_name="appointment_settings"
+    )
+    clinics_count = models.PositiveSmallIntegerField(default=13)
+    slot_durations = models.JSONField(default=list)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(clinics_count__gte=1, clinics_count__lte=40), name="clinics_count_range"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.branch_id}:{self.clinics_count}"
 
 
 class Appointment(BranchScopedModel):

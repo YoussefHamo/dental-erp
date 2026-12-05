@@ -9,6 +9,9 @@
   overflow: hidden;
 }
 
+/* The password gate: one column, no rail (a temporary password has nothing to navigate to). */
+.app--gate { grid-template-columns: 1fr; }
+
 /* ---------- Rail (inline-start in RTL = the right edge) ---------------- */
 .rail {
   grid-column: 1;

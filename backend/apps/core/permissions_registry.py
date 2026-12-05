@@ -28,6 +28,7 @@ class P:
     BRANCHES_MANAGE = "branches.manage"
     AUDIT_READ = "audit.read"
     ROLES_MANAGE = "roles.manage"
+    STAFF_MANAGE = "staff.manage"  # add a person, set their branch and grade, reset a password
     PATIENTS_READ = "patients.read"
     PATIENTS_WRITE = "patients.write"
     PATIENTS_DELETE = "patients.delete"
@@ -35,6 +36,7 @@ class P:
     APPOINTMENTS_READ = "appointments.read"
     APPOINTMENTS_WRITE = "appointments.write"  # book, move, cancel, waitlist
     APPOINTMENTS_COMPLETE = "appointments.complete"  # in chair / done: the clinician's call
+    SCHEDULE_MANAGE = "schedule.manage"  # branch hours, clinics, durations, doctors' week
     # Money (docs/MONEY-RULES.md s21)
     INVOICES_READ = "invoices.read"
     INVOICES_WRITE = "invoices.write"  # create, edit a draft, issue
@@ -110,6 +112,8 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
         {
             P.BRANCHES_READ,
             P.AUDIT_READ,
+            P.STAFF_MANAGE,
+            P.SCHEDULE_MANAGE,
             P.PATIENTS_READ,
             P.PATIENTS_WRITE,
             P.PATIENTS_DELETE,
@@ -199,7 +203,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
         }
     ),
     RoleCode.WAREHOUSE: frozenset({P.BRANCHES_READ}),
-    RoleCode.HR: frozenset({P.BRANCHES_READ}),
+    RoleCode.HR: frozenset({P.BRANCHES_READ, P.STAFF_MANAGE}),
     RoleCode.INSURANCE_AUDITOR: frozenset(
         {
             P.BRANCHES_READ,
@@ -233,6 +237,7 @@ PERMISSION_CATALOGUE: tuple[tuple[str, str, tuple[tuple[str, str, str], ...]], .
         "Security and permissions",
         (
             (P.ROLES_MANAGE, "إدارة الأدوار والصلاحيات", "Manage roles and permissions"),
+            (P.STAFF_MANAGE, "إضافة الموظفين وكلمات المرور", "Add staff and reset passwords"),
             (P.AUDIT_READ, "عرض سجل التدقيق", "Read the audit log"),
         ),
     ),
@@ -253,6 +258,7 @@ PERMISSION_CATALOGUE: tuple[tuple[str, str, tuple[tuple[str, str, str], ...]], .
             (P.APPOINTMENTS_READ, "عرض المواعيد", "See appointments"),
             (P.APPOINTMENTS_WRITE, "حجز وتعديل المواعيد", "Book and change appointments"),
             (P.APPOINTMENTS_COMPLETE, "دخول الكرسي وإنهاء الزيارة", "In chair and done"),
+            (P.SCHEDULE_MANAGE, "ساعات العمل وجدول الدكاترة", "Hours and the doctors' week"),
         ),
     ),
     (

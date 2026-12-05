@@ -61,6 +61,9 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
     );
   };
   const firstDoctor = data?.doctors.find((d) => d.hours) ?? data?.doctors[0];
+  // The length a new visit starts on is one the branch books, so the default can be saved as is.
+  const branchDurations = data?.durations ?? [];
+  const defaultDur = branchDurations.includes(30) ? 30 : (branchDurations[0] ?? 30);
 
   return (
     <>
@@ -81,7 +84,7 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
             <button className="segmented__item" type="button" aria-label={t("booking.next_day")} onClick={() => setDay(addDays(day, 1))}><Icon name="chevron" /></button>
           </div>
           {canWrite && firstDoctor && (
-            <button className="btn btn--glass" type="button" onClick={() => setBooking({ doctor: firstDoctor.id, start: 9 * 60, dur: 30 })}>
+            <button className="btn btn--glass" type="button" onClick={() => setBooking({ doctor: firstDoctor.id, start: 9 * 60, dur: defaultDur })}>
               <Icon name="plus" /><span>{t("booking.new")}</span>
             </button>
           )}
@@ -107,7 +110,7 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
             isToday={day === today} canEdit={canWrite}
             onMove={onMove}
             onRefuse={() => setMoveError(t("booking.err.outside_hours"))}
-            onBook={(doctor, start) => setBooking({ doctor, start, dur: 30 })}
+            onBook={(doctor, start) => setBooking({ doctor, start, dur: defaultDur })}
             onOpen={(a) => setOpen(a.id)}
           />
         ) : (
@@ -120,7 +123,7 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
       </div>
 
       {booking && data && (
-        <BookingDialog day={day} branchId={current.id} doctors={data.doctors} initial={booking} onClose={() => setBooking(null)} />
+        <BookingDialog day={day} branchId={current.id} doctors={data.doctors} durations={branchDurations} initial={booking} onClose={() => setBooking(null)} />
       )}
       {opened && data && (
         <AppointmentDialog appt={opened} doctors={data.doctors} canWrite={canWrite} canComplete={canComplete} onClose={() => setOpen(null)} />

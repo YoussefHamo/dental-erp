@@ -1,4 +1,4 @@
-import { Navigate, Outlet } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 
 import { t } from "../../../i18n";
 import { useMe } from "../../auth/hooks";
@@ -8,6 +8,7 @@ import { TopBar } from "./TopBar";
 
 export function AppShell() {
   const me = useMe();
+  const { pathname } = useLocation();
   if (me.isPending) return <div className="page" role="status">{t("common.loading")}</div>;
   if (me.isError) {
     return (
@@ -20,6 +21,21 @@ export function AppShell() {
     );
   }
   if (!me.data) return <Navigate to="/login" replace />;
+  // A temporary password stops here: the person replaces it before anything else. The nav is
+  // not drawn until it is done - the server refuses every other endpoint anyway, so a live rail
+  // would only offer doors that answer 403.
+  if (me.data.must_change_password) {
+    if (pathname !== "/password") return <Navigate to="/password" replace />;
+    return (
+      <div className="app app--gate">
+        <div className="app__main">
+          <main className="page">
+            <Outlet />
+          </main>
+        </div>
+      </div>
+    );
+  }
   return (
     <BranchProvider branches={me.data.branches}>
       <div className="app">

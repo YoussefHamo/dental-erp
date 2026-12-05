@@ -8,7 +8,7 @@ export interface SlotValue { doctor: number; start: number; dur: number }
 
 const TIMES = Array.from({ length: (DAY_END - DAY_START) / STEP }, (_, i) => hhmm(DAY_START + i * STEP));
 
-export function SlotFields({ idp, doctors, value, onChange }: { idp: string; doctors: DoctorColumn[]; value: SlotValue; onChange: (v: SlotValue) => void }) {
+export function SlotFields({ idp, doctors, durations, value, onChange }: { idp: string; doctors: DoctorColumn[]; durations?: number[]; value: SlotValue; onChange: (v: SlotValue) => void }) {
   return (
     <>
       <Field id={`${idp}-doc`} label={t("booking.doctor")} required>
@@ -24,7 +24,9 @@ export function SlotFields({ idp, doctors, value, onChange }: { idp: string; doc
         </Field>
         <Field id={`${idp}-dur`} label={t("booking.duration")} required>
           <select id={`${idp}-dur`} className="select" value={value.dur} onChange={(e) => onChange({ ...value, dur: Number(e.target.value) })}>
-            {DURATIONS.map((d) => <option key={d} value={d}>{minutesText(d)}</option>)}
+            {(durations && durations.length > 0 ? durations : DURATIONS).map((d) => (
+              <option key={d} value={d}>{minutesText(d)}</option>
+            ))}
           </select>
         </Field>
       </div>

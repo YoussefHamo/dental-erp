@@ -8,6 +8,7 @@ urlpatterns = [
         "billing/procedures/new/", views.ProcedureCreateView.as_view(), name="billing-procedure-new"
     ),
     path("billing/prices/", views.PriceCreateView.as_view(), name="billing-price-new"),
+    path("billing/grades/", views.GradeListView.as_view(), name="billing-grades"),
     path("invoices/", views.InvoiceListCreateView.as_view(), name="invoice-list"),
     path("invoices/<int:pk>/", views.InvoiceDetailView.as_view(), name="invoice-detail"),
     path("invoices/<int:pk>/issue/", views.InvoiceIssueView.as_view(), name="invoice-issue"),

@@ -13,6 +13,8 @@ interface Props {
   now: Date;
   isToday: boolean;
   canEdit: boolean;
+  /** The lengths this branch books; a drag snaps to one of them. */
+  durations?: number[];
   onMove: (a: Appointment, doctorId: number, startMin: number, durMin: number) => void;
   /** A drop the doctor's hours rule out; the page says why. */
   onRefuse?: () => void;
@@ -40,15 +42,15 @@ function closedBands(h: DoctorColumn["hours"]): { from: number; len: number }[] 
   return bands;
 }
 
-export function DayCalendar({ doctors, appointments, filter, now, isToday, canEdit, onMove, onRefuse, onBook, onOpen }: Props) {
+export function DayCalendar({ doctors, appointments, filter, now, isToday, canEdit, durations, onMove, onRefuse, onBook, onOpen }: Props) {
   const cols = useRef<(HTMLDivElement | null)[]>([]);
   const drag = useRef<Drag | null>(null);
   const suppressClick = useRef(false);
   const [ghost, setGhost] = useState<Ghost | null>(null);
   const [dragId, setDragId] = useState<number | null>(null);
-  const live = useRef({ doctors, appointments, onMove, onRefuse, onOpen });
+  const live = useRef({ doctors, appointments, durations, onMove, onRefuse, onOpen });
   useEffect(() => {
-    live.current = { doctors, appointments, onMove, onRefuse, onOpen };
+    live.current = { doctors, appointments, durations, onMove, onRefuse, onOpen };
   });
 
   useEffect(() => () => void (drag.current = null), []);
@@ -76,7 +78,7 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
     if (d.mode === "move") {
       return { doctor: doc.id, start: snapStart(e.clientY - rect.top - d.grabY, rect.height, d.dur0), dur: d.dur0, x: e.clientX, y: e.clientY, name: d.name };
     }
-    return { doctor: doc.id, start: d.start0, dur: resizeDuration(e.clientY - rect.top, rect.height, d.start0), x: e.clientX, y: e.clientY, name: d.name };
+    return { doctor: doc.id, start: d.start0, dur: resizeDuration(e.clientY - rect.top, rect.height, d.start0, live.current.durations), x: e.clientX, y: e.clientY, name: d.name };
   };
 
   const begin = (e: React.PointerEvent, a: Appointment, mode: "move" | "resize") => {

@@ -11,7 +11,8 @@ from apps.core.selectors import allowed_branch_ids
 class RolePermission(BasePermission):
     """The view declares `permission_map = {"GET": "<codename>", ...}`.
 
-    A method missing from the map is denied: fail closed.
+    A method missing from the map is denied: fail closed. A tuple means any one of them will do,
+    for the endpoints two different powers reach from their own side (Settings → Permissions).
     """
 
     def has_permission(self, request, view) -> bool:
@@ -19,7 +20,10 @@ class RolePermission(BasePermission):
         if not user.is_authenticated:
             return False
         required = getattr(view, "permission_map", {}).get(request.method)
-        return required is not None and user.has_permission_code(required)
+        if required is None:
+            return False
+        wanted = (required,) if isinstance(required, str) else tuple(required)
+        return any(user.has_permission_code(code) for code in wanted)
 
 
 class BranchScopedPermission(BasePermission):

@@ -1,0 +1,210 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import { ar } from "../i18n/ar";
+import { describeStaffChange } from "../features/settings/summary";
+import type { StaffRow } from "../features/settings/types";
+import { renderApp } from "./render";
+import { BRANCH, http, HttpResponse, receptionMe, server } from "./server";
+
+const managerMe = {
+  ...receptionMe,
+  id: 12,
+  employee_id: "EMP-2001",
+  full_name: "كريم حسن",
+  role: { code: "branch_manager", name_ar: "مدير فرع", name_en: "Branch manager", all_branches: false },
+  permissions: ["schedule.manage", "appointments.read", "branches.read"],
+  branches: [BRANCH(1, "MI", "ميامي")],
+};
+
+const SCHEDULE = {
+  branch_id: 1,
+  hours: Array.from({ length: 7 }, (_, weekday) => ({
+    weekday,
+    open_time: "09:00",
+    close_time: "23:00",
+    is_default: true,
+  })),
+  clinics_count: 13,
+  slot_durations: [15, 30, 45, 60, 90, 120],
+  allowed_durations: [15, 30, 45, 60, 90, 120],
+};
+
+const DOCTORS = [{ id: 5, employee_id: "EMP-1161", full_name: "د. هدى", days: 6 }];
+
+const WEEK = {
+  doctor_id: 5,
+  branch_id: 1,
+  days: [0, 1, 2, 3, 4, 6].map((weekday) => ({
+    weekday,
+    start_time: "10:00",
+    end_time: "17:00",
+    break_start: "13:00",
+    break_end: "14:00",
+    clinic_number: 5,
+  })),
+  exceptions: [],
+};
+
+const STATUSES = [
+  { code: "booked", name_ar: "محجوز", holds_slot: true, releases_slot: false, next: [] },
+  { code: "done", name_ar: "تم", holds_slot: false, releases_slot: false, next: [] },
+];
+
+function mockSchedule(me: object = managerMe) {
+  server.use(
+    http.get("/api/v1/auth/me/", () => HttpResponse.json(me)),
+    http.get("/api/v1/branches/", () =>
+      HttpResponse.json({ results: [BRANCH(1, "MI", "ميامي")], next: null }),
+    ),
+    http.get("/api/v1/settings/branches/1/", () => HttpResponse.json(SCHEDULE)),
+    http.get("/api/v1/settings/branches/1/doctors/", () => HttpResponse.json(DOCTORS)),
+    http.get("/api/v1/settings/branches/1/doctors/5/", () => HttpResponse.json(WEEK)),
+    http.get("/api/v1/statuses/", () => HttpResponse.json(STATUSES)),
+  );
+}
+
+describe("settings → appointments", () => {
+  it("shows the week the branch has now and says it is still the default", async () => {
+    mockSchedule();
+    renderApp("/settings/appointments");
+    expect(await screen.findByRole("heading", { name: ar["sched.title"] })).toBeInTheDocument();
+    expect(await screen.findByText(ar["sched.default_note"])).toBeInTheDocument();
+    expect(screen.getAllByLabelText(/يفتح/)).toHaveLength(7);
+  });
+
+  it("asks in plain words before it saves a changed day", async () => {
+    mockSchedule();
+    const bodies: unknown[] = [];
+    server.use(
+      http.put("/api/v1/settings/branches/1/hours/", async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ ...SCHEDULE, hours: SCHEDULE.hours, });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/settings/appointments");
+    // A 24-hour select, so the value is chosen from the list the server accepts.
+    await user.selectOptions(await screen.findByLabelText("الاثنين يفتح"), "10:00");
+    await user.click(screen.getByRole("button", { name: ar["sched.save_hours"] }));
+
+    const review = await screen.findByRole("dialog", { name: ar["perm.confirm_title"] });
+    expect(within(review).getByText(/مواعيد الاثنين بتتغير من 09:00–23:00 إلى 10:00–23:00/)).toBeInTheDocument();
+    expect(within(review).queryByText(/hours_order/)).not.toBeInTheDocument();
+    expect(bodies).toHaveLength(0);
+
+    await user.click(within(review).getByRole("button", { name: ar["perm.confirm_save"] }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    const body = bodies[0] as { days: { weekday: number; open_time: string }[] };
+    expect(body.days.find((d) => d.weekday === 0)?.open_time).toBe("10:00");
+  });
+
+  it("keeps the typed week and shows the server's refusal when the save is refused", async () => {
+    mockSchedule();
+    server.use(
+      http.put("/api/v1/settings/branches/1/hours/", () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: "doctor_hours_outside_branch",
+              message: "د. هدى ساعاتها مش جوه ساعات الفرع يوم الاثنين.",
+              field_errors: {},
+              trace_id: "t-1",
+            },
+          },
+          { status: 409 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp("/settings/appointments");
+    await user.selectOptions(await screen.findByLabelText("الاثنين يفتح"), "11:00");
+    await user.click(screen.getByRole("button", { name: ar["sched.save_hours"] }));
+    await user.click(
+      within(await screen.findByRole("dialog", { name: ar["perm.confirm_title"] })).getByRole(
+        "button",
+        { name: ar["perm.confirm_save"] },
+      ),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("د. هدى ساعاتها مش جوه ساعات الفرع");
+    expect((screen.getByLabelText("الاثنين يفتح") as HTMLSelectElement).value).toBe("11:00");
+  });
+
+  it("shows the eight statuses and offers no way to edit them", async () => {
+    mockSchedule();
+    renderApp("/settings/appointments");
+    expect(await screen.findByText(ar["sched.statuses_hint"])).toBeInTheDocument();
+    const statusesCard = (await screen.findByText(ar["sched.statuses"])).closest(".card") as HTMLElement;
+    expect(within(statusesCard).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(statusesCard).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("sends a reception user home instead of showing the settings", async () => {
+    mockSchedule({ ...receptionMe, permissions: ["appointments.read"] });
+    renderApp("/settings/appointments");
+    await waitFor(() => expect(screen.queryByRole("heading", { name: ar["sched.title"] })).toBeNull());
+  });
+});
+
+describe("the confirmation reads like a sentence", () => {
+  const staff = {
+    id: 2,
+    employee_id: "EMP-1042",
+    full_name: "منى عبد الله",
+    role: { id: 4, code: "reception", name_ar: "استقبال", name_en: "Reception" },
+    branches: [{ id: 1, code: "MI", name_ar: "ميامي" }],
+    overrides: [],
+    permissions: [],
+    must_change_password: false,
+    grade: "",
+    grade_name: "",
+  } as StaffRow;
+
+  const roles = [
+    { id: 4, code: "reception", name_ar: "استقبال", name_en: "Reception", all_branches: false, is_system: true, permissions: [], users_count: 1 },
+    { id: 3, code: "doctor", name_ar: "دكتور", name_en: "Doctor", all_branches: false, is_system: true, permissions: [], users_count: 1 },
+  ];
+  const modules = [
+    {
+      module_ar: "الفواتير",
+      module_en: "Invoices",
+      permissions: [{ codename: "payments.take", name_ar: "تحصيل دفعة", name_en: "Take a payment" }],
+    },
+  ];
+
+  it("names the person's new permission in words, never as a codename", () => {
+    const lines = describeStaffChange({
+      staff,
+      roles,
+      branches: [{ id: 1, code: "MI", name_ar: "ميامي" } as never],
+      modules,
+      roleId: 3,
+      branchIds: [1],
+      overrides: { "payments.take": "grant" },
+      grade: "A",
+      grades: [{ code: "A", name_ar: "درجة أولى" }],
+    });
+    const text = lines.join(" ");
+    expect(text).toContain("الدور بيتغير من \"استقبال\" إلى \"دكتور\"");
+    expect(text).toContain("يقدر يعمل \"تحصيل دفعة\"");
+    expect(text).toContain("درجة أولى");
+    expect(text).not.toContain("payments.take");
+    expect(text).not.toContain("grant");
+  });
+
+  it("says nothing when nothing changed", () => {
+    expect(
+      describeStaffChange({
+        staff,
+        roles,
+        branches: [{ id: 1, code: "MI", name_ar: "ميامي" } as never],
+        modules,
+        roleId: 4,
+        branchIds: [1],
+        overrides: {},
+        grade: "",
+        grades: [],
+      }),
+    ).toEqual([]);
+  });
+});

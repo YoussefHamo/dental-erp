@@ -6,6 +6,7 @@ from django.db.models import QuerySet
 
 from apps.appointments.models import Appointment, WaitlistEntry, WaitlistStatus
 from apps.appointments.services.schedule import day_bounds, hours_on
+from apps.appointments.services.settings import enabled_durations
 from apps.core.models import Branch, User
 from apps.core.permissions_registry import P
 from apps.core.selectors import allowed_branch_ids, for_user
@@ -69,6 +70,7 @@ def day_schedule(user: User, branch: Branch, day: date) -> dict:
     )
     can_see_list = user.has_permission_code(P.APPOINTMENTS_WRITE)
     return {
+        "durations": enabled_durations(branch.pk),
         "doctors": [(d, hours_on(d.pk, branch.pk, day)) for d in doctors],
         "appointments": appts,
         "waiting_count": waiting.count(),
