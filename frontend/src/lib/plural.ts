@@ -26,6 +26,12 @@ export const overridesCount = (n: number) =>
 export const clinicsCount = (n: number) =>
   countAr(n, { zero: "لا عيادات", one: "عيادة واحدة", two: "عيادتان", dual: "عيادتين", few: "عيادات", many: "عيادة" });
 
+/** The noun that follows a clinic count, without repeating the number: "13 عيادة", "4 عيادات". */
+export const clinicsUnit = (n: number) => {
+  const r = n % 100;
+  return r >= 3 && r <= 10 ? "عيادات" : "عيادة";
+};
+
 /** Bidi isolates so a number and its unit keep their order inside any surrounding text:
  *  "30 د" reads number first, then the unit, right to left. Time ranges stay left to right. */
 const RLI = "\u2067", LRI = "\u2066", PDI = "\u2069";

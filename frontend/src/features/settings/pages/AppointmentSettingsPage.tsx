@@ -16,7 +16,7 @@ import {
   useSaveDoctorWeek,
   useStatuses,
 } from "../hooks";
-import { clinicsCount } from "../../../lib/plural";
+import { clinicsCount, clinicsUnit } from "../../../lib/plural";
 import { TimeSelect } from "../components/TimeSelect";
 import type { DoctorDay, HoursBody, ScheduleDay } from "../types";
 
@@ -291,26 +291,28 @@ export function AppointmentSettingsPage() {
           <label className="field__label" htmlFor="sched-branch">
             {t("perm.branch")}
           </label>
-          <select
-            className="input"
-            id="sched-branch"
-            value={branchId ?? ""}
-            onChange={(e) => {
-              setPickedBranch(Number(e.target.value));
-              setPickedDoctor(null);
-              setHoursDraft(null);
-              setClinicsDraft(null);
-              setDurationsDraft(null);
-              setWeekDraft(null);
-              setReview(null);
-            }}
-          >
-            {branchRows.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name_ar}
-              </option>
-            ))}
-          </select>
+          <div className="select-wrap">
+            <select
+              className="select"
+              id="sched-branch"
+              value={branchId ?? ""}
+              onChange={(e) => {
+                setPickedBranch(Number(e.target.value));
+                setPickedDoctor(null);
+                setHoursDraft(null);
+                setClinicsDraft(null);
+                setDurationsDraft(null);
+                setWeekDraft(null);
+                setReview(null);
+              }}
+            >
+              {branchRows.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name_ar}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
 
@@ -437,15 +439,18 @@ export function AppointmentSettingsPage() {
               <label className="field__label" htmlFor="sched-clinics-count">
                 {t("sched.clinics_count")}
               </label>
-              <input
-                className="input"
-                id="sched-clinics-count"
-                type="number"
-                min={1}
-                max={40}
-                value={clinics}
-                onChange={(e) => setClinics(e.target.value)}
-              />
+              <div className="field__with-unit">
+                <input
+                  className="input"
+                  id="sched-clinics-count"
+                  type="number"
+                  min={1}
+                  max={40}
+                  value={clinics}
+                  onChange={(e) => setClinics(e.target.value)}
+                />
+                <span className="field__unit">{clinicsUnit(Number(clinics) || 0)}</span>
+              </div>
             </div>
           </div>
           <div className="field">
@@ -487,23 +492,25 @@ export function AppointmentSettingsPage() {
             <label className="field__label" htmlFor="sched-doctor">
               {t("sched.doctor")}
             </label>
-            <select
-              className="input"
-              id="sched-doctor"
-              value={doctorId ?? ""}
-              onChange={(e) => {
-                setPickedDoctor(Number(e.target.value));
-                setWeekDraft(null);
-                setReview(null);
-              }}
-            >
-              {doctorRows.length === 0 && <option value="">{t("sched.no_doctors")}</option>}
-              {doctorRows.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.full_name}
-                </option>
-              ))}
-            </select>
+            <div className="select-wrap">
+              <select
+                className="select"
+                id="sched-doctor"
+                value={doctorId ?? ""}
+                onChange={(e) => {
+                  setPickedDoctor(Number(e.target.value));
+                  setWeekDraft(null);
+                  setReview(null);
+                }}
+              >
+                {doctorRows.length === 0 && <option value="">{t("sched.no_doctors")}</option>}
+                {doctorRows.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.full_name}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
         </div>
         {doctorId === null ? (

@@ -166,6 +166,10 @@
   color: var(--color-text-muted);
   cursor: not-allowed;
 }
+/* A number that carries its noun: the unit sits beside the field so "13" reads as "13 عيادة". */
+.field__with-unit { display: flex; align-items: center; gap: var(--space-2); }
+.field__unit { color: var(--color-text-secondary); font-size: var(--text-small); white-space: nowrap; }
+
 .input--num { text-align: start; font-variant-numeric: tabular-nums; direction: ltr; }
 .input-group { position: relative; display: flex; align-items: center; }
 .input-group .ico {
