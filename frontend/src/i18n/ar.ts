@@ -166,6 +166,7 @@ export const ar = {
   "patients.tab.xray": "الأشعة",
   "patients.tab.rx": "الروشتات",
   "print.rx_title": "روشتة",
+  "print.consent_title": "إقرار موقّع",
   "print.notes": "ملاحظات:",
   "patients.tab.appts": "المواعيد",
   "patients.tab.money": "الفواتير والمدفوعات",

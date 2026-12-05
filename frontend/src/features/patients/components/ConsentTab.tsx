@@ -6,6 +6,7 @@ import { Icon } from "../../../design-system/Icon";
 import { t } from "../../../i18n";
 import { ApiError } from "../../../lib/http";
 import { A4_SHEET, printSurface } from "../../../lib/print";
+import { shortDate } from "../../../lib/format";
 import type { ConsentRow } from "../clinicalTypes";
 import { useConsents, useCreateConsent } from "../hooks";
 
@@ -36,12 +37,12 @@ function ConsentPrint({ row }: { row: ConsentRow }) {
         </div>
         <div className="print-sheet__logo">{t("print.clinic_mark")}</div>
       </header>
-      <h2 className="print-sheet__title">{t("patients.tab.consent")}</h2>
+      <h2 className="print-sheet__title">{t("print.consent_title")}</h2>
       <p className="print-sheet__notes">{row.procedure}</p>
       <p className="print-sheet__body">{row.text_agreed}</p>
       <div className="print-sheet__meta">
         <span>
-          {t("patients.consent.signed_on")}: {row.signed_on}
+          {t("patients.consent.signed_on")}: <span className="date">{shortDate(row.signed_on)}</span>
         </span>
         <span>
           {t("patients.consent.taken_by")}: {row.taken_by}
