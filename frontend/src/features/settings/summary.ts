@@ -4,11 +4,11 @@
  * read this and say yes or no. So no codenames, no "grant", no "deny" — the person, the branch
  * and the consequence in words. */
 
-import type { BranchRow, CatalogueModule, Override, OverrideEffect, RoleRow, StaffRow } from "./types";
+import type { BranchRow, CatalogueModule, Override, OverrideEffect, RoleOption, StaffRow } from "./types";
 
 export interface StaffChangeInput {
   staff: StaffRow;
-  roles: RoleRow[];
+  roles: RoleOption[];
   branches: BranchRow[];
   modules: CatalogueModule[];
   roleId: number;

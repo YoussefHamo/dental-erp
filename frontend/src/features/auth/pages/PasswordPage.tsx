@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 import { t } from "../../../i18n";
 import { ApiError } from "../../../lib/http";
@@ -8,6 +9,7 @@ import { useChangeOwnPassword } from "../../settings/hooks";
 /** The person's own password. Also the screen a temporary password lands on at first sign-in. */
 export function PasswordPage() {
   const me = useMe();
+  const navigate = useNavigate();
   const change = useChangeOwnPassword();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -30,7 +32,10 @@ export function PasswordPage() {
       setNext("");
       setAgain("");
       setDone(true);
-      void me.refetch();
+      await me.refetch();
+      // The password is replaced, so the rest of the app is open: go there instead of leaving
+      // the person on a form that has nothing left to do.
+      navigate("/", { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.code === "wrong_password") {

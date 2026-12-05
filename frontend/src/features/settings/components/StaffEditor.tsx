@@ -5,14 +5,17 @@ import { ApiError } from "../../../lib/http";
 import { useResetStaffPassword, useSaveOverrides, useSaveStaff } from "../hooks";
 import { MONEY_PERMISSIONS } from "../types";
 import { describeStaffChange, nextOverrides } from "../summary";
-import type { BranchRow, CatalogueModule, OverrideEffect, RoleRow, StaffRow } from "../types";
+import type { BranchRow, CatalogueModule, OverrideEffect, RoleOption, StaffRow } from "../types";
 
 interface Props {
   staff: StaffRow;
-  roles: RoleRow[];
+  roles: RoleOption[];
   branches: BranchRow[];
   modules: CatalogueModule[];
   grades: { code: string; name_ar: string }[];
+  /** The role and the overrides are roles.manage: a staff.manage person sees them, cannot set them. */
+  canManageRoles: boolean;
+  canResetPassword: boolean;
   onDone: () => void;
   onCancel: () => void;
 }
@@ -57,7 +60,17 @@ const sameSet = (a: number[], b: number[]) =>
   a.length === b.length && [...a].sort().every((v, i) => v === [...b].sort()[i]);
 
 /** One person: role, branches, grade, their own grants and denies, and a temporary password. */
-export function StaffEditor({ staff, roles, branches, modules, grades, onDone, onCancel }: Props) {
+export function StaffEditor({
+  staff,
+  roles,
+  branches,
+  modules,
+  grades,
+  canManageRoles,
+  canResetPassword,
+  onDone,
+  onCancel,
+}: Props) {
   const saveStaff = useSaveStaff(staff.id);
   const saveOverrides = useSaveOverrides(staff.id);
   const resetPassword = useResetStaffPassword(staff.id);
@@ -199,18 +212,27 @@ export function StaffEditor({ staff, roles, branches, modules, grades, onDone, o
           <label className="field__label" htmlFor={`staff-role-${staff.id}`}>
             {t("perm.role")}
           </label>
-          <select
-            className="input"
-            id={`staff-role-${staff.id}`}
-            value={roleId}
-            onChange={(e) => chooseRole(Number(e.target.value))}
-          >
-            {selectableRoles.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name_ar}
-              </option>
-            ))}
-          </select>
+          {canManageRoles ? (
+            <select
+              className="input"
+              id={`staff-role-${staff.id}`}
+              value={roleId}
+              onChange={(e) => chooseRole(Number(e.target.value))}
+            >
+              {selectableRoles.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name_ar}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <>
+              <p className="input" id={`staff-role-${staff.id}`}>
+                {staff.role.name_ar}
+              </p>
+              <span className="field__hint">{t("perm.role_owner_only")}</span>
+            </>
+          )}
         </div>
         <div className="field">
           <label className="field__label" htmlFor={`staff-grade-${staff.id}`}>
@@ -260,6 +282,7 @@ export function StaffEditor({ staff, roles, branches, modules, grades, onDone, o
         )}
       </div>
 
+      {canManageRoles && (
       <div className="field">
         <span className="field__label">{t("perm.overrides")}</span>
         <span className="field__hint">{t("perm.overrides_hint")}</span>
@@ -304,6 +327,7 @@ export function StaffEditor({ staff, roles, branches, modules, grades, onDone, o
           </p>
         )}
       </div>
+      )}
 
       {msg && (
         <p className="field__error" role="alert">
@@ -319,6 +343,7 @@ export function StaffEditor({ staff, roles, branches, modules, grades, onDone, o
         </button>
       </div>
 
+      {canResetPassword && (
       <div className="perm-reset">
         <span className="field__label">{t("perm.reset_password")}</span>
         <span className="field__hint">{t("perm.reset_password_hint")}</span>
@@ -346,6 +371,7 @@ export function StaffEditor({ staff, roles, branches, modules, grades, onDone, o
           </p>
         )}
       </div>
+      )}
     </form>
   );
 }

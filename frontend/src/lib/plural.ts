@@ -17,6 +17,15 @@ export const doctorsCount = (n: number) =>
 export const appointmentsCount = (n: number) =>
   countAr(n, { zero: "لا مواعيد", one: "موعد واحد", two: "موعدان", dual: "موعدين", few: "مواعيد", many: "موعدًا" });
 
+export const permissionsCount = (n: number) =>
+  countAr(n, { zero: "لا صلاحيات", one: "صلاحية واحدة", two: "صلاحيتان", dual: "صلاحية", few: "صلاحيات", many: "صلاحية" });
+export const peopleCount = (n: number) =>
+  countAr(n, { zero: "لا أحد", one: "شخص واحد", two: "شخصان", dual: "شخصين", few: "أشخاص", many: "شخصًا" });
+export const overridesCount = (n: number) =>
+  countAr(n, { zero: "لا استثناءات", one: "استثناء واحد", two: "استثناءان", dual: "استثناءين", few: "استثناءات", many: "استثناء" });
+export const clinicsCount = (n: number) =>
+  countAr(n, { zero: "لا عيادات", one: "عيادة واحدة", two: "عيادتان", dual: "عيادتين", few: "عيادات", many: "عيادة" });
+
 /** Bidi isolates so a number and its unit keep their order inside any surrounding text:
  *  "30 د" reads number first, then the unit, right to left. Time ranges stay left to right. */
 const RLI = "\u2067", LRI = "\u2066", PDI = "\u2069";

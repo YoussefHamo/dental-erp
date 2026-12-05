@@ -1,11 +1,16 @@
 /** Mirrors the Settings → Permissions endpoints (backend apps/core/api/role_views.py, staff_views.py). */
 
-export interface RoleRow {
+/** A role as a picker needs it: a name and whether it sees every branch. staff.manage gets these
+ *  from /staff/role-options/; the permission sets behind them stay with roles.manage. */
+export interface RoleOption {
   id: number;
   code: string;
   name_ar: string;
   name_en: string;
   all_branches: boolean;
+}
+
+export interface RoleRow extends RoleOption {
   is_system: boolean;
   permissions: string[];
   users_count: number;

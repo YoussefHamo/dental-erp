@@ -84,9 +84,8 @@ describe("settings → appointments", () => {
     );
     const user = userEvent.setup();
     renderApp("/settings/appointments");
-    const monday = await screen.findByLabelText("الاثنين يفتح");
-    await user.clear(monday);
-    await user.type(monday, "10:00");
+    // A 24-hour select, so the value is chosen from the list the server accepts.
+    await user.selectOptions(await screen.findByLabelText("الاثنين يفتح"), "10:00");
     await user.click(screen.getByRole("button", { name: ar["sched.save_hours"] }));
 
     const review = await screen.findByRole("dialog", { name: ar["perm.confirm_title"] });
@@ -119,9 +118,7 @@ describe("settings → appointments", () => {
     );
     const user = userEvent.setup();
     renderApp("/settings/appointments");
-    const monday = await screen.findByLabelText("الاثنين يفتح");
-    await user.clear(monday);
-    await user.type(monday, "11:00");
+    await user.selectOptions(await screen.findByLabelText("الاثنين يفتح"), "11:00");
     await user.click(screen.getByRole("button", { name: ar["sched.save_hours"] }));
     await user.click(
       within(await screen.findByRole("dialog", { name: ar["perm.confirm_title"] })).getByRole(
@@ -130,7 +127,7 @@ describe("settings → appointments", () => {
       ),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent("د. هدى ساعاتها مش جوه ساعات الفرع");
-    expect((screen.getByLabelText("الاثنين يفتح") as HTMLInputElement).value).toBe("11:00");
+    expect((screen.getByLabelText("الاثنين يفتح") as HTMLSelectElement).value).toBe("11:00");
   });
 
   it("shows the eight statuses and offers no way to edit them", async () => {

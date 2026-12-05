@@ -21,9 +21,20 @@ export function AppShell() {
     );
   }
   if (!me.data) return <Navigate to="/login" replace />;
-  // A temporary password stops here: the person replaces it before anything else.
-  if (me.data.must_change_password && pathname !== "/password") {
-    return <Navigate to="/password" replace />;
+  // A temporary password stops here: the person replaces it before anything else. The nav is
+  // not drawn until it is done - the server refuses every other endpoint anyway, so a live rail
+  // would only offer doors that answer 403.
+  if (me.data.must_change_password) {
+    if (pathname !== "/password") return <Navigate to="/password" replace />;
+    return (
+      <div className="app app--gate">
+        <div className="app__main">
+          <main className="page">
+            <Outlet />
+          </main>
+        </div>
+      </div>
+    );
   }
   return (
     <BranchProvider branches={me.data.branches}>

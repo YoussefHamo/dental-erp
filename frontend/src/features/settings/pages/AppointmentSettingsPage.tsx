@@ -16,6 +16,8 @@ import {
   useSaveDoctorWeek,
   useStatuses,
 } from "../hooks";
+import { clinicsCount } from "../../../lib/plural";
+import { TimeSelect } from "../components/TimeSelect";
 import type { DoctorDay, HoursBody, ScheduleDay } from "../types";
 
 const WEEKDAYS = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"];
@@ -218,7 +220,7 @@ export function AppointmentSettingsPage() {
     const next = Number(clinics);
     const lines: string[] = [];
     if (data && next !== data.clinics_count) {
-      lines.push(`عدد العيادات بيتغير من ${data.clinics_count} إلى ${next}.`);
+      lines.push(`عدد العيادات بيتغير من ${clinicsCount(data.clinics_count)} إلى ${clinicsCount(next)}.`);
     }
     if (data && durations.join(",") !== data.slot_durations.join(",")) {
       lines.push(`مدد الحجز المتاحة بقت: ${durations.join("، ")} دقيقة.`);
@@ -372,27 +374,21 @@ export function AppointmentSettingsPage() {
                     <tr key={weekday}>
                       <td>{label}</td>
                       <td>
-                        <input
-                          className="input"
-                          type="time"
+                        <TimeSelect
+                          id={`hours-open-${weekday}`}
+                          label={`${label} ${t("sched.open")}`}
                           value={row.open}
                           disabled={row.closed}
-                          aria-label={`${label} ${t("sched.open")}`}
-                          onChange={(e) =>
-                            setHours((now) => ({ ...now, [weekday]: { ...row, open: e.target.value } }))
-                          }
+                          onChange={(next) => setHours((now) => ({ ...now, [weekday]: { ...row, open: next } }))}
                         />
                       </td>
                       <td>
-                        <input
-                          className="input"
-                          type="time"
+                        <TimeSelect
+                          id={`hours-close-${weekday}`}
+                          label={`${label} ${t("sched.close")}`}
                           value={row.close}
                           disabled={row.closed}
-                          aria-label={`${label} ${t("sched.close")}`}
-                          onChange={(e) =>
-                            setHours((now) => ({ ...now, [weekday]: { ...row, close: e.target.value } }))
-                          }
+                          onChange={(next) => setHours((now) => ({ ...now, [weekday]: { ...row, close: next } }))}
                         />
                       </td>
                       <td>
@@ -415,6 +411,7 @@ export function AppointmentSettingsPage() {
                 })}
               </tbody>
             </table>
+            <p className="perm-note">{t("sched.timezone_note")}</p>
             {data?.hours.every((h) => h.is_default) && (
               <p className="perm-note">{t("sched.default_note")}</p>
             )}
@@ -544,41 +541,32 @@ export function AppointmentSettingsPage() {
                         />
                       </td>
                       <td>
-                        <input
-                          className="input"
-                          type="time"
+                        <TimeSelect
+                          id={`week-start-${weekday}`}
+                          label={`${label} ${t("sched.from")}`}
                           value={row.start}
                           disabled={!row.on}
-                          aria-label={`${label} ${t("sched.from")}`}
-                          onChange={(e) =>
-                            setWeekRows((now) => ({ ...now, [weekday]: { ...row, start: e.target.value } }))
-                          }
+                          onChange={(next) => setWeekRows((now) => ({ ...now, [weekday]: { ...row, start: next } }))}
                         />
                       </td>
                       <td>
-                        <input
-                          className="input"
-                          type="time"
+                        <TimeSelect
+                          id={`week-end-${weekday}`}
+                          label={`${label} ${t("sched.to")}`}
                           value={row.end}
                           disabled={!row.on}
-                          aria-label={`${label} ${t("sched.to")}`}
-                          onChange={(e) =>
-                            setWeekRows((now) => ({ ...now, [weekday]: { ...row, end: e.target.value } }))
-                          }
+                          onChange={(next) => setWeekRows((now) => ({ ...now, [weekday]: { ...row, end: next } }))}
                         />
                       </td>
                       <td>
-                        <input
-                          className="input"
-                          type="time"
+                        <TimeSelect
+                          id={`week-break-${weekday}`}
+                          label={`${label} ${t("sched.break")}`}
                           value={row.breakStart}
                           disabled={!row.on}
-                          aria-label={`${label} ${t("sched.break")}`}
-                          onChange={(e) =>
-                            setWeekRows((now) => ({
-                              ...now,
-                              [weekday]: { ...row, breakStart: e.target.value },
-                            }))
+                          emptyLabel={t("sched.no_break")}
+                          onChange={(next) =>
+                            setWeekRows((now) => ({ ...now, [weekday]: { ...row, breakStart: next } }))
                           }
                         />
                       </td>
@@ -606,36 +594,40 @@ export function AppointmentSettingsPage() {
               </button>
             </div>
 
-            <div className="field">
-              <span className="field__label">{t("sched.exceptions")}</span>
-              <span className="field__hint">{t("sched.exceptions_hint")}</span>
-              <div className="perm-reset__row">
-                <input
-                  className="input"
-                  type="date"
-                  value={exDate}
-                  aria-label={t("sched.exception_date")}
-                  onChange={(e) => setExDate(e.target.value)}
-                />
+            <section className="sched-exceptions" aria-labelledby="sched-exceptions-title">
+              <header className="sched-exceptions__head">
+                <h3 className="sched-exceptions__title" id="sched-exceptions-title">
+                  {t("sched.exceptions")}
+                </h3>
+                <p className="field__hint">{t("sched.exceptions_hint")}</p>
+              </header>
+              <div className="sched-exceptions__form">
+                <label className="field">
+                  <span className="field__label">{t("sched.exception_date")}</span>
+                  <input
+                    className="input num"
+                    type="date"
+                    value={exDate}
+                    onChange={(e) => setExDate(e.target.value)}
+                  />
+                </label>
                 <label className="check">
                   <input type="checkbox" checked={exOff} onChange={(e) => setExOff(e.target.checked)} />
                   <span>{t("sched.day_off")}</span>
                 </label>
                 {!exOff && (
                   <>
-                    <input
-                      className="input"
-                      type="time"
+                    <TimeSelect
+                      id="exception-from"
+                      label={t("sched.from")}
                       value={exStart}
-                      aria-label={t("sched.from")}
-                      onChange={(e) => setExStart(e.target.value)}
+                      onChange={setExStart}
                     />
-                    <input
-                      className="input"
-                      type="time"
+                    <TimeSelect
+                      id="exception-to"
+                      label={t("sched.to")}
                       value={exEnd}
-                      aria-label={t("sched.to")}
-                      onChange={(e) => setExEnd(e.target.value)}
+                      onChange={setExEnd}
                     />
                   </>
                 )}
@@ -653,24 +645,41 @@ export function AppointmentSettingsPage() {
                   {exMsg}
                 </p>
               )}
-              <ul className="perm-review">
-                {(week.data?.exceptions ?? []).map((row) => (
-                  <li key={row.id}>
-                    <span className="num">{row.date}</span>{" "}
-                    {row.day_off
-                      ? t("sched.day_off")
-                      : `${row.start_time ?? ""}–${row.end_time ?? ""}`}{" "}
-                    <button
-                      className="btn btn--ghost btn--sm"
-                      type="button"
-                      onClick={() => void removeException.mutateAsync(row.id)}
-                    >
-                      {t("sched.remove")}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
+              {(week.data?.exceptions ?? []).length > 0 && (
+                <table className="lines perm-table sched-exceptions__table">
+                  <thead>
+                    <tr>
+                      <th>{t("sched.exception_date")}</th>
+                      <th>{t("sched.exception_what")}</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(week.data?.exceptions ?? []).map((row) => (
+                      <tr key={row.id}>
+                        <td>
+                          <span className="num">{row.date}</span>
+                        </td>
+                        <td>
+                          {row.day_off
+                            ? t("sched.day_off")
+                            : `${row.start_time ?? ""}–${row.end_time ?? ""}`}
+                        </td>
+                        <td>
+                          <button
+                            className="btn btn--ghost btn--sm"
+                            type="button"
+                            onClick={() => void removeException.mutateAsync(row.id)}
+                          >
+                            {t("sched.remove")}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </section>
           </div>
         )}
       </div>

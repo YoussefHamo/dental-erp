@@ -26,6 +26,8 @@ export interface WaitEntry {
 export interface DaySchedule {
   date: string;
   branch: { id: number; code: string };
+  /** The lengths this branch books. The calendar offers these and nothing else. */
+  durations: number[];
   doctors: DoctorColumn[];
   appointments: Appointment[];
   waiting_count: number;

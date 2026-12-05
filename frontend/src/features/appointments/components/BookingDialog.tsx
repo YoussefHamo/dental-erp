@@ -11,7 +11,7 @@ import { Dialog } from "./Dialog";
 import { PatientPicker } from "./PatientPicker";
 import { SlotFields, type SlotValue } from "./SlotFields";
 
-export function BookingDialog({ day, branchId, doctors, initial, onClose }: { day: string; branchId: number; doctors: DoctorColumn[]; initial: SlotValue; onClose: () => void }) {
+export function BookingDialog({ day, branchId, doctors, durations, initial, onClose }: { day: string; branchId: number; doctors: DoctorColumn[]; durations?: number[]; initial: SlotValue; onClose: () => void }) {
   const [patient, setPatient] = useState<PatientRow | null>(null);
   const [slot, setSlot] = useState(initial);
   const [reason, setReason] = useState("");
@@ -36,7 +36,7 @@ export function BookingDialog({ day, branchId, doctors, initial, onClose }: { da
     >
       {error && <div className="err-banner" role="alert">{error}</div>}
       <PatientPicker branchId={branchId} value={patient} onChange={setPatient} />
-      <SlotFields idp="bk" doctors={doctors} value={slot} onChange={setSlot} />
+      <SlotFields idp="bk" doctors={doctors} durations={durations} value={slot} onChange={setSlot} />
       <Field id="bk-reason" label={t("booking.reason")}>
         <input id="bk-reason" className="input" maxLength={120} value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>

@@ -16,6 +16,7 @@ import type {
   PriceBook,
   PriceBookRow,
   RoleBody,
+  RoleOption,
   RoleRow,
   StaffBody,
   StaffCreateBody,
@@ -25,6 +26,7 @@ import type {
 
 export const settingsKeys = {
   roles: ["settings", "roles"] as const,
+  roleOptions: ["settings", "role-options"] as const,
   catalogue: ["settings", "catalogue"] as const,
   staff: ["settings", "staff"] as const,
   branches: ["settings", "branches"] as const,
@@ -40,6 +42,9 @@ interface Page<T> {
 }
 
 export const fetchRoles = () => http.get<RoleRow[]>("/roles/");
+
+/** The roles a staff.manage person may hand out (names only: the permission sets are the owner's). */
+export const fetchRoleOptions = () => http.get<RoleOption[]>("/staff/role-options/");
 
 export const createRole = (body: RoleBody) => http.post<RoleRow>("/roles/", body);
 

@@ -3,10 +3,10 @@ import { useState } from "react";
 import { t } from "../../../i18n";
 import { ApiError } from "../../../lib/http";
 import { useCreateStaff } from "../hooks";
-import type { BranchRow, RoleRow, StaffCreateBody } from "../types";
+import type { BranchRow, RoleOption, StaffCreateBody } from "../types";
 
 interface Props {
-  roles: RoleRow[];
+  roles: RoleOption[];
   branches: BranchRow[];
   grades: { code: string; name_ar: string }[];
   onDone: () => void;
@@ -19,7 +19,8 @@ export function NewStaffForm({ roles, branches, grades, onDone, onCancel }: Prop
   const [employeeId, setEmployeeId] = useState("");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
-  const [roleId, setRoleId] = useState(roles.find((r) => r.code !== "owner")?.id ?? 0);
+  // No default: a form that starts on a role is how a careless save makes an accountant.
+  const [roleId, setRoleId] = useState(0);
   const [branchIds, setBranchIds] = useState<number[]>([]);
   const [grade, setGrade] = useState("");
   const [password, setPassword] = useState("");
@@ -30,6 +31,10 @@ export function NewStaffForm({ roles, branches, grades, onDone, onCancel }: Prop
 
   const submit = async () => {
     setMsg("");
+    if (!roleId) {
+      setMsg(t("perm.pick_role_error"));
+      return;
+    }
     const body: StaffCreateBody = {
       employee_id: employeeId.trim(),
       full_name: fullName.trim(),
@@ -112,13 +117,12 @@ export function NewStaffForm({ roles, branches, grades, onDone, onCancel }: Prop
             value={roleId}
             onChange={(e) => setRoleId(Number(e.target.value))}
           >
-            {roles
-              .filter((r) => r.code !== "owner")
-              .map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name_ar}
-                </option>
-              ))}
+            <option value={0}>{t("perm.pick_role")}</option>
+            {roles.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name_ar}
+              </option>
+            ))}
           </select>
         </div>
         <div className="field">

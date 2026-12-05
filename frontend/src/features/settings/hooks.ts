@@ -22,6 +22,7 @@ import {
   fetchBranches,
   fetchCatalogue,
   fetchPriceBook,
+  fetchRoleOptions,
   fetchRoles,
   fetchStaff,
   saveOverrides,
@@ -40,6 +41,7 @@ import type {
   OverridesBody,
   PasswordBody,
   RoleBody,
+  RoleOption,
   RoleRow,
   StaffBody,
   StaffCreateBody,
@@ -60,6 +62,15 @@ export const useRoles = (enabled = true) =>
   useQuery<RoleRow[], ApiError>({
     queryKey: settingsKeys.roles,
     queryFn: fetchRoles,
+    retry: false,
+    enabled,
+  });
+
+/** The role names a staff.manage person may pick from, when they cannot read /roles/. */
+export const useRoleOptions = (enabled = true) =>
+  useQuery<RoleOption[], ApiError>({
+    queryKey: settingsKeys.roleOptions,
+    queryFn: fetchRoleOptions,
     retry: false,
     enabled,
   });

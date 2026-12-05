@@ -175,3 +175,49 @@
 }
 .perm-facts dt { font-size: var(--text-caption); color: var(--color-text-muted); }
 .perm-facts dd { margin: 2px 0 0; }
+
+/* ---- review lists, the password reset row, and the exceptions block ------- */
+.perm-review {
+  margin: 0;
+  padding-inline-start: 1.1em;
+  display: grid;
+  gap: 4px;
+}
+
+.perm-reset {
+  display: grid;
+  gap: var(--space-2);
+  margin-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+  padding-block-start: var(--space-4);
+}
+
+.perm-reset__row,
+.sched-exceptions__form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
+}
+
+/* The dated exceptions used to be a bare list under the save button, with the label arriving
+   after it and the dates floating to the far edge. Its own block, its own heading, a table. */
+.sched-exceptions {
+  margin-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+  padding-block-start: var(--space-4);
+}
+
+.sched-exceptions__head {
+  display: grid;
+  gap: 2px;
+  margin-block-end: var(--space-3);
+}
+
+.sched-exceptions__title {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+
+.sched-exceptions__table { margin-block-start: var(--space-3); }
