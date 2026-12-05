@@ -116,7 +116,7 @@ describe("approvals", () => {
     expect(within(row).getByText(ar["approvals.status.rejected"])).toBeInTheDocument();
   });
 
-  it("answers a request as partial, with the percent the company agreed to", async () => {
+  it("sends the split the reviewer sets, and the patient carries the rest", async () => {
     mockApprovals();
     let body: unknown = null;
     server.use(
@@ -130,15 +130,19 @@ describe("approvals", () => {
     const row = (await screen.findByText("علاج عصب")).closest("tr") as HTMLElement;
     await user.click(within(row).getByRole("button", { name: ar["perm.view"] }));
     const panel = await screen.findByRole("dialog");
-    await user.click(within(panel).getByRole("radio", { name: ar["approvals.answer.partial"] }));
-    await user.type(within(panel).getByLabelText(ar["approvals.approved_percent"]), "60");
+    const company = within(panel).getByLabelText(ar["approvals.split_company"]);
+    await user.clear(company);
+    await user.type(company, "60");
+    // The patient's side is the remainder, read live, and the answer is named from the split.
+    expect(within(panel).getByText("40")).toBeInTheDocument();
+    expect(within(panel).getByText(ar["approvals.status.partial"])).toBeInTheDocument();
     await user.type(within(panel).getByLabelText(ar["approvals.reason"]), "باقي المبلغ على المريض");
     await user.click(within(panel).getByRole("button", { name: ar["approvals.save_answer"] }));
     await waitFor(() => expect(body).not.toBeNull());
-    expect(body).toMatchObject({ status: "partial", approved_percent: "60" });
+    expect(body).toMatchObject({ company_percent: "60", reason: "باقي المبلغ على المريض" });
   });
 
-  it("refuses to reject without a reason", async () => {
+  it("refuses a zero share without the reason the company gave", async () => {
     mockApprovals();
     let called = false;
     server.use(
@@ -152,7 +156,9 @@ describe("approvals", () => {
     const row = (await screen.findByText("علاج عصب")).closest("tr") as HTMLElement;
     await user.click(within(row).getByRole("button", { name: ar["perm.view"] }));
     const panel = await screen.findByRole("dialog");
-    await user.click(within(panel).getByRole("radio", { name: ar["approvals.answer.rejected"] }));
+    const company = within(panel).getByLabelText(ar["approvals.split_company"]);
+    await user.clear(company);
+    await user.type(company, "0");
     await user.click(within(panel).getByRole("button", { name: ar["approvals.save_answer"] }));
     expect(await within(panel).findByText(ar["approvals.err.reason"])).toBeInTheDocument();
     expect(called).toBe(false);

@@ -29,7 +29,7 @@ const STATUS_KEY: Record<ApprovalStatus, Parameters<typeof t>[0]> = {
   canceled: "approvals.status.canceled",
 };
 
-const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "—");
+const day = (iso: string | null) => (iso ? shortDate(iso.slice(0, 10)) : "—");
 
 /** A batch's month ("2026-12") as words, so it is never a bare 12/2026. */
 const monthText = (month: string) => {
@@ -66,26 +66,27 @@ function errorText(err: unknown): string {
   return t("common.generic_error");
 }
 
-/** The answer form: approved, partial with a percent, or rejected with the reason the spec records. */
+/** The answer form: the reviewer sets the split, and the answer is read from it (Youssef, 5 Dec). */
 function DecisionForm({ row, onDone }: { row: ApprovalRow; onDone: () => void }) {
   const decide = useDecideApproval(row.id);
-  const [status, setStatus] = useState<"approved" | "partial" | "rejected">("approved");
-  const [percent, setPercent] = useState(row.approved_percent ?? "");
+  const [company, setCompany] = useState<string>(row.approved_percent ?? "100");
   const [reason, setReason] = useState("");
   const [msg, setMsg] = useState("");
 
+  const total = Number(row.requested_amount || 0);
+  const pct = company.trim() === "" ? NaN : Number(company);
+  const valid = Number.isFinite(pct) && pct >= 0 && pct <= 100;
+  const companyAmount = valid ? ((total * pct) / 100).toFixed(2) : "—";
+  const patientAmount = valid ? (total - (total * pct) / 100).toFixed(2) : "—";
+  const patientPct = valid ? String(Math.round((100 - pct) * 100) / 100) : "—";
+  const outcome: ApprovalStatus | null = !valid ? null : pct >= 100 ? "approved" : pct > 0 ? "partial" : "rejected";
+
   const submit = () => {
     setMsg("");
-    if (status === "rejected" && !reason.trim()) return setMsg(t("approvals.err.reason"));
-    if (status === "partial" && (!percent || Number(percent) <= 0 || Number(percent) > 100)) {
-      return setMsg(t("approvals.err.percent"));
-    }
+    if (!valid) return setMsg(t("approvals.err.split"));
+    if (pct === 0 && !reason.trim()) return setMsg(t("approvals.err.reason"));
     decide.mutate(
-      {
-        status,
-        approved_percent: status === "partial" ? percent : null,
-        reason,
-      },
+      { company_percent: company.trim(), reason },
       { onSuccess: onDone, onError: (err) => setMsg(errorText(err)) },
     );
   };
@@ -100,39 +101,44 @@ function DecisionForm({ row, onDone }: { row: ApprovalRow; onDone: () => void })
       noValidate
     >
       <div className="field">
-        <span className="field__label">{t("approvals.decide")}</span>
-        <div className="perm-branches">
-          {(["approved", "partial", "rejected"] as const).map((s) => (
-            <label className="check" key={s}>
-              <input
-                type="radio"
-                name={`decision-${row.id}`}
-                checked={status === s}
-                onChange={() => setStatus(s)}
-              />
-              <span>{t(`approvals.answer.${s}` as Parameters<typeof t>[0])}</span>
+        <span className="field__label">{t("approvals.split")}</span>
+        <p className="field__hint">{t("approvals.split_hint")}</p>
+        <div className="split-grid">
+          <div className="split-box">
+            <label className="field__label" htmlFor={`co-${row.id}`}>
+              {t("approvals.split_company")}
             </label>
-          ))}
+            <div className="split-line">
+              <input
+                className="input input--num"
+                id={`co-${row.id}`}
+                inputMode="decimal"
+                value={company}
+                onChange={(e) => setCompany(e.target.value)}
+              />
+              <span className="split-pct">%</span>
+            </div>
+            <div className="split-amount num">{companyAmount}</div>
+          </div>
+          <div className="split-box">
+            <span className="field__label">{t("approvals.split_patient")}</span>
+            <div className="split-line">
+              <span className="split-read num">{patientPct}</span>
+              <span className="split-pct">%</span>
+            </div>
+            <div className="split-amount num">{patientAmount}</div>
+          </div>
         </div>
+        {outcome && (
+          <p className="split-outcome">
+            {t("approvals.split_outcome")} <strong>{t(STATUS_KEY[outcome])}</strong>
+          </p>
+        )}
       </div>
-      {status === "partial" && (
-        <div className="field">
-          <label className="field__label" htmlFor={`pct-${row.id}`}>
-            {t("approvals.approved_percent")}
-          </label>
-          <input
-            className="input input--num"
-            id={`pct-${row.id}`}
-            inputMode="decimal"
-            value={percent}
-            onChange={(e) => setPercent(e.target.value)}
-          />
-        </div>
-      )}
       <div className="field">
         <label className="field__label" htmlFor={`why-${row.id}`}>
           {t("approvals.reason")}
-          {status === "rejected" && <span className="req" aria-hidden="true">*</span>}
+          {pct === 0 && <span className="req" aria-hidden="true">*</span>}
         </label>
         <input
           className="input"
@@ -196,7 +202,7 @@ function ApprovalDetail({
         </div>
         <div>
           <dt>{t("approvals.sent_at")}</dt>
-          <dd className="num">{day(row.sent_at)}</dd>
+          <dd className="date">{day(row.sent_at)}</dd>
         </div>
         {row.approved_percent && (
           <div>
@@ -210,10 +216,18 @@ function ApprovalDetail({
             <dd className="num">{row.approved_amount}</dd>
           </div>
         )}
+        {row.approved_amount && (
+          <div>
+            <dt>{t("approvals.split_patient")}</dt>
+            <dd className="num">
+              {(Number(row.requested_amount || 0) - Number(row.approved_amount || 0)).toFixed(2)}
+            </dd>
+          </div>
+        )}
         {row.decided_at && (
           <div>
             <dt>{t("approvals.decided_at")}</dt>
-            <dd className="num">{day(row.decided_at)}</dd>
+            <dd className="date">{day(row.decided_at)}</dd>
           </div>
         )}
         {row.decided_by && (
@@ -233,7 +247,7 @@ function ApprovalDetail({
       {row.previous_rejection && (
         <p className="perm-warn" role="status">
           <b>{t("approvals.previous_rejection")}:</b> {row.previous_rejection.reason}{" "}
-          <span className="num">{day(row.previous_rejection.decided_at)}</span>
+          <span className="date">{day(row.previous_rejection.decided_at)}</span>
         </p>
       )}
 
@@ -428,10 +442,10 @@ export function ApprovalsPage() {
                     <ClaimPill status={row.status} />
                   </td>
                   <td>
-                    <span className="num">{day(row.sent_at)}</span>
+                    <span className="date">{day(row.sent_at)}</span>
                   </td>
                   <td>
-                    <span className="num">{day(row.decided_at)}</span>
+                    <span className="date">{day(row.decided_at)}</span>
                   </td>
                   <td>
                     <button

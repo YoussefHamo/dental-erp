@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { t } from "../../../i18n";
+import { shortDate } from "../../../lib/format";
 import { ApiError } from "../../../lib/http";
 import { useMe } from "../../auth/hooks";
 import { useUndoQueue, useUndoQueueActions } from "../hooks";
@@ -21,7 +22,7 @@ const errText = (err: unknown): string => {
   return t("common.generic_error");
 };
 
-const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
+const day = (iso: string | null) => (iso ? shortDate(iso.slice(0, 10)) : "");
 
 /** The undo queue (spec 04): what waits on this caller, and their own asks. */
 export function UndoQueuePage() {
@@ -109,7 +110,7 @@ function Row(props: {
         <div className="undos__head">
           <b>{row.patient_name}</b>
           {props.showBranch && <span className="muted">{row.branch_name}</span>}
-          <span className="muted">{day(row.requested_at)}</span>
+          <span className="muted date">{day(row.requested_at)}</span>
           {props.mine && <span className="pill">{t("undos.mine")}</span>}
         </div>
         <div className="undos__proc">

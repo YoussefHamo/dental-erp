@@ -174,8 +174,9 @@ class ApprovalDecisionView(GenericAPIView):
         made = approval_service.decide_approval(
             user=request.user,
             request=_scoped_approval(request.user, pk),
-            status=values["status"],
+            status=values.get("status"),
             approved_percent_bp=percent_to_bp(values.get("approved_percent")),
+            company_percent_bp=percent_to_bp(values.get("company_percent")),
             reason=values.get("reason", ""),
             ip=client_ip(request),
         )

@@ -63,7 +63,9 @@ export interface ApprovalRow {
 }
 
 export interface ApprovalDecisionBody {
-  status: "approved" | "partial" | "rejected";
+  /** The split is the answer: the company's share, and the patient carries the rest. */
+  company_percent?: string | null;
+  status?: "approved" | "partial" | "rejected";
   approved_percent?: string | null;
   reason?: string;
 }

@@ -3,6 +3,7 @@ import { Navigate } from "react-router-dom";
 
 import { Panel } from "../../../design-system/Panel";
 import { t } from "../../../i18n";
+import { shortDate } from "../../../lib/format";
 import { ApiError } from "../../../lib/http";
 import { useMe } from "../../auth/hooks";
 import { parseAmountInput } from "../../billing/money";
@@ -39,7 +40,7 @@ const CLAIM_PILL: Record<string, string> = {
   rejected: "pill--danger",
 };
 
-const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "—");
+const day = (iso: string | null) => (iso ? shortDate(iso.slice(0, 10)) : "—");
 
 /** The months a batch can be opened for: this month and the eleven before it, newest first. */
 const recentMonths = () => {
@@ -416,10 +417,10 @@ export function ClaimsPage() {
                     <span className="num">{row.paid}</span>
                   </td>
                   <td>
-                    <span className="num">{day(row.submitted_at)}</span>
+                    <span className="date">{day(row.submitted_at)}</span>
                   </td>
                   <td>
-                    <span className="num">{day(row.settled_at)}</span>
+                    <span className="date">{day(row.settled_at)}</span>
                   </td>
                   <td>
                     <button

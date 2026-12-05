@@ -122,12 +122,36 @@ def decide_approval(
     *,
     user: User,
     request: ApprovalRequest,
-    status: str,
+    status: str | None = None,
     approved_percent_bp: int | None = None,
+    company_percent_bp: int | None = None,
     reason: str = "",
     ip: str | None = None,
 ) -> ApprovalRequest:
-    """The reviewer answers: approved, partially approved or rejected (spec 04)."""
+    """The reviewer answers, and the split is theirs to set (Youssef, 5 Dec).
+
+    The split is the decision: the company's share is a percent of the price, the patient carries
+    the rest, and the answer is read from that percent - 100 is a full approval, anything between
+    is a partial, and 0 means the company carries nothing. `status` stays accepted for the screens
+    and tests that already speak in outcomes.
+    """
+    if company_percent_bp is not None:
+        if not 0 <= company_percent_bp <= 10_000:
+            raise ValidationFailed(
+                "The company's share is a percent between 0 and 100.",
+                field_errors={"company_percent": ["Between 0 and 100."]},
+                code="bad_approval_percent",
+            )
+        approved_percent_bp = company_percent_bp
+        status = (
+            ApprovalStatus.REJECTED
+            if company_percent_bp == 0
+            else ApprovalStatus.APPROVED
+            if company_percent_bp >= 10_000
+            else ApprovalStatus.PARTIAL
+        )
+    if status is None:
+        raise ValidationFailed("Unknown approval decision.", code="bad_approval_status")
     if status not in (
         ApprovalStatus.APPROVED,
         ApprovalStatus.PARTIAL,

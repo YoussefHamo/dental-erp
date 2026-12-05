@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { t } from "../../../i18n";
+import { shortDate } from "../../../lib/format";
 import { ApiError } from "../../../lib/http";
 import { ClaimPill } from "../../insurance/components/ClaimPill";
 import { useRequestApproval } from "../../insurance/hooks";
@@ -58,7 +59,7 @@ const latestByEntry = (rows: ApprovalRow[]) => {
   return map;
 };
 
-const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
+const day = (iso: string | null) => (iso ? shortDate(iso.slice(0, 10)) : "");
 
 /**
  * The procedures on this chart, with the company's answer beside each one (spec 04). A rejected
@@ -138,7 +139,7 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
                   {rejected && answer && (
                     <div className="chart-entries__why">
                       {t("pt.chart.rejected_reason")}: {answer.reason || "—"}{" "}
-                      <span className="num">{day(answer.decided_at)}</span>
+                      <span className="date">{day(answer.decided_at)}</span>
                     </div>
                   )}
                 </td>
@@ -248,7 +249,7 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
 
 /** The undo, right on the entry: what is waiting, or what was undone and why (spec 04). */
 function UndoStrip({ undo }: { undo: UndoRow }) {
-  const when = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
+  const when = (iso: string | null) => (iso ? shortDate(iso.slice(0, 10)) : "");
   if (undo.status === "requested") {
     return (
       <div className="chart-entries__why">
@@ -272,7 +273,7 @@ function UndoStrip({ undo }: { undo: UndoRow }) {
             {t("pt.chart.undo_decided_by")} {undo.decided_by.name}
           </>
         )}{" "}
-        <span className="num">{when(undo.applied_at)}</span>: {undo.reason}
+        <span className="date">{when(undo.applied_at)}</span>: {undo.reason}
       </div>
     );
   }

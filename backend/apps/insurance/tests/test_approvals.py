@@ -385,3 +385,57 @@ def test_a_rejection_needs_the_reason_the_company_gave(world, priced_type, revie
     assert r.status_code == 200, r.json()
     assert r.json()["status"] == ApprovalStatus.REJECTED
     assert r.json()["reason"] == "مش مغطاة في العقد"
+
+
+# --- the split is the decision (Youssef, 5 Dec) ----------------------------------------------
+
+
+def test_the_reviewer_sets_the_split_and_the_answer_follows_it(world, priced_type, reviewer):
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    request_id = ask(world, entry).json()["id"]
+
+    r = decide(reviewer, request_id, company_percent="60")
+    assert r.status_code == 200, r.json()
+    body = r.json()
+    assert body["status"] == "partial"
+    assert body["approved_percent"] == "60.00"
+    # The amount follows the frozen gross, so it lands with the completion, not the answer.
+    assert body["approved_amount"] is None
+
+    set_entry_status(user=world["doctor"], entry=entry, status="completed")
+    entry.refresh_from_db()
+    assert entry.company_share_pt == 150_000
+    assert entry.patient_share_pt == 100_000
+
+
+def test_a_full_share_is_an_approval_and_a_zero_share_is_a_rejection(world, priced_type, reviewer):
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+
+    full_id = ask(world, entry).json()["id"]
+    full = decide(reviewer, full_id, company_percent="100")
+    assert full.status_code == 200, full.json()
+    assert full.json()["status"] == "approved"
+
+    other = planned(world, priced_type, patient_id)
+    zero_id = ask(world, other).json()["id"]
+    refused = decide(reviewer, zero_id, company_percent="0")
+    assert refused.status_code == 400, refused.json()
+    assert refused.json()["error"]["code"] == "reject_reason_required"
+
+    none = decide(reviewer, zero_id, company_percent="0", reason="الشركة رفضت")
+    assert none.status_code == 200, none.json()
+    assert none.json()["status"] == "rejected"
+    assert none.json()["approved_amount"] == "0.00"
+
+
+def test_the_split_is_a_percent_from_0_to_100(world, priced_type, reviewer):
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    request_id = ask(world, entry).json()["id"]
+
+    for bad in ("120", "-1"):
+        refused = decide(reviewer, request_id, company_percent=bad)
+        assert refused.status_code == 400, (bad, refused.json())
+        assert refused.json()["error"]["code"] == "bad_approval_percent"

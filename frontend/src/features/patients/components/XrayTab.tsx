@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { Icon } from "../../../design-system/Icon";
 import { t, type MessageKey } from "../../../i18n";
+import { shortDate } from "../../../lib/format";
 import { ar } from "../../../i18n/ar";
 import { ApiError } from "../../../lib/http";
 import { useDeleteXray, useUploadXray, useXrays, xrayFileUrl, xrayOriginalUrl } from "../hooks";
@@ -163,7 +164,7 @@ export function XrayTab({ patient, canWrite }: { patient: number; canWrite: bool
                   )}
                 </td>
                 <td>
-                  <span className="num">{row.taken_on ?? row.uploaded_at.slice(0, 10)}</span>
+                  <span className="date">{shortDate((row.taken_on ?? row.uploaded_at).slice(0, 10))}</span>
                 </td>
                 <td>{row.uploaded_by}</td>
                 <td>

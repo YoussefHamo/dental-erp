@@ -93,12 +93,18 @@ class ApprovalRequestSerializer(StrictSerializer):
 
 
 class ApprovalDecisionSerializer(StrictSerializer):
+    # The split is the decision (Youssef, 5 Dec); `status` stays for callers that speak in outcomes.
     status = serializers.ChoiceField(
         choices=[
             ApprovalStatus.APPROVED,
             ApprovalStatus.PARTIAL,
             ApprovalStatus.REJECTED,
-        ]
+        ],
+        required=False,
+        default=None,
+    )
+    company_percent = serializers.DecimalField(
+        max_digits=5, decimal_places=2, required=False, allow_null=True, default=None
     )
     approved_percent = serializers.DecimalField(
         max_digits=5, decimal_places=2, required=False, allow_null=True, default=None
