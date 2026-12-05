@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+
+import { ApiError } from "../../../lib/http";
 
 import { t } from "../../../i18n";
 import { useMe } from "../../auth/hooks";
@@ -89,7 +91,25 @@ export function BillFromChart({ patientId }: { patientId: number }) {
           </tfoot>
         )}
       </table>
-      {fromChart.isError && <p className="lock-note" role="alert">{billError(fromChart.error)}</p>}
+      {fromChart.isError && (
+        <p className="lock-note" role="alert">
+          {billError(fromChart.error)}
+          {/* The same shape as the shift close: name what blocks the cashier and put them on it. */}
+          {fromChart.error instanceof ApiError &&
+            fromChart.error.code === "entry_already_invoiced" &&
+            typeof fromChart.error.details.invoice === "number" && (
+              <>
+                {" "}
+                <Link
+                  to={`/invoices/${fromChart.error.details.invoice}`}
+                  data-testid="blocked-invoice"
+                >
+                  {t("bill.open_invoice")}
+                </Link>
+              </>
+            )}
+        </p>
+      )}
     </div>
   );
 }

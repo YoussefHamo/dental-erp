@@ -208,6 +208,15 @@ class ToothEntry(BranchScopedModel):
                 condition=models.Q(patient_share_pt__gte=0) & models.Q(company_share_pt__gte=0),
                 name="tooth_shares_not_negative",
             ),
+            # The same tooth is never completed twice for the same procedure, even if two requests
+            # arrive at once: a double submit is a second click, not a second filling, and the
+            # database refuses it even if a future code path forgets the patient lock
+            # (reviewer, 5 Dec). An undo moves the status away and frees the slot.
+            models.UniqueConstraint(
+                fields=["patient", "dentition", "tooth", "procedure_type"],
+                condition=models.Q(status="completed", is_deleted=False),
+                name="one_live_completion_per_tooth",
+            ),
         ]
 
 

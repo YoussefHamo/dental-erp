@@ -610,6 +610,7 @@ export const ar = {
   "action.postponed": "تأجيل",
   "bill.title": "فاتورة سريعة",
   "bill.list": "الفواتير",
+  "bill.open_invoice": "افتح الفاتورة",
   "bill.new": "فاتورة جديدة",
   "bill.number": "فاتورة رقم",
   "bill.doctor": "الطبيب",

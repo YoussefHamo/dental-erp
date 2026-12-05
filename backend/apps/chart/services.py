@@ -63,6 +63,30 @@ def _require_doctor_for_completion(user: User) -> None:
         raise PermissionDeniedForRole("Only the doctor marks a procedure completed.")
 
 
+def _duplicate_completion() -> InvariantViolation:
+    return InvariantViolation(
+        "الإجراء ده متسجل مكتمل على السن ده بالفعل. لو ده تكرار بالغلط الغِ التاني الأول.",
+        code="entry_already_completed",
+    )
+
+
+def _create_entry(**fields) -> ToothEntry:
+    """Create the entry, translating the database's own duplicate guard into a clear 409.
+
+    The partial unique index is the second line of defence: the service refuses a duplicate, and
+    this catches the race the service cannot see (reviewer, 5 Dec)."""
+    from django.db import IntegrityError
+    from django.db import transaction as db_transaction
+
+    try:
+        with db_transaction.atomic():
+            return ToothEntry.objects.create(**fields)
+    except IntegrityError as exc:
+        if "one_live_completion_per_tooth" in str(exc):
+            raise _duplicate_completion() from exc
+        raise
+
+
 @transaction.atomic
 def record_entry(
     *,
@@ -95,7 +119,12 @@ def record_entry(
     procedure_type = ProcedureType.objects.filter(pk=procedure_type_id, is_active=True).first()
     if procedure_type is None:
         raise ValidationFailed("Unknown procedure type.", code="bad_procedure_type")
-    entry = ToothEntry.objects.create(
+    if status == ProcedureStatus.COMPLETED:
+        # The lock that serialises completions for one patient: the duplicate check runs inside
+        # it, so two requests arriving together cannot both pass before either writes
+        # (reviewer, 5 Dec: two parallel POSTs made two entries and two charges).
+        Patient.objects.select_for_update().get(pk=patient.pk)
+    entry = _create_entry(
         patient=patient,
         branch_id=patient.branch_id,
         dentition=dentition,
@@ -171,12 +200,24 @@ def set_entry_status(
                 "الإجراء مستني موافقة الشركة. استنى رد الشركة أو الغِ الطلب الأول.",
                 code="approval_pending",
             )
+    if status == ProcedureStatus.COMPLETED:
+        # Same lock as a creation: the duplicate check and the write happen inside it.
+        Patient.objects.select_for_update().get(pk=entry.patient_id)
+        _refuse_double_completion(entry)
     entry.status = status
     entry.updated_by = user
-    entry.save(update_fields=["status", "updated_by", "updated_at"])
+    from django.db import IntegrityError
+    from django.db import transaction as db_transaction
+
+    try:
+        with db_transaction.atomic():
+            entry.save(update_fields=["status", "updated_by", "updated_at"])
+    except IntegrityError as exc:
+        if "one_live_completion_per_tooth" in str(exc):
+            raise _duplicate_completion() from exc
+        raise
     if status == ProcedureStatus.COMPLETED:
         # Only Completed carries money (rule 27): completed outside is recorded, not billed.
-        _refuse_double_completion(entry)
         _freeze_price(entry, user)
         _bill_the_completion(entry, user)
     record_audit(
@@ -275,10 +316,7 @@ def _refuse_double_completion(entry: ToothEntry) -> None:
         .exists()
     )
     if twice:
-        raise InvariantViolation(
-            "الإجراء ده متسجل مكتمل على السن ده بالفعل. لو ده تكرار بالغلط الغِ التاني الأول.",
-            code="entry_already_completed",
-        )
+        raise _duplicate_completion()
 
 
 @transaction.atomic
@@ -295,7 +333,17 @@ def _bill_the_completion(entry: ToothEntry, user: User) -> None:
 
     try:
         attach_completed_entry(entry, actor=user)
-    except DomainError:
+    except DomainError as exc:
+        # The charge did not land. No billing message goes in front of the doctor, but the fact
+        # must be traceable: an audit row says what was held back and why (Main, 5 Dec).
+        record_audit(
+            action="invoice.charge_held",
+            actor=user,
+            branch=entry.branch,
+            object_type="chart.ToothEntry",
+            object_id=entry.pk,
+            after={"code": getattr(exc, "code", ""), "reason": str(exc)[:200]},
+        )
         return
 
 

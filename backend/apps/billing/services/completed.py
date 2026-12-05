@@ -85,8 +85,12 @@ def create_draft_from_entries(
                 "Only a completed procedure is billed.", code="entry_not_completed"
             )
         if entry.invoice_line_id is not None:
+            # The refusal names the invoice that already carries it, so the screen can link
+            # straight to it instead of leaving the cashier to hunt (Main, 5 Dec).
             raise InvariantViolation(
-                "That procedure is already on an invoice.", code="entry_already_invoiced"
+                "That procedure is already on an invoice.",
+                code="entry_already_invoiced",
+                details={"invoice": entry.invoice_line.invoice_id, "entry": entry.pk},
             )
         if patient_share_pt(entry) <= 0:
             raise InvariantViolation(

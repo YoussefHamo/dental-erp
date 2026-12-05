@@ -144,6 +144,9 @@ def test_reception_bills_completed_procedures_through_the_api(world, type_with_f
         format="json",
     )
     assert made.status_code == 409 and code_of(made) == "entry_already_invoiced"
+    # The refusal names the invoice that already carries it, so the screen can link to it.
+    draft_id = made.json()["error"]["details"]["invoice"]
+    assert Invoice.objects.get(pk=draft_id).status == InvoiceStatus.DRAFT
     drafts = c.get(f"/api/v1/invoices/?patient={patient.pk}&status=draft").json()
     assert len(drafts) == 1 and drafts[0]["total"] == "3000.00"
 
