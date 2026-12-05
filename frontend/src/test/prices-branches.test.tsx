@@ -174,6 +174,35 @@ describe("Settings > Prices", () => {
     expect(bodies).toHaveLength(0);
   });
 
+  it("gives an unpriced row its own action, and prices it through the same form", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    server.use(
+      signedIn(owner),
+      http.get("/api/v1/billing/prices/", () => HttpResponse.json(book)),
+      http.post("/api/v1/billing/prices/", async ({ request }) => {
+        bodies.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json({ id: 12 }, { status: 201 });
+      }),
+    );
+    renderApp("/settings/prices");
+    const implant = (await screen.findByText("زرعة")).closest("tr") as HTMLElement;
+    expect(within(implant).queryByRole("button", { name: ar["pr.change"] })).toBeNull();
+    await userEvent.click(within(implant).getByRole("button", { name: ar["pr.set_price"] }));
+    // The amount starts empty: there is nothing to change, the owner is setting it.
+    expect(screen.getByLabelText(ar["pr.amount"])).toHaveValue("");
+    expect(screen.getByLabelText(ar["pr.from"])).toHaveValue(isoToDmy(cairoToday()));
+    await userEvent.type(screen.getByLabelText(ar["pr.amount"]), "4000");
+    await userEvent.click(screen.getByRole("button", { name: ar["pr.save"] }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toEqual({
+      procedure: 3,
+      branch: 1,
+      grade: "specialist",
+      amount: "4000.00",
+      effective_from: cairoToday(),
+    });
+  });
+
   it("offers no change button to someone who can only read prices", async () => {
     server.use(
       signedIn(accountant),
@@ -182,6 +211,7 @@ describe("Settings > Prices", () => {
     renderApp("/settings/prices");
     expect(await screen.findByText("حشو")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: ar["pr.change"] })).toBeNull();
+    expect(screen.queryByRole("button", { name: ar["pr.set_price"] })).toBeNull();
     expect(screen.getByText(ar["pr.owner_only"])).toBeInTheDocument();
   });
 });

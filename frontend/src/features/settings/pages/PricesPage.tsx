@@ -287,7 +287,7 @@ export function PricesPage() {
                             type="button"
                             onClick={() => setEditing(key)}
                           >
-                            {t("pr.change")}
+                            {r.amount === null ? t("pr.set_price") : t("pr.change")}
                           </button>
                         )}
                       </td>
