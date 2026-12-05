@@ -198,6 +198,23 @@
   color: var(--color-text-secondary);
   pointer-events: none;
 }
+/* A select with appearance:none and no arrow reads as a text field. The wrapper draws the
+   chevron, so every screen that uses the house pattern gets one and nothing has to be added to
+   the markup. Logical placement keeps it at the inline end in either direction; the shape uses
+   physical borders because a chevron points down in both. */
+.select-wrap::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: var(--space-3);
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid var(--color-text-secondary);
+  border-bottom: 2px solid var(--color-text-secondary);
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+}
+
 .select {
   appearance: none;
   padding-inline-end: var(--space-8);
