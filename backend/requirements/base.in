@@ -3,7 +3,7 @@ djangorestframework~=3.16
 djangorestframework-simplejwt~=5.5
 psycopg[binary]~=3.2
 argon2-cffi~=25.1
-gunicorn~=23.0
+gunicorn~=27.0
 pydicom~=3.0
 numpy~=2.2
 # Pillow: 3.12 (CI, Dockerfile, production) resolves 13.0.0. Every Pillow below 13.0.0 has known
