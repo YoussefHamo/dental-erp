@@ -125,12 +125,12 @@ describe("Settings > Prices", () => {
     renderApp("/settings/prices");
     const fill = (await screen.findByText("حشو")).closest("tr") as HTMLElement;
     await userEvent.click(within(fill).getByRole("button", { name: ar["pr.change"] }));
-    const amount = within(fill).getByLabelText(ar["pr.amount"]);
+    const amount = screen.getByLabelText(ar["pr.amount"]);
     await userEvent.clear(amount);
     await userEvent.type(amount, "900");
     // The effective date starts at today, so the owner only types a date when it is later.
-    expect(within(fill).getByLabelText(ar["pr.from"])).toHaveValue(isoToDmy(cairoToday()));
-    await userEvent.click(within(fill).getByRole("button", { name: ar["pr.save"] }));
+    expect(screen.getByLabelText(ar["pr.from"])).toHaveValue(isoToDmy(cairoToday()));
+    await userEvent.click(screen.getByRole("button", { name: ar["pr.save"] }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toEqual({
       procedure: 1,
@@ -154,11 +154,11 @@ describe("Settings > Prices", () => {
     renderApp("/settings/prices");
     const fill = (await screen.findByText("حشو")).closest("tr") as HTMLElement;
     await userEvent.click(within(fill).getByRole("button", { name: ar["pr.change"] }));
-    const amount = within(fill).getByLabelText(ar["pr.amount"]);
+    const amount = screen.getByLabelText(ar["pr.amount"]);
     await userEvent.clear(amount);
     await userEvent.type(amount, "8.5.0");
-    await userEvent.click(within(fill).getByRole("button", { name: ar["pr.save"] }));
-    expect(await within(fill).findByText(ar["pr.err.amount"])).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: ar["pr.save"] }));
+    expect(await screen.findByText(ar["pr.err.amount"])).toBeInTheDocument();
     expect(bodies).toHaveLength(0);
   });
 

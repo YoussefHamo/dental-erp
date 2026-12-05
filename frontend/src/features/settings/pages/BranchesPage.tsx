@@ -287,7 +287,11 @@ export function BranchesPage() {
                   </td>
                   <td>
                     <b>{b.name_ar}</b>
-                    {b.name_en && <div className="caption muted ltr">{b.name_en}</div>}
+                    {b.name_en && (
+                      <div className="caption muted">
+                        <span className="ltr">{b.name_en}</span>
+                      </div>
+                    )}
                   </td>
                   <td>{b.address || "—"}</td>
                   <td>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 
 import { t } from "../../../i18n";
@@ -13,7 +13,9 @@ import type { PriceBookRow, PriceSource } from "../types";
 /** "سعر الفرع" or "سعر المركز": where the number on the row came from (MONEY-RULES 4). */
 function SourceLabel({ source }: { source: PriceSource }) {
   return (
-    <span className={`pill ${source === "branch" ? "pill--success" : "pill--neutral"}`}>
+    <span
+      className={`pill ${source === "branch" ? "pill--success" : "pill--neutral"}`}
+    >
       <span className="pill__dot" />
       {source === "branch" ? t("pr.src.branch") : t("pr.src.center")}
     </span>
@@ -42,7 +44,13 @@ function ChangePriceForm({
     if (iso === null) return setMsg(t("pr.err.date"));
     setMsg("");
     save.mutate(
-      { procedure: row.procedure, branch, grade: row.grade, amount: amt, effective_from: iso },
+      {
+        procedure: row.procedure,
+        branch,
+        grade: row.grade,
+        amount: amt,
+        effective_from: iso,
+      },
       { onSuccess: onDone, onError: () => setMsg(t("pr.err.generic")) },
     );
   };
@@ -58,7 +66,10 @@ function ChangePriceForm({
     >
       <div className="pt-form__grid">
         <div className="field">
-          <label className="field__label" htmlFor={`pr-amount-${row.procedure}-${row.grade}`}>
+          <label
+            className="field__label"
+            htmlFor={`pr-amount-${row.procedure}-${row.grade}`}
+          >
             {t("pr.amount")}
           </label>
           <input
@@ -71,7 +82,10 @@ function ChangePriceForm({
           />
         </div>
         <div className="field">
-          <label className="field__label" htmlFor={`pr-from-${row.procedure}-${row.grade}`}>
+          <label
+            className="field__label"
+            htmlFor={`pr-from-${row.procedure}-${row.grade}`}
+          >
             {t("pr.from")}
           </label>
           <input
@@ -92,10 +106,18 @@ function ChangePriceForm({
         </p>
       )}
       <div className="pt-form__actions">
-        <button className="btn btn--secondary btn--sm" type="submit" disabled={save.isPending}>
+        <button
+          className="btn btn--secondary btn--sm"
+          type="submit"
+          disabled={save.isPending}
+        >
           {t("pr.save")}
         </button>
-        <button className="btn btn--ghost btn--sm" type="button" onClick={onDone}>
+        <button
+          className="btn btn--ghost btn--sm"
+          type="button"
+          onClick={onDone}
+        >
           {t("pr.cancel")}
         </button>
       </div>
@@ -128,7 +150,8 @@ export function PricesPage() {
 
   const rows = book.data?.rows ?? [];
   const grades = book.data?.grades ?? [];
-  const gradeName = (code: string) => grades.find((g) => g.code === code)?.name_ar ?? code;
+  const gradeName = (code: string) =>
+    grades.find((g) => g.code === code)?.name_ar ?? code;
 
   return (
     <main className="page">
@@ -165,8 +188,12 @@ export function PricesPage() {
       <div className="card">
         <div className="card__head">
           <div>
-            <div className="card__title">{book.data?.branch.name_ar ?? t("pr.title")}</div>
-            <div className="caption muted">{canManage ? t("pr.sub_owner") : t("pr.owner_only")}</div>
+            <div className="card__title">
+              {book.data?.branch.name_ar ?? t("pr.title")}
+            </div>
+            <div className="caption muted">
+              {canManage ? t("pr.sub_owner") : t("pr.owner_only")}
+            </div>
           </div>
           <div className="spacer" />
           <div className="field">
@@ -207,12 +234,18 @@ export function PricesPage() {
             <p className="field__error" role="alert">
               {t("pr.error")}
             </p>
-            <button className="btn btn--secondary btn--sm" type="button" onClick={() => void book.refetch()}>
+            <button
+              className="btn btn--secondary btn--sm"
+              type="button"
+              onClick={() => void book.refetch()}
+            >
               {t("common.retry")}
             </button>
           </div>
         )}
-        {book.isPending && <p className="card__body caption muted">{t("common.loading")}</p>}
+        {book.isPending && (
+          <p className="card__body caption muted">{t("common.loading")}</p>
+        )}
 
         {!book.isPending && !book.isError && (
           <table className="lines">
@@ -237,47 +270,64 @@ export function PricesPage() {
               {rows.map((r) => {
                 const key = `${r.procedure}-${r.grade}`;
                 return (
-                  <tr key={key}>
-                    <td>
-                      <b>{r.name_ar}</b>
-                      <div className="caption muted">
-                        {r.code} · {r.category}
-                        {r.is_active ? "" : ` · ${t("pr.inactive")}`}
-                      </div>
-                      {editing === key && branch !== null && (
-                        <ChangePriceForm row={r} branch={branch} onDone={() => setEditing(null)} />
-                      )}
-                    </td>
-                    <td>{gradeName(r.grade)}</td>
-                    <td className="cell-num">
-                      {r.amount === null ? (
-                        <span className="muted">{t("pr.no_price")}</span>
-                      ) : (
-                        <span className="num">{formatEgp(r.amount)}</span>
-                      )}
-                      {r.pending && (
-                        <div className="caption">
-                          {t("pr.pending_from")} {isoToDmy(r.pending.effective_from)}:{" "}
-                          <span className="num">{formatEgp(r.pending.amount)}</span>
+                  <Fragment key={key}>
+                    <tr>
+                      <td>
+                        <b>{r.name_ar}</b>
+                        <div className="caption muted">
+                          {r.code} · {r.category}
+                          {r.is_active ? "" : ` · ${t("pr.inactive")}`}
                         </div>
-                      )}
-                    </td>
-                    <td>{r.source ? <SourceLabel source={r.source} /> : "—"}</td>
-                    <td>
-                      <span className="num">{r.effective_from ? isoToDmy(r.effective_from) : "—"}</span>
-                    </td>
-                    <td>
-                      {canManage && editing !== key && (
-                        <button
-                          className="btn btn--secondary btn--sm"
-                          type="button"
-                          onClick={() => setEditing(key)}
-                        >
-                          {t("pr.change")}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
+                      </td>
+                      <td>{gradeName(r.grade)}</td>
+                      <td className="cell-num">
+                        {r.amount === null ? (
+                          <span className="muted">{t("pr.no_price")}</span>
+                        ) : (
+                          <span className="num">{formatEgp(r.amount)}</span>
+                        )}
+                        {r.pending && (
+                          <div className="caption">
+                            {t("pr.pending_from")}{" "}
+                            {isoToDmy(r.pending.effective_from)}:{" "}
+                            <span className="num">
+                              {formatEgp(r.pending.amount)}
+                            </span>
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        {r.source ? <SourceLabel source={r.source} /> : "—"}
+                      </td>
+                      <td>
+                        <span className="num">
+                          {r.effective_from ? isoToDmy(r.effective_from) : "—"}
+                        </span>
+                      </td>
+                      <td>
+                        {canManage && editing !== key && (
+                          <button
+                            className="btn btn--secondary btn--sm"
+                            type="button"
+                            onClick={() => setEditing(key)}
+                          >
+                            {t("pr.change")}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                    {editing === key && branch !== null && (
+                      <tr className="row-edit">
+                        <td colSpan={6}>
+                          <ChangePriceForm
+                            row={r}
+                            branch={branch}
+                            onDone={() => setEditing(null)}
+                          />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 );
               })}
             </tbody>

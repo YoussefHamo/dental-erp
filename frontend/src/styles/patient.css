@@ -376,3 +376,7 @@
   .print-sheet__sig { display: block; max-height: 16mm; max-width: 50mm; margin-block-end: 1mm; }
   .print-sheet__sig-label { display: block; border-block-start: 1px solid #000; padding-block-start: 2mm; }
 }
+
+/* A price change opens as its own full-width row under the price it changes. */
+.row-edit > td { background: var(--color-surface-2); }
+.row-edit .pt-form { margin: 0; }
