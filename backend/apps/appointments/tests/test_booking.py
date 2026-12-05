@@ -1,5 +1,5 @@
 import threading
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 from django.db import connection
@@ -173,6 +173,40 @@ def test_the_hour_29_october_has_twice_books_as_two_different_instants(make_user
         assert response.status_code == 201, response.json()
     starts = sorted(a.start.isoformat() for a in Appointment.objects.all())
     assert starts == ["2026-10-29T20:00:00+00:00", "2026-10-29T21:00:00+00:00"]
+
+
+@pytest.mark.parametrize(
+    ("clock", "minutes", "want_start", "want_end"),
+    [
+        ("23:45", 15, "20:45:00", "21:00:00"),
+        ("23:30", 30, "20:30:00", "21:00:00"),
+        ("23:00", 60, "20:00:00", "21:00:00"),
+        ("22:00", 120, "19:00:00", "21:00:00"),
+    ],
+)
+def test_a_late_visit_on_29_october_keeps_its_length(make_user, clock, minutes, want_start, want_end):
+    """The chips that reach midnight on the night the clock falls back start in the first pass, so
+    the end has to be the start instant plus the length. Wall-clock arithmetic sends 75 minutes for
+    a 15-minute chip and 90 or 120 for a 30- or 60-minute one, and the last two are legal lengths:
+    the visit would silently be three times as long as the screen said."""
+    doctor = make_user("doctor", ["MI"])
+    give_hours(doctor, start=(7, 0), end=(0, 0), brk=None)
+    client = client_for(make_user)
+    patient = new_patient(make_user)
+    start = datetime.fromisoformat(f"2026-10-29T{clock}:00+03:00")
+    body = {
+        "patient": patient,
+        "doctor": doctor.pk,
+        "start": start.isoformat(),
+        "end": (start + timedelta(minutes=minutes)).isoformat(),
+        "reason": "كشف",
+    }
+    response = client.post(URL, body, format="json")
+    assert response.status_code == 201, (clock, minutes, response.json())
+    stored = Appointment.objects.get(pk=response.json()["id"])
+    assert stored.start.isoformat() == f"2026-10-29T{want_start}+00:00", (clock, minutes)
+    assert stored.end.isoformat() == f"2026-10-29T{want_end}+00:00", (clock, minutes)
+    assert stored.end - stored.start == timedelta(minutes=minutes)
 
 
 # --- no double booking -------------------------------------------------------------------------

@@ -23,7 +23,7 @@ export const WHOLE_DAY: DayWindow = { open: DAY_START, close: DAY_END };
 
 /** The centre's clock lives in lib/cairo.ts; re-exported so this module stays the one place the
  *  appointment code reaches for day arithmetic. */
-export { addDays, cairoDay, cairoIso, cairoMinutes, cairoToday } from "../../lib/cairo";
+export { addDays, cairoDay, cairoIso, cairoMinutes, cairoSpan, cairoToday } from "../../lib/cairo";
 
 export function hhmm(minutes: number): string {
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;

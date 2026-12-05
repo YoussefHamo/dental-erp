@@ -9,7 +9,7 @@ import type { PatientRow } from "../../patients/types";
 import { formatPhone } from "../../patients/validation";
 import { useAddWaiting, usePromote, useRemoveWaiting } from "../hooks";
 import { clockFromIso } from "../../../lib/clock";
-import { cairoIso, WHOLE_DAY, type DayWindow } from "../time";
+import { cairoSpan, WHOLE_DAY, type DayWindow } from "../time";
 import type { Appointment, DoctorColumn, WaitEntry } from "../types";
 import { bookingError } from "./errors";
 import { Dialog } from "./Dialog";
@@ -46,13 +46,16 @@ function AddDialog({ day, branchId, onClose }: { day: string; branchId: number; 
 
 function PromoteDialog({ entry, day, doctors, window: win = WHOLE_DAY, appointments = [], onClose }: { entry: WaitEntry; day: string; doctors: DoctorColumn[]; window?: DayWindow; appointments?: Appointment[]; onClose: () => void }) {
   const first = doctors.find((d) => d.id === entry.preferred_doctor) ?? doctors.find((d) => d.hours) ?? doctors[0];
-  const [slot, setSlot] = useState<SlotValue>({ doctor: first?.id ?? 0, start: win.open, dur: 30 });
+  // Nothing is picked for her: the entry carries no time of its own, and a highlighted chip the
+  // dialog chose itself is a booking nobody asked for.
+  const [slot, setSlot] = useState<SlotValue>({ doctor: first?.id ?? 0, start: null, dur: 30 });
   const [error, setError] = useState("");
   const promote = usePromote();
   const submit = () => {
     if (slot.start === null) return setError(t("booking.err.need_time"));
+    const span = cairoSpan(day, slot.start, slot.dur);
     promote.mutate(
-      { id: entry.id, doctor: slot.doctor, start: cairoIso(day, slot.start), end: cairoIso(day, slot.start + slot.dur), reason: entry.note },
+      { id: entry.id, doctor: slot.doctor, start: span.start, end: span.end, reason: entry.note },
       {
         onSuccess: onClose,
         onError: (e) => {
@@ -69,7 +72,7 @@ function PromoteDialog({ entry, day, doctors, window: win = WHOLE_DAY, appointme
         <button className="btn btn--secondary" type="button" onClick={onClose}>{t("common.cancel")}</button>
       </>}>
       {error && <div className="err-banner" role="alert">{error}</div>}
-      <SlotFields day={day} idp="pr" doctors={doctors} value={slot} onChange={setSlot} window={win} appointments={appointments} />
+      <SlotFields day={day} idp="pr" doctors={doctors} value={slot} onChange={(v) => { setSlot(v); if (v.start !== null) setError(""); }} window={win} appointments={appointments} />
     </Dialog>
   );
 }

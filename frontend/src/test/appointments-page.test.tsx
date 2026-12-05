@@ -181,6 +181,20 @@ describe("booking page", () => {
     expect(dlg.querySelector(".slot-chip.is-picked")).toBeNull();
     expect(within(dlg).getByRole("button", { name: "حفظ الحجز" })).toBeDisabled();
     expect(within(dlg).getByRole("button", { name: "10:15 AM" })).toBeEnabled();
+    // Picking again clears the warning: it described the time she has left behind.
+    await u.click(within(dlg).getByRole("button", { name: "10:15 AM" }));
+    expect(within(dlg).queryByRole("alert")).toBeNull();
+    expect(dlg.querySelector(".slot-chip.is-picked")).not.toBeNull();
+  });
+
+  it("opens the promote dialog with nothing picked, so 7:00 AM is not booked for her", async () => {
+    renderApp("/appointments");
+    await loaded();
+    const u = user();
+    await u.click(screen.getByRole("button", { name: "حجز ميعاد منتظر 1" }));
+    const dlg = await screen.findByRole("dialog");
+    expect(dlg.querySelector(".slot-chip.is-picked")).toBeNull();
+    expect(within(dlg).getByRole("button", { name: "حجز الميعاد" })).toBeDisabled();
   });
 
   it("a failed remove is shown and the person stays on the list", async () => {

@@ -71,6 +71,14 @@ export function cairoIso(day: string, minutes: number): string {
   return new Date(cairoDayStart(addDays(day, 1))).toISOString();
 }
 
+/** The two instants of a visit: the end is the start instant plus the length, never the wall clock
+ *  plus the length. On a night that repeats an hour, wall-clock arithmetic would stretch a 15-minute
+ *  visit to 75; instants cannot. */
+export function cairoSpan(day: string, minutes: number, durationMin: number): { start: string; end: string } {
+  const start = Date.parse(cairoIso(day, minutes));
+  return { start: new Date(start).toISOString(), end: new Date(start + durationMin * 60_000).toISOString() };
+}
+
 export function addDays(day: string, n: number): string {
   const [y = 0, m = 1, d = 1] = day.split("-").map(Number);
   const t = new Date(Date.UTC(y, m - 1, d + n));

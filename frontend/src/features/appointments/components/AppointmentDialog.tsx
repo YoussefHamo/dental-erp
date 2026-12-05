@@ -7,7 +7,7 @@ import { rangeText } from "../../../lib/plural";
 import { Field } from "../../patients/components/Field";
 import { dmyToIso, formatPhone, isoToDmy, maskDmy } from "../../patients/validation";
 import { usePostpone, useSchedule, useStatus } from "../hooks";
-import { addDays, cairoDay, cairoIso, cairoMinutes, dayWindow, type DayWindow } from "../time";
+import { addDays, cairoDay, cairoMinutes, cairoSpan, dayWindow, type DayWindow } from "../time";
 import type { Appointment, DoctorColumn, Status } from "../types";
 import { bookingError } from "./errors";
 import { Dialog } from "./Dialog";
@@ -52,8 +52,9 @@ export function AppointmentDialog({ appt, doctors, canWrite, canComplete, window
     if (!iso) return setError(t("booking.err.bad_date"));
     if (slot.start === null) return setError(t("booking.err.need_time"));
     setError("");
+    const span = cairoSpan(iso, slot.start, slot.dur);
     postpone.mutate(
-      { id: appt.id, doctor: slot.doctor, start: cairoIso(iso, slot.start), end: cairoIso(iso, slot.start + slot.dur) },
+      { id: appt.id, doctor: slot.doctor, start: span.start, end: span.end },
       { onSuccess: onClose, onError: (e) => setError(bookingError(e)) },
     );
   };
@@ -83,7 +84,7 @@ export function AppointmentDialog({ appt, doctors, canWrite, canComplete, window
           <Field id="pp-date" label={t("booking.new_date")} required>
             <input id="pp-date" className="input input--num" inputMode="numeric" placeholder="dd/mm/yyyy" value={date} onChange={(e) => setDate(maskDmy(e.target.value))} />
           </Field>
-          <SlotFields day={targetDay} idp="pp" doctors={doctors} value={slot} onChange={setSlot} window={target.data ? targetWindow : window} appointments={target.data?.appointments ?? []} excludeId={appt.id} />
+          <SlotFields day={targetDay} idp="pp" doctors={doctors} value={slot} onChange={(v) => { setSlot(v); if (v.start !== null) setError(""); }} window={target.data ? targetWindow : window} appointments={target.data?.appointments ?? []} excludeId={appt.id} />
         </>
       ) : (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
