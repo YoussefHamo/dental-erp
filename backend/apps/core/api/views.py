@@ -25,6 +25,7 @@ from apps.core.api.serializers import (
 from apps.core.errors import InvalidCredentials, NotFoundInBranch
 from apps.core.models import Center
 from apps.core.services import auth as auth_service
+from apps.core.services import staff as staff_service
 from apps.core.services import tokens as token_service
 from apps.core.throttling import AuthRateThrottle
 
@@ -105,7 +106,7 @@ class PasswordChangeView(APIView):
     def post(self, request):
         data = PasswordChangeSerializer(data=request.data)
         data.is_valid(raise_exception=True)
-        user = auth_service.change_own_password(
+        user = staff_service.change_own_password(
             user=request.user,
             current_password=data.validated_data["current_password"],
             new_password=data.validated_data["new_password"],

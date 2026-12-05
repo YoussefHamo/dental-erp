@@ -30,6 +30,11 @@ urlpatterns = [
         name="branch-schedule",
     ),
     path(
+        "settings/branches/<int:branch_id>/doctors/",
+        settings_views.BranchDoctorsView.as_view(),
+        name="branch-doctors",
+    ),
+    path(
         "settings/branches/<int:branch_id>/hours/",
         settings_views.BranchHoursView.as_view(),
         name="branch-hours",

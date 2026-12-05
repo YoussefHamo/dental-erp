@@ -174,10 +174,11 @@ class StaffUpdateSerializer(StrictSerializer):
 
     role = serializers.IntegerField(required=False)
     branches = serializers.ListField(child=serializers.IntegerField(), required=False)
+    grade = serializers.CharField(max_length=20, required=False, allow_blank=True)
     reason = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
 
     def validate(self, attrs):
-        if "role" not in attrs and "branches" not in attrs:
+        if not {"role", "branches", "grade"} & set(attrs):
             raise serializers.ValidationError("Nothing to change.")
         return attrs
 

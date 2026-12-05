@@ -501,3 +501,22 @@ def exceptions_for(doctor_id: int, branch_id: int) -> list[DoctorException]:
             doctor_id=doctor_id, branch_id=branch_id, is_deleted=False
         ).order_by("date")
     )
+
+
+def doctors_in_branch(branch_id: int) -> list[User]:
+    """The doctors who work in this branch, for the schedule picker.
+
+    A manager may only reach their own branches here: the branch id is checked by the caller
+    against allowed_branch_ids, the same way every other settings read is.
+    """
+    from apps.core.permissions_registry import RoleCode
+
+    return list(
+        User.objects.filter(
+            branches__pk=branch_id,
+            role__code=RoleCode.DOCTOR.value,
+            is_active=True,
+        )
+        .distinct()
+        .order_by("full_name")
+    )

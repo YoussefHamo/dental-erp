@@ -53,6 +53,27 @@ def branch_payload(branch_id: int) -> dict:
     }
 
 
+class BranchDoctorsView(GenericAPIView):
+    """The doctors assigned to this branch, for the schedule picker."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.SCHEDULE_MANAGE}
+
+    def get(self, request, branch_id):
+        service._branch_for(request.user, branch_id)  # 404 outside the caller's branches
+        return Response(
+            [
+                {
+                    "id": doctor.pk,
+                    "employee_id": doctor.employee_id,
+                    "full_name": doctor.full_name,
+                    "days": len(service.doctor_hours(doctor.pk, branch_id)),
+                }
+                for doctor in service.doctors_in_branch(branch_id)
+            ]
+        )
+
+
 class BranchScheduleView(GenericAPIView):
     """One read for the whole appointments settings panel of a branch."""
 

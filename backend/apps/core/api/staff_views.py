@@ -14,6 +14,9 @@ from apps.core.services import staff as service
 
 
 def staff_out(user) -> dict:
+    from apps.billing.models import DoctorBilling
+
+    billing = DoctorBilling.objects.filter(doctor=user).select_related("grade").first()
     return {
         "id": user.pk,
         "employee_id": user.employee_id,
@@ -34,6 +37,8 @@ def staff_out(user) -> dict:
         ],
         "permissions": sorted(user.permission_codes()),
         "must_change_password": user.must_change_password,
+        "grade": billing.grade.code if billing else "",
+        "grade_name": billing.grade.name_ar if billing else "",
     }
 
 

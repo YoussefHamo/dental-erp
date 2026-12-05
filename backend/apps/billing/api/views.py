@@ -544,3 +544,18 @@ class PatientBalanceView(GenericAPIView):
                 "balance": fmt_egp(selectors.patient_balance_pt(request.user, patient.pk)),
             }
         )
+
+
+class GradeListView(GenericAPIView):
+    """The doctor grades, for the staff screen's grade picker (spec 04: prices by grade)."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.PRICING_READ}
+
+    def get(self, request):
+        return Response(
+            [
+                {"code": g.code, "name_ar": g.name_ar}
+                for g in DoctorGrade.objects.order_by("sort", "code")
+            ]
+        )

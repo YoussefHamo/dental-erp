@@ -340,10 +340,14 @@ def change_own_password(
 
 def _assignment(user: User) -> dict:
     """What the audit compares: the role, the branches, and the person's own overrides."""
+    from apps.billing.models import DoctorBilling
+
+    billing = DoctorBilling.objects.filter(doctor=user).select_related("grade").first()
     return {
         "role": user.role.code,
         "branches": sorted(user.branches.values_list("code", flat=True)),
         "overrides": dict(user.permission_overrides.values_list("codename", "effect")),
+        "grade": billing.grade.code if billing else "",
     }
 
 
@@ -408,6 +412,17 @@ def assign(
     if branches is not None:
         current = set(staff.branches.values_list("pk", flat=True))
         lost = sorted(current - {b.pk for b in branches})
+    grade = None
+    if "grade" in changes:
+        from apps.billing.models import DoctorGrade
+
+        code = (changes["grade"] or "").strip()
+        if code:
+            grade = DoctorGrade.objects.filter(code=code).first()
+            if grade is None:
+                raise ValidationFailed(
+                    "Unknown grade.", code="unknown_grade", field_errors={"grade": ["unknown"]}
+                )
     if role_changed or lost:
         _refuse_orphaning(staff=staff, role=role, lost_branch_ids=lost)
     before = _assignment(staff)
@@ -421,6 +436,18 @@ def assign(
         staff.branches.clear()
     elif branches is not None:
         staff.branches.set(branches)
+    if "grade" in changes:
+        from apps.billing.models import DoctorBilling
+
+        row = DoctorBilling.objects.filter(doctor=staff).first()
+        if grade is None:
+            if row is not None:
+                row.delete()
+        elif row is None:
+            DoctorBilling.objects.create(doctor=staff, grade=grade, created_by=user)
+        else:
+            row.grade = grade
+            row.save(update_fields=["grade", "updated_at"])
     after = _assignment(staff)
     if before == after:
         return staff
