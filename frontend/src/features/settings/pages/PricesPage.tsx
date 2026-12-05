@@ -271,6 +271,10 @@ export function PricesPage() {
                           <div className="caption">
                             {t("pr.pending_from")} {isoToDmy(r.pending.effective_from)}:{" "}
                             <span className="num">{formatEgp(r.pending.amount)}</span>
+                            {" · "}
+                            {r.pending.source === "branch"
+                              ? t("pr.src.branch")
+                              : t("pr.src.center")}
                           </div>
                         )}
                       </td>
