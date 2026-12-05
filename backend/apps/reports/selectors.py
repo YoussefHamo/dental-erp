@@ -174,7 +174,7 @@ def invoice_bridge(user: User, start: date, end: date) -> dict:
     Four figures that add up by construction: what the period's issued invoices bill is what was
     paid on them, plus the advances used on them, plus what is still owed. And the billed work
     split into lines a completed procedure stands behind and lines it does not, with the
-    completed work nobody has billed yet beside it.
+    completed work no issued invoice stands behind beside it.
     """
     invoices = list(
         invoices_for_user(user).filter(
@@ -205,7 +205,17 @@ def invoice_bridge(user: User, start: date, end: date) -> dict:
         .values_list("total_pt", flat=True)
     )
     backed_pt = sum(backed_lines)
-    unbilled = completed_in(user, start, end).filter(invoice_line__isnull=True)
+    # The third line: completed work with no issued invoice behind it. A draft counts here - the
+    # charge exists, the invoice does not - so discarding a draft moves the procedure from "in a
+    # draft" to "in no invoice at all" without ever making the money look billed (Youssef, 5 Dec).
+    completed = completed_in(user, start, end)
+    behind_issued = completed.filter(
+        invoice_line__isnull=False,
+        invoice_line__is_deleted=False,
+        invoice_line__invoice__status=InvoiceStatus.ISSUED,
+        invoice_line__invoice__is_deleted=False,
+    )
+    unissued = completed.exclude(pk__in=behind_issued.values("pk"))
     return {
         "invoices": len(invoices),
         "invoiced_pt": invoiced_pt,
@@ -214,8 +224,8 @@ def invoice_bridge(user: User, start: date, end: date) -> dict:
         "outstanding_pt": outstanding_pt,
         "backed_pt": backed_pt,
         "unbacked_pt": invoiced_pt - backed_pt,
-        "completed_unbilled_pt": sum(entry.gross_pt or 0 for entry in unbilled),
-        "completed_unbilled": unbilled.count(),
+        "completed_unissued_pt": sum(entry.gross_pt or 0 for entry in unissued),
+        "completed_unissued": unissued.count(),
     }
 
 

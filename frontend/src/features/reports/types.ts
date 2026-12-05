@@ -38,8 +38,8 @@ export interface ReportBridge {
   backed: string;
   /** Billed work with no completed procedure behind it: consultations, services, unbilled work. */
   unbacked: string;
-  completed_unbilled: string;
-  completed_unbilled_count: number;
+  completed_unissued: string;
+  completed_unissued_count: number;
 }
 
 export interface ReportReceivables {

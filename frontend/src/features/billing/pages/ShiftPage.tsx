@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
+
+import { ApiError } from "../../../lib/http";
 
 import { t, type MessageKey } from "../../../i18n";
 import { useBranch } from "../../shell/branchContext";
@@ -19,6 +22,7 @@ export function ShiftPage() {
   const [counted, setCounted] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  const [blocked, setBlocked] = useState(false);
   const s = shift.data;
   const countedOk = parseAmountInput(counted);
   const variancePt = s && countedOk ? toPiasters(countedOk) - toPiasters(s.expected_cash) : null;
@@ -28,7 +32,21 @@ export function ShiftPage() {
     <main className="page">
       <div className="card">
         <div className="card__head"><div className="card__title">{s ? t("shift.title") : t("shift.open_title")}</div></div>
-        {error && <p className="field__error" role="alert">{error}</p>}
+        {error && (
+          <p className="field__error" role="alert">
+            {error}
+            {blocked && s && (
+              <>
+                {" "}
+                {/* The block is the feature: name what stands in the way and put the cashier on it. */}
+                <Link to={`/invoices?shift=${s.id}&status=draft`} data-testid="blocked-drafts">
+                  {t("shift.open_drafts")}
+                  {s.drafts > 0 ? ` (${s.drafts})` : ""}
+                </Link>
+              </>
+            )}
+          </p>
+        )}
         {!s && !shift.isPending && (
           <div className="pay__body">
             <div className="field">
@@ -64,7 +82,18 @@ export function ShiftPage() {
               <div className="totals__row"><span>{t("shift.late")}</span><span className="v">{s.late_collections.count} · {formatEgp(s.late_collections.total)}</span></div>
               <div className="totals__row"><span>{t("shift.late_refunds")}</span><span className="v">{s.late_refunds.count} · {formatEgp(s.late_refunds.total)}</span></div>
               <div className="totals__row"><span>{t("shift.invoices")}</span><span className="v num">{s.invoices_issued}</span></div>
-              <div className="totals__row"><span>{t("shift.drafts")}</span><span className="v num">{s.drafts}</span></div>
+              <div className="totals__row">
+                <span>{t("shift.drafts")}</span>
+                <span className="v num">
+                  {s.drafts > 0 ? (
+                    <Link to={`/invoices?shift=${s.id}&status=draft`} data-testid="shift-drafts">
+                      {s.drafts}
+                    </Link>
+                  ) : (
+                    s.drafts
+                  )}
+                </span>
+              </div>
             </div>
             <div className="pay__col">
               <div className="field">
@@ -78,7 +107,19 @@ export function ShiftPage() {
               </div>
               <p className="lock-note">{t("shift.close_note")}</p>
               <button className="btn btn--glass" type="button" disabled={close.isPending || !countedOk}
-                onClick={() => { setError(""); close.mutate({ id: s.id, counted_cash: countedOk as string, note }, { onError: (e) => setError(billError(e)) }); }}>{t("shift.close")}</button>
+                onClick={() => {
+                  setError("");
+                  setBlocked(false);
+                  close.mutate(
+                    { id: s.id, counted_cash: countedOk as string, note },
+                    {
+                      onError: (e) => {
+                        setBlocked(e instanceof ApiError && e.code === "shift_has_drafts");
+                        setError(billError(e));
+                      },
+                    },
+                  );
+                }}>{t("shift.close")}</button>
             </div>
           </div>
         )}

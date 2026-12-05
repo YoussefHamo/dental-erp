@@ -161,8 +161,8 @@ function ReportBody({ data }: { data: Report }) {
           {t("reports.bridge.unbacked_what")}
         </p>
         <p className="reports__bridge-line">
-          {t("reports.bridge.unbilled")} <b className="num">{formatEgp(data.bridge.completed_unbilled)}</b>{" "}
-          {t("reports.bridge.unbilled_what")}
+          {t("reports.bridge.unissued")} <b className="num">{formatEgp(data.bridge.completed_unissued)}</b>{" "}
+          {t("reports.bridge.unissued_what")}
         </p>
       </div>
 

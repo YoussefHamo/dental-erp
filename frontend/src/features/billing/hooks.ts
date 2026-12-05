@@ -10,8 +10,12 @@ export const useCatalogue = (branch: number | undefined, doctor: number | undefi
   useQuery({ queryKey: ["catalogue", branch, doctor, patient], queryFn: () => api.catalogue(branch as number, doctor as number, patient), enabled: !!branch && !!doctor });
 export const useInvoice = (id: number | undefined) =>
   useQuery({ queryKey: ["invoice", id], queryFn: () => api.getInvoice(id as number), enabled: !!id });
-export const useInvoices = (branch: number | undefined, shift?: number) =>
-  useQuery({ queryKey: ["invoices", branch, shift], queryFn: () => api.listInvoices(branch as number, shift), enabled: !!branch });
+export const useInvoices = (branch: number | undefined, shift?: number, status?: string) =>
+  useQuery({
+    queryKey: ["invoices", branch, shift, status],
+    queryFn: () => api.listInvoices(branch as number, shift, status),
+    enabled: !!branch,
+  });
 export const usePatientInvoices = (patient: number, enabled: boolean) =>
   useQuery({ queryKey: ["invoices", "patient", patient], queryFn: () => api.listPatientInvoices(patient), enabled, retry: false });
 export const useReceipt = (id: number | undefined, payment?: number) =>

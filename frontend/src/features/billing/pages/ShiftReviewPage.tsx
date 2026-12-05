@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 
 import { t } from "../../../i18n";
 import { clockFromIso } from "../../../lib/clock";
-import { isoToDmy } from "../../patients/validation";
+import { shortDate } from "../../../lib/format";
 import { useBranch } from "../../shell/branchContext";
 import { useShifts } from "../hooks";
 import { formatEgp, toPiasters } from "../money";
@@ -137,7 +137,7 @@ export function ShiftReviewPage() {
             {rows.map((s) => (
               <tr key={s.id}>
                 <td>
-                  <Link className="num" to={`/shift/review/${s.id}`}>{isoToDmy(s.business_date)}</Link>
+                  <Link className="date" to={`/shift/review/${s.id}`}>{shortDate(s.business_date)}</Link>
                 </td>
                 <td>{s.branch.code}</td>
                 <td>{s.cashier.full_name}</td>

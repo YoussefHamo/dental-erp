@@ -1,24 +1,33 @@
 import { Link, useSearchParams } from "react-router-dom";
 
 import { t, type MessageKey } from "../../../i18n";
-import { isoToDmy } from "../../patients/validation";
 import { useMe } from "../../auth/hooks";
 import { useBranch } from "../../shell/branchContext";
 import { useInvoices } from "../hooks";
 import { formatEgp } from "../money";
+import { shortDate } from "../../../lib/format";
 
 export function InvoiceListPage() {
   const { current } = useBranch();
   const perms = useMe().data?.permissions ?? [];
   const [params] = useSearchParams();
   const shift = Number(params.get("shift")) || undefined;
-  const q = useInvoices(current?.id, shift);
+  // The shift screen links here with status=draft when drafts are blocking the close, so the
+  // cashier lands on the exact invoices that stand in the way.
+  const status = params.get("status") || undefined;
+  const q = useInvoices(current?.id, shift, status);
   const rows = q.data ?? [];
   return (
     <main className="page">
       <div className="card">
         <div className="card__head">
-          <div className="card__title">{shift ? t("bill.shift_invoices") : t("bill.list")}</div>
+          <div className="card__title">
+            {shift && status === "draft"
+              ? t("bill.shift_drafts")
+              : shift
+                ? t("bill.shift_invoices")
+                : t("bill.list")}
+          </div>
           <div className="spacer" />
           <Link className="btn btn--secondary btn--sm" to="/shift">{t("bill.nav_shift")}</Link>
           {perms.includes("invoices.write") && <Link className="btn btn--glass btn--sm" to="/invoices/new">{t("bill.new")}</Link>}
@@ -32,7 +41,7 @@ export function InvoiceListPage() {
                 <td><Link className="ltr num" to={`/invoices/${r.id}`}>{r.number ?? t("bill.no_number")}</Link></td>
                 <td>{r.patient.full_name} <span className="muted num ltr">{r.patient.file_number}</span></td>
                 <td>{r.doctor.full_name}</td>
-                <td><span className="num">{isoToDmy(r.invoice_date)}</span></td>
+                <td><span className="date">{shortDate(r.invoice_date)}</span></td>
                 <td className="cell-num">{formatEgp(r.total)}</td>
                 <td className="cell-num">{formatEgp(r.paid)}</td>
                 <td>{t((r.status === "draft" ? "bill.status.draft" : r.status === "void" ? "bill.status.void" : `bill.state.${r.paid_state}`) as MessageKey)}</td>

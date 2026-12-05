@@ -404,3 +404,16 @@
   gap: var(--space-2);
   background: var(--color-surface-1);
 }
+
+/* ---------- Narrow shell (900) ------------------------------------------- */
+/* The name and today's date were wrapping to two lines each and pushing the branch switch off
+   the edge: at this width the top bar keeps one line per item and gives up the search's width. */
+@media (max-width: 1024px) {
+  .topbar { gap: var(--space-2); padding-inline: var(--space-3); }
+  .topbar__search { width: 170px; }
+  .topbar .caption { white-space: nowrap; }
+  .topbar__user-name { white-space: nowrap; }
+  .topbar__user-role { white-space: nowrap; }
+  .topbar__user > span:last-child br { display: none; }
+  .topbar__user > span:last-child { display: inline-flex; gap: 6px; align-items: baseline; }
+}

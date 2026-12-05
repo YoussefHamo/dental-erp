@@ -75,7 +75,7 @@ describe("the shift review screen", () => {
       ),
     );
     renderApp("/shift/review");
-    await screen.findByText("04/12/2026");
+    await screen.findByText("4 ديسمبر 2026");
     const rows = screen
       .getAllByRole("row")
       .filter((r) => within(r).queryAllByRole("cell").length === 8);

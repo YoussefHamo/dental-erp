@@ -113,6 +113,7 @@ def record_entry(
     )
     if entry.status == ProcedureStatus.COMPLETED:
         _freeze_price(entry, user)
+        _bill_the_completion(entry, user)
     record_audit(
         action="chart.entry.create",
         actor=user,
@@ -172,6 +173,7 @@ def set_entry_status(
     if status == ProcedureStatus.COMPLETED:
         # Only Completed carries money (rule 27): completed outside is recorded, not billed.
         _freeze_price(entry, user)
+        _bill_the_completion(entry, user)
     record_audit(
         action="chart.entry.status",
         actor=user,
@@ -246,6 +248,23 @@ def set_tooth_condition(
 
 
 @transaction.atomic
+def _bill_the_completion(entry: ToothEntry, user: User) -> None:
+    """The charge lands on the patient's open draft the moment the price is frozen.
+
+    Youssef, 5 Dec: nobody should have to remember to bill a procedure. This is the system's own
+    act - the doctor gains no billing right and never issues - so a failure here must never fail
+    the completion: the money stays in the patient's balance (MONEY-RULES 32) and the reports
+    band counts it as completed work with no issued invoice behind it.
+    """
+    from apps.billing.services.completed import attach_completed_entry
+    from apps.core.errors import DomainError
+
+    try:
+        attach_completed_entry(entry, actor=user)
+    except DomainError:
+        return
+
+
 def _freeze_price(entry: ToothEntry, user: User) -> None:
     """MONEY-RULES 28: the price and both shares are frozen when the doctor completes it.
 

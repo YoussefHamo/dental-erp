@@ -8,9 +8,9 @@ draft releases its entries, so they can be billed again on a corrected invoice.
 from __future__ import annotations
 
 from django.db import transaction
-from django.db.models import Q, Sum
+from django.db.models import Max, Q, Sum
 
-from apps.billing.models import Invoice, InvoiceLine
+from apps.billing.models import Invoice, InvoiceLine, InvoiceStatus, LineKind, Shift
 from apps.billing.services.common import (
     lock_shifts,
     not_found,
@@ -162,3 +162,107 @@ def _lock_own_invoice(user: User, invoice_id: int) -> Invoice:
     if inv is None:
         raise not_found()
     return inv
+
+
+def open_draft_for(patient) -> Invoice | None:
+    """The patient's open draft at their branch: the invoice a completion adds its charge to."""
+    return (
+        Invoice.objects.filter(
+            patient=patient,
+            branch_id=patient.branch_id,
+            status=InvoiceStatus.DRAFT,
+            is_deleted=False,
+        )
+        .order_by("pk")
+        .first()
+    )
+
+
+def _recount(inv: Invoice) -> None:
+    """The invoice's own total, from its own lines: charges minus reversals."""
+    lines = list(inv.lines.filter(is_deleted=False))
+    gross = sum(line.total_pt for line in lines if line.kind == LineKind.CHARGE)
+    reversed_pt = sum(line.total_pt for line in lines if line.kind == LineKind.REVERSAL)
+    inv.gross_pt = gross
+    inv.discount_pt = 0
+    inv.invoice_discount_pt = 0
+    inv.total_pt = max(gross - reversed_pt, 0)
+    inv.save(
+        update_fields=["gross_pt", "discount_pt", "invoice_discount_pt", "total_pt", "updated_at"]
+    )
+
+
+def attach_completed_entry(
+    entry: ToothEntry, *, actor: User, ip: str | None = None
+) -> Invoice | None:
+    """Put a completed procedure's charge on the patient's open draft, opening one if needed.
+
+    This is the system's act when a price is frozen, not a billing right: the doctor who completed
+    the procedure gains nothing here (MONEY-RULES 21), the draft belongs to the branch and the
+    shift that is open at the desk, and the audit row names the completion that caused it. It never
+    issues: issuing stays the cashier's act (rule 8).
+
+    Returns None - and the money stays in the patient's balance (rule 32) - when there is nothing
+    to bill or nowhere to put it: no price, nothing left for the patient, or no drawer open in the
+    branch. A completion is never refused because of billing.
+    """
+    if entry.status not in COMPLETED:
+        return None
+    if entry.invoice_line_id is not None:
+        return entry.invoice_line.invoice
+    if patient_share_pt(entry) <= 0:
+        return None
+    if entry.price_id is None or entry.procedure_type.billing_procedure_id is None:
+        return None
+    patient = entry.patient
+    invoice = open_draft_for(patient)
+    if invoice is None:
+        shift = (
+            Shift.objects.filter(branch_id=patient.branch_id, closed_at__isnull=True)
+            .order_by("opened_at", "pk")
+            .first()
+        )
+        if shift is None:
+            return None
+        invoice = Invoice.objects.create(
+            patient=patient,
+            payer_type=patient.payer_type,
+            company_id=patient.company_id,
+            medical_card_number=patient.medical_card_number,
+            branch_id=patient.branch_id,
+            doctor_id=entry.completed_by_id or entry.doctor_id,
+            shift=shift,
+            invoice_date=today_cairo(),
+            created_by=actor,
+        )
+    procedure = entry.procedure_type.billing_procedure
+    share = patient_share_pt(entry)
+    position = (invoice.lines.aggregate(top=Max("position"))["top"] or 0) + 1
+    line = InvoiceLine.objects.create(
+        invoice=invoice,
+        position=position,
+        procedure=procedure,
+        name_ar=procedure.name_ar,
+        tooth=entry.tooth,
+        doctor_id=entry.completed_by_id or entry.doctor_id or actor.pk,
+        price=entry.price,
+        quantity=1,
+        unit_price_pt=share,
+        discount_pt=0,
+        discount_reason="",
+        total_pt=share,
+    )
+    entry.invoice_line = line
+    entry.updated_by = actor
+    entry.save(update_fields=["invoice_line", "updated_by", "updated_at"])
+    _recount(invoice)
+    record_audit(
+        action="invoice.draft_from_completion",
+        actor=actor,
+        branch=invoice.branch,
+        object_type="invoice",
+        object_id=invoice.pk,
+        after={"entry": entry.pk, "line": line.pk, "total": invoice.total_pt},
+        ip=ip,
+    )
+    return invoice
