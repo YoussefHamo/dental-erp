@@ -26,6 +26,9 @@ export interface WaitEntry {
 export interface DaySchedule {
   date: string;
   branch: { id: number; code: string };
+  /** The hours the branch trades that day (spec 05), or null when it is shut that day.
+   *  is_default means the branch has not set its own week yet and the whole day is open. */
+  hours: { open: string; close: string; is_default: boolean } | null;
   /** The lengths this branch books. The calendar offers these and nothing else. */
   durations: number[];
   doctors: DoctorColumn[];

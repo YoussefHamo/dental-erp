@@ -204,6 +204,18 @@ export function AppointmentSettingsPage() {
 
   const askHours = () => {
     setMsg("");
+    // A day that closes before it opens would be a branch trading past midnight, which is not
+    // supported: say so here rather than let the server's refusal be the first the person hears.
+    const overnight = Object.entries(hours).find(([, row]) => {
+      if (row.closed) return false;
+      // A closing time of 00:00 is midnight at the end of that day, not the start of it.
+      const close = row.close === "00:00" ? 24 * 60 : parseHhmm(row.close);
+      return close <= parseHhmm(row.open);
+    });
+    if (overnight) {
+      setMsg(t("sched.err.overnight"));
+      return;
+    }
     const lines = describeHours(data?.hours ?? [], hours);
     if (lines.length === 0) {
       setMsg(t("perm.nothing_changed"));

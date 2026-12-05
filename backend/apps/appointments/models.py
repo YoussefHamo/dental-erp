@@ -8,6 +8,8 @@ This works on any PostgreSQL without extensions (an exclusion constraint would n
 
 from __future__ import annotations
 
+from datetime import time
+
 from django.conf import settings
 from django.db import models
 from django.db.models import F, Q
@@ -16,7 +18,31 @@ from apps.core.models import BranchScopedModel
 
 SLOT_MINUTES = 15
 ALLOWED_DURATIONS = (15, 30, 45, 60, 90, 120)  # spec 04
-DAY_START_HOUR, DAY_END_HOUR = 9, 23  # spec 04: 9 am to 11 pm
+# The whole day is bookable and each branch sets its own opening and closing time (spec 05). The
+# window used to be fixed at 9 am to 11 pm, which refused a branch that opened at 7 or traded
+# until midnight.
+DAY_START_HOUR, DAY_END_HOUR = 0, 24
+DAY_MINUTES = DAY_END_HOUR * 60
+
+
+def open_minutes(value: time) -> int:
+    """A stored opening time as minutes since midnight."""
+    return value.hour * 60 + value.minute
+
+
+def close_minutes(value: time) -> int:
+    """A stored closing time as minutes since midnight, where 00:00 closes the day at 24:00.
+
+    A branch open 07:00 to 00:00 trades until midnight, not for minus seven hours. The same rule
+    covers a doctor's day and a dated exception, so nothing here wraps to the next morning and no
+    screen has to guess what a stored 00:00 means.
+    """
+    return DAY_MINUTES if value == time(0, 0) else value.hour * 60 + value.minute
+
+
+def minutes_text(minutes: int) -> str:
+    """Minutes since midnight back to the "HH:mm" the API speaks. 1440 reads "00:00"."""
+    return f"{(minutes // 60) % 24:02d}:{minutes % 60:02d}"
 
 
 class Status(models.TextChoices):
@@ -76,14 +102,18 @@ class DoctorHours(BranchScopedModel):
             models.CheckConstraint(
                 condition=Q(weekday__gte=0, weekday__lte=6), name="doctor_hours_weekday"
             ),
-            models.CheckConstraint(condition=Q(end_time__gt=F("start_time")), name="hours_order"),
+            # A day that ends at 00:00 ends at midnight (close_minutes), so 00:00 is a legal end.
+            models.CheckConstraint(
+                condition=Q(end_time__gt=F("start_time")) | Q(end_time=time(0, 0)),
+                name="hours_order",
+            ),
             models.CheckConstraint(
                 condition=(Q(break_start__isnull=True, break_end__isnull=True))
                 | (
                     Q(break_start__isnull=False, break_end__isnull=False)
                     & Q(break_end__gt=F("break_start"))
                     & Q(break_start__gte=F("start_time"))
-                    & Q(break_end__lte=F("end_time"))
+                    & (Q(end_time=time(0, 0)) | Q(break_end__lte=F("end_time")))
                 ),
                 name="break_inside_hours",
             ),
@@ -111,7 +141,7 @@ class DoctorException(BranchScopedModel):
                 condition=Q(day_off=True)
                 | (
                     Q(start_time__isnull=False, end_time__isnull=False)
-                    & Q(end_time__gt=F("start_time"))
+                    & (Q(end_time__gt=F("start_time")) | Q(end_time=time(0, 0)))
                 ),
                 name="exception_is_off_or_has_hours",
             ),
@@ -121,9 +151,10 @@ class DoctorException(BranchScopedModel):
 class BranchHours(BranchScopedModel):
     """The branch's opening hours on one weekday (0 = Monday ... 6 = Sunday), spec 05.
 
-    A branch with no rows at all keeps the spec's 9am-to-11pm range, so a fresh install is not
-    closed for business. Once it has rows, the weekdays without one are days the branch is shut.
-    A doctor's hours must sit inside the branch's hours for that weekday.
+    A branch with no rows at all is open around the clock, so a fresh install is not closed for
+    business. Once it has rows, the weekdays without one are days the branch is shut. A doctor's
+    hours must sit inside the branch's hours for that weekday. A closing time of 00:00 means
+    midnight at the end of that day (see close_minutes).
     """
 
     weekday = models.PositiveSmallIntegerField()
@@ -140,8 +171,10 @@ class BranchHours(BranchScopedModel):
             models.CheckConstraint(
                 condition=Q(weekday__gte=0, weekday__lte=6), name="branch_hours_weekday"
             ),
+            # 00:00 closes the day at midnight (close_minutes), so it is a legal closing time.
             models.CheckConstraint(
-                condition=Q(close_time__gt=F("open_time")), name="branch_hours_order"
+                condition=Q(close_time__gt=F("open_time")) | Q(close_time=time(0, 0)),
+                name="branch_hours_order",
             ),
         ]
 

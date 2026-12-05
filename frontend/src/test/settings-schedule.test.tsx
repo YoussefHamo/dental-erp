@@ -131,6 +131,61 @@ describe("settings → appointments", () => {
     expect((screen.getByLabelText("الاثنين يفتح") as HTMLSelectElement).value).toBe("12:30");
   });
 
+  it("offers the whole day, midnight to 11:45 PM, because the centre sets its own hours", async () => {
+    mockSchedule();
+    renderApp("/settings/appointments");
+    const open = (await screen.findByLabelText("الاثنين يفتح")) as HTMLSelectElement;
+    const close = (await screen.findByLabelText("الاثنين يقفل")) as HTMLSelectElement;
+    expect(open.options).toHaveLength(96);
+    expect(open.options[0]?.textContent).toBe("12:00 AM");
+    expect(open.options[open.options.length - 1]?.textContent).toBe("11:45 PM");
+    expect(Array.from(open.options).map((o) => o.textContent)).toContain("7:00 AM");
+    // 12:00 AM is a closing time too: midnight at the end of that day.
+    expect(Array.from(close.options).map((o) => o.textContent)).toContain("12:00 AM");
+  });
+
+  it("saves a branch that opens at 7 and closes at midnight, which used to be impossible", async () => {
+    mockSchedule();
+    const bodies: unknown[] = [];
+    server.use(
+      http.put("/api/v1/settings/branches/1/hours/", async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ ...SCHEDULE, hours: SCHEDULE.hours });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/settings/appointments");
+    await user.selectOptions(await screen.findByLabelText("الاثنين يفتح"), "07:00");
+    await user.selectOptions(screen.getByLabelText("الاثنين يقفل"), "00:00");
+    await user.click(screen.getByRole("button", { name: ar["sched.save_hours"] }));
+
+    const review = await screen.findByRole("dialog", { name: ar["perm.confirm_title"] });
+    expect(within(review).getByText(/إلى 7:00 AM–12:00 AM/)).toBeInTheDocument();
+    await user.click(within(review).getByRole("button", { name: ar["perm.confirm_save"] }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    const body = bodies[0] as { days: { weekday: number; open_time: string; close_time: string }[] };
+    expect(body.days.find((d) => d.weekday === 0)).toMatchObject({ open_time: "07:00", close_time: "00:00" });
+  });
+
+  it("refuses a day that closes before it opens, in words, without sending anything", async () => {
+    mockSchedule();
+    const bodies: unknown[] = [];
+    server.use(
+      http.put("/api/v1/settings/branches/1/hours/", async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ ...SCHEDULE, hours: SCHEDULE.hours });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/settings/appointments");
+    await user.selectOptions(await screen.findByLabelText("الاثنين يفتح"), "18:00");
+    await user.selectOptions(screen.getByLabelText("الاثنين يقفل"), "02:00");
+    await user.click(screen.getByRole("button", { name: ar["sched.save_hours"] }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(ar["sched.err.overnight"]);
+    expect(screen.queryByRole("dialog", { name: ar["perm.confirm_title"] })).toBeNull();
+    expect(bodies).toHaveLength(0);
+  });
+
   it("keeps the typed week and shows the server's refusal when the save is refused", async () => {
     mockSchedule();
     server.use(

@@ -3,15 +3,17 @@ import { useState } from "react";
 import { t } from "../../../i18n";
 import { Field } from "../../patients/components/Field";
 import type { PatientRow } from "../../patients/types";
+import { ApiError } from "../../../lib/http";
 import { useBook } from "../hooks";
-import { cairoIso } from "../time";
-import type { DoctorColumn } from "../types";
+import { cairoSpan, WHOLE_DAY, type DayWindow } from "../time";
+import type { Appointment, DoctorColumn } from "../types";
 import { bookingError } from "./errors";
 import { Dialog } from "./Dialog";
 import { PatientPicker } from "./PatientPicker";
+import { daySlots } from "../time";
 import { SlotFields, type SlotValue } from "./SlotFields";
 
-export function BookingDialog({ day, branchId, doctors, durations, initial, onClose }: { day: string; branchId: number; doctors: DoctorColumn[]; durations?: number[]; initial: SlotValue; onClose: () => void }) {
+export function BookingDialog({ day, branchId, doctors, durations, initial, window: win, appointments = [], onClose }: { day: string; branchId: number; doctors: DoctorColumn[]; durations?: number[]; initial: SlotValue; window?: DayWindow; appointments?: Appointment[]; onClose: () => void }) {
   const [patient, setPatient] = useState<PatientRow | null>(null);
   const [slot, setSlot] = useState(initial);
   const [reason, setReason] = useState("");
@@ -19,10 +21,24 @@ export function BookingDialog({ day, branchId, doctors, durations, initial, onCl
   const book = useBook();
   const submit = () => {
     if (!patient) return setError(t("booking.err.need_patient"));
+    if (slot.start === null) return setError(t("booking.err.need_time"));
+    // The list already refuses a taken time; this is the same check at the moment of saving, so a
+    // value left in state can never be submitted.
+    const free = daySlots(day, slot.doctor, doctors.find((d) => d.id === slot.doctor)?.hours ?? null, win ?? WHOLE_DAY, appointments, slot.dur).some((s) => s.start === slot.start && !s.taken);
+    if (!free) return setError(t("booking.err.slot_taken"));
     setError("");
+    const span = cairoSpan(day, slot.start, slot.dur);
     book.mutate(
-      { patient: patient.id, doctor: slot.doctor, start: cairoIso(day, slot.start), end: cairoIso(day, slot.start + slot.dur), reason },
-      { onSuccess: onClose, onError: (e) => setError(bookingError(e)) },
+      { patient: patient.id, doctor: slot.doctor, start: span.start, end: span.end, reason },
+      {
+        onSuccess: onClose,
+        onError: (e) => {
+          setError(bookingError(e));
+          // Someone took this time between the list loading and the save. Clear the pick: pressing
+          // save again must not book a time she never chose.
+          if (e instanceof ApiError && e.code === "slot_taken") setSlot((s) => ({ ...s, start: null }));
+        },
+      },
     );
   };
   return (
@@ -30,13 +46,13 @@ export function BookingDialog({ day, branchId, doctors, durations, initial, onCl
       title={t("booking.new")}
       onClose={onClose}
       footer={<>
-        <button className="btn btn--glass" type="button" disabled={book.isPending} onClick={submit}>{t("booking.save")}</button>
+        <button className="btn btn--glass" type="button" disabled={book.isPending || slot.start === null} onClick={submit}>{t("booking.save")}</button>
         <button className="btn btn--secondary" type="button" onClick={onClose}>{t("common.cancel")}</button>
       </>}
     >
       {error && <div className="err-banner" role="alert">{error}</div>}
       <PatientPicker branchId={branchId} value={patient} onChange={setPatient} />
-      <SlotFields idp="bk" doctors={doctors} durations={durations} value={slot} onChange={setSlot} />
+      <SlotFields day={day} idp="bk" doctors={doctors} durations={durations} value={slot} onChange={(v) => { setSlot(v); if (v.start !== null) setError(""); }} window={win} appointments={appointments} />
       <Field id="bk-reason" label={t("booking.reason")}>
         <input id="bk-reason" className="input" maxLength={120} value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
-from apps.appointments.models import Status
+from apps.appointments.models import Status, minutes_text
 from apps.core.api.base import StrictSerializer
 
 
@@ -92,9 +92,19 @@ def waitlist_out(e, position: int) -> dict:
 
 
 def schedule_out(branch, day, data: dict) -> dict:
+    window = data["window"]
     return {
         "date": day.isoformat(),
         "branch": {"id": branch.pk, "code": branch.code},
+        # The hours the branch trades that day. The calendar draws the day from these and the
+        # booking dialog offers only times inside them; a shut day sends null.
+        "hours": None
+        if window is None
+        else {
+            "open": minutes_text(window[0]),
+            "close": minutes_text(window[1]),
+            "is_default": data["hours_default"],
+        },
         "doctors": [
             {
                 "id": d.pk,

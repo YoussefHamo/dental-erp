@@ -4,9 +4,9 @@ from datetime import date
 
 from django.db.models import QuerySet
 
-from apps.appointments.models import Appointment, WaitlistEntry, WaitlistStatus
+from apps.appointments.models import Appointment, BranchHours, WaitlistEntry, WaitlistStatus
 from apps.appointments.services.schedule import day_bounds, hours_on
-from apps.appointments.services.settings import enabled_durations
+from apps.appointments.services.settings import branch_window, enabled_durations
 from apps.core.models import Branch, User
 from apps.core.permissions_registry import P
 from apps.core.selectors import allowed_branch_ids, for_user
@@ -70,6 +70,12 @@ def day_schedule(user: User, branch: Branch, day: date) -> dict:
     )
     can_see_list = user.has_permission_code(P.APPOINTMENTS_WRITE)
     return {
+        # The hours the branch itself trades on that weekday: the calendar draws the day from
+        # these, not from a fixed 9-to-11 grid. None means the branch is shut that day.
+        "window": branch_window(branch.pk, day.weekday()),
+        "hours_default": not BranchHours.objects.filter(
+            branch_id=branch.pk, is_deleted=False
+        ).exists(),
         "durations": enabled_durations(branch.pk),
         "doctors": [(d, hours_on(d.pk, branch.pk, day)) for d in doctors],
         "appointments": appts,

@@ -2,13 +2,14 @@ import { useState } from "react";
 
 import { Icon } from "../../../design-system/Icon";
 import { t } from "../../../i18n";
+import { ApiError } from "../../../lib/http";
 import { minutesText } from "../../../lib/plural";
 import { Field } from "../../patients/components/Field";
 import type { PatientRow } from "../../patients/types";
 import { formatPhone } from "../../patients/validation";
 import { useAddWaiting, usePromote, useRemoveWaiting } from "../hooks";
 import { clockFromIso } from "../../../lib/clock";
-import { cairoIso } from "../time";
+import { cairoSpan, WHOLE_DAY, type DayWindow } from "../time";
 import type { Appointment, DoctorColumn, WaitEntry } from "../types";
 import { bookingError } from "./errors";
 import { Dialog } from "./Dialog";
@@ -43,24 +44,35 @@ function AddDialog({ day, branchId, onClose }: { day: string; branchId: number; 
   );
 }
 
-function PromoteDialog({ entry, day, doctors, onClose }: { entry: WaitEntry; day: string; doctors: DoctorColumn[]; onClose: () => void }) {
+function PromoteDialog({ entry, day, doctors, window: win = WHOLE_DAY, appointments = [], onClose }: { entry: WaitEntry; day: string; doctors: DoctorColumn[]; window?: DayWindow; appointments?: Appointment[]; onClose: () => void }) {
   const first = doctors.find((d) => d.id === entry.preferred_doctor) ?? doctors.find((d) => d.hours) ?? doctors[0];
-  const [slot, setSlot] = useState<SlotValue>({ doctor: first?.id ?? 0, start: 9 * 60, dur: 30 });
+  // Nothing is picked for her: the entry carries no time of its own, and a highlighted chip the
+  // dialog chose itself is a booking nobody asked for.
+  const [slot, setSlot] = useState<SlotValue>({ doctor: first?.id ?? 0, start: null, dur: 30 });
   const [error, setError] = useState("");
   const promote = usePromote();
-  const submit = () =>
+  const submit = () => {
+    if (slot.start === null) return setError(t("booking.err.need_time"));
+    const span = cairoSpan(day, slot.start, slot.dur);
     promote.mutate(
-      { id: entry.id, doctor: slot.doctor, start: cairoIso(day, slot.start), end: cairoIso(day, slot.start + slot.dur), reason: entry.note },
-      { onSuccess: onClose, onError: (e) => setError(bookingError(e)) },
+      { id: entry.id, doctor: slot.doctor, start: span.start, end: span.end, reason: entry.note },
+      {
+        onSuccess: onClose,
+        onError: (e) => {
+          setError(bookingError(e));
+          if (e instanceof ApiError && e.code === "slot_taken") setSlot((s) => ({ ...s, start: null }));
+        },
+      },
     );
+  };
   return (
     <Dialog title={`${t("waitlist.promote")}: ${entry.patient.full_name}`} onClose={onClose}
       footer={<>
-        <button className="btn btn--glass" type="button" disabled={promote.isPending} onClick={submit}>{t("waitlist.promote_save")}</button>
+        <button className="btn btn--glass" type="button" disabled={promote.isPending || slot.start === null} onClick={submit}>{t("waitlist.promote_save")}</button>
         <button className="btn btn--secondary" type="button" onClick={onClose}>{t("common.cancel")}</button>
       </>}>
       {error && <div className="err-banner" role="alert">{error}</div>}
-      <SlotFields idp="pr" doctors={doctors} value={slot} onChange={setSlot} />
+      <SlotFields day={day} idp="pr" doctors={doctors} value={slot} onChange={(v) => { setSlot(v); if (v.start !== null) setError(""); }} window={win} appointments={appointments} />
     </Dialog>
   );
 }
@@ -68,9 +80,13 @@ function PromoteDialog({ entry, day, doctors, onClose }: { entry: WaitEntry; day
 interface Props {
   day: string; branchId: number; count: number; waiting: WaitEntry[]; doctors: DoctorColumn[];
   late: Appointment[]; canWrite: boolean; now: Date; onOpen: (a: Appointment) => void;
+  /** The branch's hours that day: a promoted patient can only take a slot inside them. */
+  window?: DayWindow;
+  /** The day's appointments: a promoted patient can only take a time nobody holds. */
+  appointments?: Appointment[];
 }
 
-export function WaitlistPanel({ day, branchId, count, waiting, doctors, late, canWrite, now, onOpen }: Props) {
+export function WaitlistPanel({ day, branchId, count, waiting, doctors, late, canWrite, now, onOpen, window: win, appointments }: Props) {
   const [adding, setAdding] = useState(false);
   const [promoting, setPromoting] = useState<WaitEntry | null>(null);
   const remove = useRemoveWaiting();
@@ -142,7 +158,7 @@ export function WaitlistPanel({ day, branchId, count, waiting, doctors, late, ca
         </div>
       )}
       {adding && <AddDialog day={day} branchId={branchId} onClose={() => setAdding(false)} />}
-      {promoting && <PromoteDialog entry={promoting} day={day} doctors={doctors} onClose={() => setPromoting(null)} />}
+      {promoting && <PromoteDialog entry={promoting} day={day} doctors={doctors} window={win} appointments={appointments} onClose={() => setPromoting(null)} />}
     </aside>
   );
 }

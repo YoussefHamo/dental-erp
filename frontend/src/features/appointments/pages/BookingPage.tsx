@@ -12,7 +12,7 @@ import { bookingError } from "../components/errors";
 import { DayCalendar } from "../components/DayCalendar";
 import { WaitlistPanel } from "../components/WaitlistPanel";
 import { useMove, useSchedule } from "../hooks";
-import { addDays, cairoIso, cairoToday, isLate } from "../time";
+import { addDays, cairoIso, cairoToday, dayWindow, isLate } from "../time";
 import { STATUSES, type Appointment, type Status } from "../types";
 import type { SlotValue } from "../components/SlotFields";
 
@@ -50,6 +50,8 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
     [data, day, today, tick],
   );
   const opened = data?.appointments.find((a) => a.id === open) ?? null;
+  // The hours this day is drawn and offered between: the branch's own week for that day.
+  const win = useMemo(() => dayWindow(data?.hours ?? null, data?.doctors ?? []), [data]);
 
   if (!current) return <div className="page" role="status">{t("branch.none")}</div>;
 
@@ -84,7 +86,7 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
             <button className="segmented__item" type="button" aria-label={t("booking.next_day")} onClick={() => setDay(addDays(day, 1))}><Icon name="chevron" /></button>
           </div>
           {canWrite && firstDoctor && (
-            <button className="btn btn--glass" type="button" onClick={() => setBooking({ doctor: firstDoctor.id, start: 9 * 60, dur: defaultDur })}>
+            <button className="btn btn--glass" type="button" onClick={() => setBooking({ doctor: firstDoctor.id, start: win.open, dur: defaultDur })}>
               <Icon name="plus" /><span>{t("booking.new")}</span>
             </button>
           )}
@@ -107,7 +109,7 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
         {data ? (
           <DayCalendar
             day={day} doctors={data.doctors} appointments={data.appointments} filter={filter} now={tick}
-            isToday={day === today} canEdit={canWrite}
+            isToday={day === today} canEdit={canWrite} window={win}
             onMove={onMove}
             onRefuse={() => setMoveError(t("booking.err.outside_hours"))}
             onBook={(doctor, start) => setBooking({ doctor, start, dur: defaultDur })}
@@ -118,15 +120,15 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
         )}
         <WaitlistPanel
           day={day} branchId={current.id} count={data?.waiting_count ?? 0} waiting={data?.waiting ?? []}
-          doctors={data?.doctors ?? []} late={late} canWrite={canWrite} now={tick} onOpen={(a) => setOpen(a.id)}
+          doctors={data?.doctors ?? []} late={late} canWrite={canWrite} now={tick} onOpen={(a) => setOpen(a.id)} window={win} appointments={data?.appointments ?? []}
         />
       </div>
 
       {booking && data && (
-        <BookingDialog day={day} branchId={current.id} doctors={data.doctors} durations={branchDurations} initial={booking} onClose={() => setBooking(null)} />
+        <BookingDialog day={day} branchId={current.id} doctors={data.doctors} durations={branchDurations} initial={booking} window={win} appointments={data.appointments} onClose={() => setBooking(null)} />
       )}
       {opened && data && (
-        <AppointmentDialog appt={opened} doctors={data.doctors} canWrite={canWrite} canComplete={canComplete} onClose={() => setOpen(null)} />
+        <AppointmentDialog appt={opened} doctors={data.doctors} canWrite={canWrite} canComplete={canComplete} window={win} onClose={() => setOpen(null)} />
       )}
     </>
   );

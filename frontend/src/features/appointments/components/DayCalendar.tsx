@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { t } from "../../../i18n";
 import { clockText, hourText } from "../../../lib/clock";
 import { appointmentsCount, minutesText, percentText, rangeText } from "../../../lib/plural";
-import { cairoMinutes, DAY_END, DAY_START, fitsHours, hhmm, isLate, parseHhmm, resizeDuration, slotAt, snapStart, STEP } from "../time";
+import { cairoMinutes, endMinutes, fitsHours, hhmm, isLate, parseHhmm, resizeDuration, slotAt, snapStart, STEP, WHOLE_DAY, type DayWindow } from "../time";
 import type { Appointment, DoctorColumn, Status } from "../types";
 
 interface Props {
@@ -16,6 +16,9 @@ interface Props {
   canEdit: boolean;
   /** The lengths this branch books; a drag snaps to one of them. */
   durations?: number[];
+  /** The hours this day is drawn between: the branch's own week, so a clinic open 7 to midnight
+   *  draws 7 to midnight. Defaults to the whole day. */
+  window?: DayWindow;
   onMove: (a: Appointment, doctorId: number, startMin: number, durMin: number) => void;
   /** A drop the doctor's hours rule out; the page says why. */
   onRefuse?: () => void;
@@ -32,18 +35,18 @@ interface Ghost { doctor: number; start: number; dur: number; x: number; y: numb
 const MOVABLE = new Set<Status>(["booked", "confirmed"]);
 const initials = (name: string) => name.replace(/^د\.\s*/, "").split(/\s+/).slice(0, 2).map((w) => w[0]).join("");
 
-function closedBands(h: DoctorColumn["hours"]): { from: number; len: number }[] {
+function closedBands(h: DoctorColumn["hours"], win: DayWindow): { from: number; len: number }[] {
   if (!h) return [];
   const bands: { from: number; len: number }[] = [];
-  const s = parseHhmm(h.start), e = parseHhmm(h.end);
-  const push = (a: number, b: number) => b > a && bands.push({ from: (a - DAY_START) / STEP, len: (b - a) / STEP });
-  push(DAY_START, Math.max(s, DAY_START));
-  if (h.break_start && h.break_end) push(parseHhmm(h.break_start), parseHhmm(h.break_end));
-  push(Math.min(e, DAY_END), DAY_END);
+  const s = parseHhmm(h.start), e = endMinutes(h.end);
+  const push = (a: number, b: number) => b > a && bands.push({ from: (a - win.open) / STEP, len: (b - a) / STEP });
+  push(win.open, Math.max(s, win.open));
+  if (h.break_start && h.break_end) push(parseHhmm(h.break_start), endMinutes(h.break_end));
+  push(Math.min(e, win.close), win.close);
   return bands;
 }
 
-export function DayCalendar({ doctors, appointments, filter, now, isToday, canEdit, durations, onMove, onRefuse, onBook, onOpen }: Props) {
+export function DayCalendar({ doctors, appointments, filter, now, isToday, canEdit, durations, window: win = WHOLE_DAY, onMove, onRefuse, onBook, onOpen }: Props) {
   const cols = useRef<(HTMLDivElement | null)[]>([]);
   const drag = useRef<Drag | null>(null);
   const suppressClick = useRef(false);
@@ -77,9 +80,9 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
     if (!col || !doc) return null;
     const rect = col.getBoundingClientRect();
     if (d.mode === "move") {
-      return { doctor: doc.id, start: snapStart(e.clientY - rect.top - d.grabY, rect.height, d.dur0), dur: d.dur0, x: e.clientX, y: e.clientY, name: d.name };
+      return { doctor: doc.id, start: snapStart(e.clientY - rect.top - d.grabY, rect.height, d.dur0, win), dur: d.dur0, x: e.clientX, y: e.clientY, name: d.name };
     }
-    return { doctor: doc.id, start: d.start0, dur: resizeDuration(e.clientY - rect.top, rect.height, d.start0, live.current.durations), x: e.clientX, y: e.clientY, name: d.name };
+    return { doctor: doc.id, start: d.start0, dur: resizeDuration(e.clientY - rect.top, rect.height, d.start0, live.current.durations, win), x: e.clientX, y: e.clientY, name: d.name };
   };
 
   const begin = (e: React.PointerEvent, a: Appointment, mode: "move" | "resize") => {
@@ -129,8 +132,12 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
   };
 
   const nowCairo = cairoMinutes(now.toISOString());
-  const hours = Array.from({ length: 15 }, (_, i) => 9 + i);
-  const style = { "--cols": Math.max(doctors.length, 1) } as React.CSSProperties;
+  const rows = Math.max((win.close - win.open) / STEP, 1);
+  // One label per hour that starts inside the day. A window opening mid-hour (07:30) labels from
+  // the next whole hour, so a label always means the hour it says.
+  const hourMarks: number[] = [];
+  for (let m = Math.ceil(win.open / 60) * 60; m < win.close; m += 60) hourMarks.push(m);
+  const style = { "--cols": Math.max(doctors.length, 1), "--rows": rows } as React.CSSProperties;
 
   return (
     <section className="cal" aria-label={t("booking.day_view")} style={style}>
@@ -171,9 +178,9 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
       )}
       <div className="cal__body scroll-area" data-testid="cal-body">
         <div className="cal__gutter">
-          {hours.map((h) => (
-            <div key={h} className={`hour-label${h === 9 ? " hour-label--first" : ""}${h === 23 ? " hour-label--last" : ""}`} style={{ "--h": h - 9 } as React.CSSProperties}>
-              {hourText(h * 60)}
+          {hourMarks.map((m, i) => (
+            <div key={m} className={`hour-label${i === 0 ? " hour-label--first" : ""}${i === hourMarks.length - 1 ? " hour-label--last" : ""}`} style={{ "--h": (m - win.open) / 60 } as React.CSSProperties}>
+              {hourText(m)}
             </div>
           ))}
         </div>
@@ -189,17 +196,19 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
             onClick={(e) => {
               if (e.target !== e.currentTarget || suppressClick.current || !canEdit || !d.hours) return;
               const rect = e.currentTarget.getBoundingClientRect();
-              onBook(d.id, slotAt(e.clientY - rect.top, rect.height));
+              onBook(d.id, slotAt(e.clientY - rect.top, rect.height, win));
             }}
           >
-            {closedBands(d.hours).map((b, k) => (
+            {closedBands(d.hours, win).map((b, k) => (
               <div key={k} className="cal__closed" style={{ "--from": b.from, "--len": b.len } as React.CSSProperties} />
             ))}
             {appointments
               .filter((a) => a.doctor.id === d.id && (filter === "all" || a.status === filter))
               .map((a) => {
                 const s = cairoMinutes(a.start);
-                const len = cairoMinutes(a.end) - s;
+                // Timestamps, not clock minutes: a visit ending at midnight is 23:00 to 00:00, and
+                // reading the end as minute zero would give it a negative length.
+                const len = (new Date(a.end).getTime() - new Date(a.start).getTime()) / 60000;
                 const span = len / STEP;
                 const late = isToday && isLate(a.status, a.start, now);
                 const movable = canEdit && MOVABLE.has(a.status);
@@ -207,7 +216,7 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
                   <div
                     key={a.id}
                     className={`appt appt--${a.status}${span <= 1 ? " appt--xs" : ""}${late ? " appt--late" : ""}${dragId === a.id ? " is-dragging" : ""}`}
-                    style={{ "--start": (s - DAY_START) / STEP, "--span": span, cursor: movable ? "grab" : "pointer" } as React.CSSProperties}
+                    style={{ "--start": (s - win.open) / STEP, "--span": span, cursor: movable ? "grab" : "pointer" } as React.CSSProperties}
                     data-id={a.id}
                     tabIndex={0}
                     role="button"
@@ -236,13 +245,13 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
                 data-testid="ghost"
                 data-start={hhmm(ghost.start)}
                 data-dur={ghost.dur}
-                style={{ "--start": (ghost.start - DAY_START) / STEP, "--span": ghost.dur / STEP } as React.CSSProperties}
+                style={{ "--start": (ghost.start - win.open) / STEP, "--span": ghost.dur / STEP } as React.CSSProperties}
               />
             )}
           </div>
         ))}
-        {isToday && nowCairo >= DAY_START && nowCairo <= DAY_END && (
-          <div className="now-line" style={{ "--now": (nowCairo - DAY_START) / STEP, zIndex: 6 } as React.CSSProperties}>
+        {isToday && nowCairo >= win.open && nowCairo <= win.close && (
+          <div className="now-line" style={{ "--now": (nowCairo - win.open) / STEP, zIndex: 6 } as React.CSSProperties}>
             <span className="now-flag">{clockText(nowCairo)}</span>
           </div>
         )}

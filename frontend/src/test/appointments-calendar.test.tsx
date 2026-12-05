@@ -25,7 +25,7 @@ const appt = (id: number, doctor: number, hh: number, mm: number, minutes: numbe
   };
 };
 
-const COL_H = 1120; // 56 rows x 20px
+const COL_H = 1120; // 56 rows x 20px: the 9-to-11 window these tests draw
 function mockGeometry() {
   const rect = (left: number, top: number, width: number, height: number) =>
     ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
@@ -46,6 +46,7 @@ function setup(over: Partial<React.ComponentProps<typeof DayCalendar>> = {}) {
   const props = {
     day: "2026-12-07", doctors, appointments: [appt(1, 10, 10, 0, 30), appt(2, 11, 15, 0, 60, "done")],
     filter: "all" as const, now: new Date("2026-12-07T06:00:00Z"), isToday: false, canEdit: true,
+    window: { open: 9 * 60, close: 23 * 60 },
     onMove: vi.fn(), onBook: vi.fn(), onOpen: vi.fn(), ...over,
   };
   render(<DayCalendar {...props} />);
@@ -67,6 +68,32 @@ describe("day calendar", () => {
     expect(block(1)).toHaveClass("appt--booked");
     expect(block(2)).toHaveClass("appt--done");
     expect(screen.getAllByText("10:00 AM").length).toBeGreaterThan(0); // the chip, and the 10 AM gutter hour is its own label
+  });
+
+  it("draws a branch that opens at 7 and closes at midnight, with the last visit at the bottom", () => {
+    const late = appt(3, 10, 23, 30, 30);
+    setup({
+      window: { open: 7 * 60, close: 24 * 60 },
+      appointments: [appt(1, 10, 7, 0, 30), late],
+    });
+    const labels = Array.from(document.querySelectorAll(".hour-label")).map((el) => el.textContent);
+    expect(labels[0]).toBe("7 AM");
+    expect(labels[labels.length - 1]).toBe("11 PM");
+    expect(labels).not.toContain("12 AM");
+    expect(block(1).style.getPropertyValue("--start")).toBe("0"); // 07:00 is the first row
+    expect(block(3).style.getPropertyValue("--start")).toBe("66"); // 23:30, 66 rows after 07:00
+    expect(block(3).style.getPropertyValue("--span")).toBe("2");
+    // The grid is as tall as the day it draws: 68 quarter hours, not the old 56.
+    expect(document.querySelector(".cal")).toHaveStyle({ "--rows": "68" });
+  });
+
+  it("gives a visit that ends at midnight its real length, not a negative one", () => {
+    setup({
+      window: { open: 7 * 60, close: 24 * 60 },
+      appointments: [appt(4, 10, 23, 30, 30)],
+    });
+    expect(block(4).style.getPropertyValue("--span")).toBe("2");
+    expect(block(4).textContent).toContain("30");
   });
 
   it("drag to another doctor and time snaps to 15 minutes and reports the move on release", () => {

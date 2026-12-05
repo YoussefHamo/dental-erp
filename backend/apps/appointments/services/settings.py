@@ -17,14 +17,16 @@ from django.utils import timezone
 
 from apps.appointments.models import (
     ALLOWED_DURATIONS,
-    DAY_END_HOUR,
-    DAY_START_HOUR,
+    DAY_MINUTES,
     Appointment,
     BranchHours,
     BranchSettings,
     DoctorException,
     DoctorHours,
     Status,
+    close_minutes,
+    minutes_text,
+    open_minutes,
 )
 from apps.appointments.services.schedule import to_local
 from apps.core.errors import InvariantViolation, NotFoundInBranch, ValidationFailed
@@ -32,8 +34,10 @@ from apps.core.models import AuditAction, Branch, User
 from apps.core.selectors import allowed_branch_ids
 from apps.core.services.audit import record_audit
 
-DAY_OPEN = time(DAY_START_HOUR, 0)
-DAY_CLOSE = time(DAY_END_HOUR, 0)
+# The bookable day runs from midnight to midnight; the branch's own week narrows it. A closing
+# time of 00:00 means midnight at the end of that day, never the start of it (close_minutes).
+DAY_OPEN = time(0, 0)
+DAY_CLOSE = time(0, 0)
 # Appointments that still own a slot in the calendar. Done, no-show and cancelled do not.
 LIVE_STATUSES = (Status.BOOKED, Status.CONFIRMED, Status.ARRIVED, Status.PROGRESS, Status.POSTPONED)
 
@@ -47,16 +51,18 @@ def _branch_for(user: User, branch_id: int) -> Branch:
     return branch
 
 
-def branch_window(branch_id: int, weekday: int) -> tuple[time, time] | None:
-    """The branch's hours on a weekday. None means the branch is shut that day.
+def branch_window(branch_id: int, weekday: int) -> tuple[int, int] | None:
+    """The branch's hours on a weekday as minutes since midnight. None means it is shut that day.
 
-    A branch with no rows at all keeps the spec's 9am-to-11pm range, so a fresh install is open.
+    Minutes rather than times, because a closing time of 00:00 closes the day at midnight and no
+    caller should have to remember that. A branch with no rows at all is open around the clock, so
+    a fresh install is not closed for business.
     """
     rows = BranchHours.objects.filter(branch_id=branch_id, is_deleted=False)
     if not rows.exists():
-        return DAY_OPEN, DAY_CLOSE
+        return 0, DAY_MINUTES
     row = rows.filter(weekday=weekday).first()
-    return (row.open_time, row.close_time) if row is not None else None
+    return (open_minutes(row.open_time), close_minutes(row.close_time)) if row is not None else None
 
 
 def branch_hours(branch_id: int) -> list[dict]:
@@ -119,8 +125,14 @@ def require_enabled_duration(branch_id: int, minutes: int, branch_name: str = ""
     )
 
 
-def _appointments_outside(doctor_id: int, branch_id: int, weekday: int, start: time, end: time):
-    """Live appointments of a doctor on that weekday whose visit no longer fits the window."""
+def _appointments_outside(
+    doctor_id: int, branch_id: int, weekday: int, start: int, end: int
+):
+    """Live appointments of a doctor on that weekday whose visit no longer fits the window.
+
+    The window is minutes since midnight, the same units as branch_window, so a visit at 23:45 is
+    inside a day that closes at midnight (1440) and outside one that closes at 23:00.
+    """
     now = timezone.now()
     rows = (
         Appointment.objects.filter(
@@ -137,7 +149,7 @@ def _appointments_outside(doctor_id: int, branch_id: int, weekday: int, start: t
         local = to_local(row.start)  # the centre's clock: hours are wall-clock in Africa/Cairo
         if local.weekday() != weekday:
             continue
-        if local.time() < start or local.time() >= end:
+        if local.hour * 60 + local.minute < start or local.hour * 60 + local.minute >= end:
             out.append(row)
     return out
 
@@ -178,15 +190,13 @@ def set_branch_hours(*, user: User, branch_id: int, days: list[dict], ip: str | 
             )
         seen.add(weekday)
         start, end = row["open_time"], row["close_time"]
-        if start < DAY_OPEN or end > DAY_CLOSE:
+        start_min, end_min = open_minutes(start), close_minutes(end)
+        # Any quarter of the day is a legal opening or closing time now: the centre sets its own
+        # hours (spec 05). What is still refused is a day that closes before it opens, which would
+        # be a branch trading past midnight.
+        if end_min <= start_min:
             raise ValidationFailed(
-                "The branch works between 9am and 11pm.",
-                code="hours_outside_day",
-                field_errors={"days": [f"{weekday}: {start}-{end}"]},
-            )
-        if end <= start:
-            raise ValidationFailed(
-                "Closing is after opening.",
+                "Closing is after opening. A branch that trades past midnight is not supported yet.",
                 code="hours_order",
                 field_errors={"days": [f"{weekday}: {start}-{end}"]},
             )
@@ -196,7 +206,10 @@ def set_branch_hours(*, user: User, branch_id: int, days: list[dict], ip: str | 
         for hours in DoctorHours.objects.filter(
             branch_id=branch.pk, weekday=row["weekday"], is_deleted=False
         ).select_related("doctor"):
-            if hours.start_time < row["open_time"] or hours.end_time > row["close_time"]:
+            if (
+                open_minutes(hours.start_time) < open_minutes(row["open_time"])
+                or close_minutes(hours.end_time) > close_minutes(row["close_time"])
+            ):
                 raise InvariantViolation(
                     f"{hours.doctor.full_name}'s hours no longer fit the branch on that day.",
                     code="doctor_hours_outside_branch",
@@ -211,7 +224,11 @@ def set_branch_hours(*, user: User, branch_id: int, days: list[dict], ip: str | 
             .distinct()
         ):
             outside = _appointments_outside(
-                doctor_id, branch.pk, row["weekday"], row["open_time"], row["close_time"]
+                doctor_id,
+                branch.pk,
+                row["weekday"],
+                open_minutes(row["open_time"]),
+                close_minutes(row["close_time"]),
             )
             if outside:
                 raise InvariantViolation(
@@ -354,13 +371,18 @@ def set_doctor_hours(
                 details={"weekday": weekday},
             )
         start, end = row["start_time"], row["end_time"]
-        if start < window[0] or end > window[1]:
+        start_min, end_min = open_minutes(start), close_minutes(end)
+        if start_min < window[0] or end_min > window[1]:
             raise InvariantViolation(
                 "The doctor's hours must sit inside the branch's hours.",
                 code="doctor_hours_outside_branch",
-                details={"weekday": weekday, "open": str(window[0]), "close": str(window[1])},
+                details={
+                    "weekday": weekday,
+                    "open": minutes_text(window[0]),
+                    "close": minutes_text(window[1]),
+                },
             )
-        if end <= start:
+        if end_min <= start_min:
             raise ValidationFailed(
                 "The end is after the start.",
                 code="hours_order",
@@ -381,7 +403,7 @@ def set_doctor_hours(
                 field_errors={"days": [str(weekday)]},
             )
         if break_start is not None:
-            if not (start <= break_start < break_end <= end):
+            if not (start_min <= open_minutes(break_start) < close_minutes(break_end) <= end_min):
                 raise ValidationFailed(
                     "The break sits inside the hours.",
                     code="break_outside_hours",
@@ -399,7 +421,11 @@ def set_doctor_hours(
         )
     for row in cleaned:
         outside = _appointments_outside(
-            doctor.pk, branch.pk, row["weekday"], row["start_time"], row["end_time"]
+            doctor.pk,
+            branch.pk,
+            row["weekday"],
+            open_minutes(row["start_time"]),
+            close_minutes(row["end_time"]),
         )
         if outside:
             raise InvariantViolation(
@@ -495,9 +521,9 @@ def set_doctor_exception(
         window = branch_window(branch.pk, date.weekday())
         if (
             window is None
-            or start_time < window[0]
-            or end_time > window[1]
-            or end_time <= start_time
+            or open_minutes(start_time) < window[0]
+            or close_minutes(end_time) > window[1]
+            or close_minutes(end_time) <= open_minutes(start_time)
         ):
             raise InvariantViolation(
                 "Those hours do not sit inside the branch's hours that day.",
