@@ -58,13 +58,19 @@ describe("the reports screen", () => {
     expect(screen.getByText("5 ديسمبر 2026")).toBeInTheDocument();
     // What the database cannot answer is named in the owner's words, not left as a zero.
     expect(screen.getByText(ar["reports.gaps"])).toBeInTheDocument();
-    // The bridge names the advance on its own, so paid + advance + outstanding is the invoiced
-    // figure and a reader can walk from the revenue block to the invoices.
-    expect(screen.getByText(ar["reports.bridge.advance"])).toBeInTheDocument();
-    expect(screen.getByText("1,000.00")).toBeInTheDocument();
-    expect(screen.getByText("8,090.00")).toBeInTheDocument();
-    expect(screen.getByText("4,040.00")).toBeInTheDocument();
-    expect(screen.getByText("1,600.00")).toBeInTheDocument();
+    // The bridge is three short lines, one idea each: the equation with all four figures, then
+    // the billed work nobody completed, then the completed work nobody billed. A future edit must
+    // not quietly fold them back into one nested sentence.
+    const bridge = document.querySelector(".reports__bridge")!;
+    const lines = bridge.querySelectorAll(".reports__bridge-line");
+    expect(lines).toHaveLength(3);
+    for (const figure of ["8,090.00", "650.00", "1,000.00", "6,440.00"]) {
+      expect(lines[0]!.textContent).toContain(figure);
+    }
+    expect(lines[1]!.textContent).toContain("4,040.00");
+    expect(lines[2]!.textContent).toContain("1,600.00");
+    // "منه" made the second half read as if it belonged to the outstanding figure.
+    expect(bridge.textContent).not.toContain("منه");
   });
 
   it("tells a manager the doctors' money is their own branches, and hides receivables", async () => {

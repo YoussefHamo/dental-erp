@@ -192,32 +192,24 @@ function ReportBody({ data }: { data: Report }) {
         <MoneyCard label={t("reports.kpi.invoices")} value={String(m.invoices_issued)} />
       </div>
 
-      <p className="reports__bridge">
-        <span>
-          {t("reports.bridge.invoiced")} <b className="num">{formatEgp(data.bridge.invoiced)}</b>
-        </span>
-        <span>=</span>
-        <span>
-          {t("reports.bridge.paid")} <b className="num">{formatEgp(data.bridge.paid)}</b>
-        </span>
-        <span>+</span>
-        <span>
-          {t("reports.bridge.advance")} <b className="num">{formatEgp(data.bridge.advance)}</b>
-        </span>
-        <span>+</span>
-        <span>
-          {t("reports.bridge.outstanding")} <b className="num">{formatEgp(data.bridge.outstanding)}</b>
-        </span>
-        <span className="reports__bridge-sep">·</span>
-        <span>
-          {t("reports.bridge.backed")} <b className="num">{formatEgp(data.bridge.backed)}</b>،{" "}
-          {t("reports.bridge.unbacked")} <b className="num">{formatEgp(data.bridge.unbacked)}</b>
-        </span>
-        <span className="reports__bridge-sep">·</span>
-        <span>
-          {t("reports.bridge.unbilled")} <b className="num">{formatEgp(data.bridge.completed_unbilled)}</b>
-        </span>
-      </p>
+      {/* Three lines, one idea each: the owner read the first version as one sentence he had to
+          parse. The figures are the same four the invoice screen uses, nothing new is computed. */}
+      <div className="reports__bridge">
+        <p className="reports__bridge-line">
+          {t("reports.bridge.invoices")} <b className="num">{formatEgp(data.bridge.invoiced)}</b> ={" "}
+          {t("reports.bridge.paid")} <b className="num">{formatEgp(data.bridge.paid)}</b> +{" "}
+          {t("reports.bridge.advance")} <b className="num">{formatEgp(data.bridge.advance)}</b> +{" "}
+          {t("reports.bridge.due")} <b className="num">{formatEgp(data.bridge.outstanding)}</b>
+        </p>
+        <p className="reports__bridge-line">
+          {t("reports.bridge.unbacked")} <b className="num">{formatEgp(data.bridge.unbacked)}</b>{" "}
+          {t("reports.bridge.unbacked_what")}
+        </p>
+        <p className="reports__bridge-line">
+          {t("reports.bridge.unbilled")} <b className="num">{formatEgp(data.bridge.completed_unbilled)}</b>{" "}
+          {t("reports.bridge.unbilled_what")}
+        </p>
+      </div>
 
       <MoneyTable title={t("reports.by_branch")} rows={data.by_branch} start={start} end={end} withCode />
       <MoneyTable
