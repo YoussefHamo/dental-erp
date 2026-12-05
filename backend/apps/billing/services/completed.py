@@ -23,6 +23,7 @@ from apps.core.errors import InvariantViolation, ValidationFailed
 from apps.core.models import AuditAction, User
 from apps.core.selectors import for_user
 from apps.core.services.audit import record_audit
+from apps.patients.models import Patient
 
 COMPLETED = (ProcedureStatus.COMPLETED,)  # rule 27: completed outside carries no price
 
@@ -157,6 +158,46 @@ def release_entries(invoice_id: int) -> None:
         entry.save(update_fields=["invoice_line", "updated_at"])
 
 
+def release_completion_line(entry: ToothEntry, *, actor: User, ip: str | None = None) -> bool:
+    """Take a completed procedure back off its invoice when the invoice has not left the desk.
+
+    A mis-click in the chair is the doctor's to correct: while the draft is unissued and nothing
+    has been paid on it, the line leaves, the draft is recounted, and an emptied draft is
+    discarded. Once the invoice is issued, the undo-request path stands (MONEY-RULES 37).
+    """
+    if entry.invoice_line_id is None:
+        return True
+    line = entry.invoice_line
+    invoice = line.invoice
+    if invoice.status != InvoiceStatus.DRAFT or invoice.is_deleted:
+        return False
+    from apps.billing.services.common import paid_toward
+
+    if paid_toward(invoice.pk) > 0:
+        return False
+    Invoice.objects.select_for_update().filter(pk=invoice.pk).first()
+    line.delete()  # soft: the draft keeps its history
+    entry.invoice_line = None
+    entry.updated_by = actor
+    entry.save(update_fields=["invoice_line", "updated_by", "updated_at"])
+    _recount(invoice)
+    record_audit(
+        action="invoice.line_released",
+        actor=actor,
+        branch=invoice.branch,
+        object_type="invoice",
+        object_id=invoice.pk,
+        after={"entry": entry.pk, "line": line.pk},
+        ip=ip,
+    )
+    if not invoice.lines.filter(is_deleted=False).exists():
+        # Nothing left to issue: an empty draft would only block the shift close.
+        from apps.billing.services.invoices import delete_draft
+
+        delete_draft(user=actor, invoice_id=invoice.pk, ip=ip)
+    return True
+
+
 def _lock_own_invoice(user: User, invoice_id: int) -> Invoice:
     inv = for_user(Invoice.objects, user).filter(pk=invoice_id).first()
     if inv is None:
@@ -192,6 +233,32 @@ def _recount(inv: Invoice) -> None:
     )
 
 
+def _add_line(invoice: Invoice, entry: ToothEntry, actor: User) -> InvoiceLine:
+    """One completed procedure as one line, at the price frozen on the entry."""
+    procedure = entry.procedure_type.billing_procedure
+    share = patient_share_pt(entry)
+    position = (invoice.lines.aggregate(top=Max("position"))["top"] or 0) + 1
+    line = InvoiceLine.objects.create(
+        invoice=invoice,
+        position=position,
+        procedure=procedure,
+        name_ar=procedure.name_ar,
+        tooth=entry.tooth,
+        doctor_id=entry.completed_by_id or entry.doctor_id or actor.pk,
+        price=entry.price,
+        quantity=1,
+        unit_price_pt=share,
+        discount_pt=0,
+        discount_reason="",
+        total_pt=share,
+    )
+    entry.invoice_line = line
+    entry.updated_by = actor
+    entry.save(update_fields=["invoice_line", "updated_by", "updated_at"])
+    return line
+
+
+@transaction.atomic
 def attach_completed_entry(
     entry: ToothEntry, *, actor: User, ip: str | None = None
 ) -> Invoice | None:
@@ -215,11 +282,19 @@ def attach_completed_entry(
     if entry.price_id is None or entry.procedure_type.billing_procedure_id is None:
         return None
     patient = entry.patient
+    # One draft per visit, under concurrency: every completion for this patient queues on the
+    # patient row, so two doctors finishing at the same instant find the same draft instead of
+    # opening two (reviewer, 5 Dec: six concurrent completions made six drafts).
+    Patient.objects.select_for_update().get(pk=patient.pk)
+    # Rule 26 applies to the system's draft too: never a draft for a company we are not billing.
+    # It raises, the savepoint rolls back, and the completion stands with its money in the balance.
+    _check_payer(patient)
     invoice = open_draft_for(patient)
     if invoice is None:
+        # The most recently opened drawer, not the oldest: the oldest is often a stale morning one.
         shift = (
             Shift.objects.filter(branch_id=patient.branch_id, closed_at__isnull=True)
-            .order_by("opened_at", "pk")
+            .order_by("-opened_at", "-pk")
             .first()
         )
         if shift is None:
@@ -235,34 +310,22 @@ def attach_completed_entry(
             invoice_date=today_cairo(),
             created_by=actor,
         )
-    procedure = entry.procedure_type.billing_procedure
-    share = patient_share_pt(entry)
-    position = (invoice.lines.aggregate(top=Max("position"))["top"] or 0) + 1
-    line = InvoiceLine.objects.create(
-        invoice=invoice,
-        position=position,
-        procedure=procedure,
-        name_ar=procedure.name_ar,
-        tooth=entry.tooth,
-        doctor_id=entry.completed_by_id or entry.doctor_id or actor.pk,
-        price=entry.price,
-        quantity=1,
-        unit_price_pt=share,
-        discount_pt=0,
-        discount_reason="",
-        total_pt=share,
-    )
-    entry.invoice_line = line
-    entry.updated_by = actor
-    entry.save(update_fields=["invoice_line", "updated_by", "updated_at"])
+    # One visit, one draft, every unbilled completed procedure of the patient inside it: an entry
+    # that lost its line to an undo or a discard is swept in here rather than left behind.
+    added = [(entry, _add_line(invoice, entry, actor))]
+    for other in billable_entries(patient):
+        if other.pk == entry.pk:
+            continue
+        added.append((other, _add_line(invoice, other, actor)))
     _recount(invoice)
-    record_audit(
-        action="invoice.draft_from_completion",
-        actor=actor,
-        branch=invoice.branch,
-        object_type="invoice",
-        object_id=invoice.pk,
-        after={"entry": entry.pk, "line": line.pk, "total": invoice.total_pt},
-        ip=ip,
-    )
+    for done, line in added:
+        record_audit(
+            action="invoice.draft_from_completion",
+            actor=actor,
+            branch=invoice.branch,
+            object_type="invoice",
+            object_id=invoice.pk,
+            after={"entry": done.pk, "line": line.pk, "total": invoice.total_pt},
+            ip=ip,
+        )
     return invoice

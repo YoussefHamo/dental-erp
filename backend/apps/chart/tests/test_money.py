@@ -191,21 +191,37 @@ def test_a_second_completion_never_reprices(world, ctype):
     assert entry.gross_pt == 300_000 and entry.patient_share_pt == 300_000
 
 
-def test_a_billed_procedure_cannot_leave_completed(world, ctype):
-    """Rule 30: an entry on an invoice is released by voiding it, not by editing the chart."""
-    from apps.billing.services.completed import create_draft_from_entries
+def test_a_doctors_wrong_tooth_leaves_the_draft_until_the_invoice_is_issued(world, ctype):
+    """A mis-click in the chair is the doctor's to fix, but only while the invoice is a draft.
+
+    Youssef, 5 Dec: the doctor must be able to take their own completion back while the draft has
+    not been issued and nothing has been paid. Once it is issued, voiding is the way out.
+    """
+    from apps.billing.models import Invoice, InvoiceStatus
+    from apps.billing.services.invoices import issue
     from apps.billing.services.shifts import open_shift
     from apps.chart.services import set_entry_status
     from apps.core.errors import InvariantViolation
     from apps.patients.models import Patient
 
     link(world, ctype)
-    entry = complete(world, world["patient"], ctype)
     patient = Patient.objects.get(pk=world["patient"])
     open_shift(user=world["users"]["reception"], branch_id=world["branch"].pk, opening_float_pt=0)
-    create_draft_from_entries(
-        user=world["users"]["reception"], patient=patient, entry_ids=[entry.pk]
-    )
+    entry = complete(world, world["patient"], ctype)
+
+    # The completion made the draft itself; the doctor takes the completion back.
+    draft = Invoice.objects.get(patient=patient, status=InvoiceStatus.DRAFT, is_deleted=False)
+    set_entry_status(user=world["doctor"], entry=entry, status="planned")
+    entry.refresh_from_db()
+    assert entry.invoice_line_id is None
+    assert entry.status == "planned"
+    # Nothing left to issue, so the emptied draft is discarded rather than blocking the close.
+    assert not Invoice.objects.filter(pk=draft.pk, is_deleted=False).exists()
+
+    # Issued, the same edit is refused: void the invoice instead.
+    set_entry_status(user=world["doctor"], entry=entry, status="completed")
+    entry.refresh_from_db()
+    issue(user=world["users"]["reception"], invoice_id=entry.invoice_line.invoice_id)
     with pytest.raises(InvariantViolation) as exc:
         set_entry_status(user=world["doctor"], entry=entry, status="planned")
     assert exc.value.code == "entry_invoiced"

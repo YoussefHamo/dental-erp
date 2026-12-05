@@ -165,16 +165,42 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     A cash patient carries the whole price. The percent is stored in basis points, and the entry
     keeps it apart from the coverage used: `company_share_percent_bp` is a percent company's own
     percent, `coverage_percent_bp` is the share of the gross the company carried (rule 33).
-30. An invoice is made from selected completed procedures of one patient
-    (`create_draft_from_entries`). Each line carries that entry's `patient_share_pt` at the price row
-    frozen on the entry, so the invoice adds up to what the patient owes and never re-prices. The
-    line's doctor is the one who completed the entry (`completed_by`), not the one who recorded it,
-    so the money follows the doctor whose grade priced it. An entry
-    is billed at most once (`entry_already_invoiced`), only when Completed (`entry_not_completed`) and
-    only when it has something left for the patient (`entry_nothing_to_pay`). Voiding or discarding
-    the invoice releases its entries, and the corrected invoice bills them again. While an invoice
-    carries a procedure, the chart cannot take it out of Completed (409 `entry_invoiced`): the
-    invoice is voided first, so the money and the chart never disagree.
+30. Completing a procedure bills it. When the price is frozen (`_freeze_price`), the charge goes
+    on the patient's open draft at their branch (`attach_completed_entry`), and the draft is opened
+    if there is none - one draft per visit, every unbilled completed procedure of the patient inside
+    it. A completion that finds no drawer open, no price, or nothing left for the patient still
+    stands: the money stays in the patient's balance (rule 32) and the next completion sweeps it in.
+    This is the SYSTEM's act, not a billing right: the draft belongs to the branch and to the open
+    shift, its audit row is `invoice.draft_from_completion` naming the entry, and the doctor gains
+    no issuing, editing or deleting power (rule 21). Issuing stays the cashier's act (rule 8).
+    Three properties hold under concurrency, not only in sequence:
+    - One draft per visit: the patient row is locked before the draft lookup, so simultaneous
+      completions for one patient join one draft (reviewer, 5 Dec: six concurrent completions made
+      six drafts).
+    - The most recently opened open shift takes the draft, not the oldest: the oldest is often a
+      stale morning drawer. Limitation, recorded: while two desks are open in one branch an auto
+      draft belongs to whichever opened last, and issuing it books the money there.
+    - Rule 26 applies to the system's draft too: an inactive company or a lapsed contract refuses
+      the draft (`company_inactive`, `company_contract_ended`), the savepoint rolls back, and the
+      completion stands with its money in the balance. The system never writes a silent draft for a
+      company we are not billing. Changing a patient's payer while an auto draft is open is
+      therefore refused too: finish or discard that draft first.
+    The cashier's own path stays for work that is still unbilled (`create_draft_from_entries`), and
+    it refuses an entry another draft already carries (`entry_already_invoiced`, 409). Each line
+    carries that entry's `patient_share_pt` at the price row frozen on the entry, so the invoice adds
+    up to what the patient owes and never re-prices. The line's doctor is the one who completed the
+    entry (`completed_by`), not the one who recorded it, so the money follows the doctor whose grade
+    priced it. An entry is billed at most once, only when Completed (`entry_not_completed`) and only
+    when it has something left for the patient (`entry_nothing_to_pay`). The same tooth completed
+    twice for the same procedure type refuses the second charge (`entry_already_completed`, 409):
+    a double submit is a second click, not a second filling. Voiding or discarding the invoice
+    releases its entries, and the corrected invoice bills them again.
+    While an ISSUED invoice carries a procedure the chart cannot take it out of Completed (409
+    `entry_invoiced`): the invoice is voided first, so the money and the chart never disagree. On a
+    DRAFT that has taken no money, the doctor may take their own completion back - a wrong tooth in
+    the chair is the doctor's to fix - and the line leaves, the draft is recounted, and a draft left
+    with no lines is discarded (`invoice.line_released`). Once issued, the undo-request path of
+    rule 37 stands.
 31. A deposit (advance) is money the patient leaves before there is an invoice. It is not a payment:
     it has no invoice of its own, it follows the payment rules for method, reference and open shift,
     and it is audited. The first invoice issued after it takes it, oldest deposit first, up to what
@@ -190,6 +216,9 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     part of issued invoices, less what the patient has handed over (payments on issued invoices) and
     less the part of a deposit that no invoice has used. A draft therefore never hides a debt, and a
     voided invoice leaves its procedures owing and its deposit free again. Nothing is stored.
+    The same rule governs the reports band's third line (`completed_unissued`): it counts completed
+    work with no issued invoice behind it, whether that work sits in a draft or in no invoice at
+    all, so discarding a draft moves the work from one to the other without ever clearing the figure.
 
 ## Card coverage (slice 5)
 

@@ -112,6 +112,7 @@ def record_entry(
         updated_by=user,
     )
     if entry.status == ProcedureStatus.COMPLETED:
+        _refuse_double_completion(entry)
         _freeze_price(entry, user)
         _bill_the_completion(entry, user)
     record_audit(
@@ -149,14 +150,17 @@ def set_entry_status(
     before = entry.status
     if before == status:
         return entry
-    if (
-        before == ProcedureStatus.COMPLETED
-        and ToothEntry.objects.filter(pk=entry.pk, invoice_line__isnull=False).exists()
-    ):
-        raise InvariantViolation(
-            "This procedure is on an invoice. Void the invoice first.",
-            code="entry_invoiced",
-        )
+    if before == ProcedureStatus.COMPLETED and entry.invoice_line_id is not None:
+        # A wrong tooth is the doctor's to fix in the chair: while the draft is unissued and
+        # nothing is paid, taking the completion back releases its line (Youssef, 5 Dec).
+        from apps.billing.services.completed import release_completion_line
+
+        if not release_completion_line(entry, actor=user, ip=ip):
+            raise InvariantViolation(
+                "This procedure is on an invoice. Void the invoice first.",
+                code="entry_invoiced",
+            )
+        entry.refresh_from_db()
     if status == ProcedureStatus.COMPLETED:
         from apps.insurance.models import ApprovalRequest, ApprovalStatus
 
@@ -172,6 +176,7 @@ def set_entry_status(
     entry.save(update_fields=["status", "updated_by", "updated_at"])
     if status == ProcedureStatus.COMPLETED:
         # Only Completed carries money (rule 27): completed outside is recorded, not billed.
+        _refuse_double_completion(entry)
         _freeze_price(entry, user)
         _bill_the_completion(entry, user)
     record_audit(
@@ -245,6 +250,35 @@ def set_tooth_condition(
         ip=ip,
     )
     return row
+
+
+def _refuse_double_completion(entry: ToothEntry) -> None:
+    """The same tooth cannot be completed twice for the same procedure and charged twice.
+
+    A double submit in the chair is a second click, not a second filling: it refuses with a clear
+    conflict instead of making a second charge. An undone completion is not in the way, and a
+    voided invoice is not either.
+    """
+    from apps.billing.models import InvoiceStatus
+
+    twice = (
+        ToothEntry.objects.filter(
+            patient_id=entry.patient_id,
+            dentition=entry.dentition,
+            tooth=entry.tooth,
+            procedure_type_id=entry.procedure_type_id,
+            status=ProcedureStatus.COMPLETED,
+            is_deleted=False,
+        )
+        .exclude(pk=entry.pk)
+        .exclude(invoice_line__invoice__status=InvoiceStatus.VOID)
+        .exists()
+    )
+    if twice:
+        raise InvariantViolation(
+            "الإجراء ده متسجل مكتمل على السن ده بالفعل. لو ده تكرار بالغلط الغِ التاني الأول.",
+            code="entry_already_completed",
+        )
 
 
 @transaction.atomic
@@ -726,6 +760,13 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
             apply_totals(inv, totals_from_lines(inv))
             inv.updated_by = user
             inv.save()
+            if not InvoiceLine.objects.filter(invoice=inv, is_deleted=False).exists():
+                # An emptied draft has nothing to issue and nothing to bill, and would only block
+                # the shift close: discard it (reviewer, 5 Dec).
+                from apps.billing.services.invoices import delete_draft
+
+                delete_draft(user=user, invoice_id=inv.pk, ip=ip)
+                invoice_after = {"gross_pt": 0, "total_pt": 0}
         else:
             # Only an undo that moves money needs a shift to belong to (rule 37). The reversal
             # and the credit land on the actor's own open shift when they have one - a cashier

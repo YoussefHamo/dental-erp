@@ -14,7 +14,7 @@ from django.db import transaction
 from apps.billing.models import Procedure
 from apps.billing.services.advances import take_advance
 from apps.billing.services.common import open_shift_of
-from apps.billing.services.completed import create_draft_from_entries
+from apps.billing.services.completed import open_draft_for
 from apps.billing.services.invoices import issue
 from apps.billing.services.shifts import open_shift
 from apps.chart.models import ProcedureType
@@ -37,6 +37,22 @@ LINKS = {
 }
 
 
+# The chart's own names, so the command works on a clean database: nothing else seeds these.
+NAMES = {
+    "composite1": "كمبوزيت كلاس 1",
+    "composite2": "كمبوزيت كلاس 2",
+    "composite3": "كمبوزيت كلاس 3",
+    "composite5": "كمبوزيت كلاس 5",
+    "cosmetic_filling": "حشو تجميلي",
+    "root_canal": "علاج عصب",
+    "crown": "تاج",
+    "cleaning": "تنظيف جير",
+    "extraction": "خلع",
+    "other": "أخرى",
+}
+COLOR = "#2563EB"
+
+
 class Command(BaseCommand):
     help = "Local demo: chart linked to prices, completed procedures, a deposit, an invoice."
 
@@ -46,11 +62,17 @@ class Command(BaseCommand):
             raise CommandError("Set DEMO_USERS_ENABLED=1 (never in production).")
         branch = Branch.objects.get(code="MI")
         procedures = {p.code: p for p in Procedure.objects.all()}
-        for code, procedure_code in LINKS.items():
+        for sort, (code, procedure_code) in enumerate(LINKS.items()):
             procedure = procedures.get(procedure_code)
             if procedure is None:
                 continue
-            ProcedureType.objects.filter(code=code).update(billing_procedure=procedure)
+            kind, _ = ProcedureType.objects.get_or_create(
+                code=code,
+                defaults={"name_ar": NAMES[code], "color": COLOR, "sort": sort},
+            )
+            if kind.billing_procedure_id != procedure.pk:
+                kind.billing_procedure = procedure
+                kind.save(update_fields=["billing_procedure", "updated_at"])
 
         doctor = User.objects.filter(role__code="doctor", branches=branch).order_by("pk").first()
         reception = (
@@ -69,6 +91,11 @@ class Command(BaseCommand):
             self.stdout.write("demo chart money already seeded")
             return
 
+        # The drawer is open before the work is completed: completing a procedure bills it, so the
+        # shift has to exist first (Youssef, 5 Dec).
+        if open_shift_of(reception, branch.pk) is None:
+            open_shift(user=reception, branch_id=branch.pk, opening_float_pt=50_000)
+
         types = {t.code: t for t in ProcedureType.objects.all()}
         completed = []
         for tooth, type_code, surface in (
@@ -86,9 +113,7 @@ class Command(BaseCommand):
             )
             completed.append(set_entry_status(user=doctor, entry=entry, status="completed"))
 
-        # A deposit before any invoice: it must come off the first invoice issued after it.
-        if open_shift_of(reception, branch.pk) is None:
-            open_shift(user=reception, branch_id=branch.pk, opening_float_pt=50_000)
+        # A deposit before the invoice is issued: it must come off the first invoice after it.
         take_advance(
             user=reception,
             patient=patient,
@@ -96,12 +121,11 @@ class Command(BaseCommand):
             amount_pt=100_000,
             note="دفعة مقدمة قبل بدء العلاج",
         )
-        invoice = create_draft_from_entries(
-            user=reception,
-            patient=patient,
-            entry_ids=[completed[0].pk, completed[2].pk],
-            notes="فاتورة من الإجراءات المكتملة",
-        )
+        invoice = open_draft_for(patient)
+        if invoice is None:
+            raise CommandError("The completions made no draft: check the shift and the prices.")
+        invoice.notes = "فاتورة من الإجراءات المكتملة"
+        invoice.save(update_fields=["notes", "updated_at"])
         issue(user=reception, invoice_id=invoice.pk)
         invoice.refresh_from_db()
         self.stdout.write(

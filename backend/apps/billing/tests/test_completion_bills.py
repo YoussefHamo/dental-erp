@@ -116,3 +116,112 @@ def test_discarding_the_draft_leaves_the_work_owing(world, patient_obj, type_for
     assert bridge["completed_unissued"] == 1
     assert bridge["completed_unissued_pt"] == unissued_before
     assert patient_balance_pt(owner, patient_obj.pk) == balance_before
+
+
+def test_a_failure_while_billing_leaves_no_half_written_draft(
+    world, patient_obj, type_for, monkeypatch
+):
+    """A swallowed error inside the transaction must not leave a draft behind.
+
+    The billing step runs in its own savepoint, so a refusal or a failure rolls back to it and the
+    completion stands with its money in the balance (reviewer, 5 Dec: a swallowed exception inside
+    a transaction is how money goes missing quietly).
+    """
+    import apps.billing.services.completed as completed_service
+    from apps.core.errors import DomainError
+
+    open_shift(world)
+    kind = type_for("FILLING9", "FILL")
+
+    def boom(invoice):
+        raise DomainError("billing failed halfway")
+
+    monkeypatch.setattr(completed_service, "_recount", boom)
+    entry = record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="15",
+        procedure_type_id=kind.pk,
+        status="completed",
+    )
+    # The completion stands, and nothing of the billing attempt survives.
+    assert entry.status == "completed"
+    entry.refresh_from_db()
+    assert entry.invoice_line_id is None
+    assert not Invoice.objects.filter(patient=patient_obj, is_deleted=False).exists()
+
+
+def test_the_same_tooth_completed_twice_refuses_a_second_charge(world, patient_obj, type_for):
+    """A double submit in the chair is a second click, not a second filling (reviewer, 5 Dec)."""
+    from apps.core.errors import InvariantViolation
+
+    open_shift(world)
+    kind = type_for("FILLING8", "FILL")
+    record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="11",
+        procedure_type_id=kind.pk,
+        status="completed",
+    )
+    with pytest.raises(InvariantViolation) as exc:
+        record_entry(
+            user=world["doctor"],
+            patient=patient_obj,
+            dentition="permanent",
+            tooth="11",
+            procedure_type_id=kind.pk,
+            status="completed",
+        )
+    assert exc.value.code == "entry_already_completed"
+    draft = Invoice.objects.get(patient=patient_obj, status=InvoiceStatus.DRAFT, is_deleted=False)
+    assert draft.lines.filter(is_deleted=False).count() == 1
+
+
+def test_an_unbilled_completion_is_swept_into_the_next_draft(world, patient_obj, type_for):
+    """One visit, one draft, every unbilled completed procedure inside it (reviewer, 5 Dec)."""
+    kind = type_for("FILLING7", "FILL")
+    # Completed with no drawer open: nothing to put it on, so the money stays in the balance.
+    orphan = record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="12",
+        procedure_type_id=kind.pk,
+        status="completed",
+    )
+    assert orphan.invoice_line_id is None
+
+    open_shift(world)
+    record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="13",
+        procedure_type_id=kind.pk,
+        status="completed",
+    )
+    invoice = Invoice.objects.get(patient=patient_obj, status=InvoiceStatus.DRAFT, is_deleted=False)
+    assert invoice.lines.filter(is_deleted=False).count() == 2
+    orphan.refresh_from_db()
+    assert orphan.invoice_line_id is not None
+    assert orphan.invoice_line.invoice_id == invoice.pk
+
+
+def test_the_draft_belongs_to_the_newest_open_drawer(world, patient_obj, type_for):
+    """The oldest open shift is often a stale morning drawer (reviewer, 5 Dec)."""
+    open_shift(world, who="reception")
+    newest = open_shift(world, who="reception2")
+    kind = type_for("FILLING6", "FILL")
+    record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="14",
+        procedure_type_id=kind.pk,
+        status="completed",
+    )
+    invoice = Invoice.objects.get(patient=patient_obj, status=InvoiceStatus.DRAFT, is_deleted=False)
+    assert invoice.shift_id == newest["id"]

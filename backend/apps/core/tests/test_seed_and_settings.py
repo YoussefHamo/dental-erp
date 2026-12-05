@@ -143,3 +143,22 @@ def test_demo_rerun_resets_passwords_and_marks_patients(seeded, monkeypatch):
     assert set(Patient.objects.values_list("source", flat=True)) == {"DEMO"}
     manager = User.objects.get(employee_id="EMP-2001")
     assert set(manager.branches.values_list("code", flat=True)) == {"MI", "SM", "NS"}
+
+
+def test_seed_demo_chart_money_runs_on_a_clean_demo_and_is_repeatable(seeded, monkeypatch):
+    """The chart seed completes procedures, and completing bills them: it must work on a clean DB.
+
+    Reviewer, 5 Dec: it crashed with "that procedure is already on an invoice" on a fresh seed,
+    because it billed entries the completions had already put on the draft.
+    """
+    from apps.billing.models import Invoice
+
+    monkeypatch.setenv("DEMO_USERS_ENABLED", "1")
+    monkeypatch.setenv("DEMO_USER_PASSWORD", "local-demo-passphrase-1")
+    call_command("seed_demo")
+    call_command("seed_demo_chart_money")
+    call_command("seed_demo_chart_money")  # safe to run twice
+    made = Invoice.objects.get(notes__startswith="فاتورة من الإجراءات")
+    assert made.number is not None  # issued
+    assert made.lines.filter(is_deleted=False).count() == 3
+    assert made.total_pt > 0
