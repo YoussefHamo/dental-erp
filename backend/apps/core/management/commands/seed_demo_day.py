@@ -10,9 +10,10 @@ It is idempotent: run it twice and the day is the same day.
 
     DEMO_USERS_ENABLED=1 manage.py seed_demo_day --branch SM --date 2026-12-06 --cashier EMP-9001
 
-The doctor it uses (EMP-4002) is given the branch and a week of hours; the cashier opens a drawer;
-three of the finished visits are invoiced through the same services the screens use, and one
-payment is taken, so the money figures are real rows rather than a number written by hand.
+The doctor it uses (EMP-4002) is given the branch and a week of hours; the cashier opens a drawer.
+Three of the finished visits are charted by the doctor and then billed from those completed
+procedures - the way the clinic actually works - and one payment is taken. So the revenue block and
+the invoice block on the reports screen describe the same work instead of two different things.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from django.db import transaction
 
 from apps.appointments.models import Appointment, AppointmentSlot, DoctorHours, Status
 from apps.billing.models import Shift
+from apps.billing.services import completed as completed_service
 from apps.billing.services import invoices as invoice_service
 from apps.billing.services import payments as payment_service
 from apps.billing.services.common import CAIRO, paid_toward
@@ -106,8 +108,10 @@ class Command(BaseCommand):
             )
 
         invoices = []
-        for visit, (code, quantity) in zip(visits[: len(INVOICED)], INVOICED, strict=True):
-            invoice = self._invoice(cashier, visit, code, quantity)
+        for n, (visit, (code, _quantity)) in enumerate(
+            zip(visits[: len(INVOICED)], INVOICED, strict=True), start=1
+        ):
+            invoice = self._invoice(cashier, doctor, visit, code, n)
             if invoice is not None:
                 invoices.append(invoice)
 
@@ -164,8 +168,17 @@ class Command(BaseCommand):
                 )
         return appointment
 
-    def _invoice(self, cashier: User, visit: Appointment, code: str, quantity: int):
+    def _invoice(self, cashier: User, doctor: User, visit: Appointment, code: str, n: int):
+        """Complete the procedure in the chart, then bill the completed entry.
+
+        This is the real order (spec 04: a completed procedure is the only source of the numbers),
+        and it is what makes the reports screen's revenue and invoice blocks describe one day's
+        work. The earlier version wrote invoice lines directly, which left the two blocks
+        describing different things.
+        """
         from apps.billing.models import Invoice, Procedure
+        from apps.chart.models import ProcedureType, ToothEntry
+        from apps.chart.services import record_entry
 
         existing = Invoice.objects.filter(
             patient=visit.patient, appointment=visit, status="issued"
@@ -175,12 +188,27 @@ class Command(BaseCommand):
         procedure = Procedure.objects.filter(code=code).first()
         if procedure is None:
             raise CommandError(f"No procedure {code}.")
-        draft = invoice_service.create_draft(
-            user=cashier,
-            patient=visit.patient,
-            doctor_id=visit.doctor_id,
-            lines=[invoice_service.LineIn(procedure_id=procedure.pk, quantity=quantity)],
-            appointment_id=visit.pk,
+        entry = ToothEntry.objects.filter(
+            patient=visit.patient, status="completed", invoice_line__isnull=False
+        ).first()
+        if entry is None:
+            procedure_type = ProcedureType.objects.filter(billing_procedure=procedure).first()
+            if procedure_type is None:
+                raise CommandError(f"No chart procedure type for {code}.")
+            entry = record_entry(
+                user=doctor,
+                patient=visit.patient,
+                dentition="permanent",
+                tooth=f"{11 + n:02d}",
+                procedure_type_id=procedure_type.pk,
+                status="completed",
+            )
+            # The service stamps completion with "now"; a seeded day has to sit on its own date.
+            completed_at = self._at(visit.start.date(), visit.start.hour, visit.start.minute)
+            ToothEntry.objects.filter(pk=entry.pk).update(priced_at=completed_at)
+            entry.refresh_from_db()
+        draft = completed_service.create_draft_from_entries(
+            user=cashier, patient=visit.patient, entry_ids=[entry.pk]
         )
         invoice = invoice_service.issue(user=cashier, invoice_id=draft.pk)
         # The services stamp "now"; a seeded day has to sit on its own date or the money would land
