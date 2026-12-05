@@ -118,8 +118,13 @@ class AppointmentDetailView(GenericAPIView):
 class AppointmentStatusView(GenericAPIView):
     permission_classes = [RolePermission]
     # Reading rights suffice to reach the view; set_status enforces who may take which step.
-    permission_map = {"POST": P.APPOINTMENTS_READ}
+    # POST and PATCH both land here: it is one field of one sub-resource, and a client that spells
+    # it PATCH must not be answered with a permission error the person cannot act on.
+    permission_map = {"POST": P.APPOINTMENTS_READ, "PATCH": P.APPOINTMENTS_READ}
     serializer_class = StatusSerializer
+
+    def patch(self, request, pk):
+        return self.post(request, pk)
 
     def post(self, request, pk):
         appt = _reload(request, pk)

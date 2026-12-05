@@ -81,6 +81,7 @@ class BranchScheduleView(GenericAPIView):
     permission_map = {"GET": P.SCHEDULE_MANAGE}
 
     def get(self, request, branch_id):
+        service._branch_for(request.user, branch_id)  # 404 outside the caller's branches
         return Response(branch_payload(branch_id))
 
 
@@ -131,6 +132,7 @@ class DoctorWeekView(GenericAPIView):
     serializer_class = s.DoctorHoursWriteSerializer
 
     def get(self, request, branch_id, doctor_id):
+        service._branch_for(request.user, branch_id)  # 404 outside the caller's branches
         return Response(
             {
                 "doctor_id": doctor_id,

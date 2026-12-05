@@ -26,6 +26,7 @@ from apps.appointments.models import (
     DoctorHours,
     Status,
 )
+from apps.appointments.services.schedule import to_local
 from apps.core.errors import InvariantViolation, NotFoundInBranch, ValidationFailed
 from apps.core.models import AuditAction, Branch, User
 from apps.core.selectors import allowed_branch_ids
@@ -89,23 +90,71 @@ def settings_for(branch_id: int) -> BranchSettings:
     return obj
 
 
+def enabled_durations(branch_id: int) -> list[int]:
+    """The lengths this branch books (spec 05: booking durations are a branch setting).
+
+    Always a subset of ALLOWED_DURATIONS and always containing 15, because set_branch_settings
+    keeps the grid length on: the calendar aligns every slot to it.
+    """
+    return list(settings_for(branch_id).slot_durations) or list(ALLOWED_DURATIONS)
+
+
+def require_enabled_duration(branch_id: int, minutes: int, branch_name: str = "") -> None:
+    """Refuse a visit whose length the branch does not book.
+
+    The stored setting used to be decoration: a branch could save [15, 30] and still be handed a
+    45 minute visit. This is the read that makes it bite, and it names the branch and the lengths
+    it does book so the person can pick one.
+    """
+    allowed = enabled_durations(branch_id)
+    if minutes in allowed:
+        return
+    lengths = "، ".join(str(d) for d in allowed)
+    raise ValidationFailed(
+        f"{branch_name or 'This branch'} does not book {minutes} minute visits. "
+        f"Book one of {lengths} minutes.",
+        field_errors={"end": [f"{minutes} is not one of {lengths}."]},
+        code="duration_not_enabled",
+        details={"branch": branch_id, "minutes": minutes, "allowed": allowed},
+    )
+
+
 def _appointments_outside(doctor_id: int, branch_id: int, weekday: int, start: time, end: time):
     """Live appointments of a doctor on that weekday whose visit no longer fits the window."""
     now = timezone.now()
-    rows = Appointment.objects.filter(
-        doctor_id=doctor_id,
-        branch_id=branch_id,
-        status__in=LIVE_STATUSES,
-        start__gte=now,
-    ).order_by("start")
+    rows = (
+        Appointment.objects.filter(
+            doctor_id=doctor_id,
+            branch_id=branch_id,
+            status__in=LIVE_STATUSES,
+            start__gte=now,
+        )
+        .select_related("patient")
+        .order_by("start")
+    )
     out = []
     for row in rows:
-        local = timezone.localtime(row.start)
+        local = to_local(row.start)  # the centre's clock: hours are wall-clock in Africa/Cairo
         if local.weekday() != weekday:
             continue
         if local.time() < start or local.time() >= end:
             out.append(row)
     return out
+
+
+def _outside_message(appointments: list) -> str:
+    """Name the appointment that is blocking the save, with its patient and its time.
+
+    "An appointment is booked outside those hours" leaves the person hunting a calendar for it,
+    so the refusal carries the first one by name and the count of the rest.
+    """
+    first = appointments[0]
+    local = to_local(first.start)  # the centre's clock, not the server's UTC
+    when = local.strftime("%d/%m/%Y %H:%M")
+    name = first.patient.full_name if first.patient_id else ""
+    more = len(appointments) - 1
+    tail = f" (and {more} more)" if more else ""
+    return f"{name}'s appointment on {when} falls outside those hours{tail}."
 
 
 @transaction.atomic
@@ -165,9 +214,15 @@ def set_branch_hours(*, user: User, branch_id: int, days: list[dict], ip: str | 
             )
             if outside:
                 raise InvariantViolation(
-                    "An appointment is booked outside those hours.",
+                    _outside_message(outside),
                     code="appointments_outside_hours",
-                    details={"doctor": doctor_id, "count": len(outside), "first": outside[0].pk},
+                    details={
+                        "doctor": doctor_id,
+                        "count": len(outside),
+                        "first": outside[0].pk,
+                        "patient": outside[0].patient.full_name,
+                        "start": outside[0].start.isoformat(),
+                    },
                 )
     before = [
         {"weekday": r.weekday, "open": str(r.open_time), "close": str(r.close_time)}
@@ -347,9 +402,15 @@ def set_doctor_hours(
         )
         if outside:
             raise InvariantViolation(
-                "An appointment is booked outside those hours.",
+                _outside_message(outside),
                 code="appointments_outside_hours",
-                details={"count": len(outside), "first": outside[0].pk},
+                details={
+                    "doctor": doctor.pk,
+                    "count": len(outside),
+                    "first": outside[0].pk,
+                    "patient": outside[0].patient.full_name,
+                    "start": outside[0].start.isoformat(),
+                },
             )
     before = [
         {
@@ -458,7 +519,8 @@ def set_doctor_exception(
     obj.note = (note or "")[:200]
     obj.save()
     record_audit(
-        action=AuditAction.UPDATE,
+        # A new dated exception is a create; editing the same date is an update.
+        action=AuditAction.CREATE if before is None else AuditAction.UPDATE,
         actor=user,
         branch=branch,
         object_type="appointments.doctor_exception",

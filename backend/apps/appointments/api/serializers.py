@@ -111,6 +111,8 @@ def schedule_out(branch, day, data: dict) -> dict:
             }
             for d, h in data["doctors"]
         ],
+        # The lengths this branch books: the calendar offers these and nothing else.
+        "durations": data["durations"],
         "appointments": [appointment_out(a) for a in data["appointments"]],
         "waiting_count": data["waiting_count"],
         "waiting": [waitlist_out(e, i + 1) for i, e in enumerate(data["waiting"])],
