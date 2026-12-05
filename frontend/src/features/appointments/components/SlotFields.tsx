@@ -22,8 +22,8 @@ export function SlotFields({ idp, doctors, durations, value, onChange }: { idp: 
       </Field>
       <div className="dlg__row">
         <Field id={`${idp}-time`} label={t("booking.time")} required>
-          <div className="select-wrap">
-            <select id={`${idp}-time`} className="select" value={hhmm(value.start)} onChange={(e) => onChange({ ...value, start: parseHhmm(e.target.value) })}>
+          <div className="select-wrap select-wrap--ltr">
+            <select id={`${idp}-time`} className="select num" value={hhmm(value.start)} onChange={(e) => onChange({ ...value, start: parseHhmm(e.target.value) })}>
               {TIMES.map((x) => <option key={x} value={x}>{clockText(parseHhmm(x))}</option>)}
             </select>
           </div>

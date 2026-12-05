@@ -113,6 +113,8 @@
 }
 .hour-label {
   position: absolute;
+  direction: ltr; /* "9 AM" must not read "AM 9" in an RTL column */
+  unicode-bidi: isolate;
   inset-inline: 0;
   top: calc(var(--h) * 4 * var(--slot));
   transform: translateY(-50%);
@@ -164,6 +166,8 @@
 }
 .now-flag {
   position: absolute;
+  direction: ltr; /* the flag is a time, so it keeps its own order */
+  unicode-bidi: isolate;
   inset-inline-start: 2px;
   inset-block-end: 3px;
   background: var(--color-accent);
