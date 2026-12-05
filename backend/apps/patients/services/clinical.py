@@ -89,8 +89,11 @@ def validated_upload(upload, *, images_only: bool = False) -> tuple[str, str, in
 
 
 def _patient_bytes(patient: Patient) -> int:
-    total = PatientDocument.objects.filter(patient=patient).aggregate(t=Sum("size_bytes"))["t"]
-    return total or 0
+    """Originals plus rendered previews: both sit on disk, so both count against the limit."""
+    totals = PatientDocument.objects.filter(patient=patient).aggregate(
+        o=Sum("size_bytes"), p=Sum("preview_bytes")
+    )
+    return (totals["o"] or 0) + (totals["p"] or 0)
 
 
 def _document_snapshot(doc: PatientDocument) -> dict:
@@ -116,7 +119,8 @@ def add_document(
 ) -> PatientDocument:
     ext, mime, size = validated_upload(upload)
     rendered = dicom.render(upload) if ext == "dcm" else None  # fails here, before any row or file
-    if _patient_bytes(patient) + size > MAX_PATIENT_BYTES:
+    preview_size = len(rendered.png) if rendered is not None else 0
+    if _patient_bytes(patient) + size + preview_size > MAX_PATIENT_BYTES:
         raise ValidationFailed(
             "This patient's file is at its size limit.",
             field_errors={"file": ["The patient's file is full."]},
@@ -137,6 +141,7 @@ def add_document(
     )
     if rendered is not None:
         doc.dicom_meta = rendered.meta
+        doc.preview_bytes = preview_size
         doc.preview_file.save("preview.png", ContentFile(rendered.png), save=False)
     try:
         doc.save()

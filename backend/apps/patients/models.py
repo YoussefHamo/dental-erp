@@ -143,6 +143,7 @@ class PatientDocument(BranchScopedModel):
     # reach `dicom_meta` are the whitelisted ones in services/dicom.py: never the patient name.
     preview_file = models.FileField(upload_to=preview_upload_to, max_length=255, blank=True)
     dicom_meta = models.JSONField(default=dict, blank=True)
+    preview_bytes = models.PositiveIntegerField(default=0)  # counts toward the patient's total
     original_name = models.CharField(max_length=160)
     size_bytes = models.PositiveIntegerField()
     taken_on = models.DateField(null=True, blank=True)  # when the image was taken, if known

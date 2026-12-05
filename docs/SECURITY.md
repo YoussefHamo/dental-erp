@@ -177,6 +177,11 @@ checklist.
 
 - Python: pin with hashes (`pip-compile --generate-hashes` or Poetry lock); audit with
   `pip-audit` in CI on every merge and weekly on main.
+- Python runtime: 3.12 is the only supported runtime (CI and the Dockerfile). The locks are
+  universal and carry a 3.10 resolution only so a 3.10 dev sandbox can install: on 3.10 Pillow
+  resolves to 11.3.0, which has known advisories (fixed in 13.0.0, which needs Python 3.11+).
+  That pin is dev-sandbox only. Never run the app, or build an image, on 3.10, and keep
+  `pip-audit` on the 3.12 resolution.
 - Node: `npm ci` from lockfile only; `npm audit` in CI; Dependabot or Renovate opens
   update PRs weekly.
 - Containers (when added at deploy time): minimal base image, non-root user, no

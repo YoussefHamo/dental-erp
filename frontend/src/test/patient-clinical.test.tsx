@@ -1,8 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { ApiError } from "../lib/http";
-import { uploadErrorText } from "../features/patients/components/XrayTab";
 import type { Patient } from "../features/patients/types";
 import { ar } from "../i18n/ar";
 import { renderApp } from "./render";
@@ -223,14 +221,35 @@ describe("the medical file's clinical documents", () => {
     );
   });
 
-  it("has its own Arabic line for each way a DICOM can be refused", () => {
-    const line = (code: string) => uploadErrorText(new ApiError(400, { code, message: "x" }));
-    expect(line("dicom_compressed_unsupported")).toBe(ar["patients.xray.err.dicom_compressed"]);
-    expect(line("dicom_compressed_unsupported")).toContain("مضغوط");
-    expect(line("dicom_unreadable")).toBe(ar["patients.xray.err.dicom_unreadable"]);
-    expect(line("dicom_no_pixel_data")).toBe(ar["patients.xray.err.dicom_no_image"]);
-    expect(line("dicom_image_too_large")).toBe(ar["patients.xray.err.dicom_big"]);
-    expect(line("dicom_unsupported_photometric")).toBe(ar["patients.xray.err.dicom_colour"]);
+  it.each([
+    ["dicom_compressed_unsupported", "patients.xray.err.dicom_compressed"],
+    ["dicom_unreadable", "patients.xray.err.dicom_unreadable"],
+    ["dicom_no_pixel_data", "patients.xray.err.dicom_no_image"],
+    ["dicom_image_too_large", "patients.xray.err.dicom_big"],
+    ["dicom_unsupported_photometric", "patients.xray.err.dicom_colour"],
+  ] as const)("shows its own Arabic line for the refusal %s", async (code, key) => {
+    server.use(
+      ...base,
+      http.get("/api/v1/patients/7/xrays/", () => HttpResponse.json(page([]))),
+      http.post("/api/v1/patients/7/xrays/", () =>
+        HttpResponse.json({ error: { code, message: "x" } }, { status: 400 }),
+      ),
+    );
+    await openTab("patients.tab.xray");
+    const input = await screen.findByLabelText(ar["patients.xray.upload"]);
+    await userEvent.upload(input, new File(["x"], "pano.dcm", { type: "application/dicom" }), {
+      applyAccept: false,
+    });
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(ar[key]);
+    expect(ar[key]).not.toBe(code);
+    expect(ar[key]).toMatch(/[\u0600-\u06FF]/);
+  });
+
+  it("states the upload limits as a sentence", () => {
+    expect(ar["patients.xray.hint"]).toBe(
+      "JPG أو PNG أو PDF لحد 15 ميجا للملف، أو DICOM غير مضغوط لحد 60 ميجا.",
+    );
   });
 
   it("lists a DICOM with its Arabic facts, a frame count, a preview and the original", async () => {

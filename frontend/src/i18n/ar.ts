@@ -106,7 +106,7 @@ export const ar = {
   "print.clinic_mark": "الجوهرة",
   "print.signature": "التوقيع",
   "patients.xray.upload": "ارفع صورة",
-  "patients.xray.hint": "صور JPG أو PNG أو ملف PDF بحد 15 ميجا، أو ملف DICOM غير مضغوط بحد 60 ميجا.",
+  "patients.xray.hint": "JPG أو PNG أو PDF لحد 15 ميجا للملف، أو DICOM غير مضغوط لحد 60 ميجا.",
   "patients.xray.empty": "مفيش أشعة أو مستندات على الملف.",
   "patients.xray.name": "الملف",
   "patients.xray.date": "التاريخ",

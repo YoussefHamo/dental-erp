@@ -332,15 +332,34 @@ def test_a_dicom_has_its_own_size_limit_and_the_rest_keep_theirs(make_user, monk
     assert upload(doctor, pid, JPG + b"\x00" * clinical.MAX_FILE_BYTES, "h.jpg").status_code == 400
 
 
-def test_the_patient_total_counts_dicom_files_too(make_user, monkeypatch):
+def test_the_patient_total_counts_the_originals_and_their_previews(make_user, monkeypatch):
     doctor = client_for(make_user, "doctor")
     pid = make_patient(doctor)
     raw = build(gradient16())
-    monkeypatch.setattr(clinical, "MAX_PATIENT_BYTES", len(raw) + 10)
+    first = put(doctor, pid, raw)
+    assert first.status_code == 201
+    doc = PatientDocument.objects.get(pk=first.json()["id"])
+    assert doc.preview_bytes == doc.preview_file.size > 0  # the stored preview, not a guess
+    one = doc.size_bytes + doc.preview_bytes
+    # room for a second original but not for its preview: the old, originals-only sum would pass
+    monkeypatch.setattr(clinical, "MAX_PATIENT_BYTES", one + len(raw) + doc.preview_bytes - 1)
+    refused = put(doctor, pid, raw)
+    assert refused.status_code == 400
+    assert refused.json()["error"]["code"] == "patient_storage_full"
+    assert PatientDocument.objects.count() == 1
+    monkeypatch.setattr(clinical, "MAX_PATIENT_BYTES", 2 * one)
     assert put(doctor, pid, raw).status_code == 201
-    second = put(doctor, pid, raw)
-    assert second.status_code == 400
-    assert second.json()["error"]["code"] == "patient_storage_full"
+
+
+def test_a_colour_model_the_app_cannot_show_is_refused_with_its_code(make_user):
+    doctor = client_for(make_user, "doctor")
+    pid = make_patient(doctor)
+    before = _stored_files()
+    raw = build(gradient8(), bits=8, photometric="PALETTE COLOR")
+    response = put(doctor, pid, raw)
+    assert response.status_code == 400, response.json()
+    assert response.json()["error"]["code"] == "dicom_unsupported_photometric"
+    assert PatientDocument.objects.count() == 0 and _stored_files() == before
 
 
 def test_permission_and_branch_scope_cover_the_preview_and_the_original(make_user):
