@@ -198,7 +198,11 @@ export function PermissionsPage() {
                   </td>
                   <td>{row.role.name_ar}</td>
                   <td>
-                    {row.branches.length === 0 ? (
+                    {roleRows.find((r) => r.id === row.role.id)?.all_branches ? (
+                      // A role that sees every branch has no branch rows: say so, or the owner
+                      // reads "no branches" about the person who sees all of them.
+                      <span>{t("perm.all_branches_short")}</span>
+                    ) : row.branches.length === 0 ? (
                       <span className="muted">{t("perm.no_branches")}</span>
                     ) : (
                       <span className="num">{row.branches.map((b) => b.code).join(" · ")}</span>
