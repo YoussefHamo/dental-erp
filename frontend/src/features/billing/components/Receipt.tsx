@@ -35,7 +35,16 @@ export function Receipt({ data }: { data: ReceiptData }) {
       <div className="receipt__title">{data.title}</div>
       <div className="receipt__meta">
         <div><span className="k">{t("bill.number")}</span><span className="v num ltr">{data.number ?? ""}</span></div>
-        <div><span className="k">التاريخ</span><span className="v num">{dateFmt.format(new Date(data.printed_for))} · {clockFromIso(data.printed_for)}</span></div>
+        <div>
+          <span className="k">التاريخ</span>
+          {/* The Arabic date and the Latin clock are two runs in one line: each is isolated, or the
+              clock's meridiem jumps to the wrong end and the date reads scrambled on the paper. */}
+          <span className="v" data-testid="receipt-date">
+            <bdi>{dateFmt.format(new Date(data.printed_for))}</bdi>
+            {" · "}
+            <bdi className="num" dir="ltr">{clockFromIso(data.printed_for)}</bdi>
+          </span>
+        </div>
         <div><span className="k">المريض</span><span className="v">{data.patient.full_name} · <span className="num ltr">{data.patient.file_number}</span></span></div>
         {data.payer && (
           <>

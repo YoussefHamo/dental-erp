@@ -80,6 +80,18 @@ describe("receipt", () => {
     }
     expect(within(r).getByTestId("barcode").querySelectorAll("rect").length).toBeGreaterThan(20);
   });
+  it("prints the date and the clock as two isolated runs, so neither scrambles the other", () => {
+    render(<Receipt data={data} />);
+    const when = screen.getByTestId("receipt-date");
+    const runs = when.querySelectorAll("bdi");
+    expect(runs).toHaveLength(2);
+    // The Arabic date keeps its own order, right to left...
+    expect(runs[0]?.textContent).toMatch(/ديسمبر/);
+    // ...and the Latin clock is its own left-to-right isolate: "1:24 PM", never "PM 1:24".
+    expect(runs[1]?.getAttribute("dir")).toBe("ltr");
+    expect(runs[1]?.textContent).toBe("1:24 PM");
+    expect(when.textContent).toContain("6 ديسمبر 2026 · 1:24 PM");
+  });
   it("uses no colour to carry meaning: bars are black and nothing is colour-classed", () => {
     render(<Receipt data={data} />);
     const r = screen.getByTestId("receipt");

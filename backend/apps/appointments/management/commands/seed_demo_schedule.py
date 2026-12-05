@@ -6,7 +6,7 @@ from datetime import date, datetime, time, timedelta
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from apps.appointments.models import Appointment, DoctorException, DoctorHours
+from apps.appointments.models import Appointment, BranchSettings, DoctorException, DoctorHours
 from apps.appointments.services.schedule import CAIRO
 from apps.billing.services.pricing import ensure_billing_row
 from apps.core.models import Branch, Role, User
@@ -41,6 +41,9 @@ class Command(BaseCommand):
             raise CommandError("Set DEMO_USERS_ENABLED=1 (never in production).")
         day = date.fromisoformat(options["date"]) if options.get("date") else date.today()
         branch = Branch.objects.get(code="MI")
+        # A doctor's clinic must exist in the branch, or the settings screen cannot save his week.
+        settings_row = BranchSettings.objects.filter(branch=branch).first()
+        clinics = settings_row.clinics_count if settings_row else 13
         docs = []
         for emp, name, clinic in DOCTORS:
             doctor, created = User.objects.get_or_create(
@@ -64,7 +67,7 @@ class Command(BaseCommand):
                         "end_time": time(17, 0) if clinic == 1 else time(21, 0),
                         "break_start": time(13, 0),
                         "break_end": time(14, 0),
-                        "clinic_number": 12 + clinic,
+                        "clinic_number": min(11 + clinic, clinics),
                     },
                 )
         # A dated exception: the second doctor is off a week from the demo day.
