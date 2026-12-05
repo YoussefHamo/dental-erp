@@ -82,14 +82,24 @@ checklist.
 
 ## 6. File upload safety (x-rays, prescriptions, consent forms)
 
-- Allowed types: JPEG, PNG, PDF. Whitelist by magic bytes (python-magic), never by
-  extension or `Content-Type` header alone.
-- Limits: 15 MB per file; total per patient enforced in the service layer.
+- Allowed types: JPEG, PNG, PDF and uncompressed DICOM. Whitelist by magic bytes (DICOM is the
+  `DICM` marker at byte 128), never by extension or `Content-Type` header alone.
+- Limits: 15 MB per file, 60 MB for a DICOM; 500 MB total per patient, enforced in the service
+  layer. All are constants in `apps/patients/services/clinical.py`.
 - Storage: files land outside the web root under randomized names; served through an
   authenticated download endpoint that checks role + branch scope. Never expose a
   direct static/media URL pattern for patient files.
 - PDFs are rendered, never executed; no server-side processing that follows embedded
-  links or JavaScript.
+  links or JavaScript. The one exception to "uploads are not processed" is DICOM preview
+  rendering (`services/dicom.py`): it decodes at upload, inside the upload transaction, with
+  the pixel count (`MAX_DICOM_SAMPLES`) checked from the header before anything is decoded.
+  Compressed transfer syntaxes are refused (no codec is installed). Only a short whitelist of
+  tags (modality, study date, body part, device, frame count) is ever copied out; the DICOM
+  patient name, ID and birth date never reach a row, a log line or an error message, and
+  nothing derived from pixel data is logged. A parse failure logs the exception type only.
+  A file that cannot be rendered leaves no row and no stored file.
+- The original DICOM is kept untouched and downloaded through its own authenticated,
+  branch-scoped endpoint as an attachment; the tab shows the rendered PNG preview.
 - Filenames are stored as metadata for display only and are sanitized on display.
 - Signed consent files (per procedure, per the spec) are immutable once attached:
   replacement creates a new version row; the old file is never deleted (audit).

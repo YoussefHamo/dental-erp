@@ -24,6 +24,11 @@ def document_upload_to(instance, filename: str) -> str:
     return f"patients/{instance.branch_id}/{instance.patient_id}/{uuid.uuid4().hex}.{instance.ext}"
 
 
+def preview_upload_to(instance, filename: str) -> str:
+    """The rendered PNG of a DICOM: same rules as the original, never a guessable name."""
+    return f"patients/{instance.branch_id}/{instance.patient_id}/{uuid.uuid4().hex}.preview.png"
+
+
 class Gender(models.TextChoices):
     MALE = "male"
     FEMALE = "female"
@@ -134,6 +139,10 @@ class PatientDocument(BranchScopedModel):
     file = models.FileField(upload_to=document_upload_to, max_length=255)
     ext = models.CharField(max_length=5)  # the whitelisted extension, from the sniffed type
     mime_type = models.CharField(max_length=40)
+    # A DICOM keeps its original bytes in `file` and a rendered PNG here. The only tags that ever
+    # reach `dicom_meta` are the whitelisted ones in services/dicom.py: never the patient name.
+    preview_file = models.FileField(upload_to=preview_upload_to, max_length=255, blank=True)
+    dicom_meta = models.JSONField(default=dict, blank=True)
     original_name = models.CharField(max_length=160)
     size_bytes = models.PositiveIntegerField()
     taken_on = models.DateField(null=True, blank=True)  # when the image was taken, if known
@@ -143,6 +152,10 @@ class PatientDocument(BranchScopedModel):
 
     class Meta:
         indexes = [models.Index(fields=["patient", "taken_on"], name="pt_document_patient_idx")]
+
+    @property
+    def is_dicom(self) -> bool:
+        return self.ext == "dcm"
 
     def __str__(self) -> str:
         return f"{self.patient_id}:{self.original_name}"

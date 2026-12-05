@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from django.core.files.base import ContentFile
 from django.db import transaction
 from django.db.models import Max, Sum
 
@@ -23,10 +24,13 @@ from apps.patients.models import (
     Prescription,
     PrescriptionDrug,
 )
+from apps.patients.services import dicom
 
-# SECURITY.md s6: 15 MB per file, and a total per patient enforced here rather than in the form.
+# SECURITY.md s6: 15 MB per file (60 MB for a DICOM, which is uncompressed), and a total per
+# patient enforced here rather than in the form. The pixel-count cap lives in services/dicom.py.
 MAX_FILE_BYTES = 15 * 1024 * 1024
-MAX_PATIENT_BYTES = 200 * 1024 * 1024
+MAX_DICOM_BYTES = 60 * 1024 * 1024
+MAX_PATIENT_BYTES = 500 * 1024 * 1024
 IMAGE_TYPES = ("jpg", "png")
 # Whitelist by magic bytes: a .png that is really a zip, or a PDF renamed .jpg, is refused.
 MAGIC: tuple[tuple[bytes, str, str], ...] = (
@@ -53,28 +57,32 @@ def validated_upload(upload, *, images_only: bool = False) -> tuple[str, str, in
             field_errors={"file": ["The file is empty."]},
             code="empty_file",
         )
+    head = upload.read(132)
+    upload.seek(0)
+    if len(head) >= 132 and head[128:132] == b"DICM":
+        if images_only:
+            found = None
+        else:
+            if size > MAX_DICOM_BYTES:
+                raise ValidationFailed(
+                    "The DICOM file is larger than 60 MB.",
+                    field_errors={"file": ["Larger than 60 MB."]},
+                    code="file_too_large",
+                )
+            return "dcm", "application/dicom", size
+    else:
+        found = sniff(head[:8])
+    if found is None or (images_only and found[0] not in IMAGE_TYPES):
+        raise ValidationFailed(
+            "Unsupported file type: upload a JPG, PNG, PDF or DICOM.",
+            field_errors={"file": ["JPG, PNG, PDF or DICOM."]},
+            code="unsupported_file_type",
+        )
     if size > MAX_FILE_BYTES:
         raise ValidationFailed(
             "The file is larger than 15 MB.",
             field_errors={"file": ["Larger than 15 MB."]},
             code="file_too_large",
-        )
-    head = upload.read(132)
-    upload.seek(0)
-    if len(head) >= 132 and head[128:132] == b"DICM":
-        raise ValidationFailed(
-            "DICOM files are not supported yet: upload a JPG, PNG or PDF.",
-            field_errors={"file": ["DICOM is not supported."]},
-            code="unsupported_dicom",
-        )
-    head = upload.read(8)
-    upload.seek(0)
-    found = sniff(head)
-    if found is None or (images_only and found[0] not in IMAGE_TYPES):
-        raise ValidationFailed(
-            "Unsupported file type: upload a JPG, PNG or PDF.",
-            field_errors={"file": ["JPG, PNG or PDF."]},
-            code="unsupported_file_type",
         )
     ext, mime = found
     return ext, mime, size
@@ -107,13 +115,14 @@ def add_document(
     ip: str | None = None,
 ) -> PatientDocument:
     ext, mime, size = validated_upload(upload)
+    rendered = dicom.render(upload) if ext == "dcm" else None  # fails here, before any row or file
     if _patient_bytes(patient) + size > MAX_PATIENT_BYTES:
         raise ValidationFailed(
             "This patient's file is at its size limit.",
             field_errors={"file": ["The patient's file is full."]},
             code="patient_storage_full",
         )
-    doc = PatientDocument.objects.create(
+    doc = PatientDocument(
         branch=patient.branch,
         patient=patient,
         file=upload,
@@ -126,15 +135,27 @@ def add_document(
         created_by=user,
         updated_by=user,
     )
-    record_audit(
-        action=AuditAction.CREATE,
-        actor=user,
-        branch=patient.branch,
-        object_type="patient_document",
-        object_id=doc.pk,
-        after=_document_snapshot(doc),
-        ip=ip,
-    )
+    if rendered is not None:
+        doc.dicom_meta = rendered.meta
+        doc.preview_file.save("preview.png", ContentFile(rendered.png), save=False)
+    try:
+        doc.save()
+        record_audit(
+            action=AuditAction.CREATE,
+            actor=user,
+            branch=patient.branch,
+            object_type="patient_document",
+            object_id=doc.pk,
+            after=_document_snapshot(doc),
+            ip=ip,
+        )
+    except Exception:
+        # The transaction rolls the row back; the stored files must not outlive it.
+        if doc.file:
+            doc.file.delete(save=False)
+        if doc.preview_file:
+            doc.preview_file.delete(save=False)
+        raise
     return doc
 
 
