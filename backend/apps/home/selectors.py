@@ -32,6 +32,10 @@ from apps.patients.selectors import patients_for_user
 
 # A visit the clinic still has something to do with: booked, confirmed, arrived, or in the chair.
 PENDING = (Status.BOOKED, Status.CONFIRMED, Status.ARRIVED, Status.PROGRESS)
+# The calendar's own rule for "late" (frontend/src/features/appointments/time.ts): a booked or
+# confirmed visit whose hour has passed without the patient arriving. Arrived and in the chair are
+# not late - the patient is in the building. Nothing stores it; it is read against the clock.
+LATE = (Status.BOOKED, Status.CONFIRMED)
 
 # How many upcoming visits the team home lists.
 NEXT_LIMIT = 5
@@ -181,6 +185,7 @@ def home_for(user: User, day: date, now: datetime | None = None) -> dict:
     rows = list(day_appointments.order_by("start", "id")) if has_appointments else []
     counts = status_counts(day_appointments) if has_appointments else None
     pending = [a for a in rows if a.status in PENDING]
+    overdue = [a for a in pending if a.status in LATE and a.start <= now]
     own = sees_own_schedule_only(user)
     money = money_on(user, day)
 
@@ -215,7 +220,11 @@ def home_for(user: User, day: date, now: datetime | None = None) -> dict:
             # The total is the chips added up, not a separate count that could disagree with them.
             "total": sum(counts.values()),
             "by_status": counts,
+            # Open visits, split by the clock: what is still ahead of them and what has already
+            # gone past without being marked. "Still to come" must not include the second group.
             "pending": len(pending),
+            "upcoming": len(pending) - len(overdue),
+            "overdue": len(overdue),
             "patients": patients_on(user, day),
             "next": [appointment_row(a) for a in upcoming],
             # The ordered list is the doctor's own column: nobody else draws every visit of the

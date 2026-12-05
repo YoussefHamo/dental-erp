@@ -17,7 +17,7 @@ const teamDay: Home = {
   date: "2026-12-05", today: "2026-12-05", view: "team",
   scope: { all_branches: true, branches: [{ id: 1, code: "MI", name_ar: "ميامي" }, { id: 2, code: "SM", name_ar: "سموحة" }] },
   appointments: {
-    total: 42, pending: 6,
+    total: 42, pending: 6, upcoming: 5, overdue: 1,
     by_status: { booked: 4, confirmed: 2, arrived: 1, progress: 1, done: 30, noshow: 1, cancelled: 3, postponed: 0 },
     patients: { seen: 28, new: 5 },
     next: [appt(1, 13, "confirmed", "نورهان سيد"), appt(2, 14, "booked", "محمد فتحي")],
@@ -40,7 +40,7 @@ const doctorDay: Home = {
   date: "2026-12-05", today: "2026-12-05", view: "own",
   scope: { all_branches: false, branches: [{ id: 1, code: "MI", name_ar: "ميامي" }] },
   appointments: {
-    total: 3, pending: 2,
+    total: 3, pending: 2, upcoming: 1, overdue: 1,
     by_status: { booked: 1, confirmed: 1, arrived: 0, progress: 0, done: 1, noshow: 0, cancelled: 0, postponed: 0 },
     patients: { seen: 1, new: 0 },
     next: [appt(2, 14, "confirmed", "محمد فتحي")],
@@ -86,6 +86,10 @@ describe("the home screen", () => {
     expect(screen.getAllByText("محمد فتحي").length).toBeGreaterThan(0);
     expect(screen.getAllByText("2:15 PM").length).toBeGreaterThan(0);
     expect(screen.getByText(ar["home.doctor.list"])).toBeInTheDocument();
+    // فاضل counts only what is still ahead; the visit whose hour has passed is متأخر, in the card
+    // and on its own row.
+    // One متأخر on the card and one on the row whose hour has passed.
+    expect(screen.getAllByText(ar["booking.late"]).length).toBeGreaterThan(1);
     expect(screen.getByText("سلمى محمود")).toBeInTheDocument();
     // No money card, no branch comparison, no outstanding figure.
     expect(screen.queryByText(ar["home.kpi.collected"])).not.toBeInTheDocument();

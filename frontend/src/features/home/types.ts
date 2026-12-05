@@ -35,6 +35,10 @@ export interface HomeAppointments {
   total: number;
   by_status: Record<Status, number>;
   pending: number;
+  /** Open visits still ahead of the clock. */
+  upcoming: number;
+  /** Booked or confirmed visits whose hour has passed without an arrival: late, not upcoming. */
+  overdue: number;
   patients: { seen: number; new: number } | null;
   next: HomeAppointment[];
   /** The doctor's own column, in order. Empty for anyone drawing a branch-wide day. */

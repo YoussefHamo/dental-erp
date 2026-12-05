@@ -66,6 +66,7 @@ export const ar = {
   "home.doctor.total": "مواعيدك النهاردة",
   "home.doctor.done": "خلصت",
   "home.doctor.left": "فاضل",
+  "home.doctor.late_sub": "عدّت ساعته ومحدش علّم عليه",
   "home.doctor.list": "مواعيدك بالترتيب",
   "home.doctor.none": "مفيش مواعيد ليك النهاردة.",
   "home.load_error": "معرفناش نجيب أرقام النهاردة.",

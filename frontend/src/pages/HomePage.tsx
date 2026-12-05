@@ -6,7 +6,7 @@ import { useHome } from "../features/home/hooks";
 import type { Home, HomeAppointment } from "../features/home/types";
 import { STATUSES, type Status } from "../features/appointments/types";
 import { ar } from "../i18n/ar";
-import { addDays, cairoToday } from "../features/appointments/time";
+import { addDays, cairoToday, isLate } from "../features/appointments/time";
 import { formatEgp } from "../features/billing/money";
 import { t, type MessageKey } from "../i18n";
 import { clockFromIso } from "../lib/clock";
@@ -223,10 +223,21 @@ function DoctorHome({ data, now }: { data: Home; now: Date }) {
   const dropped = a.rows.length - worked.length;
   return (
     <div className="home">
-      <div className="home__stats home__stats--three">
+      <div className="home__stats">
         <Stat icon="calendar" label={t("home.doctor.total")} value={String(a.total)} />
         <Stat icon="check" label={t("home.doctor.done")} value={String(a.by_status.done)} />
-        <Stat icon="clock" label={t("home.doctor.left")} value={String(a.pending)} />
+        {/* What is still ahead of them, not what has already gone past: a 7:00 AM visit nobody
+            marked is late, and counting it as still to come would hide the problem. */}
+        <Stat icon="clock" label={t("home.doctor.left")} value={String(a.upcoming)} />
+        {a.overdue > 0 && (
+          <Stat
+            icon="alert"
+            label={t("booking.late")}
+            value={String(a.overdue)}
+            sub={t("home.doctor.late_sub")}
+            tone="danger"
+          />
+        )}
       </div>
       <div className="card">
         <div className="card__head">
@@ -283,7 +294,10 @@ function DoctorHome({ data, now }: { data: Home; now: Date }) {
                     <td className="cell-num">{clockFromIso(r.start)}</td>
                     <td>{r.patient.full_name}</td>
                     <td>{r.reason || "—"}</td>
-                    <td>
+                    <td className="home__row-status">
+                      {isLate(r.status, r.start, now) && (
+                        <span className="pill pill--warn">{t("booking.late")}</span>
+                      )}
                       <StatusPill status={r.status} />
                     </td>
                   </tr>

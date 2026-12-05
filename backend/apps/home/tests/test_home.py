@@ -179,6 +179,10 @@ def test_a_doctor_sees_their_own_column_and_never_money(world, doctor_client):
     assert elsewhere.pk not in [r["id"] for r in data["appointments"]["rows"]]
     assert data["appointments"]["by_status"]["done"] == 1
     assert data["appointments"]["pending"] == 1
+    # The 10:00 visit is booked and its hour has passed by the time this test runs: it is late,
+    # so it is not counted as still to come, and the next patient is still that visit.
+    assert data["appointments"]["overdue"] == 1
+    assert data["appointments"]["upcoming"] == 0
     assert data["appointments"]["next"][0]["id"] == second.pk
     assert data["appointments"]["next"][0]["patient"]["full_name"]
     # The branch's money that day is not in the payload in any form.
@@ -211,6 +215,21 @@ def test_the_day_can_be_changed_and_defaults_to_today(world):
     assert yesterday["date"] == past.isoformat()
     assert yesterday["appointments"]["total"] == 0
     assert yesterday["appointments"]["next"] == []
+
+
+def test_what_is_still_ahead_and_what_has_gone_past(world):
+    """Pinned clock at noon: a booked 09:00 visit is late, an arrived 11:00 visit is not, and
+    neither of them is counted as still to come."""
+    day = today_cairo()
+    start, _ = day_bounds(day)
+    noon = start + timedelta(hours=12)
+    visit(world, day, 9, status="booked")
+    visit(world, day, 11, status="arrived")
+    visit(world, day, 15, status="confirmed")
+
+    data = selectors.home_for(world["users"]["owner"], day, now=noon)
+    a = data["appointments"]
+    assert (a["pending"], a["overdue"], a["upcoming"]) == (3, 1, 2)
 
 
 def test_the_next_list_is_the_visits_still_open_after_the_clock(world):
