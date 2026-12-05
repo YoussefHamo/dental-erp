@@ -6,10 +6,13 @@ extra action they need, or one the role gives them that they should not have. A 
 
 from __future__ import annotations
 
+from django.contrib.auth import password_validation
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.utils import timezone
 
 from apps.core.errors import InvariantViolation, NotFoundInBranch, ValidationFailed
-from apps.core.models import Branch, Role, User, UserPermission
+from apps.core.models import AuditAction, Branch, Role, User, UserPermission
 from apps.core.permissions_registry import ALL_PERMISSIONS, P, RoleCode
 from apps.core.services.audit import record_audit
 
@@ -94,6 +97,244 @@ def set_overrides(*, user: User, staff_id: int, overrides, ip: str | None = None
     return staff
 
 
+def _refuse_orphaning(*, staff: User, role: Role, lost_branch_ids: list[int]) -> None:
+    """Refuse a change that would leave work nobody can finish (spec 03-roles, slice 2).
+
+    Each refusal names the person and what to do first, because the settings screen shows the
+    message as it is and a dead end there costs a branch its day.
+    """
+    from apps.appointments.models import Appointment, DoctorHours, Status
+    from apps.billing.models import Shift
+
+    live = (Status.BOOKED, Status.CONFIRMED, Status.ARRIVED, Status.PROGRESS, Status.POSTPONED)
+    open_shift = Shift.objects.filter(user=staff, closed_at__isnull=True, is_deleted=False).first()
+    if open_shift is not None and role.pk != staff.role_id:
+        raise InvariantViolation(
+            f"{staff.full_name} has an open shift in {open_shift.branch.code}. Close it first.",
+            code="open_shift_blocks_role",
+            details={"branch": open_shift.branch_id, "shift": open_shift.pk},
+        )
+    for branch_id in lost_branch_ids:
+        shift = Shift.objects.filter(
+            user=staff, branch_id=branch_id, closed_at__isnull=True, is_deleted=False
+        ).first()
+        if shift is not None:
+            raise InvariantViolation(
+                f"{staff.full_name} has an open shift there. Close it first.",
+                code="open_shift_in_branch",
+                details={"branch": branch_id, "shift": shift.pk},
+            )
+        soon = Appointment.objects.filter(
+            doctor=staff,
+            branch_id=branch_id,
+            status__in=live,
+            start__gte=timezone.now(),
+        ).count()
+        if soon:
+            raise InvariantViolation(
+                f"{staff.full_name} has {soon} appointment(s) ahead there. Move them first.",
+                code="future_appointments_in_branch",
+                details={"branch": branch_id, "count": soon},
+            )
+        for hours in DoctorHours.objects.filter(
+            doctor=staff, branch_id=branch_id, clinic_number__isnull=False, is_deleted=False
+        ):
+            others = (
+                DoctorHours.objects.filter(
+                    branch_id=branch_id,
+                    weekday=hours.weekday,
+                    clinic_number=hours.clinic_number,
+                    is_deleted=False,
+                )
+                .exclude(doctor=staff)
+                .exists()
+            )
+            if not others:
+                raise InvariantViolation(
+                    f"{staff.full_name} is the only doctor in clinic {hours.clinic_number} "
+                    "on that day. Assign another doctor first.",
+                    code="sole_clinic_doctor_in_branch",
+                    details={"branch": branch_id, "weekday": hours.weekday},
+                )
+
+
+def _valid_password(raw: str, staff: User | None = None) -> str:
+    try:
+        password_validation.validate_password(raw, staff)
+    except DjangoValidationError as exc:
+        raise ValidationFailed(
+            "That password is too weak.",
+            code="weak_password",
+            field_errors={"password": list(exc.messages)},
+        ) from exc
+    return raw
+
+
+@transaction.atomic
+def create_staff(
+    *,
+    user: User,
+    employee_id: str,
+    full_name: str,
+    role_id: int,
+    branch_ids: list[int],
+    password: str,
+    email: str = "",
+    grade_code: str = "",
+    ip: str | None = None,
+) -> User:
+    """Add one person (spec 05: الموظفين). The password is temporary: the first sign-in must
+    replace it, because the person who typed it was not the person it belongs to."""
+    from apps.billing.models import DoctorBilling, DoctorGrade
+
+    code = (employee_id or "").strip()
+    name = (full_name or "").strip()
+    if not code or not name:
+        raise ValidationFailed(
+            "An employee needs an id and a name.",
+            code="employee_incomplete",
+            field_errors={"employee_id": ["required"], "full_name": ["required"]},
+        )
+    if User.objects.filter(employee_id__iexact=code).exists():
+        raise ValidationFailed(
+            "That employee id is taken.",
+            code="employee_id_taken",
+            field_errors={"employee_id": ["taken"]},
+        )
+    mail = (email or "").strip()
+    if mail and User.objects.filter(email__iexact=mail).exists():
+        raise ValidationFailed(
+            "That email is on another account.",
+            code="email_taken",
+            field_errors={"email": ["taken"]},
+        )
+    role = Role.objects.filter(pk=role_id, is_deleted=False).first()
+    if role is None:
+        raise ValidationFailed(
+            "Unknown role.", code="unknown_role", field_errors={"role": ["unknown"]}
+        )
+    if role.code == OWNER:
+        raise InvariantViolation("There is one owner.", code="owner_role")
+    branches: list[Branch] = []
+    if not role.all_branches:
+        wanted = list(dict.fromkeys(branch_ids or []))
+        found = {
+            b.pk: b for b in Branch.objects.filter(pk__in=wanted, is_deleted=False, is_active=True)
+        }
+        if len(found) != len(wanted):
+            raise ValidationFailed(
+                "Unknown or closed branch.",
+                code="unknown_branch",
+                field_errors={"branches": ["unknown"]},
+            )
+        if not found:
+            raise ValidationFailed(
+                "This role works in named branches. Pick at least one.",
+                code="branches_required",
+                field_errors={"branches": ["required"]},
+            )
+        branches = list(found.values())
+    grade = None
+    if grade_code:
+        grade = DoctorGrade.objects.filter(code=grade_code).first()
+        if grade is None:
+            raise ValidationFailed(
+                "Unknown grade.", code="unknown_grade", field_errors={"grade": ["unknown"]}
+            )
+    _valid_password(password)
+    person = User(
+        employee_id=code,
+        full_name=name,
+        email=mail,
+        role=role,
+        must_change_password=True,
+        created_by=user,
+    )
+    person.set_password(password)
+    person.save()
+    if branches:
+        person.branches.set(branches)
+    if grade is not None:
+        DoctorBilling.objects.create(doctor=person, grade=grade, created_by=user)
+    record_audit(
+        action=AuditAction.CREATE,
+        actor=user,
+        object_type="core.User",
+        object_id=person.pk,
+        after={
+            "employee_id": code,
+            "role": role.code,
+            "branches": sorted(b.code for b in branches),
+            "grade": grade.code if grade else "",
+        },
+        ip=ip,
+    )
+    return person
+
+
+@transaction.atomic
+def reset_password(*, user: User, staff_id: int, password: str, ip: str | None = None) -> User:
+    """Hand someone a temporary password. They must replace it at the next sign-in."""
+    staff = User.objects.select_for_update().select_related("role").filter(pk=staff_id).first()
+    if staff is None:
+        raise NotFoundInBranch("Not found.")
+    if staff.pk == user.pk:
+        raise InvariantViolation("Change your own password from your profile.", code="own_password")
+    if staff.role.code == OWNER:
+        raise InvariantViolation("The owner's password is the owner's own.", code="owner_password")
+    if not staff.is_active:
+        raise InvariantViolation("This person is deactivated.", code="inactive_staff")
+    _valid_password(password, staff)
+    staff.set_password(password)
+    staff.must_change_password = True
+    staff.failed_login_count = 0
+    staff.locked_until = None
+    staff.save(
+        update_fields=["password", "must_change_password", "failed_login_count", "locked_until"]
+    )
+    record_audit(
+        action=AuditAction.UPDATE,
+        actor=user,
+        object_type="core.User",
+        object_id=staff.pk,
+        after={"password_reset": True, "must_change_password": True},
+        ip=ip,
+    )
+    return staff
+
+
+@transaction.atomic
+def change_own_password(
+    *, user: User, current_password: str, new_password: str, ip: str | None = None
+) -> User:
+    """The person changes their own password. The current one has to be known first."""
+    if not user.check_password(current_password):
+        raise ValidationFailed(
+            "That is not your current password.",
+            code="wrong_password",
+            field_errors={"current_password": ["wrong"]},
+        )
+    if current_password == new_password:
+        raise ValidationFailed(
+            "Pick a password you have not used here.",
+            code="same_password",
+            field_errors={"new_password": ["same"]},
+        )
+    _valid_password(new_password, user)
+    user.set_password(new_password)
+    user.must_change_password = False
+    user.save(update_fields=["password", "must_change_password"])
+    record_audit(
+        action=AuditAction.UPDATE,
+        actor=user,
+        object_type="core.User",
+        object_id=user.pk,
+        after={"password_changed": True},
+        ip=ip,
+    )
+    return user
+
+
 def _assignment(user: User) -> dict:
     """What the audit compares: the role, the branches, and the person's own overrides."""
     return {
@@ -159,8 +400,14 @@ def assign(
                 field_errors={"branches": ["Not needed: the role sees every branch."]},
             )
         branches = list(found.values())
-    before = _assignment(staff)
     role_changed = staff.role_id != role.pk
+    lost: list[int] = []
+    if branches is not None:
+        current = set(staff.branches.values_list("pk", flat=True))
+        lost = sorted(current - {b.pk for b in branches})
+    if role_changed or lost:
+        _refuse_orphaning(staff=staff, role=role, lost_branch_ids=lost)
+    before = _assignment(staff)
     staff.role = role
     staff.save(update_fields=["role"])
     if role_changed:
