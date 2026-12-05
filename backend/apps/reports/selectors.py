@@ -1,0 +1,228 @@
+"""Report numbers for a period, read from the rows that already hold them.
+
+Spec 04: a completed procedure is the only source of the numbers. So revenue is summed over
+`ToothEntry` rows frozen at completion (gross, discount, the patient's share and the company's),
+collected comes from `Payment` rows, outstanding from `invoice_money` (the invoice screen's own
+arithmetic), what companies owe from `ClaimBatch`, and the no-show rate from `Appointment` rows.
+Nothing here is stored, and no figure is recomputed by a second formula.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+
+from django.db.models import Count, Q, Sum
+
+from apps.appointments.models import Status
+from apps.appointments.selectors import appointments_for_user
+from apps.appointments.services.schedule import day_bounds
+from apps.billing.models import InvoiceStatus, PaymentKind, PaymentMethod
+from apps.billing.selectors import invoice_money, invoices_for_user, payments_for_user
+from apps.chart.models import ProcedureStatus, ToothEntry
+from apps.core.models import User
+from apps.core.permissions_registry import P
+from apps.core.selectors import branches_for_user, for_user
+from apps.insurance.models import ClaimBatch
+
+# The five figures every revenue row carries. `procedures` is a count; the rest are piastres.
+SUMS = {
+    "procedures": Count("id"),
+    "gross_pt": Sum("gross_pt"),
+    "discount_pt": Sum("discount_pt"),
+    "patient_pt": Sum("patient_share_pt"),
+    "company_pt": Sum("company_share_pt"),
+}
+ZERO = {"procedures": 0, "gross_pt": 0, "discount_pt": 0, "patient_pt": 0, "company_pt": 0}
+
+
+def period_bounds(start: date, end: date) -> tuple[datetime, datetime]:
+    """The half-open instant range the period covers, on the centre's clock."""
+    first, _ = day_bounds(start)
+    _, last = day_bounds(end)
+    return first, last
+
+
+def first_of_month(day: date) -> date:
+    return date(day.year, day.month, 1)
+
+
+def can_see_receivables(user: User) -> bool:
+    """What companies owe is the claims module's money, not a branch's: only a role that may
+    read claims sees it, so a branch manager cannot read the centre's contracted revenue."""
+    return user.has_permission_code(P.CLAIMS_READ)
+
+
+def completed_in(user: User, start: date, end: date):
+    """Procedures completed inside the period, in the branches the user may see.
+
+    Completion is `priced_at`, the stamp the freeze writes and an undo clears - the same field
+    the claims service scopes a month by, so a procedure belongs to one period only.
+    """
+    first, last = period_bounds(start, end)
+    return for_user(
+        ToothEntry.objects.filter(
+            status=ProcedureStatus.COMPLETED,
+            is_deleted=False,
+            priced_at__gte=first,
+            priced_at__lt=last,
+        ),
+        user,
+    )
+
+
+def _figures(row: dict) -> dict:
+    return {key: row.get(key) or 0 for key in ZERO}
+
+
+def revenue_by_branch(user: User, start: date, end: date) -> list[dict]:
+    """One row per branch the user may see, the busiest first. A branch with nothing completed
+    in the period stays with zeros rather than vanishing."""
+    rows = {
+        b.pk: {"key": b.pk, "code": b.code, "name": b.name_ar, **ZERO}
+        for b in branches_for_user(user)
+    }
+    for row in completed_in(user, start, end).values("branch_id").annotate(**SUMS):
+        target = rows.get(row["branch_id"])
+        if target is not None:
+            target.update(_figures(row))
+    return sorted(rows.values(), key=lambda r: (-r["gross_pt"], r["code"]))
+
+
+def revenue_by_doctor(user: User, start: date, end: date) -> list[dict]:
+    """The doctor who completed the procedure carries its money (MONEY-RULES 27): `completed_by`
+    first, and `doctor` only while a row has no completer."""
+    groups = list(
+        completed_in(user, start, end).values("completed_by_id", "doctor_id").annotate(**SUMS)
+    )
+    merged: dict[int, dict] = {}
+    for group in groups:
+        who = group["completed_by_id"] or group["doctor_id"]
+        if who is None:
+            continue
+        row = merged.setdefault(who, {"key": who, **ZERO})
+        for key, value in _figures(group).items():
+            row[key] += value
+    names = dict(User.objects.filter(pk__in=merged).values_list("pk", "full_name"))
+    for row in merged.values():
+        row["name"] = names.get(row["key"], "")
+    return sorted(merged.values(), key=lambda r: (-r["gross_pt"], r["name"]))
+
+
+def revenue_by_procedure(user: User, start: date, end: date) -> list[dict]:
+    """What each procedure earned in the period, biggest first."""
+    groups = list(
+        completed_in(user, start, end)
+        .values("procedure_type_id", "procedure_type__name_ar")
+        .annotate(**SUMS)
+    )
+    rows = [
+        {
+            "key": group["procedure_type_id"],
+            "name": group["procedure_type__name_ar"],
+            **_figures(group),
+        }
+        for group in groups
+    ]
+    return sorted(rows, key=lambda r: (-r["gross_pt"], r["name"]))
+
+
+def money_in_period(user: User, start: date, end: date) -> dict:
+    """What came in during the period, and what the period's issued invoices still owe.
+
+    Same shape and same sources as the shift and invoice screens: `collected` is payments minus
+    refunds, `cash` is the cash part of it, `outstanding` is the remaining on the invoices issued
+    inside the period. An older invoice paid now shows in `collected` and not in `outstanding`.
+    """
+    first, last = period_bounds(start, end)
+    totals = (
+        payments_for_user(user)
+        .filter(received_at__gte=first, received_at__lt=last)
+        .aggregate(
+            paid=Sum("amount_pt", filter=Q(kind=PaymentKind.PAYMENT)),
+            refunded=Sum("amount_pt", filter=Q(kind=PaymentKind.REFUND)),
+            cash=Sum(
+                "amount_pt",
+                filter=Q(kind=PaymentKind.PAYMENT, method=PaymentMethod.CASH),
+            ),
+        )
+    )
+    issued = list(
+        invoices_for_user(user).filter(
+            status=InvoiceStatus.ISSUED, invoice_date__gte=start, invoice_date__lte=end
+        )
+    )
+    return {
+        "collected_pt": (totals["paid"] or 0) - (totals["refunded"] or 0),
+        "cash_pt": totals["cash"] or 0,
+        "refunded_pt": totals["refunded"] or 0,
+        "outstanding_pt": sum(invoice_money(inv)["remaining_pt"] for inv in issued),
+        "invoices_issued": len(issued),
+    }
+
+
+def receivables_in_period(user: User, start: date, end: date) -> dict | None:
+    """What the companies owe for the period's months: claimed minus settled, per company.
+
+    None when the user may not read claims, so the screen says the block is not theirs to see
+    rather than drawing a zero that reads as "nothing is owed".
+    """
+    if not can_see_receivables(user):
+        return None
+    batches = ClaimBatch.objects.filter(
+        is_deleted=False, month__gte=first_of_month(start), month__lte=end
+    ).select_related("company")
+    rows = {}
+    for batch in batches:
+        row = rows.setdefault(
+            batch.company_id,
+            {"key": batch.company_id, "name": batch.company.name_ar, "claimed_pt": 0, "paid_pt": 0},
+        )
+        row["claimed_pt"] += batch.claimed_pt
+        row["paid_pt"] += batch.paid_pt
+    for row in rows.values():
+        row["due_pt"] = row["claimed_pt"] - row["paid_pt"]
+    return {
+        "claimed_pt": sum(r["claimed_pt"] for r in rows.values()),
+        "paid_pt": sum(r["paid_pt"] for r in rows.values()),
+        "due_pt": sum(r["due_pt"] for r in rows.values()),
+        "companies": sorted(rows.values(), key=lambda r: (-r["due_pt"], r["name"])),
+    }
+
+
+def attendance_in_period(user: User, start: date, end: date) -> dict:
+    """How many visits came, how many did not, and the no-show rate over the visits that were
+    meant to happen: done plus no-shows. A cancelled or postponed visit is neither."""
+    first, last = period_bounds(start, end)
+    visits = appointments_for_user(user).filter(start__gte=first, start__lt=last)
+    counts = {s.value: 0 for s in Status}
+    for row in visits.values("status").annotate(n=Count("id")):
+        counts[row["status"]] = row["n"]
+    seen = counts[Status.DONE.value]
+    missed = counts[Status.NOSHOW.value]
+    meant = seen + missed
+    return {
+        "by_status": counts,
+        "seen": seen,
+        "missed": missed,
+        "no_show_bp": round(missed * 10000 / meant) if meant else None,
+    }
+
+
+def report_for(user: User, start: date, end: date) -> dict:
+    """Every block the reports screen draws, for one period and one person."""
+    return {
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+        "scope": {
+            "all_branches": bool(user.role.all_branches),
+            "branches": [
+                {"id": b.pk, "code": b.code, "name_ar": b.name_ar} for b in branches_for_user(user)
+            ],
+        },
+        "money": money_in_period(user, start, end),
+        "by_branch": revenue_by_branch(user, start, end),
+        "by_doctor": revenue_by_doctor(user, start, end),
+        "by_procedure": revenue_by_procedure(user, start, end),
+        "receivables": receivables_in_period(user, start, end),
+        "attendance": attendance_in_period(user, start, end),
+    }

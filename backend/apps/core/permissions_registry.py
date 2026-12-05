@@ -49,6 +49,9 @@ class P:
     SHIFTS_MANAGE = "shifts.manage"  # open and close your own shift
     SHIFTS_REVIEW = "shifts.review"
     PRICING_MANAGE = "pricing.manage"
+    # The reports screen (slice: reports). Its own right, not a side effect of invoices.read:
+    # a report is a period view over money, and who may read it is decided here.
+    REPORTS_READ = "reports.read"
     # Read the price book (slice: price list). Owner and accountant see it whole; reception and
     # the doctor need a price to quote a patient; a branch manager sees their own branches only,
     # which is what spec 03 protects (the consolidated book, not their own branch's prices).
@@ -129,6 +132,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.INSTALLMENTS_MANAGE,
             P.SHIFTS_MANAGE,
             P.SHIFTS_REVIEW,
+            P.REPORTS_READ,
             P.COMPANIES_READ,
             P.COMPANIES_PICK,
             P.COMPANIES_MANAGE,
@@ -195,6 +199,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.SHIFTS_MANAGE,
             P.SHIFTS_REVIEW,
             P.PRICING_READ,
+            P.REPORTS_READ,
             P.COMPANIES_READ,
             P.COMPANIES_PICK,
             P.APPROVALS_READ,
@@ -290,6 +295,11 @@ PERMISSION_CATALOGUE: tuple[tuple[str, str, tuple[tuple[str, str, str], ...]], .
             (P.PRICING_READ, "عرض قوائم الأسعار", "See the price lists"),
             (P.PRICING_MANAGE, "إدارة قوائم الأسعار", "Manage the price lists"),
         ),
+    ),
+    (
+        "التقارير",
+        "Reports",
+        ((P.REPORTS_READ, "عرض التقارير", "See reports"),),
     ),
     (
         "الشركات والتأمين",

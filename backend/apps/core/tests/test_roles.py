@@ -164,15 +164,15 @@ def test_a_new_permission_lands_and_an_owner_removal_stays(seeded, monkeypatch):
     monkeypatch.setitem(
         registry.ROLE_MATRIX,
         "reception",
-        registry.ROLE_MATRIX["reception"] | {"reports.read"},
+        registry.ROLE_MATRIX["reception"] | {"inventory.read"},
     )
-    monkeypatch.setattr(registry, "ALL_PERMISSIONS", registry.ALL_PERMISSIONS | {"reports.read"})
+    monkeypatch.setattr(registry, "ALL_PERMISSIONS", registry.ALL_PERMISSIONS | {"inventory.read"})
     sync_roles()
     held = set(reception.permissions.values_list("codename", flat=True))
     assert "patients.read" not in held
-    assert "reports.read" in held
+    assert "inventory.read" in held
     owner = set(Role.objects.get(code="owner").permissions.values_list("codename", flat=True))
-    assert "reports.read" in owner
+    assert "inventory.read" in owner
 
 
 def test_roles_manage_is_the_owners_alone(owner):
