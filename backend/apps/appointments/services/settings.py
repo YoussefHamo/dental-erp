@@ -173,7 +173,8 @@ def set_branch_hours(*, user: User, branch_id: int, days: list[dict], ip: str | 
         {"weekday": r.weekday, "open": str(r.open_time), "close": str(r.close_time)}
         for r in BranchHours.objects.filter(branch_id=branch.pk, is_deleted=False)
     ]
-    BranchHours.objects.filter(branch_id=branch.pk).delete()
+    for old in BranchHours.objects.filter(branch_id=branch.pk):
+        old.delete()
     for row in cleaned:
         BranchHours.objects.create(
             branch=branch,
@@ -361,7 +362,8 @@ def set_doctor_hours(
             doctor_id=doctor.pk, branch_id=branch.pk, is_deleted=False
         )
     ]
-    DoctorHours.objects.filter(doctor_id=doctor.pk, branch_id=branch.pk).delete()
+    for old in DoctorHours.objects.filter(doctor_id=doctor.pk, branch_id=branch.pk):
+        old.delete()
     for row in cleaned:
         DoctorHours.objects.create(doctor=doctor, branch=branch, created_by=user, **row)
     record_audit(
@@ -482,7 +484,7 @@ def delete_doctor_exception(*, user: User, exception_id: int, ip: str | None = N
     obj.deleted_at = timezone.now()
     obj.save(update_fields=["is_deleted", "deleted_at"])
     record_audit(
-        action=AuditAction.DELETE,
+        action=AuditAction.SOFT_DELETE,
         actor=user,
         branch=obj.branch,
         object_type="appointments.doctor_exception",

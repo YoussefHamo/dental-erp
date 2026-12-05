@@ -14,6 +14,7 @@ from django.utils import timezone
 from apps.core.errors import InvariantViolation, NotFoundInBranch, ValidationFailed
 from apps.core.models import AuditAction, Branch, Role, User, UserPermission
 from apps.core.permissions_registry import ALL_PERMISSIONS, P, RoleCode
+from apps.core.selectors import allowed_branch_ids
 from apps.core.services.audit import record_audit
 
 OWNER = RoleCode.OWNER.value
@@ -248,7 +249,6 @@ def create_staff(
         email=mail,
         role=role,
         must_change_password=True,
-        created_by=user,
     )
     person.set_password(password)
     person.save()
@@ -282,6 +282,9 @@ def reset_password(*, user: User, staff_id: int, password: str, ip: str | None =
         raise InvariantViolation("Change your own password from your profile.", code="own_password")
     if staff.role.code == OWNER:
         raise InvariantViolation("The owner's password is the owner's own.", code="owner_password")
+    mine = set(allowed_branch_ids(user))
+    if not set(staff.branches.values_list("pk", flat=True)) & mine:
+        raise NotFoundInBranch("Not found.")
     if not staff.is_active:
         raise InvariantViolation("This person is deactivated.", code="inactive_staff")
     _valid_password(password, staff)

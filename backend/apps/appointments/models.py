@@ -69,7 +69,9 @@ class DoctorHours(BranchScopedModel):
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["doctor", "branch", "weekday"], name="uniq_doctor_hours_day"
+                fields=["doctor", "branch", "weekday"],
+                condition=Q(is_deleted=False),
+                name="uniq_doctor_hours_day",
             ),
             models.CheckConstraint(
                 condition=Q(weekday__gte=0, weekday__lte=6), name="doctor_hours_weekday"
@@ -101,7 +103,9 @@ class DoctorException(BranchScopedModel):
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["doctor", "branch", "date"], name="uniq_doctor_exception_day"
+                fields=["doctor", "branch", "date"],
+                condition=Q(is_deleted=False),
+                name="uniq_doctor_exception_day",
             ),
             models.CheckConstraint(
                 condition=Q(day_off=True)
@@ -128,7 +132,11 @@ class BranchHours(BranchScopedModel):
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=["branch", "weekday"], name="uniq_branch_hours_day"),
+            models.UniqueConstraint(
+                fields=["branch", "weekday"],
+                condition=Q(is_deleted=False),
+                name="uniq_branch_hours_day",
+            ),
             models.CheckConstraint(
                 condition=Q(weekday__gte=0, weekday__lte=6), name="branch_hours_weekday"
             ),

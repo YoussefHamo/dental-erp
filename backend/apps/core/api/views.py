@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import time
 
-from django.contrib.auth import login, logout
+from django.contrib.auth import login, logout, update_session_auth_hash
 from django.core.exceptions import PermissionDenied
 from django.middleware.csrf import CsrfViewMiddleware
 from django.utils import timezone
@@ -17,7 +17,11 @@ from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 
 from apps.core.api.base import StrictSerializer
 from apps.core.api.exception_handler import client_ip
-from apps.core.api.serializers import LoginInSerializer, MeOutSerializer
+from apps.core.api.serializers import (
+    LoginInSerializer,
+    MeOutSerializer,
+    PasswordChangeSerializer,
+)
 from apps.core.errors import InvalidCredentials, NotFoundInBranch
 from apps.core.models import Center
 from apps.core.services import auth as auth_service
@@ -91,6 +95,24 @@ class LogoutView(APIView):
         auth_service.record_logout(user=request.user, ip=client_ip(request))
         logout(request._request)  # invalidates the session server-side
         return Response(status=204)
+
+
+class PasswordChangeView(APIView):
+    """The person changes their own password. The current one has to be known first."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        data = PasswordChangeSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        user = auth_service.change_own_password(
+            user=request.user,
+            current_password=data.validated_data["current_password"],
+            new_password=data.validated_data["new_password"],
+            ip=client_ip(request),
+        )
+        update_session_auth_hash(request._request, user)  # keep this session signed in
+        return Response(MeOutSerializer(user).data)
 
 
 class MeView(APIView):

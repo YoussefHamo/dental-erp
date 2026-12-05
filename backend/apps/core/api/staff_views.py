@@ -33,17 +33,35 @@ def staff_out(user) -> dict:
             for row in user.permission_overrides.all()
         ],
         "permissions": sorted(user.permission_codes()),
+        "must_change_password": user.must_change_password,
     }
 
 
 class StaffListView(GenericAPIView):
-    """Everyone active, for the person picker on the Settings screen."""
+    """Everyone active, and adding a new person."""
 
     permission_classes = [RolePermission]
-    permission_map = {"GET": P.ROLES_MANAGE}
+    permission_map = {"GET": P.ROLES_MANAGE, "POST": P.ROLES_MANAGE}
+    serializer_class = s.StaffCreateSerializer
 
     def get(self, request):
         return Response([staff_out(user) for user in service.staff_list()])
+
+    def post(self, request):
+        data = self.get_serializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        person = service.create_staff(
+            user=request.user,
+            employee_id=data.validated_data["employee_id"],
+            full_name=data.validated_data["full_name"],
+            role_id=data.validated_data["role_id"],
+            branch_ids=data.validated_data.get("branch_ids") or [],
+            password=data.validated_data["password"],
+            email=data.validated_data.get("email", ""),
+            grade_code=data.validated_data.get("grade", ""),
+            ip=client_ip(request),
+        )
+        return Response(staff_out(person), status=201)
 
 
 class StaffDetailView(GenericAPIView):
@@ -96,3 +114,25 @@ class StaffPermissionView(GenericAPIView):
             ip=client_ip(request),
         )
         return Response(staff_out(staff))
+
+
+class StaffPasswordResetView(GenericAPIView):
+    """Hand someone a temporary password. They must replace it at the next sign-in.
+
+    The owner may reset anyone but the owner; a manager or HR only someone in their own branches.
+    """
+
+    permission_classes = [RolePermission]
+    permission_map = {"POST": P.STAFF_MANAGE}
+    serializer_class = s.PasswordResetSerializer
+
+    def post(self, request, pk):
+        data = self.get_serializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        person = service.reset_password(
+            user=request.user,
+            staff_id=pk,
+            password=data.validated_data["password"],
+            ip=client_ip(request),
+        )
+        return Response(staff_out(person))
