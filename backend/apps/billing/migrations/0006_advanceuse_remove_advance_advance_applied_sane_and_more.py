@@ -32,7 +32,6 @@ def to_columns(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("billing", "0005_advance"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),

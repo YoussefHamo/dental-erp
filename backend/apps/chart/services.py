@@ -137,8 +137,8 @@ def set_entry_status(
 ) -> ToothEntry:
     if status not in ProcedureStatus.values:
         raise ValidationFailed("Unknown status.", code="bad_status")
-    # Leaving Completed is the doctor's call too: the undo path (reception, manager, owner) is
-    # slice 4. Until then only the doctor moves an entry out of a completed status.
+    # Leaving Completed through the status endpoint stays the doctor's call; the undo path
+    # (MONEY-RULES 37) is the only other way out, and it goes through apply_undo below.
     if status in (ProcedureStatus.COMPLETED, ProcedureStatus.COMPLETED_OUTSIDE) or entry.status in (
         ProcedureStatus.COMPLETED,
         ProcedureStatus.COMPLETED_OUTSIDE,
@@ -471,3 +471,152 @@ def request_undo(
         ip=ip,
     )
     return row
+
+
+@transaction.atomic
+def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoRequest:
+    """The money move behind an approved undo (MONEY-RULES 37).
+
+    The decision and the application commit together, so an approved request is always an applied
+    one. Who may call this is the decide endpoint's business; this service owns the invariants.
+
+    A completed entry does not always sit on an invoice: completing freezes the price, and the
+    invoice is made from entries later (rule 30). An unbilled entry therefore leaves no reversal
+    line and no credit; the undo still needs the actor's open shift, so the act always belongs to
+    a shift even when no money moves.
+    """
+    from apps.billing.models import Invoice, InvoiceLine, InvoiceStatus, LineKind, PatientCredit
+    from apps.billing.services.common import lock_shifts, open_shift_of, paid_toward
+    from apps.billing.services.invoices import compute_totals
+
+    if undo.status != UndoStatus.REQUESTED:
+        raise InvariantViolation("طلب التراجع ده اتقفل خلاص.", code="undo_not_requested")
+    shift = open_shift_of(user, undo.branch_id)
+    if shift is None:
+        raise InvariantViolation("افتح شفت الأول عشان التراجع يتسجل.", code="no_open_shift")
+    entry = ToothEntry.objects.select_for_update().get(pk=undo.entry_id)
+    if entry.status != ProcedureStatus.COMPLETED:
+        raise InvariantViolation("الإجراء مش مكتمل.", code="entry_not_completed")
+    _refuse_company_money(entry)
+    line = entry.invoice_line
+    reversal = None
+    credit = None
+    invoice_before = None
+    invoice_after = None
+    if line is not None:
+        # Lock order everywhere in billing: shifts by id, then the invoice (common.py).
+        lock_shifts(user, {shift.pk, line.invoice.shift_id})
+        inv = Invoice.objects.select_for_update(of=("self",)).get(pk=line.invoice_id)
+        invoice_before = {"gross_pt": inv.gross_pt, "total_pt": inv.total_pt}
+        amount = line.total_pt
+        if inv.status == InvoiceStatus.DRAFT:
+            # A draft is editable (rule 8): the line leaves it and the draft is recomputed.
+            line.delete()  # soft: the draft keeps its history
+            totals = compute_totals(
+                [(ln.quantity, ln.unit_price_pt, ln.discount_pt) for ln in inv.lines.all()],
+                inv.invoice_discount_pt,
+            )
+            inv.gross_pt = totals["gross_pt"]
+            inv.discount_pt = totals["discount_pt"]
+            inv.total_pt = totals["total_pt"]
+            inv.updated_by = user
+            inv.save()
+        else:
+            if inv.gross_pt - amount < inv.discount_pt:
+                # Rule 3 (the discount is at most what the lines leave) would break, and an
+                # issued invoice's discount is never recomputed. Rare: an invoice-level discount
+                # over procedures that are then undone.
+                raise InvariantViolation(
+                    "الفاتورة عليها خصم إجمالي. راجع الأدمن قبل التراجع.",
+                    code="invoice_discount_blocks_undo",
+                )
+            top = max([x.position for x in InvoiceLine.all_objects.filter(invoice=inv)] + [0])
+            reversal = InvoiceLine.objects.create(
+                invoice=inv,
+                position=top + 1,
+                procedure=line.procedure,
+                name_ar=line.name_ar,
+                tooth=line.tooth,
+                doctor=line.doctor,
+                price=line.price,
+                quantity=1,
+                unit_price_pt=line.unit_price_pt,
+                discount_pt=0,
+                discount_reason="",
+                total_pt=amount,
+                kind=LineKind.REVERSAL,
+                reversal_of=line,
+                reversal_shift=shift,
+                created_by=user,
+            )
+            inv.gross_pt -= amount
+            inv.total_pt -= amount
+            inv.updated_by = user
+            inv.save()
+            received = paid_toward(inv.pk)
+            if received > inv.total_pt:
+                # Rule 11 holds at every instant: the excess is a credit the clinic holds for
+                # the patient, written in the same transaction. It is not a refund (rule 14).
+                credit = PatientCredit.objects.create(
+                    branch=inv.branch,
+                    patient=inv.patient,
+                    invoice=inv,
+                    amount_pt=received - inv.total_pt,
+                    reason=undo.reason,
+                    shift=shift,
+                    undo_request=undo,
+                    created_by=user,
+                )
+        invoice_after = {"gross_pt": inv.gross_pt, "total_pt": inv.total_pt}
+    now = timezone.now()
+    # The freeze leaves the entry and survives, column for column, on the undo row (rule 28).
+    undo.gross_pt = entry.gross_pt
+    undo.discount_pt = entry.discount_pt
+    undo.patient_share_pt = entry.patient_share_pt
+    undo.company_share_pt = entry.company_share_pt
+    undo.coverage_percent_bp = entry.coverage_percent_bp
+    undo.company_share_percent_bp = entry.company_share_percent_bp
+    undo.price_source = entry.price_source
+    undo.price = entry.price
+    undo.invoice_line = line
+    undo.completed_by = entry.completed_by
+    undo.reversal_line = reversal
+    undo.status = UndoStatus.APPROVED
+    undo.decided_by = user
+    undo.decided_at = now
+    undo.applied_at = now
+    undo.updated_by = user
+    undo.save()
+    entry.status = ProcedureStatus.PLANNED
+    entry.gross_pt = None
+    entry.discount_pt = 0
+    entry.coverage_percent_bp = None
+    entry.company_share_percent_bp = None
+    entry.company_share_pt = 0
+    entry.patient_share_pt = 0
+    entry.price_source = ""
+    entry.price = None
+    entry.priced_at = None
+    entry.invoice_line = None
+    entry.completed_by = None
+    entry.updated_by = user
+    entry.save()
+    record_audit(
+        action="chart.undo.apply",
+        actor=user,
+        branch=entry.branch,
+        object_type="chart.UndoRequest",
+        object_id=undo.pk,
+        before={
+            "entry_status": "completed",
+            "invoice": invoice_before,
+        },
+        after={
+            "entry_status": "planned",
+            "invoice": invoice_after,
+            "reversal_line": reversal.pk if reversal else None,
+            "patient_credit": credit.pk if credit else None,
+        },
+        ip=ip,
+    )
+    return undo

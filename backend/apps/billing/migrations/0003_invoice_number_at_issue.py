@@ -4,15 +4,14 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('billing', '0002_seed_grades'),
+        ("billing", "0002_seed_grades"),
     ]
 
     operations = [
         migrations.AlterField(
-            model_name='invoice',
-            name='number',
+            model_name="invoice",
+            name="number",
             field=models.CharField(blank=True, max_length=24, null=True, unique=True),
         ),
     ]
