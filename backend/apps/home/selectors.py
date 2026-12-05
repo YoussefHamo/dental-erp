@@ -128,7 +128,11 @@ def branch_rows(user: User, day: date) -> list[dict]:
         ):
             if row["branch_id"] in rows:
                 rows[row["branch_id"]]["collected_pt"] = (row["paid"] or 0) - (row["refunded"] or 0)
-    return [rows[b.pk] for b in branches]
+    # The branch that is actually working comes first; the quiet ones stay, at the bottom.
+    return sorted(
+        (rows[b.pk] for b in branches),
+        key=lambda r: (-r["appointments"], -(r["collected_pt"] or 0), r["code"]),
+    )
 
 
 def patients_on(user: User, day: date) -> dict | None:
@@ -172,8 +176,10 @@ def home_for(user: User, day: date, now: datetime | None = None) -> dict:
     """
     now = now or timezone.now()
     has_appointments = can_see_appointments(user)
-    rows = list(appointments_on(user, day).order_by("start", "id")) if has_appointments else []
-    counts = status_counts(appointments_on(user, day)) if has_appointments else None
+    # One queryset, read twice: the list and the chips can never be counted over different sets.
+    day_appointments = appointments_on(user, day)
+    rows = list(day_appointments.order_by("start", "id")) if has_appointments else []
+    counts = status_counts(day_appointments) if has_appointments else None
     pending = [a for a in rows if a.status in PENDING]
     own = sees_own_schedule_only(user)
     money = money_on(user, day)
@@ -206,7 +212,8 @@ def home_for(user: User, day: date, now: datetime | None = None) -> dict:
         "appointments": None
         if counts is None
         else {
-            "total": len(rows),
+            # The total is the chips added up, not a separate count that could disagree with them.
+            "total": sum(counts.values()),
             "by_status": counts,
             "pending": len(pending),
             "patients": patients_on(user, day),

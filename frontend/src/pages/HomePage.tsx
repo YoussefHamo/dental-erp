@@ -5,6 +5,7 @@ import { useBranch } from "../features/shell/branchContext";
 import { useHome } from "../features/home/hooks";
 import type { Home, HomeAppointment } from "../features/home/types";
 import { STATUSES, type Status } from "../features/appointments/types";
+import { ar } from "../i18n/ar";
 import { addDays, cairoToday } from "../features/appointments/time";
 import { formatEgp } from "../features/billing/money";
 import { t, type MessageKey } from "../i18n";
@@ -50,7 +51,12 @@ function Stat({
   );
 }
 
-function StatusCard({ counts }: { counts: Record<Status, number> }) {
+function StatusCard({ counts }: { counts: Record<string, number> }) {
+  // Every key the server sent gets a chip, the eight named statuses first. A status the legend
+  // does not know is still shown: nothing may vanish from the day's total.
+  const extra = Object.keys(counts).filter((k) => !(STATUSES as readonly string[]).includes(k));
+  const keys = [...STATUSES, ...extra];
+  const label = (k: string) => (ar as Record<string, string>)[`status.${k}`] ?? k;
   return (
     <div className="card">
       <div className="card__head">
@@ -60,10 +66,13 @@ function StatusCard({ counts }: { counts: Record<Status, number> }) {
         </div>
       </div>
       <div className="card__body home__statuses">
-        {STATUSES.map((s) => (
-          <div className="home__status" key={s}>
-            <StatusPill status={s} />
-            <span className="num home__status-n">{counts[s] ?? 0}</span>
+        {keys.map((k) => (
+          <div className="home__status" key={k}>
+            <span className={`pill pill--${k}`}>
+              <span className="pill__dot" />
+              {label(k)}
+            </span>
+            <span className="num home__status-n">{counts[k] ?? 0}</span>
           </div>
         ))}
       </div>
@@ -208,6 +217,10 @@ function DoctorHome({ data, now }: { data: Home; now: Date }) {
   const next = a.next[0] ?? null;
   // An open visit whose hour has passed is the one they still owe, not the next one coming.
   const late = next !== null && new Date(next.start) < now;
+  // The list is the day's work. A cancelled or missed visit is counted under it, not given a row:
+  // seven cancelled rows for one patient at the top of the day read as a broken screen.
+  const worked = a.rows.filter((r) => r.status !== "cancelled" && r.status !== "noshow");
+  const dropped = a.rows.length - worked.length;
   return (
     <div className="home">
       <div className="home__stats home__stats--three">
@@ -221,24 +234,25 @@ function DoctorHome({ data, now }: { data: Home; now: Date }) {
             <Icon name="user" />
             {t("home.next_patient")}
           </div>
-          {next && (
-            <span className="home-next__when">
-              {late && <span className="pill pill--warn">{t("booking.late")}</span>}
-              <span className="home-next__time num">{clockFromIso(next.start)}</span>
-            </span>
-          )}
+
         </div>
         <div className="card__body">
           {next ? (
             <div className="home-next">
               <div>
-                <div className="home-next__name">{next.patient.full_name}</div>
+                <div className="home-next__name">
+                  {next.patient.full_name}
+                  <span className="home-next__time num">{clockFromIso(next.start)}</span>
+                </div>
                 <div className="home-next__meta">
                   <span className="num">{next.patient.file_number}</span>
                   {next.reason ? ` · ${next.reason}` : ""}
                 </div>
               </div>
-              <StatusPill status={next.status} />
+              <div className="home-next__flags">
+                {late && <span className="pill pill--warn">{t("booking.late")}</span>}
+                <StatusPill status={next.status} />
+              </div>
             </div>
           ) : (
             <p className="muted">{t("home.none_next")}</p>
@@ -252,7 +266,7 @@ function DoctorHome({ data, now }: { data: Home; now: Date }) {
             {t("home.doctor.list")}
           </div>
         </div>
-        {a.rows.length ? (
+        {worked.length ? (
           <div className="card__body card__body--flush">
             <table className="table table--compact">
               <thead>
@@ -264,7 +278,7 @@ function DoctorHome({ data, now }: { data: Home; now: Date }) {
                 </tr>
               </thead>
               <tbody>
-                {a.rows.map((r) => (
+                {worked.map((r) => (
                   <tr key={r.id} className={r.id === next?.id ? "is-next" : undefined}>
                     <td className="cell-num">{clockFromIso(r.start)}</td>
                     <td>{r.patient.full_name}</td>
@@ -276,6 +290,12 @@ function DoctorHome({ data, now }: { data: Home; now: Date }) {
                 ))}
               </tbody>
             </table>
+            {dropped > 0 && (
+              <p className="home__dropped">
+                <span className="num">{a.by_status.cancelled ?? 0}</span> {t("status.cancelled")} ·{" "}
+                <span className="num">{a.by_status.noshow ?? 0}</span> {t("status.noshow")}
+              </p>
+            )}
           </div>
         ) : (
           <div className="card__body">

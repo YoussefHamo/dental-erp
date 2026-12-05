@@ -68,29 +68,37 @@
 .home__status {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: var(--space-2);
   padding-block: 3px;
   border-block-end: 1px solid var(--color-border);
 }
 .home__status:last-child { border-block-end: 0; }
 .home__status-n {
-  font-size: var(--text-subtitle);
+  min-width: 3ch;
+  font-size: var(--text-body);
   font-weight: var(--weight-bold);
   color: var(--color-text-primary);
 }
 
 /* The doctor's next patient: the one card they read from across the room. */
-.home-next__when {
-  margin-inline-start: auto;
+.home-next__flags {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
 }
 .home-next__time {
+  margin-inline-start: var(--space-3);
   font-size: var(--text-subtitle);
   font-weight: var(--weight-bold);
   color: var(--color-accent);
+}
+.home__dropped {
+  margin: 0;
+  padding: var(--space-2) var(--space-4) var(--space-3);
+  font-size: var(--text-caption);
+  color: var(--color-text-muted);
+  border-block-start: 1px solid var(--color-border);
 }
 .home-next {
   display: flex;
@@ -128,6 +136,8 @@
 
 @media (max-width: 1100px) {
   .home__cols { grid-template-columns: minmax(0, 1fr); }
+  /* Two by two, so the fourth card is never left alone on its own row. */
+  .home__stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 720px) {
   .home__stats { grid-template-columns: minmax(0, 1fr); }
