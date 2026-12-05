@@ -273,6 +273,38 @@ def test_a_bad_password_change_is_refused_and_changes_nothing(world, current, ne
     assert person.check_password(GOOD_PASSWORD)
 
 
+def test_the_api_changes_your_own_password_and_keeps_the_session(world):
+    person = world["doctor"]
+    person.set_password(GOOD_PASSWORD)
+    person.must_change_password = True
+    person.save()
+    client = client_for(world["make_user"], "doctor", [world["branch"].code])
+    client.force_authenticate(person)
+
+    refused = client.post(
+        "/api/v1/auth/password/",
+        {"current_password": "wrong-one", "new_password": "Another!2345"},
+        format="json",
+    )
+    assert refused.status_code == 400, refused.json()
+    assert refused.json()["error"]["code"] == "wrong_password"
+
+    changed = client.post(
+        "/api/v1/auth/password/",
+        {"current_password": GOOD_PASSWORD, "new_password": "Another!2345"},
+        format="json",
+    )
+    assert changed.status_code == 200, changed.json()
+    assert changed.json()["must_change_password"] is False
+
+    person.refresh_from_db()
+    assert person.check_password("Another!2345")
+
+    # the same session is still signed in, so the person is not thrown back to the login screen
+    still = client.get("/api/v1/auth/me/")
+    assert still.status_code == 200, still.json()
+
+
 def test_the_api_resets_and_changes_passwords(world):
     reset = world["owner_client"].post(
         f"/api/v1/staff/{world['doctor'].pk}/password/",
