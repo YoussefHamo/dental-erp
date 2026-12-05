@@ -351,6 +351,29 @@ def test_the_patient_total_counts_the_originals_and_their_previews(make_user, mo
     assert put(doctor, pid, raw).status_code == 201
 
 
+def test_a_file_that_cannot_fit_is_refused_before_it_is_rendered(make_user, monkeypatch):
+    doctor = client_for(make_user, "doctor")
+    pid = make_patient(doctor)
+    raw = build(gradient16())
+    assert put(doctor, pid, raw).status_code == 201
+    doc = PatientDocument.objects.get()
+    used = doc.size_bytes + doc.preview_bytes
+    # no room even for the original on its own: the raw size alone busts the budget
+    monkeypatch.setattr(clinical, "MAX_PATIENT_BYTES", used + len(raw) - 1)
+    calls = []
+    real = dicom.render
+    monkeypatch.setattr(dicom, "render", lambda f: calls.append(f) or real(f))
+    refused = put(doctor, pid, raw)
+    assert refused.status_code == 400
+    assert refused.json()["error"]["code"] == "patient_storage_full"
+    assert calls == []  # nothing decoded, nothing PNG-encoded
+    assert PatientDocument.objects.count() == 1
+    # and the exact check still rules once there is room for the original but not its preview
+    monkeypatch.setattr(clinical, "MAX_PATIENT_BYTES", used + len(raw) + doc.preview_bytes - 1)
+    assert put(doctor, pid, raw).json()["error"]["code"] == "patient_storage_full"
+    assert calls != []  # this one did render, and the post-render check is what refused it
+
+
 def test_a_colour_model_the_app_cannot_show_is_refused_with_its_code(make_user):
     doctor = client_for(make_user, "doctor")
     pid = make_patient(doctor)

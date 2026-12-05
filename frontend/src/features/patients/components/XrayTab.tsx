@@ -93,7 +93,7 @@ export function XrayTab({ patient, canWrite }: { patient: number; canWrite: bool
       ) : rows.data.results.length === 0 ? (
         <p className="pt-pad caption muted">{t("patients.xray.empty")}</p>
       ) : (
-        <table className="lines">
+        <table className="lines lines--xray">
           <thead>
             <tr>
               <th>{t("patients.xray.name")}</th>
@@ -107,7 +107,7 @@ export function XrayTab({ patient, canWrite }: { patient: number; canWrite: bool
           <tbody>
             {rows.data.results.map((row) => (
               <tr key={row.id}>
-                <td>
+                <td className="lines__name">
                   <a href={xrayFileUrl(patient, row.id)} target="_blank" rel="noreferrer">
                     {row.name}
                   </a>

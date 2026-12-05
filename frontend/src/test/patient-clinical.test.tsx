@@ -294,6 +294,31 @@ describe("the medical file's clinical documents", () => {
     );
   });
 
+  it("keeps the x-ray table inside the card for a 160-character name", async () => {
+    const hostile = `${"a".repeat(156)}.jpg`;
+    server.use(
+      ...base,
+      http.get("/api/v1/patients/7/xrays/", () =>
+        HttpResponse.json(
+          page([
+            {
+              id: 9, name: hostile, mime_type: "image/jpeg", size_bytes: 204800,
+              taken_on: "2026-12-01", note: "", uploaded_by: "د. أحمد سمير",
+              uploaded_at: "2026-12-02T09:00:00Z", kind: "image", dicom: null,
+            },
+          ]),
+        ),
+      ),
+    );
+    await openTab("patients.tab.xray");
+    const table = await screen.findByRole("table");
+    // fixed layout plus a wrapping name cell: jsdom has no layout, so this pins the contract the
+    // stylesheet implements (patient.css .lines--xray), and the browser shot proves the pixels.
+    expect(hostile).toHaveLength(160);
+    expect(table).toHaveClass("lines--xray");
+    expect(within(table).getByText(hostile).closest("td")).toHaveClass("lines__name");
+  });
+
   it("reads money as EGP, a list as a summary, and hides nothing", async () => {
     server.use(
       ...base,

@@ -323,6 +323,20 @@
 .audit-changes__label { color: var(--color-text-primary); }
 .rx-drug { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); margin-block: var(--space-1); }
 
+/* ---- x-ray table: a filename can be 160 characters long ----
+   The generic .lines table sizes its columns to the content, so one long name pushes the table
+   past the card and the last columns out of view. Fixed layout plus a wrapping name cell keeps
+   all six columns inside the card whatever the file is called. */
+.lines--xray { table-layout: fixed; }
+.lines--xray th:nth-child(1) { width: 27%; }
+.lines--xray th:nth-child(2) { width: 31%; }
+.lines--xray th:nth-child(3) { width: 11%; }
+.lines--xray th:nth-child(4) { width: 15%; }
+.lines--xray th:nth-child(5) { width: 9%; }
+.lines--xray th:nth-child(6) { width: 7%; }
+.lines--xray tbody td { height: auto; padding-block: 8px; vertical-align: top; }
+.lines--xray .lines__name { overflow-wrap: anywhere; word-break: break-word; }
+
 /* ---- A4 print: one prescription or consent per page, clinic header, black on white ----
    The sheet is portalled to <body>, so the app layout cannot leak blank pages into the print,
    and it prints on its own named page: invoice.css owns the unnamed @page for the 80mm receipt. */

@@ -96,6 +96,14 @@ def _patient_bytes(patient: Patient) -> int:
     return (totals["o"] or 0) + (totals["p"] or 0)
 
 
+def _refuse_storage_full() -> ValidationFailed:
+    return ValidationFailed(
+        "This patient's file is at its size limit.",
+        field_errors={"file": ["The patient's file is full."]},
+        code="patient_storage_full",
+    )
+
+
 def _document_snapshot(doc: PatientDocument) -> dict:
     return {
         "id": doc.pk,
@@ -118,14 +126,16 @@ def add_document(
     ip: str | None = None,
 ) -> PatientDocument:
     ext, mime, size = validated_upload(upload)
+    used = _patient_bytes(patient)
+    # Cheap check before any decode: a file that cannot fit even without its preview is refused
+    # without being rendered. The check after rendering stays authoritative, because a DICOM
+    # preview adds bytes of its own.
+    if used + size > MAX_PATIENT_BYTES:
+        raise _refuse_storage_full()
     rendered = dicom.render(upload) if ext == "dcm" else None  # fails here, before any row or file
     preview_size = len(rendered.png) if rendered is not None else 0
-    if _patient_bytes(patient) + size + preview_size > MAX_PATIENT_BYTES:
-        raise ValidationFailed(
-            "This patient's file is at its size limit.",
-            field_errors={"file": ["The patient's file is full."]},
-            code="patient_storage_full",
-        )
+    if used + size + preview_size > MAX_PATIENT_BYTES:
+        raise _refuse_storage_full()
     doc = PatientDocument(
         branch=patient.branch,
         patient=patient,
