@@ -37,6 +37,14 @@ function ConsentPrint({ row }: { row: ConsentRow }) {
         </div>
         <div className="print-sheet__logo">{t("print.clinic_mark")}</div>
       </header>
+      <div className="print-sheet__meta">
+        <span>
+          {t("patients.rx.patient")}: {row.patient_name}
+        </span>
+        <span>
+          {t("patients.rx.file")}: <span className="num ltr">{row.file_number}</span>
+        </span>
+      </div>
       <h2 className="print-sheet__title">{t("print.consent_title")}</h2>
       <p className="print-sheet__notes">{row.procedure}</p>
       <p className="print-sheet__body">{row.text_agreed}</p>

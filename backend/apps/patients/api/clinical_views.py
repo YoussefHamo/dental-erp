@@ -74,6 +74,9 @@ def consent_out(consent) -> dict:
     return {
         "id": consent.pk,
         "patient": consent.patient_id,
+        # Whose consent it is: a signed sheet with no name on it proves nothing (Main, 5 Dec).
+        "patient_name": consent.patient.full_name,
+        "file_number": consent.patient.file_number,
         "procedure": consent.procedure,
         "text_agreed": consent.text_agreed,
         "signed_on": consent.signed_on.isoformat(),

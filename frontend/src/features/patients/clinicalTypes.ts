@@ -47,6 +47,9 @@ export interface PrescriptionRow {
 export interface ConsentRow {
   id: number;
   patient: number;
+  /** Whose consent it is: the printed sheet carries both (Main, 5 Dec). */
+  patient_name: string;
+  file_number: string;
   procedure: string;
   text_agreed: string;
   signed_on: string;
