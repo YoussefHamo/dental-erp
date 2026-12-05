@@ -182,7 +182,7 @@ export function ChartTab({ patient, appointment }: { patient: Patient; appointme
         </div>
 
         {appointment !== undefined && (
-          <p className="lock-note" role="status" data-testid="visit-note">
+          <p className="caption muted" role="status" data-testid="visit-note">
             {visit ? (
               <>
                 {t("pt.chart.visit")}{" "}
