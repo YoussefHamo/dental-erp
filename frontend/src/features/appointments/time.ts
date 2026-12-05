@@ -60,12 +60,18 @@ export function slotAt(y: number, colHeight: number): number {
   return clamp(Math.floor(raw / STEP) * STEP, DAY_START, DAY_END - STEP);
 }
 
-/** Dragging the bottom edge: the nearest allowed duration, never past closing time. */
-export function resizeDuration(endY: number, colHeight: number, startMin: number): number {
+/** Dragging the bottom edge: the nearest duration the branch books, never past closing time. */
+export function resizeDuration(
+  endY: number,
+  colHeight: number,
+  startMin: number,
+  durations: readonly number[] = DURATIONS,
+): number {
   const endRaw = DAY_START + (endY / colHeight) * (DAY_END - DAY_START);
   const want = endRaw - startMin;
-  let best: number = DURATIONS[0];
-  for (const d of DURATIONS) {
+  const allowed: readonly number[] = durations.length > 0 ? durations : DURATIONS;
+  let best: number = allowed[0] ?? DURATIONS[0];
+  for (const d of allowed) {
     if (startMin + d > DAY_END) break;
     if (Math.abs(d - want) < Math.abs(best - want)) best = d;
   }

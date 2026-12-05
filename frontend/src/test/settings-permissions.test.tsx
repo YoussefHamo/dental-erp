@@ -13,7 +13,7 @@ const ownerMe = {
   employee_id: "EMP-9001",
   full_name: "يوسف محمد",
   role: { code: "owner", name_ar: "مالك", name_en: "Owner", all_branches: true },
-  permissions: ["roles.manage", "branches.read"],
+  permissions: ["roles.manage", "staff.manage", "branches.read"],
 };
 
 const ROLES = [
@@ -121,6 +121,12 @@ function mockSettings() {
     http.get("/api/v1/branches/", () =>
       HttpResponse.json({ results: [BRANCH(1, "MI", "ميامي"), BRANCH(3, "NS", "نادي سموحة")], next: null }),
     ),
+    http.get("/api/v1/billing/grades/", () =>
+      HttpResponse.json([
+        { code: "A", name_ar: "درجة أولى" },
+        { code: "B", name_ar: "درجة تانية" },
+      ]),
+    ),
   );
 }
 
@@ -196,7 +202,8 @@ describe("settings → permissions", () => {
     await user.selectOptions(screen.getByLabelText(ar["perm.role"]), "3");
     await user.click(screen.getByRole("checkbox", { name: "نادي سموحة" }));
     await user.selectOptions(screen.getByLabelText("عرض المرضى"), "deny");
-    await user.click(screen.getByRole("button", { name: ar["perm.save"] }));
+    await user.click(screen.getByRole("button", { name: ar["perm.review"] }));
+    await user.click(screen.getByRole("button", { name: ar["perm.confirm_save"] }));
     await waitFor(() => expect(patches).toHaveLength(2));
     expect(patches[0]).toMatchObject({ role: 3, branches: [1, 3] });
     expect(patches[1]).toEqual({ overrides: [{ codename: "patients.read", effect: "deny" }] });
@@ -236,7 +243,8 @@ describe("settings → permissions", () => {
     await user.selectOptions(screen.getByLabelText(ar["perm.role"]), "3");
     expect(screen.getByText(ar["perm.overrides_cleared"])).toBeInTheDocument();
     expect((screen.getByLabelText(/إلغاء فاتورة/) as HTMLSelectElement).value).toBe("");
-    await user.click(screen.getByRole("button", { name: ar["perm.save"] }));
+    await user.click(screen.getByRole("button", { name: ar["perm.review"] }));
+    await user.click(screen.getByRole("button", { name: ar["perm.confirm_save"] }));
     await waitFor(() => expect(patches).toHaveLength(2));
     expect(patches[0]).toMatchObject({ role: 3 });
     expect(patches[1]).toEqual({ overrides: [] });
@@ -288,11 +296,57 @@ describe("settings → permissions", () => {
     await waitFor(() => expect(asked.length).toBeGreaterThan(0));
   });
 
-  it("sends someone without roles.manage home", async () => {
+  it("sends someone with neither roles.manage nor staff.manage home", async () => {
     mockSettings();
     server.use(me({ ...ownerMe, permissions: ["patients.read"] }));
     renderApp("/settings/permissions");
     await waitFor(() => expect(screen.queryByText(ar["perm.title"])).not.toBeInTheDocument());
+  });
+
+  it("gives a manager holding staff.manage the people, and no roles at all", async () => {
+    mockSettings();
+    server.use(
+      me({
+        ...ownerMe,
+        role: { code: "branch_manager", name_ar: "مدير فرع", name_en: "Branch manager", all_branches: false },
+        permissions: ["staff.manage", "schedule.manage", "branches.read"],
+      }),
+      http.get("/api/v1/staff/role-options/", () =>
+        HttpResponse.json([
+          { id: 3, code: "doctor", name_ar: "دكتور", name_en: "Doctor", all_branches: false },
+          { id: 4, code: "reception", name_ar: "استقبال", name_en: "Reception", all_branches: false },
+        ]),
+      ),
+    );
+    renderApp("/settings/permissions");
+    // The people are there.
+    expect(await screen.findByText("منى عبد الله")).toBeInTheDocument();
+    // The roles are not: no roles table, no add-role button, no catalogue request.
+    expect(screen.queryByText(ar["perm.add_role"])).not.toBeInTheDocument();
+    expect(screen.queryByText(ar["perm.roles"])).not.toBeInTheDocument();
+    // And the editor offers no way to change a role or an override.
+    const user = userEvent.setup();
+    const row = (await screen.findByText("منى عبد الله")).closest("tr") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: ar["perm.edit"] }));
+    expect(await screen.findByText(ar["perm.role_owner_only"])).toBeInTheDocument();
+    // No override picker anywhere in the editor: the catalogue is the owner's.
+    expect(screen.queryByLabelText("عرض المرضى")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(ar["perm.role"])).not.toBeInTheDocument();
+    expect(screen.getByText(ar["perm.reset_password"])).toBeInTheDocument();
+  });
+
+  it("starts the new-person form with no role chosen", async () => {
+    mockSettings();
+    const user = userEvent.setup();
+    renderApp("/settings/permissions");
+    await user.click(await screen.findByRole("button", { name: ar["perm.add_staff"] }));
+    const select = (await screen.findByLabelText(ar["perm.role"])) as HTMLSelectElement;
+    expect(select.value).toBe("0");
+    expect(select.options[select.selectedIndex]?.textContent).toBe(ar["perm.pick_role"]);
+    // Saving without a choice says so instead of creating an accountant.
+    const form = select.closest("form") as HTMLElement;
+    await user.click(within(form).getByRole("button", { name: ar["perm.add_staff"] }));
+    expect(await screen.findByText(ar["perm.pick_role_error"])).toBeInTheDocument();
   });
 
   it("opens the owner role read-only, with every permission checked and no save", async () => {

@@ -22,4 +22,6 @@ export interface Me {
   role: Role;
   permissions: string[];
   branches: Branch[];
+  /** Set when the password was handed out by someone else and must be replaced first. */
+  must_change_password?: boolean;
 }

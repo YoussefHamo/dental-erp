@@ -1,11 +1,16 @@
 /** Mirrors the Settings → Permissions endpoints (backend apps/core/api/role_views.py, staff_views.py). */
 
-export interface RoleRow {
+/** A role as a picker needs it: a name and whether it sees every branch. staff.manage gets these
+ *  from /staff/role-options/; the permission sets behind them stay with roles.manage. */
+export interface RoleOption {
   id: number;
   code: string;
   name_ar: string;
   name_en: string;
   all_branches: boolean;
+}
+
+export interface RoleRow extends RoleOption {
   is_system: boolean;
   permissions: string[];
   users_count: number;
@@ -59,6 +64,20 @@ export interface StaffRow {
   branches: StaffBranch[];
   overrides: Override[];
   permissions: string[];
+  must_change_password?: boolean;
+  grade?: string;
+  grade_name?: string;
+}
+
+/** A new person. The password is temporary: they must replace it at the first sign-in. */
+export interface StaffCreateBody {
+  employee_id: string;
+  full_name: string;
+  email?: string;
+  role_id: number;
+  branch_ids: number[];
+  grade?: string;
+  password: string;
 }
 
 export interface StaffBody {
@@ -156,3 +175,71 @@ export const MONEY_PERMISSIONS = new Set([
   // Completing a procedure is where the money is priced and frozen, so it moves money too.
   "chart.complete",
 ]);
+
+/** Settings → المواعيد. One branch's week, its clinics and the durations it books. */
+export interface ScheduleDay {
+  weekday: number;
+  open_time: string | null;
+  close_time: string | null;
+  is_default: boolean;
+}
+
+export interface BranchSchedule {
+  branch_id: number;
+  hours: ScheduleDay[];
+  clinics_count: number;
+  slot_durations: number[];
+  allowed_durations: number[];
+}
+
+export interface HoursBody {
+  weekday: number;
+  open_time: string;
+  close_time: string;
+}
+
+export interface DoctorDay {
+  weekday: number;
+  start_time: string;
+  end_time: string;
+  break_start: string | null;
+  break_end: string | null;
+  clinic_number: number | null;
+}
+
+export interface DoctorExceptionRow {
+  id: number;
+  date: string;
+  day_off: boolean;
+  start_time: string | null;
+  end_time: string | null;
+  note: string;
+}
+
+export interface DoctorWeek {
+  doctor_id: number;
+  branch_id: number;
+  days: DoctorDay[];
+  exceptions: DoctorExceptionRow[];
+  branch?: BranchSchedule;
+}
+
+export interface StatusRow {
+  code: string;
+  name_ar: string;
+  holds_slot: boolean;
+  releases_slot: boolean;
+  next: string[];
+}
+
+export interface PasswordBody {
+  current_password: string;
+  new_password: string;
+}
+
+export interface DoctorOption {
+  id: number;
+  employee_id: string;
+  full_name: string;
+  days: number;
+}

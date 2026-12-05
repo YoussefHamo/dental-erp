@@ -2,13 +2,27 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ApiError } from "../../lib/http";
 import {
+  addDoctorException,
   addPrice,
+  changeOwnPassword,
   createBranch,
+  createStaff,
+  fetchBranchDoctors,
+  fetchBranchSchedule,
+  fetchDoctorWeek,
+  fetchGrades,
+  fetchStatuses,
+  removeDoctorException,
+  resetStaffPassword,
+  saveBranchHours,
+  saveBranchSettings,
+  saveDoctorWeek,
   createRole,
   deleteRole,
   fetchBranches,
   fetchCatalogue,
   fetchPriceBook,
+  fetchRoleOptions,
   fetchRoles,
   fetchStaff,
   saveOverrides,
@@ -17,7 +31,23 @@ import {
   updateRole,
   updateStaff,
 } from "./api";
-import type { CatalogueModule, OverridesBody, RoleBody, RoleRow, StaffBody, StaffRow } from "./types";
+import type {
+  BranchSchedule,
+  DoctorOption,
+  CatalogueModule,
+  DoctorDay,
+  DoctorWeek,
+  HoursBody,
+  OverridesBody,
+  PasswordBody,
+  RoleBody,
+  RoleOption,
+  RoleRow,
+  StaffBody,
+  StaffCreateBody,
+  StaffRow,
+  StatusRow,
+} from "./types";
 import type {
   BranchBody,
   BranchCreateBody,
@@ -32,6 +62,15 @@ export const useRoles = (enabled = true) =>
   useQuery<RoleRow[], ApiError>({
     queryKey: settingsKeys.roles,
     queryFn: fetchRoles,
+    retry: false,
+    enabled,
+  });
+
+/** The role names a staff.manage person may pick from, when they cannot read /roles/. */
+export const useRoleOptions = (enabled = true) =>
+  useQuery<RoleOption[], ApiError>({
+    queryKey: settingsKeys.roleOptions,
+    queryFn: fetchRoleOptions,
     retry: false,
     enabled,
   });
@@ -141,3 +180,117 @@ export function useSaveOverrides(id: number) {
     onSuccess: () => void qc.invalidateQueries({ queryKey: settingsKeys.staff }),
   });
 }
+
+export function useCreateStaff() {
+  const qc = useQueryClient();
+  return useMutation<StaffRow, ApiError, StaffCreateBody>({
+    mutationFn: createStaff,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: settingsKeys.staff });
+      void qc.invalidateQueries({ queryKey: settingsKeys.roles });
+    },
+  });
+}
+
+export function useResetStaffPassword(id: number) {
+  const qc = useQueryClient();
+  return useMutation<StaffRow, ApiError, string>({
+    mutationFn: (password) => resetStaffPassword(id, password),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: settingsKeys.staff }),
+  });
+}
+
+export const useChangeOwnPassword = () =>
+  useMutation<unknown, ApiError, PasswordBody>({ mutationFn: changeOwnPassword });
+
+/** One branch's appointment settings: its week, its clinic count, its durations. */
+export const useBranchSchedule = (branchId: number | null, enabled = true) =>
+  useQuery<BranchSchedule, ApiError>({
+    queryKey: [...settingsKeys.schedule, branchId],
+    queryFn: () => fetchBranchSchedule(branchId as number),
+    retry: false,
+    enabled: enabled && !!branchId,
+  });
+
+export function useSaveBranchHours(branchId: number) {
+  const qc = useQueryClient();
+  return useMutation<BranchSchedule, ApiError, HoursBody[]>({
+    mutationFn: (days) => saveBranchHours(branchId, days),
+    onSuccess: (data) => {
+      qc.setQueryData([...settingsKeys.schedule, branchId], data);
+      void qc.invalidateQueries({ queryKey: settingsKeys.schedule });
+      void qc.invalidateQueries({ queryKey: settingsKeys.doctorWeek });
+    },
+  });
+}
+
+export function useSaveBranchSettings(branchId: number) {
+  const qc = useQueryClient();
+  return useMutation<BranchSchedule, ApiError, { clinics_count: number; slot_durations: number[] }>({
+    mutationFn: (body) => saveBranchSettings(branchId, body),
+    onSuccess: (data) => {
+      qc.setQueryData([...settingsKeys.schedule, branchId], data);
+      void qc.invalidateQueries({ queryKey: settingsKeys.doctorWeek });
+    },
+  });
+}
+
+export const useDoctorWeek = (branchId: number | null, doctorId: number | null, enabled = true) =>
+  useQuery<DoctorWeek, ApiError>({
+    queryKey: [...settingsKeys.doctorWeek, branchId, doctorId],
+    queryFn: () => fetchDoctorWeek(branchId as number, doctorId as number),
+    retry: false,
+    enabled: enabled && !!branchId && !!doctorId,
+  });
+
+export function useSaveDoctorWeek(branchId: number, doctorId: number) {
+  const qc = useQueryClient();
+  return useMutation<DoctorWeek, ApiError, DoctorDay[]>({
+    mutationFn: (days) => saveDoctorWeek(branchId, doctorId, days),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: settingsKeys.doctorWeek }),
+  });
+}
+
+export function useAddDoctorException(branchId: number, doctorId: number) {
+  const qc = useQueryClient();
+  return useMutation<
+    unknown,
+    ApiError,
+    { date: string; day_off: boolean; start_time?: string | null; end_time?: string | null; note?: string }
+  >({
+    mutationFn: (body) => addDoctorException(branchId, doctorId, body),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: settingsKeys.doctorWeek }),
+  });
+}
+
+export function useRemoveDoctorException() {
+  const qc = useQueryClient();
+  return useMutation<void, ApiError, number>({
+    mutationFn: removeDoctorException,
+    onSuccess: () => void qc.invalidateQueries({ queryKey: settingsKeys.doctorWeek }),
+  });
+}
+
+export const useStatuses = (enabled = true) =>
+  useQuery<StatusRow[], ApiError>({
+    queryKey: settingsKeys.statuses,
+    queryFn: fetchStatuses,
+    retry: false,
+    enabled,
+  });
+
+export const useGrades = (enabled = true) =>
+  useQuery<{ code: string; name_ar: string }[], ApiError>({
+    queryKey: ["settings", "grades"],
+    queryFn: fetchGrades,
+    retry: false,
+    enabled,
+  });
+
+export const useBranchDoctors = (branchId: number | null, enabled = true) =>
+  useQuery<DoctorOption[], ApiError>({
+    queryKey: [...settingsKeys.schedule, branchId, "doctors"],
+    queryFn: () => fetchBranchDoctors(branchId as number),
+    retry: false,
+    enabled: enabled && !!branchId,
+  });

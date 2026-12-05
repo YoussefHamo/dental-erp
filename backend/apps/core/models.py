@@ -235,6 +235,9 @@ class User(AbstractBaseUser):
     role = models.ForeignKey(Role, on_delete=models.PROTECT, related_name="users")
     branches = models.ManyToManyField(Branch, blank=True, related_name="staff")
     is_active = models.BooleanField(default=True)
+    # Set when an owner or manager hands someone a temporary password: the first sign-in must
+    # replace it before anything else happens (spec 03-roles, SECURITY.md).
+    must_change_password = models.BooleanField(default=False)
     failed_login_count = models.PositiveSmallIntegerField(default=0)
     locked_until = models.DateTimeField(null=True, blank=True)
     date_joined = models.DateTimeField(default=timezone.now)

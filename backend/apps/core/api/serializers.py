@@ -33,7 +33,16 @@ class MeOutSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ["id", "employee_id", "full_name", "email", "role", "permissions", "branches"]
+        fields = [
+            "id",
+            "employee_id",
+            "full_name",
+            "email",
+            "role",
+            "permissions",
+            "branches",
+            "must_change_password",
+        ]
         read_only_fields = fields
 
     def get_permissions(self, user: User) -> list[str]:
@@ -137,15 +146,39 @@ class OverrideSerializer(StrictSerializer):
     effect = serializers.ChoiceField(choices=UserPermission.Effect.choices)
 
 
+class StaffCreateSerializer(serializers.Serializer):
+    """A new person. The password is temporary and must be replaced at the first sign-in."""
+
+    employee_id = serializers.CharField(max_length=32)
+    full_name = serializers.CharField(max_length=160)
+    email = serializers.EmailField(required=False, allow_blank=True)
+    role_id = serializers.IntegerField()
+    branch_ids = serializers.ListField(
+        child=serializers.IntegerField(), required=False, allow_empty=True
+    )
+    grade = serializers.CharField(required=False, allow_blank=True, max_length=32)
+    password = serializers.CharField(write_only=True, max_length=128)
+
+
+class PasswordChangeSerializer(serializers.Serializer):
+    current_password = serializers.CharField(write_only=True)
+    new_password = serializers.CharField(write_only=True)
+
+
+class PasswordResetSerializer(serializers.Serializer):
+    password = serializers.CharField(write_only=True, max_length=128)
+
+
 class StaffUpdateSerializer(StrictSerializer):
     """One person's role and the branches they work in."""
 
     role = serializers.IntegerField(required=False)
     branches = serializers.ListField(child=serializers.IntegerField(), required=False)
+    grade = serializers.CharField(max_length=20, required=False, allow_blank=True)
     reason = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
 
     def validate(self, attrs):
-        if "role" not in attrs and "branches" not in attrs:
+        if not {"role", "branches", "grade"} & set(attrs):
             raise serializers.ValidationError("Nothing to change.")
         return attrs
 
