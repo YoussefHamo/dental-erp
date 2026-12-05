@@ -20,6 +20,8 @@ import { HomePage } from "./pages/HomePage";
 import { PermissionsPage } from "./features/settings/pages/PermissionsPage";
 import { PricesPage } from "./features/settings/pages/PricesPage";
 import { BranchesPage } from "./features/settings/pages/BranchesPage";
+import { AppointmentSettingsPage } from "./features/settings/pages/AppointmentSettingsPage";
+import { PasswordPage } from "./features/auth/pages/PasswordPage";
 
 export const routes: RouteObject[] = [
   { path: "/login", element: <LoginPage /> },
@@ -41,6 +43,8 @@ export const routes: RouteObject[] = [
       { path: "settings/permissions", element: <PermissionsPage /> },
       { path: "settings/prices", element: <PricesPage /> },
       { path: "settings/branches", element: <BranchesPage /> },
+      { path: "settings/appointments", element: <AppointmentSettingsPage /> },
+      { path: "password", element: <PasswordPage /> },
       { path: "patients/:id", element: <PatientFilePage /> },
     ],
   },

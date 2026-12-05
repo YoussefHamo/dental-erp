@@ -25,6 +25,7 @@ export const authError = (code: string, status: number, field_errors = {}) =>
 
 export const server = setupServer(
   http.get("/api/v1/auth/csrf/", () => HttpResponse.json({ detail: "ok" })),
+  http.get("/api/v1/billing/grades/", () => HttpResponse.json([])),
   // The patient money tab asks for these two whatever else it shows; empty by default.
   http.get("/api/v1/patients/:id/billable/", () => HttpResponse.json([])),
   http.get("/api/v1/advances/", () => HttpResponse.json([])),

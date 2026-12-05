@@ -3,10 +3,11 @@ import { Navigate } from "react-router-dom";
 
 import { t } from "../../../i18n";
 import { useMe } from "../../auth/hooks";
-import { useBranches, useCatalogue, useRoles, useStaff } from "../hooks";
+import { useBranches, useCatalogue, useGrades, useRoles, useStaff } from "../hooks";
 import { Panel } from "../../../design-system/Panel";
 import { RoleForm } from "../components/RoleForm";
 import { StaffEditor } from "../components/StaffEditor";
+import { NewStaffForm } from "../components/NewStaffForm";
 import type { RoleRow } from "../types";
 
 function Loading({ rows = 3 }: { rows?: number }) {
@@ -38,8 +39,10 @@ export function PermissionsPage() {
   const catalogue = useCatalogue(allowed);
   const staff = useStaff(allowed);
   const branches = useBranches(allowed);
+  const grades = useGrades(allowed);
   const [editingRole, setEditingRole] = useState<number | "new" | null>(null);
   const [editingStaff, setEditingStaff] = useState<number | null>(null);
+  const [addingStaff, setAddingStaff] = useState(false);
 
   if (me.isPending) return <Loading rows={4} />;
   if (me.data && !allowed) {
@@ -50,6 +53,7 @@ export function PermissionsPage() {
   const roleRows = roles.data ?? [];
   const staffRows = staff.data ?? [];
   const branchRows = branches.data ?? [];
+  const gradeRows = grades.data ?? [];
   const roleBeingEdited =
     editingRole === "new" ? undefined : roleRows.find((r) => r.id === editingRole);
   const staffBeingEdited = staffRows.find((s) => s.id === editingStaff) ?? undefined;
@@ -57,6 +61,7 @@ export function PermissionsPage() {
   const closePanels = () => {
     setEditingRole(null);
     setEditingStaff(null);
+    setAddingStaff(false);
   };
 
   return (
@@ -150,6 +155,18 @@ export function PermissionsPage() {
             <div className="card__title">{t("perm.staff")}</div>
             <div className="card__sub">{t("perm.staff_hint")}</div>
           </div>
+          <div className="spacer" />
+          <button
+            className="btn btn--glass btn--sm"
+            type="button"
+            onClick={() => {
+              setEditingRole(null);
+              setEditingStaff(null);
+              setAddingStaff(true);
+            }}
+          >
+            {t("perm.add_staff")}
+          </button>
         </div>
         {staff.isPending ? (
           <Loading rows={4} />
@@ -164,6 +181,7 @@ export function PermissionsPage() {
                 <th>{t("perm.employee")}</th>
                 <th>{t("perm.role")}</th>
                 <th>{t("perm.branches")}</th>
+                <th>{t("perm.grade")}</th>
                 <th>{t("perm.overrides")}</th>
                 <th />
               </tr>
@@ -174,6 +192,9 @@ export function PermissionsPage() {
                   <td>
                     <b>{row.full_name}</b>{" "}
                     <span className="caption muted num">{row.employee_id}</span>
+                    {row.must_change_password && (
+                      <span className="pill pill--warn perm-tag">{t("perm.must_change_tag")}</span>
+                    )}
                   </td>
                   <td>{row.role.name_ar}</td>
                   <td>
@@ -182,6 +203,9 @@ export function PermissionsPage() {
                     ) : (
                       <span className="num">{row.branches.map((b) => b.code).join(" · ")}</span>
                     )}
+                  </td>
+                  <td>
+                    {row.grade ? <span className="num">{row.grade_name || row.grade}</span> : <span className="muted">—</span>}
                   </td>
                   <td>
                     <span className="num">{row.overrides.length}</span>
@@ -234,6 +258,19 @@ export function PermissionsPage() {
             roles={roleRows}
             branches={branchRows}
             modules={modules}
+            grades={gradeRows}
+            onDone={closePanels}
+            onCancel={closePanels}
+          />
+        </Panel>
+      )}
+
+      {addingStaff && (
+        <Panel title={t("perm.add_staff")} onClose={closePanels}>
+          <NewStaffForm
+            roles={roleRows}
+            branches={branchRows}
+            grades={gradeRows}
             onDone={closePanels}
             onCancel={closePanels}
           />

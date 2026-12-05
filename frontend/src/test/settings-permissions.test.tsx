@@ -121,6 +121,12 @@ function mockSettings() {
     http.get("/api/v1/branches/", () =>
       HttpResponse.json({ results: [BRANCH(1, "MI", "ميامي"), BRANCH(3, "NS", "نادي سموحة")], next: null }),
     ),
+    http.get("/api/v1/billing/grades/", () =>
+      HttpResponse.json([
+        { code: "A", name_ar: "درجة أولى" },
+        { code: "B", name_ar: "درجة تانية" },
+      ]),
+    ),
   );
 }
 
@@ -196,7 +202,8 @@ describe("settings → permissions", () => {
     await user.selectOptions(screen.getByLabelText(ar["perm.role"]), "3");
     await user.click(screen.getByRole("checkbox", { name: "نادي سموحة" }));
     await user.selectOptions(screen.getByLabelText("عرض المرضى"), "deny");
-    await user.click(screen.getByRole("button", { name: ar["perm.save"] }));
+    await user.click(screen.getByRole("button", { name: ar["perm.review"] }));
+    await user.click(screen.getByRole("button", { name: ar["perm.confirm_save"] }));
     await waitFor(() => expect(patches).toHaveLength(2));
     expect(patches[0]).toMatchObject({ role: 3, branches: [1, 3] });
     expect(patches[1]).toEqual({ overrides: [{ codename: "patients.read", effect: "deny" }] });
@@ -236,7 +243,8 @@ describe("settings → permissions", () => {
     await user.selectOptions(screen.getByLabelText(ar["perm.role"]), "3");
     expect(screen.getByText(ar["perm.overrides_cleared"])).toBeInTheDocument();
     expect((screen.getByLabelText(/إلغاء فاتورة/) as HTMLSelectElement).value).toBe("");
-    await user.click(screen.getByRole("button", { name: ar["perm.save"] }));
+    await user.click(screen.getByRole("button", { name: ar["perm.review"] }));
+    await user.click(screen.getByRole("button", { name: ar["perm.confirm_save"] }));
     await waitFor(() => expect(patches).toHaveLength(2));
     expect(patches[0]).toMatchObject({ role: 3 });
     expect(patches[1]).toEqual({ overrides: [] });

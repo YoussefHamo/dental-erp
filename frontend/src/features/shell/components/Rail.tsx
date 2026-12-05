@@ -34,6 +34,8 @@ const GROUPS: { label: MessageKey; items: Item[] }[] = [
     { label: "nav.branches", icon: "grid", to: "/settings/branches", needs: "branches.read" },
     { label: "nav.settings", icon: "sliders", to: "/settings/companies", needs: "companies.read" },
     { label: "nav.permissions", icon: "sliders", to: "/settings/permissions", needs: "roles.manage" },
+    { label: "nav.schedule", icon: "calendar", to: "/settings/appointments", needs: "schedule.manage" },
+    { label: "nav.password", icon: "shield", to: "/password" },
   ] },
 ];
 
