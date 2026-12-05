@@ -341,8 +341,12 @@ export function ApprovalsPage() {
         </div>
       )}
 
-      <div className="card">
+      <div className="card" data-testid="approval-requests">
         <div className="card__head">
+          {/* Two named jobs on one screen: claims waiting on a company, and requests waiting on
+              the reviewer (Main, 5 Dec). */}
+          <div className="card__title">{t("approvals.requests_title")}</div>
+          <div className="spacer" />
           <div className="chart__chips" role="group" aria-label={t("approvals.filter_status")}>
             {STATUSES.map((s) => (
               <button

@@ -1019,6 +1019,7 @@ export const ar = {
   "co.price.grade.consultant": "استشاري",
   "nav.approvals": "الموافقات",
   "nav.claims": "المطالبات",
+  "approvals.requests_title": "طلبات موافقة مستنية رد المراجع",
   "approvals.claims_waiting": "مطالبات مستنية رد الشركة",
   "approvals.claims_link": "كل المطالبات",
   "approvals.claim_company": "الشركة",
