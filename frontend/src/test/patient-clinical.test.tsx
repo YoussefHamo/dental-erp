@@ -223,10 +223,56 @@ describe("the medical file's clinical documents", () => {
     );
   });
 
-  it("has its own Arabic line for a DICOM file", () => {
-    const err = new ApiError(400, { code: "unsupported_dicom", message: "x" });
-    expect(uploadErrorText(err)).toBe(ar["patients.xray.err.dicom"]);
-    expect(uploadErrorText(err)).toContain("DICOM");
+  it("has its own Arabic line for each way a DICOM can be refused", () => {
+    const line = (code: string) => uploadErrorText(new ApiError(400, { code, message: "x" }));
+    expect(line("dicom_compressed_unsupported")).toBe(ar["patients.xray.err.dicom_compressed"]);
+    expect(line("dicom_compressed_unsupported")).toContain("مضغوط");
+    expect(line("dicom_unreadable")).toBe(ar["patients.xray.err.dicom_unreadable"]);
+    expect(line("dicom_no_pixel_data")).toBe(ar["patients.xray.err.dicom_no_image"]);
+    expect(line("dicom_image_too_large")).toBe(ar["patients.xray.err.dicom_big"]);
+    expect(line("dicom_unsupported_photometric")).toBe(ar["patients.xray.err.dicom_colour"]);
+  });
+
+  it("lists a DICOM with its Arabic facts, a frame count, a preview and the original", async () => {
+    server.use(
+      ...base,
+      http.get("/api/v1/patients/7/xrays/", () =>
+        HttpResponse.json(
+          page([
+            {
+              id: 5, name: "بانوراما.jpg", mime_type: "image/jpeg", size_bytes: 204800,
+              taken_on: "2026-12-01", note: "", uploaded_by: "د. أحمد سمير",
+              uploaded_at: "2026-12-02T09:00:00Z", kind: "image", dicom: null,
+            },
+            {
+              id: 6, name: "pano.dcm", mime_type: "application/dicom", size_bytes: 8_400_000,
+              taken_on: null, note: "", uploaded_by: "د. أحمد سمير",
+              uploaded_at: "2026-12-03T09:00:00Z", kind: "dicom",
+              dicom: {
+                modality: "PX", study_date: "2026-12-01", body_part: "JAW",
+                device: "Acme Dental Pano 3000", number_of_frames: 3,
+              },
+            },
+          ]),
+        ),
+      ),
+    );
+    await openTab("patients.tab.xray");
+    const details = await screen.findByTestId("dicom-details");
+    expect(details.textContent).toContain(ar["patients.xray.modality.PX"]);
+    expect(details.textContent).toContain(ar["patients.xray.body.JAW"]);
+    expect(details.textContent).toContain("2026-12-01");
+    expect(details.textContent).toContain("Acme Dental Pano 3000");
+    expect(screen.getByTestId("dicom-frames").textContent).toContain("3");
+    expect(screen.getByRole("link", { name: ar["patients.xray.original"] })).toHaveAttribute(
+      "href",
+      "/api/v1/patients/7/xrays/6/original/",
+    );
+    await userEvent.click(screen.getByRole("button", { name: ar["patients.xray.preview"] }));
+    expect(screen.getByRole("img", { name: ar["patients.xray.preview"] })).toHaveAttribute(
+      "src",
+      "/api/v1/patients/7/xrays/6/file/",
+    );
   });
 
   it("reads money as EGP, a list as a summary, and hides nothing", async () => {

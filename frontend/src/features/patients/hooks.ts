@@ -17,6 +17,7 @@ import {
   updatePatient,
   uploadXray,
   xrayFileUrl,
+  xrayOriginalUrl,
 } from "./api";
 import type { ConsentRow, DrugRow, PrescriptionRow, XrayRow } from "./clinicalTypes";
 import type { Patient, PatientPage, PatientPayload } from "./types";
@@ -66,7 +67,7 @@ export function useUpdatePatient(id: number) {
   });
 }
 
-export { xrayFileUrl };
+export { xrayFileUrl, xrayOriginalUrl };
 
 export function useXrays(patient: number) {
   return useQuery<{ results: XrayRow[] }, ApiError>({
