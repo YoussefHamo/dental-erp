@@ -61,7 +61,7 @@ class PatientChartView(GenericAPIView):
             {
                 "patient": patient.pk,
                 "dentition": dentition,
-                "entries": [entry_out(e) for e in entries],
+                "entries": [entry_out(e, request.user) for e in entries],
                 "tooth_conditions": [condition_out(c) for c in conditions],
                 "procedure_types": [type_out(t) for t in selectors.active_procedure_types()],
                 "choices": {
@@ -104,7 +104,7 @@ class ChartEntryCreateView(GenericAPIView):
             ip=client_ip(request),
         )
         entry = ToothEntry.objects.select_related("procedure_type", "doctor").get(pk=entry.pk)
-        return Response(entry_out(entry), status=201)
+        return Response(entry_out(entry, request.user), status=201)
 
 
 class ChartEntryStatusView(GenericAPIView):
@@ -123,7 +123,7 @@ class ChartEntryStatusView(GenericAPIView):
             status=data.validated_data["status"],
             ip=client_ip(request),
         )
-        return Response(entry_out(entry))
+        return Response(entry_out(entry, request.user))
 
 
 class ToothConditionView(GenericAPIView):
@@ -240,7 +240,12 @@ class UndoRequestListView(GenericAPIView):
     def get(self, request):
         rows = for_user(
             UndoRequest.objects.select_related(
-                "entry", "entry__procedure_type", "requested_by", "decided_by"
+                "entry",
+                "entry__procedure_type",
+                "entry__patient",
+                "branch",
+                "requested_by",
+                "decided_by",
             ),
             request.user,
         )

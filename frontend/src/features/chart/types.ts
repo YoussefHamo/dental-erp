@@ -26,9 +26,15 @@ export interface UndoRow {
   direct: boolean;
   applied_at: string | null;
   patient: number;
+  patient_name: string;
   branch: number;
+  branch_name: string;
   tooth: string;
   procedure: string;
+  /** Present while the request waits: who it waits on, null when any branch doctor can answer. */
+  waiting_on?: { id: number; name: string } | null;
+  /** Present on chart-entry payloads while the request waits: may this viewer answer it. */
+  can_decide?: boolean;
 }
 
 /** A row of the queue: an UndoRow plus whether this caller may answer it. */

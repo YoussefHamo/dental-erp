@@ -22,7 +22,9 @@ const row = (id: number, canDecide: boolean, requestedBy = { id: 9, name: "د. �
   direct: false,
   applied_at: null,
   patient: 5,
+  patient_name: "نورهان سيد عبد الحميد",
   branch: 2,
+  branch_name: "سموحة",
   tooth: "16",
   procedure: "كمبوزيت كلاس 1",
   can_decide: canDecide,
@@ -41,8 +43,11 @@ test("the queue shows what the manager can answer and what he cannot", async () 
     ),
   );
   renderApp("/undos");
-  const rows = await screen.findAllByText("كمبوزيت كلاس 1");
+  const rows = await screen.findAllByText("كمبوزيت كلاس 1", { exact: false });
   expect(rows).toHaveLength(2);
+  // The patient names the card; the branch shows because this manager sees more than one.
+  expect(screen.getAllByText("نورهان سيد عبد الحميد")).toHaveLength(2);
+  expect(screen.getAllByText("سموحة").length).toBeGreaterThan(0);
   const first = rows[0]!.closest(".undos__row") as HTMLElement;
   const second = rows[1]!.closest(".undos__row") as HTMLElement;
   expect(within(first).getByText("السن الغلط", { exact: false })).toBeInTheDocument();

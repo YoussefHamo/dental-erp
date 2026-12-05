@@ -197,3 +197,38 @@ def test_a_granted_doctor_undoes_directly(world, completed):
     assert r.status_code == 201, r.json()
     assert r.json()["direct"] is True
     assert r.json()["status"] == "approved"
+
+
+def test_the_waiting_line_names_its_decider(world, patient, completed):
+    # A clinician's request waits on the branch manager; the chart tells the manager "your reply".
+    ask(world["c"]["doctor"], completed)
+    r = world["c"]["manager"].get(f"/api/v1/patients/{patient}/chart/")
+    undo = next(e for e in r.json()["entries"] if e["id"] == completed.pk)["undo"]
+    assert undo["waiting_on"]["id"] == world["users"]["manager"].pk
+    assert undo["can_decide"] is True
+    # The requester reads the same line as somebody else's job.
+    own = world["c"]["doctor"].get(f"/api/v1/patients/{patient}/chart/")
+    own_undo = next(e for e in own.json()["entries"] if e["id"] == completed.pk)["undo"]
+    assert own_undo["can_decide"] is False
+    assert own_undo["waiting_on"]["id"] == world["users"]["manager"].pk
+
+
+def test_a_reception_request_waits_on_the_completer(world, patient, completed):
+    ask(world["c"]["reception"], completed)
+    r = world["c"]["manager"].get(f"/api/v1/patients/{patient}/chart/")
+    undo = next(e for e in r.json()["entries"] if e["id"] == completed.pk)["undo"]
+    assert undo["waiting_on"]["id"] == world["doctor"].pk
+    # The completer's own read says the reply is his.
+    own = world["c"]["doctor"].get(f"/api/v1/patients/{patient}/chart/")
+    assert (
+        next(e for e in own.json()["entries"] if e["id"] == completed.pk)["undo"]["can_decide"]
+        is True
+    )
+
+
+def test_the_queue_card_carries_the_patient_and_branch_names(world, completed):
+    ask(world["c"]["doctor"], completed)
+    row = world["c"]["manager"].get("/api/v1/chart/undo-requests/").json()["results"][0]
+    assert row["patient_name"] == "كريم عادل"
+    assert row["branch_name"]
+    assert row["waiting_on"]["id"] == world["users"]["manager"].pk

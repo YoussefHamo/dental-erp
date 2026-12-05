@@ -46,6 +46,7 @@ export function UndoQueuePage() {
           key={row.id}
           row={row}
           mine={row.requested_by.id === me?.id}
+          showBranch={Boolean(me && (me.role.all_branches || me.branches.length > 1))}
           refusing={refusing === row.id}
           note={note}
           busy={decide.isPending || cancel.isPending}
@@ -91,6 +92,7 @@ export function UndoQueuePage() {
 function Row(props: {
   row: UndoQueueRow;
   mine: boolean;
+  showBranch: boolean;
   refusing: boolean;
   note: string;
   busy: boolean;
@@ -105,10 +107,13 @@ function Row(props: {
     <div className="card undos__row">
       <div className="card__body">
         <div className="undos__head">
-          <b>{row.procedure}</b>
-          <span className="num">{row.tooth}</span>
+          <b>{row.patient_name}</b>
+          {props.showBranch && <span className="muted">{row.branch_name}</span>}
           <span className="muted">{day(row.requested_at)}</span>
           {props.mine && <span className="pill">{t("undos.mine")}</span>}
+        </div>
+        <div className="undos__proc">
+          {row.procedure} <span className="num">{row.tooth}</span>
         </div>
         <div className="undos__why">
           {t("undos.requested_by")}: {row.requested_by.name} — {row.reason}

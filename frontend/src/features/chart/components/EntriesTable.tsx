@@ -247,7 +247,13 @@ function UndoStrip({ undo }: { undo: UndoRow }) {
   if (undo.status === "requested") {
     return (
       <div className="chart-entries__why">
-        {t("pt.chart.undo_waiting")} {t("pt.chart.undo_by")} {undo.requested_by.name}: {undo.reason}
+        {t("pt.chart.undo_from")} {undo.requested_by.name} ·{" "}
+        {undo.can_decide
+          ? t("pt.chart.undo_waiting_you")
+          : undo.waiting_on
+            ? `${t("pt.chart.undo_waiting_for")} ${undo.waiting_on.name}`
+            : t("pt.chart.undo_waiting_any")}
+        : {undo.reason}
       </div>
     );
   }

@@ -510,6 +510,37 @@ def _notify_undo_requested(row: UndoRequest) -> None:
     )
 
 
+def expected_decider(undo: UndoRequest) -> User | None:
+    """The one name the waiting line gives (spec 04): who this request waits on.
+
+    A clinician's request is the money call: the branch manager, else the owner. A reception
+    request is the clinical fact: the completing doctor. When that doctor is inactive or gone,
+    no single name fits - any doctor of the branch and the owner can answer - so None and the
+    caller words it.
+    """
+    if undo.requested_by.has_permission_code(P.CHART_COMPLETE):
+        manager = (
+            User.objects.filter(
+                is_active=True,
+                role__code=RoleCode.BRANCH_MANAGER.value,
+                branches=undo.branch,
+            )
+            .order_by("pk")
+            .first()
+        )
+        if manager is not None:
+            return manager
+        return (
+            User.objects.filter(is_active=True, role__code=RoleCode.OWNER.value)
+            .order_by("pk")
+            .first()
+        )
+    completer = undo.entry.completed_by or undo.entry.doctor
+    if completer is not None and completer.is_active:
+        return completer
+    return None
+
+
 def _decider_error(user: User, undo: UndoRequest) -> str | None:
     """None when this user may decide the request; an Arabic line naming who it goes to otherwise.
 
