@@ -167,9 +167,11 @@ def test_a_doctor_sees_their_own_column_and_never_money(world, doctor_client):
     open_shift(world)
     inv = issued(world)
     assert pay(world, inv["id"], 50_000).status_code < 300
-    first = visit(world, day, 9, status="done")
-    second = visit(world, day, 10, status="confirmed")
-    elsewhere = visit(world, day, 11, status="booked", doctor=world["consultant"])
+    # Both visits sit at the start of the day: "its hour has passed" has to be true whenever this
+    # runs, and a fixed 10:00 is still ahead of the clock through the small hours of the morning.
+    first = visit(world, day, 0, status="done")
+    second = visit(world, day, 0, status="confirmed")
+    elsewhere = visit(world, day, 0, status="booked", doctor=world["consultant"])
 
     data = home(doctor_client, day)
     assert data["view"] == "own"
@@ -179,8 +181,8 @@ def test_a_doctor_sees_their_own_column_and_never_money(world, doctor_client):
     assert elsewhere.pk not in [r["id"] for r in data["appointments"]["rows"]]
     assert data["appointments"]["by_status"]["done"] == 1
     assert data["appointments"]["pending"] == 1
-    # The 10:00 visit is booked and its hour has passed by the time this test runs: it is late,
-    # so it is not counted as still to come, and the next patient is still that visit.
+    # The confirmed visit's hour has passed by the time this test runs: it is late, so it is not
+    # counted as still to come, and the next patient is still that visit.
     assert data["appointments"]["overdue"] == 1
     assert data["appointments"]["upcoming"] == 0
     assert data["appointments"]["next"][0]["id"] == second.pk
