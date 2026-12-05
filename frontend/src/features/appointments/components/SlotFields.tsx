@@ -7,7 +7,7 @@ import { Field } from "../../patients/components/Field";
 import { daySlots, DURATIONS, WHOLE_DAY, type DayWindow } from "../time";
 import type { Appointment, DoctorColumn } from "../types";
 
-export interface SlotValue { doctor: number; start: number; dur: number }
+export interface SlotValue { doctor: number; start: number | null; dur: number }
 
 /** Doctor, then the times the day actually offers for that doctor and that length.
  *
@@ -15,8 +15,13 @@ export interface SlotValue { doctor: number; start: number; dur: number }
  * into has to be visible and refuse to be picked, and two patients at one time for one doctor is
  * the one thing this screen exists to prevent. The value stays minutes since midnight, and the
  * server refuses an overlap on its own whatever this list says.
+ *
+ * A time that stops being offered is cleared, never swapped for the next free one. That covers the
+ * clash - the time was free when it was picked and the server then refused it - and a change of
+ * doctor or length: the receptionist picks the time, and a save can never carry one she did not.
  */
 export function SlotFields({
+  day,
   idp,
   doctors,
   durations,
@@ -26,6 +31,8 @@ export function SlotFields({
   appointments = [],
   excludeId,
 }: {
+  /** The day the slots belong to: a wall clock the zone skips that day is not offered. */
+  day: string;
   idp: string;
   doctors: DoctorColumn[];
   durations?: number[];
@@ -38,19 +45,16 @@ export function SlotFields({
   excludeId?: number;
 }) {
   const doctor = doctors.find((d) => d.id === value.doctor) ?? doctors[0] ?? null;
-  const slots = daySlots(value.doctor, doctor?.hours ?? null, win, appointments, value.dur, excludeId);
+  const slots = daySlots(day, value.doctor, doctor?.hours ?? null, win, appointments, value.dur, excludeId);
   const free = slots.filter((s) => !s.taken);
-  const picked = slots.find((s) => s.start === value.start && !s.taken) ?? null;
+  const picked = value.start === null ? null : (slots.find((s) => s.start === value.start && !s.taken) ?? null);
 
-  // A time that was free when it was picked can be taken, or out of range, by the time the doctor
-  // or the length changes. Move to the first free time rather than leave a stale value that the
-  // save would carry: nothing here can submit a time the list does not offer.
+  // A picked time the list no longer offers is cleared, so the form cannot submit a time the day
+  // does not have, and cannot quietly book the next free one in its place.
   useEffect(() => {
-    if (picked !== null) return;
-    const next = free[0];
-    if (next) onChange({ ...value, start: next.start });
+    if (value.start !== null && picked === null) onChange({ ...value, start: null });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value.doctor, value.dur, slots.length, free.length, picked === null]);
+  }, [value.start, value.doctor, value.dur, slots.length, picked === null]);
 
   return (
     <>

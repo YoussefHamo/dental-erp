@@ -508,6 +508,7 @@ export const ar = {
   "booking.err.forbidden": "ليس لديك صلاحية لهذا الإجراء.",
   "booking.err.invalid": "راجع البيانات: الوقت على ربع ساعة والمدة 15 أو 30 أو 45 أو 60 أو 90 أو 120 دقيقة.",
   "booking.err.need_patient": "اختار المريض الأول.",
+  "booking.err.need_time": "اختار وقت من القايمة الأول.",
   "booking.err.bad_date": "اكتب التاريخ بالشكل يوم/شهر/سنة.",
   "booking.err.generic": "تعذّر تنفيذ الطلب. حاول مرة أخرى.",
   "waitlist.title": "قائمة الانتظار",

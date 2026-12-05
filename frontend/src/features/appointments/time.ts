@@ -1,4 +1,4 @@
-import { cairoMinutes } from "../../lib/cairo";
+import { cairoInstant, cairoMinutes } from "../../lib/cairo";
 
 /** Clinic-day arithmetic. Everything is minutes since midnight in Africa/Cairo (the centre's clock).
  *
@@ -111,8 +111,10 @@ export interface DaySlot {
  *  steps as the calendar, with the break left out (a break is not a time anyone can be booked).
  *  A start is taken when the visit would overlap an appointment that still holds its slots -
  *  overlap, not equality, so a 45-minute visit at 9:30 takes 9:00 out of a 60-minute booking.
+ *  A wall clock that does not exist that day is left out, so no two times resolve to one instant.
  */
 export function daySlots(
+  day: string,
   doctor: number,
   hours: { start: string; end: string; break_start?: string | null; break_end?: string | null } | null,
   win: DayWindow,
@@ -133,7 +135,13 @@ export function daySlots(
       return { start, end: start + length };
     });
   const out: DaySlot[] = [];
+  const offered = new Set<number>();
   for (let m = open; m + duration <= close; m += STEP) {
+    // A wall clock the zone skips is not a time anyone can be booked at: on the day summer time
+    // starts, 00:00 to 00:45 never happen. Dropping it also keeps two chips off one instant.
+    const instant = cairoInstant(day, m);
+    if (instant === null || offered.has(instant)) continue;
+    offered.add(instant);
     const end = m + duration;
     if (breakStart !== null && breakEnd !== null && m < breakEnd && end > breakStart) continue;
     out.push({ start: m, taken: busy.some((b) => m < b.end && end > b.start) });

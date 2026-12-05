@@ -1,10 +1,11 @@
 import threading
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pytest
 from django.db import connection
 
-from apps.appointments.models import AppointmentSlot, DoctorException
+from apps.appointments.models import Appointment, AppointmentSlot, DoctorException
+from apps.appointments.services.schedule import day_bounds
 from apps.appointments.tests.helpers import (
     MONDAY,
     URL,
@@ -112,6 +113,66 @@ def test_a_visit_may_end_at_midnight_but_not_run_past_it(make_user):
     past = client.post(URL, book_body(patient, doctor, hh=23, mm=30, minutes=90), format="json")
     assert past.status_code == 400
     assert past.json()["error"]["code"] == "outside_centre_hours"
+
+
+# --- the two days the Cairo clock moves --------------------------------------------------------
+def test_the_last_quarter_of_23_april_is_the_end_of_that_day_not_01_00(make_user):
+    """Summer time starts at 24:00 on 23 April, so 00:00 on the 24th never happens and the instant
+    a 23:45 visit ends on reads 01:00 on the 24th. It is still the end of the 23rd, and the branch
+    that closes at midnight books it: 21:45Z to 22:00Z, fifteen real minutes, not twenty-five hours
+    after midnight."""
+    doctor = make_user("doctor", ["MI"])
+    give_hours(doctor, start=(7, 0), end=(0, 0), brk=None)
+    client = client_for(make_user)
+    patient = new_patient(make_user)
+    start, end = day_bounds(date(2026, 4, 23))
+    assert start.isoformat() == "2026-04-22T22:00:00+00:00"
+    assert end.isoformat() == "2026-04-23T22:00:00+00:00"
+    body = {
+        "patient": patient,
+        "doctor": doctor.pk,
+        "start": "2026-04-23T23:45:00+02:00",
+        "end": "2026-04-24T00:00:00+02:00",
+        "reason": "كشف",
+    }
+    ok = client.post(URL, body, format="json")
+    assert ok.status_code == 201, ok.json()
+    stored = Appointment.objects.get(pk=ok.json()["id"])
+    assert stored.start.isoformat() == "2026-04-23T21:45:00+00:00"
+    assert stored.end.isoformat() == "2026-04-23T22:00:00+00:00"
+    # A visit that would run past that boundary is still refused, not rounded.
+    over = dict(body, end="2026-04-24T00:15:00+02:00")
+    past = client.post(URL, over, format="json")
+    assert past.status_code == 400
+    assert past.json()["error"]["code"] == "outside_centre_hours"
+
+
+def test_the_local_day_is_23_or_25_hours_when_the_clock_moves():
+    """The day is an instant pair, so a day that skips an hour or repeats one measures what it is."""
+    for day, hours in [(date(2026, 4, 23), 24), (date(2026, 4, 24), 23), (date(2026, 10, 29), 25)]:
+        start, end = day_bounds(day)
+        assert end - start == timedelta(hours=hours), day
+
+
+def test_the_hour_29_october_has_twice_books_as_two_different_instants(make_user):
+    """The night summer time ends, 23:00 happens twice. The grid offers the first pass; a second
+    pass is a different instant, so it is a second booking, not a clash."""
+    doctor = make_user("doctor", ["MI"])
+    give_hours(doctor, start=(7, 0), end=(0, 0), brk=None)
+    client = client_for(make_user)
+    patient = new_patient(make_user)
+    for start, end in [("23:00:00+03:00", "23:30:00+03:00"), ("23:00:00+02:00", "23:30:00+02:00")]:
+        body = {
+            "patient": patient,
+            "doctor": doctor.pk,
+            "start": f"2026-10-29T{start}",
+            "end": f"2026-10-29T{end}",
+            "reason": "كشف",
+        }
+        response = client.post(URL, body, format="json")
+        assert response.status_code == 201, response.json()
+    starts = sorted(a.start.isoformat() for a in Appointment.objects.all())
+    assert starts == ["2026-10-29T20:00:00+00:00", "2026-10-29T21:00:00+00:00"]
 
 
 # --- no double booking -------------------------------------------------------------------------

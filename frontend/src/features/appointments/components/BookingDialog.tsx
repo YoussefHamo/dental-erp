@@ -3,6 +3,7 @@ import { useState } from "react";
 import { t } from "../../../i18n";
 import { Field } from "../../patients/components/Field";
 import type { PatientRow } from "../../patients/types";
+import { ApiError } from "../../../lib/http";
 import { useBook } from "../hooks";
 import { cairoIso, WHOLE_DAY, type DayWindow } from "../time";
 import type { Appointment, DoctorColumn } from "../types";
@@ -20,14 +21,23 @@ export function BookingDialog({ day, branchId, doctors, durations, initial, wind
   const book = useBook();
   const submit = () => {
     if (!patient) return setError(t("booking.err.need_patient"));
+    if (slot.start === null) return setError(t("booking.err.need_time"));
     // The list already refuses a taken time; this is the same check at the moment of saving, so a
     // value left in state can never be submitted.
-    const free = daySlots(slot.doctor, doctors.find((d) => d.id === slot.doctor)?.hours ?? null, win ?? WHOLE_DAY, appointments, slot.dur).some((s) => s.start === slot.start && !s.taken);
+    const free = daySlots(day, slot.doctor, doctors.find((d) => d.id === slot.doctor)?.hours ?? null, win ?? WHOLE_DAY, appointments, slot.dur).some((s) => s.start === slot.start && !s.taken);
     if (!free) return setError(t("booking.err.slot_taken"));
     setError("");
     book.mutate(
       { patient: patient.id, doctor: slot.doctor, start: cairoIso(day, slot.start), end: cairoIso(day, slot.start + slot.dur), reason },
-      { onSuccess: onClose, onError: (e) => setError(bookingError(e)) },
+      {
+        onSuccess: onClose,
+        onError: (e) => {
+          setError(bookingError(e));
+          // Someone took this time between the list loading and the save. Clear the pick: pressing
+          // save again must not book a time she never chose.
+          if (e instanceof ApiError && e.code === "slot_taken") setSlot((s) => ({ ...s, start: null }));
+        },
+      },
     );
   };
   return (
@@ -35,13 +45,13 @@ export function BookingDialog({ day, branchId, doctors, durations, initial, wind
       title={t("booking.new")}
       onClose={onClose}
       footer={<>
-        <button className="btn btn--glass" type="button" disabled={book.isPending} onClick={submit}>{t("booking.save")}</button>
+        <button className="btn btn--glass" type="button" disabled={book.isPending || slot.start === null} onClick={submit}>{t("booking.save")}</button>
         <button className="btn btn--secondary" type="button" onClick={onClose}>{t("common.cancel")}</button>
       </>}
     >
       {error && <div className="err-banner" role="alert">{error}</div>}
       <PatientPicker branchId={branchId} value={patient} onChange={setPatient} />
-      <SlotFields idp="bk" doctors={doctors} durations={durations} value={slot} onChange={setSlot} window={win} appointments={appointments} />
+      <SlotFields day={day} idp="bk" doctors={doctors} durations={durations} value={slot} onChange={setSlot} window={win} appointments={appointments} />
       <Field id="bk-reason" label={t("booking.reason")}>
         <input id="bk-reason" className="input" maxLength={120} value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>

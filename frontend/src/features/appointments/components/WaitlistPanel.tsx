@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { Icon } from "../../../design-system/Icon";
 import { t } from "../../../i18n";
+import { ApiError } from "../../../lib/http";
 import { minutesText } from "../../../lib/plural";
 import { Field } from "../../patients/components/Field";
 import type { PatientRow } from "../../patients/types";
@@ -48,19 +49,27 @@ function PromoteDialog({ entry, day, doctors, window: win = WHOLE_DAY, appointme
   const [slot, setSlot] = useState<SlotValue>({ doctor: first?.id ?? 0, start: win.open, dur: 30 });
   const [error, setError] = useState("");
   const promote = usePromote();
-  const submit = () =>
+  const submit = () => {
+    if (slot.start === null) return setError(t("booking.err.need_time"));
     promote.mutate(
       { id: entry.id, doctor: slot.doctor, start: cairoIso(day, slot.start), end: cairoIso(day, slot.start + slot.dur), reason: entry.note },
-      { onSuccess: onClose, onError: (e) => setError(bookingError(e)) },
+      {
+        onSuccess: onClose,
+        onError: (e) => {
+          setError(bookingError(e));
+          if (e instanceof ApiError && e.code === "slot_taken") setSlot((s) => ({ ...s, start: null }));
+        },
+      },
     );
+  };
   return (
     <Dialog title={`${t("waitlist.promote")}: ${entry.patient.full_name}`} onClose={onClose}
       footer={<>
-        <button className="btn btn--glass" type="button" disabled={promote.isPending} onClick={submit}>{t("waitlist.promote_save")}</button>
+        <button className="btn btn--glass" type="button" disabled={promote.isPending || slot.start === null} onClick={submit}>{t("waitlist.promote_save")}</button>
         <button className="btn btn--secondary" type="button" onClick={onClose}>{t("common.cancel")}</button>
       </>}>
       {error && <div className="err-banner" role="alert">{error}</div>}
-      <SlotFields idp="pr" doctors={doctors} value={slot} onChange={setSlot} window={win} appointments={appointments} />
+      <SlotFields day={day} idp="pr" doctors={doctors} value={slot} onChange={setSlot} window={win} appointments={appointments} />
     </Dialog>
   );
 }

@@ -105,9 +105,9 @@
   font-size: 10.5px;
   color: var(--color-text-muted);
   line-height: 1.3;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* The hours are the point of this line, closing time included: wrap it rather than cut it. */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .doc-head__stats {
   display: flex;
@@ -388,7 +388,7 @@
 
 .wl-row {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: var(--space-2);
   align-items: center;
   padding: 6px var(--space-3);
@@ -397,7 +397,11 @@
 }
 .wl-row:hover { background: var(--color-hover-tint); }
 .wl-rank {
-  width: 20px; height: 20px;
+  /* Wide enough for "7:00 AM" on one line: the column holds a queue number and, for a late
+     arrival, the time, and a time must never break into a number and a meridiem. */
+  min-width: 20px; height: 20px;
+  padding-inline: 4px;
+  white-space: nowrap;
   border-radius: var(--radius-sm);
   display: grid;
   place-items: center;

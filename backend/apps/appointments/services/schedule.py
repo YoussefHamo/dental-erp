@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from apps.appointments.models import (
     ALLOWED_DURATIONS,
+    DAY_MINUTES,
     SLOT_MINUTES,
     DoctorException,
     DoctorHours,
@@ -26,8 +27,25 @@ def at(day: date, clock: time) -> datetime:
     return datetime.combine(day, clock, tzinfo=CAIRO)
 
 
+def day_start(day: date) -> datetime:
+    """The first instant whose Cairo calendar date is `day`.
+
+    Midnight is not always the start of the local day. On the day summer time starts the clock jumps
+    00:00 to 01:00 and midnight never happens; on the day it ends the clock falls back and the local
+    day runs an hour longer. Stepping in real time from three hours before wall-clock midnight finds
+    the real boundary on both, instead of trusting a time of day that may not exist."""
+    base = datetime.combine(day, time(0, 0), tzinfo=CAIRO).astimezone(timezone.utc)
+    cursor = base - timedelta(hours=3)
+    for _ in range(25):  # a transition moves the boundary by at most an hour
+        if to_local(cursor).date() == day:
+            return cursor
+        cursor += timedelta(minutes=15)
+    return base
+
+
 def day_bounds(day: date) -> tuple[datetime, datetime]:
-    return at(day, time(0, 0)), at(day, time(0, 0)) + timedelta(days=1)
+    """The local day as an instant pair: [its first instant, the next day's first instant)."""
+    return day_start(day), day_start(day + timedelta(days=1))
 
 
 def validate_times(start: datetime, end: datetime) -> None:
@@ -45,15 +63,18 @@ def validate_times(start: datetime, end: datetime) -> None:
             raise ValidationFailed(
                 "Times must fall on a 15-minute mark.", field_errors={name: ["Not on the grid."]}
             )
-    minutes = int((le - ls).total_seconds() // 60)
+    # Instants, never two local wall clocks: the hour a day skips or repeats would otherwise read
+    # as a different number of minutes than the visit really lasts.
+    start_utc, end_utc = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+    minutes = int((end_utc - start_utc).total_seconds() // 60)
     if minutes not in ALLOWED_DURATIONS:
         raise ValidationFailed(
             "Allowed lengths are 15, 30, 45, 60, 90 or 120 minutes.",
             field_errors={"end": ["Length not allowed."]},
             code="duration_not_allowed",
         )
-    ends_at_midnight = le.date() == ls.date() + timedelta(days=1) and le.time() == time(0, 0)
-    if ls.date() != le.date() and not ends_at_midnight:
+    day = ls.date()
+    if start_utc < day_start(day) or end_utc > day_start(day + timedelta(days=1)):
         raise ValidationFailed(
             "An appointment has to sit inside one day.",
             field_errors={"start": ["The visit crosses midnight."]},
@@ -111,9 +132,11 @@ def require_working(doctor_id: int, branch_id: int, start: datetime, end: dateti
     )
     if hours is None:
         raise refuse
-    midnight = datetime.combine(ls.date(), time(0, 0), tzinfo=CAIRO)
-    start_min = int((ls - midnight).total_seconds() // 60)
-    end_min = int((le - midnight).total_seconds() // 60)
+    # Wall-clock minutes inside the day, the way the hours are written. A visit that ends when the
+    # local day ends reads as 1440 even on the day that boundary is 01:00 on the clock, which is the
+    # last quarter of 23 April: 23:45 to the end of the day, not 25 hours after midnight.
+    start_min = ls.hour * 60 + ls.minute
+    end_min = DAY_MINUTES if le.date() != ls.date() else le.hour * 60 + le.minute
     if start_min < open_minutes(hours["start"]) or end_min > close_minutes(hours["end"]):
         raise refuse
     bs, be = hours["break_start"], hours["break_end"]

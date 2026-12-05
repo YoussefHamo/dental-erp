@@ -50,6 +50,7 @@ export function AppointmentDialog({ appt, doctors, canWrite, canComplete, window
   const doPostpone = () => {
     const iso = dmyToIso(date);
     if (!iso) return setError(t("booking.err.bad_date"));
+    if (slot.start === null) return setError(t("booking.err.need_time"));
     setError("");
     postpone.mutate(
       { id: appt.id, doctor: slot.doctor, start: cairoIso(iso, slot.start), end: cairoIso(iso, slot.start + slot.dur) },
@@ -61,7 +62,7 @@ export function AppointmentDialog({ appt, doctors, canWrite, canComplete, window
     <Dialog title={t("booking.details")} onClose={onClose}
       footer={postponing ? (
         <>
-          <button className="btn btn--glass" type="button" disabled={postpone.isPending} onClick={doPostpone}>{t("booking.postpone_confirm")}</button>
+          <button className="btn btn--glass" type="button" disabled={postpone.isPending || slot.start === null} onClick={doPostpone}>{t("booking.postpone_confirm")}</button>
           <button className="btn btn--secondary" type="button" onClick={() => setPostponing(false)}>{t("common.cancel")}</button>
         </>
       ) : undefined}>
@@ -82,7 +83,7 @@ export function AppointmentDialog({ appt, doctors, canWrite, canComplete, window
           <Field id="pp-date" label={t("booking.new_date")} required>
             <input id="pp-date" className="input input--num" inputMode="numeric" placeholder="dd/mm/yyyy" value={date} onChange={(e) => setDate(maskDmy(e.target.value))} />
           </Field>
-          <SlotFields idp="pp" doctors={doctors} value={slot} onChange={setSlot} window={target.data ? targetWindow : window} appointments={target.data?.appointments ?? []} excludeId={appt.id} />
+          <SlotFields day={targetDay} idp="pp" doctors={doctors} value={slot} onChange={setSlot} window={target.data ? targetWindow : window} appointments={target.data?.appointments ?? []} excludeId={appt.id} />
         </>
       ) : (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>

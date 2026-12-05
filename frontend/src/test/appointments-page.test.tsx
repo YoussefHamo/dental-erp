@@ -90,8 +90,8 @@ describe("booking page", () => {
     await u.click(screen.getByRole("button", { name: "حجز موعد" }));
     const dlg = await screen.findByRole("dialog");
     const chips = Array.from(dlg.querySelectorAll(".slot-picker button"));
-    expect(chips[0].textContent).toContain("7:00 AM");
-    expect(chips[chips.length - 1].textContent).toContain("11:30 PM"); // 23:30 + 30 ends at midnight
+    expect(chips[0]?.textContent).toContain("7:00 AM");
+    expect(chips[chips.length - 1]?.textContent).toContain("11:30 PM"); // 23:30 + 30 ends at midnight
   });
 
   it("shows a time someone already holds in yellow, says it is booked, and will not pick it", async () => {
@@ -142,16 +142,45 @@ describe("booking page", () => {
     expect(times.join(" ")).not.toContain("11:00 PM");
   });
 
-  it("a taken slot is explained and the person stays on the list", async () => {
+  it("a taken slot is explained, the pick is cleared and the person stays on the list", async () => {
     server.use(http.post("/api/v1/waitlist/1/promote/", () => authError("slot_taken", 409)));
     renderApp("/appointments");
     await loaded();
     const u = user();
     await u.click(screen.getByRole("button", { name: "حجز ميعاد منتظر 1" }));
     const dlg = await screen.findByRole("dialog");
+    const chips = Array.from(dlg.querySelectorAll(".slot-picker button")) as HTMLButtonElement[];
+    const free = chips.find((b) => !b.disabled);
+    expect(free).toBeDefined();
+    await u.click(free as HTMLButtonElement);
     await u.click(within(dlg).getByRole("button", { name: "حجز الميعاد" }));
     expect(await within(dlg).findByRole("alert")).toHaveTextContent("محجوز بالفعل");
+    // Nothing stays picked: pressing save again must not book a time nobody chose.
+    expect(dlg.querySelector(".slot-chip.is-picked")).toBeNull();
+    expect(within(dlg).getByRole("button", { name: "حجز الميعاد" })).toBeDisabled();
     expect(screen.getByTestId("waiting-count")).toHaveTextContent("3");
+  });
+
+  it("a booking refused for a clash clears the time and will not save until she picks again", async () => {
+    const patient = { ...person(5, "سالم منصور"), branch: { id: 1, code: "MI" } };
+    server.use(
+      http.get("/api/v1/patients/", () => HttpResponse.json({ next: null, previous: null, results: [patient], other_branches: [] })),
+      http.post("/api/v1/appointments/", () => authError("slot_taken", 409)),
+    );
+    renderApp("/appointments");
+    await loaded();
+    const u = user();
+    await u.click(screen.getByRole("button", { name: "حجز موعد" }));
+    const dlg = await screen.findByRole("dialog");
+    await u.click(within(dlg).getByRole("button", { name: "10:00 AM" }));
+    expect(dlg.querySelector(".slot-chip.is-picked")).not.toBeNull();
+    await u.type(within(dlg).getByPlaceholderText("ابحث باسم المريض أو الكود أو التليفون"), "سالم");
+    await u.click(await within(dlg).findByRole("button", { name: /سالم منصور/ }));
+    await u.click(within(dlg).getByRole("button", { name: "حفظ الحجز" }));
+    expect(await within(dlg).findByRole("alert")).toHaveTextContent("محجوز بالفعل");
+    expect(dlg.querySelector(".slot-chip.is-picked")).toBeNull();
+    expect(within(dlg).getByRole("button", { name: "حفظ الحجز" })).toBeDisabled();
+    expect(within(dlg).getByRole("button", { name: "10:15 AM" })).toBeEnabled();
   });
 
   it("a failed remove is shown and the person stays on the list", async () => {
