@@ -8,7 +8,7 @@ import { isoToDmy } from "../../patients/validation";
 import { billError } from "../errors";
 import { cairoStamp } from "../format";
 import { useReviewShift, useShift } from "../hooks";
-import { formatEgp, toPiasters } from "../money";
+import { formatEgp, fromPiasters, toPiasters } from "../money";
 import { METHODS } from "../types";
 import { varianceClass } from "./ShiftReviewPage";
 
@@ -36,6 +36,12 @@ export function ShiftReviewDetailPage() {
   const needsNote = variancePt !== 0;
   const canReview = perms.includes("shifts.review") && s.review_state === "pending";
   const shown = variancePt > 0 ? `+${formatEgp(s.variance as string)}` : formatEgp(s.variance ?? "0.00");
+  // The table answers what each method collected. Its footer is the column's own total, and the
+  // drawer is the summary line beside it: float plus the cash row.
+  const columnTotalPt = METHODS.reduce(
+    (sum, m) => sum + toPiasters(s.by_method[m].net) + toPiasters(s.by_method[m].deposits ?? "0.00"),
+    0,
+  );
 
   const submit = () => {
     if (needsNote && !note.trim()) {
@@ -69,6 +75,7 @@ export function ShiftReviewDetailPage() {
             <div className="totals__row"><span>{t("shift.float")}</span><span className="v">{formatEgp(s.opening_float)}</span></div>
             <div className="totals__row"><span>{t("shift.cash_collected")}</span><span className="v">{formatEgp(s.cash_collected)}</span></div>
             <div className="totals__row"><span>{t("shift.cash_refunded")}</span><span className="v">{formatEgp(s.cash_refunded)}</span></div>
+            <div className="totals__row"><span>{t("shift.cash_deposits")}</span><span className="v" data-testid="cash-deposits">{formatEgp(s.cash_deposits ?? "0.00")}</span></div>
             <div className="totals__row totals__row--due"><span>{t("shift.expected")}</span><span className="v" data-testid="expected">{formatEgp(s.expected_cash)}</span></div>
             <div className="totals__row"><span>{t("shift.counted")}</span><span className="v">{s.counted_cash ? formatEgp(s.counted_cash) : "—"}</span></div>
             <div className="totals__row">
@@ -97,7 +104,8 @@ export function ShiftReviewDetailPage() {
                   <th>{t("shift.review.method")}</th>
                   <th className="cell-num">{t("shift.review.payments")}</th>
                   <th className="cell-num">{t("shift.review.refunds")}</th>
-                  <th className="cell-num">{t("shift.review.net")}</th>
+                  <th className="cell-num">{t("shift.review.deposits")}</th>
+                  <th className="cell-num">{t("shift.review.in_drawer")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -106,10 +114,17 @@ export function ShiftReviewDetailPage() {
                     <td>{t(`bill.method.${m}` as MessageKey)}</td>
                     <td className="cell-num">{formatEgp(s.by_method[m].payments)}</td>
                     <td className="cell-num">{formatEgp(s.by_method[m].refunds)}</td>
-                    <td className="cell-num">{formatEgp(s.by_method[m].net)}</td>
+                    <td className="cell-num">{formatEgp(s.by_method[m].deposits ?? "0.00")}</td>
+                    <td className="cell-num">{formatEgp(fromPiasters(toPiasters(s.by_method[m].net) + toPiasters(s.by_method[m].deposits ?? "0.00")))}</td>
                   </tr>
                 ))}
               </tbody>
+              <tfoot>
+                <tr>
+                  <td colSpan={4}>{t("shift.review.column_total")}</td>
+                  <td className="cell-num" data-testid="column-total">{formatEgp(fromPiasters(columnTotalPt))}</td>
+                </tr>
+              </tfoot>
             </table>
             <p className="caption muted">{t("shift.review.composition_hint")}</p>
           </div>

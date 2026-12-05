@@ -299,8 +299,15 @@ def shift_out(shift: Shift, totals: dict | None = None) -> dict:
     from apps.billing.services.shifts import shift_totals
 
     t = shift.totals or totals or shift_totals(shift)
+    # Written key by key, with defaults: a shift closed before deposits were counted still renders
+    # its own snapshot, with no deposits in it.
     by = {
-        k: {kk.removesuffix("_pt"): fmt_egp(vv) for kk, vv in v.items()}
+        k: {
+            "payments": fmt_egp(v.get("payments_pt", 0)),
+            "refunds": fmt_egp(v.get("refunds_pt", 0)),
+            "net": fmt_egp(v.get("net_pt", 0)),
+            "deposits": fmt_egp(v.get("deposits_pt", 0)),
+        }
         for k, v in t["by_method"].items()
     }
     return {
@@ -318,6 +325,13 @@ def shift_out(shift: Shift, totals: dict | None = None) -> dict:
         "opening_float": fmt_egp(shift.opening_float_pt),
         "cash_collected": fmt_egp(t["cash_collected_pt"]),
         "cash_refunded": fmt_egp(t["cash_refunded_pt"]),
+        # Deposits taken in this shift: their cash is in this drawer (MONEY-RULES 16, 31). Read with
+        # a default so a shift closed before they were counted still renders its own snapshot.
+        "cash_deposits": fmt_egp(t.get("cash_deposits_pt", 0)),
+        "deposits": {
+            "count": t.get("deposits_count", 0),
+            "total": fmt_egp(t.get("deposits_pt", 0)),
+        },
         "expected_cash": fmt_egp(t["expected_cash_pt"]),
         "counted_cash": fmt_egp(shift.counted_cash_pt)
         if shift.counted_cash_pt is not None

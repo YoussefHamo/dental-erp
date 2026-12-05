@@ -7,11 +7,12 @@ import { http, HttpResponse, receptionMe, server } from "./server";
 import { renderApp } from "./render";
 
 const me = { ...receptionMe, permissions: ["invoices.read", "invoices.write", "payments.take", "shifts.manage"] };
-const zero = { payments: "0.00", refunds: "0.00", net: "0.00" };
+const zero = { payments: "0.00", refunds: "0.00", net: "0.00", deposits: "0.00" };
 const shift: Shift = {
   id: 5, branch: { id: 1, code: "MI" }, cashier: { id: 1, full_name: "منى عبد الله" }, opened_at: "2026-12-04T07:00:00Z", closed_at: null,
-  is_open: true, opening_float: "500.00", cash_collected: "2000.00", cash_refunded: "0.00", expected_cash: "2500.00", counted_cash: null, variance: null,
-  by_method: { cash: zero, card: zero, vodafone_cash: zero, instapay: zero, orange_cash: zero }, late_collections: { count: 0, total: "0.00" }, late_refunds: { count: 0, total: "0.00" },
+  is_open: true, opening_float: "500.00", cash_collected: "2000.00", cash_refunded: "0.00", cash_deposits: "500.00",
+  deposits: { count: 1, total: "500.00" }, expected_cash: "3000.00", counted_cash: null, variance: null,
+  by_method: { cash: { ...zero, deposits: "500.00" }, card: zero, vodafone_cash: zero, instapay: zero, orange_cash: zero }, late_collections: { count: 0, total: "0.00" }, late_refunds: { count: 0, total: "0.00" },
   invoices_issued: 1, invoices_void: 0, drafts: 0, note: "", reviewed_by: null, reviewed_at: null, review_note: "", business_date: "2026-12-04", review_state: "open",
 };
 
@@ -25,13 +26,21 @@ describe("shift close screen", () => {
       http.post("/api/v1/shifts/5/close/", async ({ request }) => { sent = await request.json(); return HttpResponse.json({ ...shift, is_open: false, counted_cash: "2400.00", variance: "-100.00" }); }),
     );
     renderApp("/shift");
-    expect(await screen.findByTestId("expected")).toHaveTextContent("2,500.00");
-    await userEvent.type(screen.getByLabelText(ar["shift.counted"]), "2400");
+    expect(await screen.findByTestId("expected")).toHaveTextContent("3,000.00");
+    await userEvent.type(screen.getByLabelText(ar["shift.counted"]), "2900");
     expect(screen.getByTestId("variance")).toHaveTextContent("-100.00");
     expect(screen.getByTestId("variance")).toHaveTextContent(ar["shift.short"]);
     await userEvent.click(screen.getByRole("button", { name: ar["shift.close"] }));
-    await waitFor(() => expect(sent).toEqual({ counted_cash: "2400.00", note: "" }));
+    await waitFor(() => expect(sent).toEqual({ counted_cash: "2900.00", note: "" }));
     expect(await screen.findByText(ar["shift.closed"], { exact: false })).toBeInTheDocument();
+  });
+
+  it("shows the cash deposits taken in the shift as money in the drawer", async () => {
+    server.use(http.get("/api/v1/shifts/current/", () => HttpResponse.json(shift)));
+    renderApp("/shift");
+    expect(await screen.findByText(ar["shift.cash_deposits"])).toBeInTheDocument();
+    expect(screen.getByTestId("cash-deposits")).toHaveTextContent("500.00");
+    expect(screen.getByTestId("expected")).toHaveTextContent("3,000.00");
   });
 
   it("says why a close is refused when drafts remain", async () => {
@@ -40,7 +49,7 @@ describe("shift close screen", () => {
       http.post("/api/v1/shifts/5/close/", () => HttpResponse.json({ error: { code: "shift_has_drafts", message: "x", field_errors: {}, trace_id: "t" } }, { status: 409 })),
     );
     renderApp("/shift");
-    await userEvent.type(await screen.findByLabelText(ar["shift.counted"]), "2500");
+    await userEvent.type(await screen.findByLabelText(ar["shift.counted"]), "3000");
     await userEvent.click(screen.getByRole("button", { name: ar["shift.close"] }));
     expect(await screen.findByRole("alert")).toHaveTextContent(ar["shift.err.shift_has_drafts"]);
   });

@@ -75,8 +75,12 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
 
 ## Shifts
 16. One open shift per user per branch. Opening float is zero or more.
-    `expected_cash = float + cash payments - cash refunds` recorded in the shift;
-    `variance = counted - expected`. Totals per method are net of refunds.
+    `expected_cash = float + cash payments - cash refunds + cash deposits taken in the shift`;
+    `variance = counted - expected`. Totals per method are net of refunds, and the per-method table
+    carries the deposits taken in that method. A deposit's cash belongs to the shift that took it
+    and to no other: an invoice spending the deposit later moves no cash, so the shift where it is
+    spent does not count it a second time. When a path to hand a deposit back in cash is built, that
+    cash comes out of the drawer of the shift that hands it back.
 17. Closing locks the shift row, writes the snapshot (expected, counted, variance, per method), and
     refuses any later payment, refund or invoice in it. Close is refused with drafts still in the shift
     (409 `shift_has_drafts`). A payment in flight and a close are serialised on the shift row: the
@@ -178,7 +182,9 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     deposit writes an application row (`AdvanceUse`: deposit, invoice, amount), so a deposit can be
     split over invoices and what is left of it is always `amount - applications`. A voided invoice
     deletes only its own applications, so the rest of the deposit is not stranded. What an invoice
-    has received is payments minus refunds plus the deposits it took.
+    has received is payments minus refunds plus the deposits it took. The cash of a deposit is
+    money in the drawer of the shift that took it (rule 16), not of the shift where an invoice
+    spends it.
 32. The balance of a patient is the patient share frozen on every completed procedure that no ISSUED
     invoice carries - unbilled, or sitting on a draft that could still be discarded - plus the unpaid
     part of issued invoices, less what the patient has handed over (payments on issued invoices) and

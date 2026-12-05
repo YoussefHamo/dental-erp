@@ -47,10 +47,19 @@ export function ShiftPage() {
               <div className="totals__row"><span>{t("shift.float")}</span><span className="v">{formatEgp(s.opening_float)}</span></div>
               <div className="totals__row"><span>{t("shift.cash_collected")}</span><span className="v">{formatEgp(s.cash_collected)}</span></div>
               <div className="totals__row"><span>{t("shift.cash_refunded")}</span><span className="v">{formatEgp(s.cash_refunded)}</span></div>
+              <div className="totals__row"><span>{t("shift.cash_deposits")}</span><span className="v" data-testid="cash-deposits">{formatEgp(s.cash_deposits ?? "0.00")}</span></div>
               <div className="totals__row totals__row--due"><span>{t("shift.expected")}</span><span className="v" data-testid="expected">{formatEgp(s.expected_cash)}</span></div>
               <div className="pay__label">{t("shift.by_method")}</div>
               {METHODS.filter((m) => m !== "cash").map((m) => (
-                <div className="totals__row" key={m}><span>{t(`bill.method.${m}` as MessageKey)}</span><span className="v">{formatEgp(s.by_method[m].net)}</span></div>
+                <div className="totals__row" key={m}>
+                  <span>
+                    {t(`bill.method.${m}` as MessageKey)}
+                    {toPiasters(s.by_method[m].deposits ?? "0.00") > 0 && (
+                      <span className="muted"> · {t("shift.deposits_short")} {formatEgp(s.by_method[m].deposits)}</span>
+                    )}
+                  </span>
+                  <span className="v">{formatEgp(s.by_method[m].net)}</span>
+                </div>
               ))}
               <div className="totals__row"><span>{t("shift.late")}</span><span className="v">{s.late_collections.count} · {formatEgp(s.late_collections.total)}</span></div>
               <div className="totals__row"><span>{t("shift.late_refunds")}</span><span className="v">{s.late_refunds.count} · {formatEgp(s.late_refunds.total)}</span></div>

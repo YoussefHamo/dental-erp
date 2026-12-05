@@ -48,11 +48,12 @@ export interface Advance {
   applied: Egp; left: Egp;
 }
 export interface CatalogueItem { id: number; code: string; name_ar: string; category: string; unit_price: Egp | null }
-export interface MethodTotals { payments: Egp; refunds: Egp; net: Egp }
+export interface MethodTotals { payments: Egp; refunds: Egp; net: Egp; deposits: Egp }
 export interface Shift {
   id: number; branch: { id: number; code: string }; cashier: { id: number; full_name: string }; closed_by?: { id: number; full_name: string } | null;
   opened_at: string; closed_at: string | null; is_open: boolean; opening_float: Egp;
-  cash_collected: Egp; cash_refunded: Egp; expected_cash: Egp; counted_cash: Egp | null;
+  cash_collected: Egp; cash_refunded: Egp; cash_deposits: Egp; deposits: { count: number; total: Egp };
+  expected_cash: Egp; counted_cash: Egp | null;
   variance: Egp | null; by_method: Record<Method, MethodTotals>;
   late_collections: { count: number; total: Egp }; late_refunds: { count: number; total: Egp }; invoices_issued: number; invoices_void: number;
   drafts: number; note: string; business_date: string;
