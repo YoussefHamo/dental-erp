@@ -40,7 +40,9 @@ class CompanyUpdateSerializer(StrictSerializer):
 
 class CompanyPriceSerializer(StrictSerializer):
     procedure = serializers.IntegerField()
-    branch = serializers.IntegerField()
+    # Omitted or null writes the center row of this company's list, which every branch without
+    # its own company price inherits (MONEY-RULES 23).
+    branch = serializers.IntegerField(required=False, allow_null=True, default=None)
     grade = serializers.CharField(max_length=20)
     amount = EgpField()
     effective_from = serializers.DateField()

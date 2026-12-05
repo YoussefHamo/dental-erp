@@ -105,6 +105,11 @@ def catalogue(user: User, branch_id: int, doctor_id: int | None, on, company=Non
                 "name_ar": proc.name_ar,
                 "category": proc.category,
                 "unit_price_pt": price.amount_pt if price else None,
+                # "branch": this branch's own row; "center": the row it inherits. The same label
+                # the price list carries, so a quote and the book cannot disagree (MONEY-RULES 4).
+                "price_source": None
+                if price is None
+                else ("branch" if price.branch_id else "center"),
             }
         )
     return rows

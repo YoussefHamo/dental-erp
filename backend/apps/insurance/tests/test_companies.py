@@ -179,3 +179,31 @@ def test_switching_a_company_to_percent_is_refused_while_it_has_prices(clients):
     )
     assert refused.status_code == 400
     assert refused.json()["error"]["code"] == "company_has_prices"
+
+
+def test_a_center_company_row_reads_as_a_center_row_not_a_500(clients, make_user):
+    """MONEY-RULES 23: a company list falls back to its center row like the cash list does."""
+    from datetime import date
+
+    from apps.billing.models import DoctorGrade, Procedure
+    from apps.billing.services import pricing
+
+    DoctorGrade.objects.get_or_create(code="specialist", defaults={"name_ar": "أخصائي"})
+    proc = Procedure.objects.create(code="FILL", name_ar="حشو", category="عام")
+    cid = new_company(clients["owner"]).json()["id"]
+    owner = make_user("owner", [])
+    pricing.add_price(
+        user=owner,
+        procedure_id=proc.pk,
+        branch_id=None,
+        grade_code="specialist",
+        amount_pt=50_000,
+        effective_from=date(2026, 1, 1),
+        company_id=cid,
+    )
+    rows = clients["accountant"].get(f"/api/v1/companies/{cid}/prices/")
+    assert rows.status_code == 200, rows.content[:200]
+    body = rows.json()
+    assert len(body) == 1
+    assert body[0]["branch"] is None and body[0]["source"] == "center"
+    assert body[0]["amount"] == "500.00"

@@ -70,6 +70,9 @@ class CatalogueView(GenericAPIView):
         for r in rows:
             pt = r.pop("unit_price_pt")
             r["unit_price"] = None if pt is None else fmt_egp(pt)
+            # Same field name the price list uses, so a screen reads one label for "where this
+            # number came from": this branch's own row, or the center row it inherits.
+            r["source"] = r.pop("price_source")
         return Response(rows)
 
 
@@ -121,11 +124,12 @@ class PriceCreateView(GenericAPIView):
                 | Q(category__icontains=needle)
             )
         procedures = procedures.order_by("category", "name_ar")
-        prices = pricing.price_map(branch_id, today_cairo())
+        plan = pricing.price_plan(branch_id, today_cairo())
         rows = []
         for proc in procedures:
             for grade in grades:
-                row = prices.get((proc.pk, grade.pk))
+                slot = plan.get((proc.pk, grade.pk), {"current": None, "pending": None})
+                row, queued = slot["current"], slot["pending"]
                 rows.append(
                     {
                         "procedure": proc.pk,
@@ -140,6 +144,14 @@ class PriceCreateView(GenericAPIView):
                         "source": None
                         if row is None
                         else ("branch" if row.branch_id else "center"),
+                        # A change dated after today, so a queued price is never invisible.
+                        "pending": None
+                        if queued is None
+                        else {
+                            "amount": fmt_egp(queued.amount_pt),
+                            "effective_from": queued.effective_from.isoformat(),
+                            "source": "branch" if queued.branch_id else "center",
+                        },
                     }
                 )
         return Response(

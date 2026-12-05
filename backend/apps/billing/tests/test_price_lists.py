@@ -205,3 +205,58 @@ def test_the_center_row_prices_a_branch_that_has_none_of_its_own(world, make_use
         TODAY,
     )
     assert resolved is not None and resolved.branch_id is None
+
+
+def test_a_price_queued_for_a_future_day_is_visible_next_to_the_current_one(world):
+    owner = world["c"]["owner"]
+    future = date(2027, 1, 1)
+    queued = add_price(
+        owner, world["procs"]["FILL"], "specialist", 120_000, on=future, branch=world["branch"].pk
+    )
+    assert queued.status_code == 201, queued.json()
+    body = price_list(owner, world["branch"].pk).json()
+    row = row_for(body, "FILL", "specialist")
+    assert row["amount"] == "850.00"  # today's price is still the one that applies
+    assert row["pending"] == {
+        "amount": "1200.00",
+        "effective_from": future.isoformat(),
+        "source": "branch",
+    }
+    assert row_for(body, "RCT", "specialist")["pending"] is None
+
+
+def test_the_quote_catalogue_names_where_its_number_came_from(world):
+    """The quote and the book must not disagree about an inherited price (MONEY-RULES 4)."""
+    owner = world["c"]["owner"]
+    proc = Procedure.objects.create(code="IMP", name_ar="زرعة", category="زراعة")
+    assert add_price(owner, proc.pk, "specialist", 500_000).status_code == 201  # center row
+    rows = (
+        world["c"]["reception"]
+        .get(
+            "/api/v1/billing/procedures/",
+            {"branch": world["branch"].pk, "doctor": world["doctor"].pk},
+        )
+        .json()
+    )
+    inherited = next(r for r in rows if r["code"] == "IMP")
+    assert inherited["unit_price"] == "5000.00"
+    assert inherited["source"] == "center"
+    own = next(r for r in rows if r["code"] == "FILL")
+    assert own["source"] == "branch"
+
+
+def test_a_json_number_amount_is_refused_with_the_same_code_as_a_bad_string(world):
+    owner = world["c"]["owner"]
+    body = {
+        "procedure": world["procs"]["FILL"],
+        "branch": world["branch"].pk,
+        "grade": "specialist",
+        "amount": 850,
+        "effective_from": TODAY.isoformat(),
+    }
+    number = owner.post("/api/v1/billing/prices/", body, format="json")
+    assert number.status_code == 400, number.json()
+    assert number.json()["error"]["field_errors"]["amount"] == ["invalid_amount"]
+    text = owner.post("/api/v1/billing/prices/", {**body, "amount": "8.5.0"}, format="json")
+    assert text.status_code == 400
+    assert text.json()["error"]["field_errors"]["amount"] == ["invalid_amount"]

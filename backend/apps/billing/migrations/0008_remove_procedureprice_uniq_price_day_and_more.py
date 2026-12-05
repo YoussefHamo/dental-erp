@@ -7,6 +7,11 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
+    """branch becomes nullable so a price row can be the CENTER row (MONEY-RULES 4).
+
+    The reverse migration fails on any database that holds a center row: branch_id cannot go back
+    to NOT NULL while NULLs exist. Delete or re-branch those rows before rolling back.
+    """
 
     dependencies = [
         ('billing', '0007_shift_review_note'),
