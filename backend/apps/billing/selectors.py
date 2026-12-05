@@ -36,9 +36,9 @@ def payments_for_user(user: User) -> QuerySet[Payment]:
 
 
 def shifts_for_user(user: User) -> QuerySet[Shift]:
-    return for_user(Shift.objects.select_related("user", "branch", "reviewed_by"), user).order_by(
-        "-id"
-    )
+    return for_user(
+        Shift.objects.select_related("user", "branch", "reviewed_by", "closed_by"), user
+    ).order_by("-opened_at", "-id")
 
 
 def paid_state(total_pt: int, paid_pt: int) -> str:

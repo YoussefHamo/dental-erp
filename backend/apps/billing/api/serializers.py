@@ -114,6 +114,20 @@ class ShiftCloseSerializer(StrictSerializer):
     note = serializers.CharField(required=False, allow_blank=True, default="", max_length=500)
 
 
+class ShiftReviewSerializer(StrictSerializer):
+    """A review confirms the close; the note is required when the cash did not match."""
+
+    note = serializers.CharField(required=False, allow_blank=True, default="", max_length=500)
+
+
+class ShiftListQuerySerializer(StrictSerializer):
+    branch = serializers.IntegerField(required=False)
+    date_from = serializers.DateField(required=False)
+    date_to = serializers.DateField(required=False)
+    state = serializers.ChoiceField(choices=["open", "pending", "reviewed"], required=False)
+    limit = serializers.IntegerField(required=False, min_value=1, max_value=200, default=60)
+
+
 class ProcedureCreateSerializer(StrictSerializer):
     code = serializers.CharField(max_length=30)
     name_ar = serializers.CharField(max_length=120)
@@ -137,6 +151,7 @@ class CatalogueQuerySerializer(StrictSerializer):
 class ListQuerySerializer(StrictSerializer):
     branch = serializers.IntegerField(required=False)
     patient = serializers.IntegerField(required=False)
+    shift = serializers.IntegerField(required=False)
     status = serializers.ChoiceField(choices=InvoiceStatus.values, required=False)
     limit = serializers.IntegerField(required=False, min_value=1, max_value=200, default=50)
 
@@ -268,6 +283,11 @@ def shift_out(shift: Shift, totals: dict | None = None) -> dict:
         "cashier": {"id": shift.user_id, "full_name": shift.user.full_name},
         "opened_at": _iso(shift.opened_at),
         "closed_at": _iso(shift.closed_at),
+        "closed_by": (
+            {"id": shift.closed_by_id, "full_name": shift.closed_by.full_name}
+            if shift.closed_by_id
+            else None
+        ),
         "is_open": shift.closed_at is None,
         "opening_float": fmt_egp(shift.opening_float_pt),
         "cash_collected": fmt_egp(t["cash_collected_pt"]),
@@ -290,8 +310,17 @@ def shift_out(shift: Shift, totals: dict | None = None) -> dict:
         "invoices_void": t["invoices_void"],
         "drafts": t["drafts"],
         "note": shift.note,
+        "business_date": shift.opened_at.astimezone(CAIRO).date().isoformat(),
+        "review_state": (
+            "open"
+            if shift.closed_at is None
+            else "reviewed"
+            if shift.reviewed_at is not None
+            else "pending"
+        ),
         "reviewed_by": shift.reviewed_by.full_name if shift.reviewed_by_id else None,
         "reviewed_at": _iso(shift.reviewed_at),
+        "review_note": shift.review_note,
     }
 
 

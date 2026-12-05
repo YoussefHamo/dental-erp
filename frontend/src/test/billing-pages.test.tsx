@@ -12,7 +12,7 @@ const shift: Shift = {
   id: 5, branch: { id: 1, code: "MI" }, cashier: { id: 1, full_name: "منى عبد الله" }, opened_at: "2026-12-04T07:00:00Z", closed_at: null,
   is_open: true, opening_float: "500.00", cash_collected: "2000.00", cash_refunded: "0.00", expected_cash: "2500.00", counted_cash: null, variance: null,
   by_method: { cash: zero, card: zero, vodafone_cash: zero, instapay: zero, orange_cash: zero }, late_collections: { count: 0, total: "0.00" }, late_refunds: { count: 0, total: "0.00" },
-  invoices_issued: 1, invoices_void: 0, drafts: 0, note: "", reviewed_by: null, reviewed_at: null,
+  invoices_issued: 1, invoices_void: 0, drafts: 0, note: "", reviewed_by: null, reviewed_at: null, review_note: "", business_date: "2026-12-04", review_state: "open",
 };
 
 beforeEach(() => server.use(http.get("/api/v1/auth/me/", () => HttpResponse.json(me))));

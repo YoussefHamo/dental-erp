@@ -46,13 +46,17 @@ export interface Advance {
 export interface CatalogueItem { id: number; code: string; name_ar: string; category: string; unit_price: Egp | null }
 export interface MethodTotals { payments: Egp; refunds: Egp; net: Egp }
 export interface Shift {
-  id: number; branch: { id: number; code: string }; cashier: { id: number; full_name: string };
+  id: number; branch: { id: number; code: string }; cashier: { id: number; full_name: string }; closed_by?: { id: number; full_name: string } | null;
   opened_at: string; closed_at: string | null; is_open: boolean; opening_float: Egp;
   cash_collected: Egp; cash_refunded: Egp; expected_cash: Egp; counted_cash: Egp | null;
   variance: Egp | null; by_method: Record<Method, MethodTotals>;
   late_collections: { count: number; total: Egp }; late_refunds: { count: number; total: Egp }; invoices_issued: number; invoices_void: number;
-  drafts: number; note: string; reviewed_by: string | null; reviewed_at: string | null;
+  drafts: number; note: string; business_date: string;
+  review_state: "open" | "pending" | "reviewed";
+  reviewed_by: string | null; reviewed_at: string | null; review_note: string;
 }
+/** The review list: the shifts in scope plus how many of them still wait for a manager. */
+export interface ShiftList { results: Shift[]; unreviewed: number; unreviewed_in_range: number }
 export interface Receipt {
   clinic: { name_ar: string; name_en: string; branch_ar: string; branch_code: string };
   title: string; number: string; barcode: string; status: InvoiceStatus; printed_for: string;
