@@ -124,6 +124,10 @@
   padding: var(--space-3) var(--space-4) var(--space-4);
 }
 .pay__col { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+/* A money table that cannot fit scrolls sideways instead of clipping a column: a figure a manager
+   cannot read is worse than one he has to scroll to. */
+.table-scroll { overflow-x: auto; min-width: 0; }
+.table-scroll .lines { min-width: 460px; }
 .pay__row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
 .pay__label {
   font-size: 10.5px;

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { t } from "../../../i18n";
+import { clockFromIso } from "../../../lib/clock";
 import { isoToDmy } from "../../patients/validation";
 import { useBranch } from "../../shell/branchContext";
 import { useShifts } from "../hooks";
@@ -141,7 +142,7 @@ export function ShiftReviewPage() {
                 <td>{s.cashier.full_name}</td>
                 <td>
                   {s.closed_by?.full_name ?? "—"}
-                  {s.closed_at && <><br /><span className="caption num">{new Date(s.closed_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Cairo" })}</span></>}
+                  {s.closed_at && <><br /><span className="caption num">{clockFromIso(s.closed_at)}</span></>}
                 </td>
                 <td className="cell-num">{formatEgp(s.expected_cash)}</td>
                 <td className="cell-num">{s.counted_cash ? formatEgp(s.counted_cash) : "—"}</td>

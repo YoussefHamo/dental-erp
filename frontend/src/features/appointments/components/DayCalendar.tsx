@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { t } from "../../../i18n";
+import { clockText, hourText } from "../../../lib/clock";
 import { appointmentsCount, minutesText, percentText, rangeText } from "../../../lib/plural";
 import { cairoMinutes, DAY_END, DAY_START, fitsHours, hhmm, isLate, parseHhmm, resizeDuration, slotAt, snapStart, STEP } from "../time";
 import type { Appointment, DoctorColumn, Status } from "../types";
@@ -148,7 +149,7 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
                   <div className="doc-head__name">{d.full_name}</div>
                   <div className="doc-head__spec">
                     {d.hours
-                      ? `${t("booking.clinic")} ${d.hours.clinic_number ?? "-"} · ${rangeText(d.hours.start, d.hours.end)}`
+                      ? `${t("booking.clinic")} ${d.hours.clinic_number ?? "-"} · ${rangeText(clockText(parseHhmm(d.hours.start)), clockText(parseHhmm(d.hours.end)))}`
                       : t("booking.day_off")}
                   </div>
                 </div>
@@ -164,7 +165,7 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
       </div>
       {ghost && (
         <div className="appt-ghost" style={{ left: ghost.x, top: ghost.y }}>
-          <span className="num">{rangeText(hhmm(ghost.start), hhmm(ghost.start + ghost.dur))}</span>
+          <span className="num">{rangeText(clockText(ghost.start), clockText(ghost.start + ghost.dur))}</span>
           <span>{ghost.name}</span>
         </div>
       )}
@@ -172,7 +173,7 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
         <div className="cal__gutter">
           {hours.map((h) => (
             <div key={h} className={`hour-label${h === 9 ? " hour-label--first" : ""}${h === 23 ? " hour-label--last" : ""}`} style={{ "--h": h - 9 } as React.CSSProperties}>
-              {hhmm(h * 60)}
+              {hourText(h * 60)}
             </div>
           ))}
         </div>
@@ -210,13 +211,13 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
                     data-id={a.id}
                     tabIndex={0}
                     role="button"
-                    aria-label={`${a.patient.full_name} — ${hhmm(s)} — ${a.reason || ""} — ${t(`status.${a.status}`)}${late ? ` — ${t("booking.late")}` : ""}`}
+                    aria-label={`${a.patient.full_name} — ${clockText(s)} — ${a.reason || ""} — ${t(`status.${a.status}`)}${late ? ` — ${t("booking.late")}` : ""}`}
                     onPointerDown={(e) => begin(e, a, "move")}
                     onClick={() => { if (!movable) onOpen(a); }}
                     onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(a); } }}
                   >
                     <div className="appt__top">
-                      <span className="appt__time">{hhmm(s)}</span>
+                      <span className="appt__time">{clockText(s)}</span>
                       <span className="appt__name">{a.patient.full_name}</span>
                     </div>
                     <div className="appt__proc">
@@ -242,7 +243,7 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
         ))}
         {isToday && nowCairo >= DAY_START && nowCairo <= DAY_END && (
           <div className="now-line" style={{ "--now": (nowCairo - DAY_START) / STEP, zIndex: 6 } as React.CSSProperties}>
-            <span className="now-flag">{hhmm(nowCairo)}</span>
+            <span className="now-flag">{clockText(nowCairo)}</span>
           </div>
         )}
       </div>

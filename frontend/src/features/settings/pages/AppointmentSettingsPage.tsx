@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Navigate } from "react-router-dom";
 
 import { t } from "../../../i18n";
+import { clockText } from "../../../lib/clock";
 import { ApiError } from "../../../lib/http";
 import { useMe } from "../../auth/hooks";
 import {
@@ -18,12 +19,16 @@ import {
 } from "../hooks";
 import { clinicsCount, clinicsUnit } from "../../../lib/plural";
 import { TimeSelect } from "../components/TimeSelect";
+import { parseHhmm } from "../../appointments/time";
 import type { DoctorDay, HoursBody, ScheduleDay } from "../types";
 
 const WEEKDAYS = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"];
 
 const hhmm = (value: string | null, fallback: string) =>
   value ? value.slice(0, 5) : fallback;
+
+/** A stored "HH:mm" as the sentence reads it: "9:00 AM". The draft itself stays 24-hour. */
+const readable = (value: string) => clockText(parseHhmm(value));
 
 interface HoursRow {
   closed: boolean;
@@ -49,14 +54,15 @@ function describeHours(previous: ScheduleDay[], next: Record<number, HoursRow>):
     const now = next[row.weekday];
     if (!now) continue;
     const wasOpen = row.open_time !== null;
-    const was = `${hhmm(row.open_time, "")}–${hhmm(row.close_time, "")}`;
+    const wasRaw = `${hhmm(row.open_time, "")}–${hhmm(row.close_time, "")}`;
+    const was = `${readable(hhmm(row.open_time, ""))}–${readable(hhmm(row.close_time, ""))}`;
     if (now.closed && wasOpen) lines.push(`الفرع هيبقى مقفول يوم ${WEEKDAYS[row.weekday]}.`);
     if (!now.closed && !wasOpen) {
-      lines.push(`الفرع هيفتح يوم ${WEEKDAYS[row.weekday]} من ${now.open} لـ ${now.close}.`);
+      lines.push(`الفرع هيفتح يوم ${WEEKDAYS[row.weekday]} من ${readable(now.open)} لـ ${readable(now.close)}.`);
     }
-    if (!now.closed && wasOpen && `${now.open}–${now.close}` !== was) {
+    if (!now.closed && wasOpen && `${now.open}–${now.close}` !== wasRaw) {
       lines.push(
-        `مواعيد ${WEEKDAYS[row.weekday]} بتتغير من ${was} إلى ${now.open}–${now.close}.`,
+        `مواعيد ${WEEKDAYS[row.weekday]} بتتغير من ${was} إلى ${readable(now.open)}–${readable(now.close)}.`,
       );
     }
   }
@@ -96,15 +102,18 @@ function describeWeek(doctorName: string, days: DoctorDay[], next: Record<number
     const before = days.find((d) => d.weekday === weekday);
     if (now.on && !before) {
       lines.push(
-        `${doctorName} هيتضاف يوم ${WEEKDAYS[weekday]} من ${now.start} لـ ${now.end}` +
+        `${doctorName} هيتضاف يوم ${WEEKDAYS[weekday]} من ${readable(now.start)} لـ ${readable(now.end)}` +
           (now.clinic ? ` في عيادة ${now.clinic}.` : "."),
       );
     } else if (!now.on && before) {
       lines.push(`${doctorName} هيشيل يوم ${WEEKDAYS[weekday]} من جدوله.`);
     } else if (now.on && before) {
-      const was = `${hhmm(before.start_time, "")}–${hhmm(before.end_time, "")}`;
+      const wasRaw = `${hhmm(before.start_time, "")}–${hhmm(before.end_time, "")}`;
+      const was = `${readable(hhmm(before.start_time, ""))}–${readable(hhmm(before.end_time, ""))}`;
       const changes: string[] = [];
-      if (`${now.start}–${now.end}` !== was) changes.push(`المواعيد من ${was} إلى ${now.start}–${now.end}`);
+      if (`${now.start}–${now.end}` !== wasRaw) {
+        changes.push(`المواعيد من ${was} إلى ${readable(now.start)}–${readable(now.end)}`);
+      }
       const beforeClinic = before.clinic_number ? String(before.clinic_number) : "";
       if (now.clinic !== beforeClinic) {
         changes.push(

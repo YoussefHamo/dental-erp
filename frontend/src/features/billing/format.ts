@@ -1,14 +1,14 @@
-const CAIRO_STAMP = new Intl.DateTimeFormat("en-GB", {
+import { clockFromIso } from "../../lib/clock";
+
+const CAIRO_DATE = new Intl.DateTimeFormat("en-GB", {
   year: "numeric",
   month: "2-digit",
   day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
   timeZone: "Africa/Cairo",
 });
 
-/** "04/12/2026 01:40" in the centre's timezone, from an ISO instant. */
+/** "04/12/2026 1:40 PM" in the centre's timezone, from an ISO instant. The hour comes from the one
+ *  clock helper, so a stamp on a shift screen and a time in a table never disagree. */
 export function cairoStamp(iso: string): string {
-  return CAIRO_STAMP.format(new Date(iso)).replace(",", "");
+  return `${CAIRO_DATE.format(new Date(iso))} ${clockFromIso(iso)}`;
 }

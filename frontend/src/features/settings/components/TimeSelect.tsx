@@ -1,10 +1,12 @@
-import { DAY_END, DAY_START, STEP, hhmm } from "../../appointments/time";
+import { clockText } from "../../../lib/clock";
+import { DAY_END, DAY_START, STEP, hhmm, parseHhmm } from "../../appointments/time";
 
-/** Every quarter hour of the centre's day, as 24-hour text.
+/** Every quarter hour of the centre's day.
  *
  * A native <input type="time"> draws its value in the browser's locale, which is how an Arabic
- * screen ended up saying "09:00 AM". A select of "09:00" strings reads the same everywhere and
- * cannot hold a value the server would refuse. */
+ * screen ended up saying "09:00 AM". A select reads the same everywhere and cannot hold a value the
+ * server would refuse. The value stays "HH:mm" 24-hour text - the same value the old control saved -
+ * and only the label is 12-hour: "9:00 AM". */
 const QUARTERS = Array.from({ length: (DAY_END - DAY_START) / STEP + 1 }, (_, i) =>
   hhmm(DAY_START + i * STEP),
 );
@@ -40,7 +42,7 @@ export function TimeSelect({
         {emptyLabel !== undefined && <option value="">{emptyLabel}</option>}
         {options.map((option) => (
           <option key={option} value={option}>
-            {option}
+            {clockText(parseHhmm(option))}
           </option>
         ))}
       </select>

@@ -84,12 +84,12 @@ describe("settings → appointments", () => {
     );
     const user = userEvent.setup();
     renderApp("/settings/appointments");
-    // A 24-hour select, so the value is chosen from the list the server accepts.
+    // The list the server accepts: 24-hour values behind 12-hour labels.
     await user.selectOptions(await screen.findByLabelText("الاثنين يفتح"), "10:00");
     await user.click(screen.getByRole("button", { name: ar["sched.save_hours"] }));
 
     const review = await screen.findByRole("dialog", { name: ar["perm.confirm_title"] });
-    expect(within(review).getByText(/مواعيد الاثنين بتتغير من 09:00–23:00 إلى 10:00–23:00/)).toBeInTheDocument();
+    expect(within(review).getByText(/مواعيد الاثنين بتتغير من 9:00 AM–11:00 PM إلى 10:00 AM–11:00 PM/)).toBeInTheDocument();
     expect(within(review).queryByText(/hours_order/)).not.toBeInTheDocument();
     expect(bodies).toHaveLength(0);
 
@@ -97,6 +97,38 @@ describe("settings → appointments", () => {
     await waitFor(() => expect(bodies).toHaveLength(1));
     const body = bodies[0] as { days: { weekday: number; open_time: string }[] };
     expect(body.days.find((d) => d.weekday === 0)?.open_time).toBe("10:00");
+  });
+
+  it("reads every hour as 12-hour text and saves the same 24-hour value as before", async () => {
+    mockSchedule();
+    const bodies: unknown[] = [];
+    server.use(
+      http.put("/api/v1/settings/branches/1/hours/", async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ ...SCHEDULE, hours: SCHEDULE.hours });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/settings/appointments");
+    const open = (await screen.findByLabelText("الاثنين يفتح")) as HTMLSelectElement;
+    const labels = Array.from(open.options).map((o) => o.textContent);
+    expect(labels).toContain("9:00 AM");
+    expect(labels).toContain("12:00 PM");
+    expect(labels).toContain("11:00 PM");
+    expect(labels).not.toContain("09:00");
+    // What the person reads is 12-hour; what is stored is the same "HH:mm" the 24-hour control saved.
+    expect(Array.from(open.options).find((o) => o.value === "12:30")?.textContent).toBe("12:30 PM");
+
+    await user.selectOptions(open, "12:30");
+    await user.click(screen.getByRole("button", { name: ar["sched.save_hours"] }));
+    const review = await screen.findByRole("dialog", { name: ar["perm.confirm_title"] });
+    expect(within(review).getByText(/12:30 PM/)).toBeInTheDocument();
+    await user.click(within(review).getByRole("button", { name: ar["perm.confirm_save"] }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    const body = bodies[0] as { days: { weekday: number; open_time: string }[] };
+    expect(body.days.find((d) => d.weekday === 0)?.open_time).toBe("12:30");
+    // Reopened: the control still shows the saved minute, now as 12-hour text.
+    expect((screen.getByLabelText("الاثنين يفتح") as HTMLSelectElement).value).toBe("12:30");
   });
 
   it("keeps the typed week and shows the server's refusal when the save is refused", async () => {
