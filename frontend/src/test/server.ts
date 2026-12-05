@@ -33,6 +33,16 @@ export const server = setupServer(
   http.get("/api/v1/approvals/", () => HttpResponse.json([])),
   // The rail badge asks for the undo queue on every signed-in screen; empty by default.
   http.get("/api/v1/chart/undo-requests/", () => HttpResponse.json({ results: [] })),
+  // The reports screen: an empty current month by default, so a test that lands there never hangs.
+  http.get("/api/v1/reports/", () =>
+    HttpResponse.json({
+      start: "2026-12-01", end: "2026-12-05",
+      scope: { all_branches: false, branches: [BRANCH(1, "MI", "ميامي")] },
+      money: { collected: "0.00", cash: "0.00", refunded: "0.00", outstanding: "0.00", invoices_issued: 0 },
+      by_branch: [], by_doctor: [], by_procedure: [],
+      receivables: null,
+      attendance: { by_status: {}, seen: 0, missed: 0, no_show_bp: null },
+    })),
   // The home screen loads on "/" and on the way in from login; a quiet day by default.
   http.get("/api/v1/home/", () =>
     HttpResponse.json({

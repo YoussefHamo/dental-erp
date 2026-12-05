@@ -17,6 +17,7 @@ import { ShiftPage } from "./features/billing/pages/ShiftPage";
 import { ShiftReviewPage } from "./features/billing/pages/ShiftReviewPage";
 import { ShiftReviewDetailPage } from "./features/billing/pages/ShiftReviewDetailPage";
 import { HomePage } from "./pages/HomePage";
+import { ReportsPage } from "./pages/ReportsPage";
 import { PermissionsPage } from "./features/settings/pages/PermissionsPage";
 import { PricesPage } from "./features/settings/pages/PricesPage";
 import { BranchesPage } from "./features/settings/pages/BranchesPage";
@@ -29,6 +30,7 @@ export const routes: RouteObject[] = [
       { index: true, element: <HomePage /> },
       { path: "appointments", element: <BookingPage /> },
       { path: "patients", element: <PatientSearchPage /> },
+      { path: "reports", element: <ReportsPage /> },
       { path: "patients/new", element: <NewPatientPage /> },
       { path: "invoices", element: <InvoiceListPage /> },
       { path: "invoices/new", element: <InvoicePage /> },

@@ -1,0 +1,330 @@
+import { useState } from "react";
+
+import { Icon } from "../design-system/Icon";
+import { useBranch } from "../features/shell/branchContext";
+import { useReports } from "../features/reports/hooks";
+import type { Report, ReportMoneyRow } from "../features/reports/types";
+import { addDays, cairoToday } from "../features/appointments/time";
+import { formatEgp } from "../features/billing/money";
+import { t } from "../i18n";
+import { formatLongDate } from "../lib/format";
+
+/** The day on the centre's clock, as a date the long formatter can print. Noon keeps a day from
+ *  sliding backwards through a timezone conversion. */
+const longDay = (day: string) => formatLongDate(new Date(`${day}T12:00:00Z`));
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+const monthStart = (day: string) => `${day.slice(0, 7)}-01`;
+const previousMonthStart = (day: string) => {
+  const d = new Date(`${monthStart(day)}T12:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() - 1);
+  return iso(d);
+};
+/** The period, in words, so a number can never be quoted without it. */
+const periodText = (start: string, end: string) =>
+  start === end ? longDay(start) : `${longDay(start)} - ${longDay(end)}`;
+
+const sumOf = (rows: ReportMoneyRow[], field: "gross" | "patient" | "company") =>
+  formatEgp(rows.reduce((total, row) => total + Number(row[field]), 0).toFixed(2));
+
+function PeriodPill({ start, end }: { start: string; end: string }) {
+  return (
+    <span className="pill pill--neutral">
+      <Icon name="calendar" /> {periodText(start, end)}
+    </span>
+  );
+}
+
+function MoneyCard({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "danger" }) {
+  return (
+    <div className={`card home-stat${tone ? ` home-stat--${tone}` : ""}`}>
+      <div className="home-stat__label">
+        <Icon name="receipt" />
+        {label}
+      </div>
+      <div className="home-stat__value num">{value}</div>
+      {sub && <div className="home-stat__sub">{sub}</div>}
+    </div>
+  );
+}
+
+function MoneyTable({
+  title,
+  rows,
+  start,
+  end,
+  withCode,
+  note,
+}: {
+  title: string;
+  rows: ReportMoneyRow[];
+  start: string;
+  end: string;
+  withCode?: boolean;
+  note?: string;
+}) {
+  return (
+    <div className="card">
+      <div className="card__head">
+        <div className="card__title">
+          <Icon name="chart" />
+          {title}
+        </div>
+        <span className="muted reports__period">{periodText(start, end)}</span>
+      </div>
+      <div className="card__body reports__table-wrap">
+        <table className="table reports__table">
+          <thead>
+            <tr>
+              <th>{t("reports.col.name")}</th>
+              <th>{t("reports.col.procedures")}</th>
+              <th>{t("reports.col.gross")}</th>
+              <th>{t("reports.col.patient")}</th>
+              <th>{t("reports.col.company")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="muted">
+                  {t("reports.empty")}
+                </td>
+              </tr>
+            ) : (
+              rows.map((row) => (
+                <tr key={row.key}>
+                  <td>
+                    {row.name}
+                    {withCode && row.code && <span className="muted"> · {row.code}</span>}
+                  </td>
+                  <td className="cell-num num">{row.procedures}</td>
+                  <td className="cell-num num">{formatEgp(row.gross)}</td>
+                  <td className="cell-num num">{formatEgp(row.patient)}</td>
+                  <td className="cell-num num">{formatEgp(row.company)}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+          {rows.length > 0 && (
+            <tfoot>
+              <tr>
+                <th>{t("reports.col.total")}</th>
+                <th className="cell-num num">{rows.reduce((n, row) => n + row.procedures, 0)}</th>
+                <th className="cell-num num">{sumOf(rows, "gross")}</th>
+                <th className="cell-num num">{sumOf(rows, "patient")}</th>
+                <th className="cell-num num">{sumOf(rows, "company")}</th>
+              </tr>
+            </tfoot>
+          )}
+        </table>
+      </div>
+      {note && <p className="reports__note muted">{note}</p>}
+    </div>
+  );
+}
+
+function ReportBody({ data }: { data: Report }) {
+  const { start, end } = data;
+  const m = data.money;
+  const a = data.attendance;
+  // Whose money the per-doctor table is: a manager's report covers their own branches only, and
+  // the screen has to say so where the doctors are listed, not only in the page head.
+  const doctorNote = data.scope.all_branches ? t("reports.doctor_note.all") : t("reports.doctor_note.mine");
+  return (
+    <div className="reports">
+      <div className="reports__cards">
+        <MoneyCard
+          label={t("reports.kpi.collected")}
+          value={formatEgp(m.collected)}
+          sub={`${t("reports.kpi.cash")} ${formatEgp(m.cash)}`}
+        />
+        <MoneyCard label={t("reports.kpi.refunded")} value={formatEgp(m.refunded)} />
+        <MoneyCard
+          label={t("reports.kpi.outstanding")}
+          value={formatEgp(m.outstanding)}
+          tone={Number(m.outstanding) > 0 ? "danger" : undefined}
+        />
+        <MoneyCard label={t("reports.kpi.invoices")} value={String(m.invoices_issued)} />
+      </div>
+
+      <MoneyTable title={t("reports.by_branch")} rows={data.by_branch} start={start} end={end} withCode />
+      <MoneyTable
+        title={t("reports.by_doctor")}
+        rows={data.by_doctor}
+        start={start}
+        end={end}
+        note={doctorNote}
+      />
+      <MoneyTable title={t("reports.by_procedure")} rows={data.by_procedure} start={start} end={end} />
+
+      <div className="reports__pair">
+        <div className="card">
+          <div className="card__head">
+            <div className="card__title">
+              <Icon name="wallet" />
+              {t("reports.receivables")}
+            </div>
+            <span className="muted reports__period">{periodText(start, end)}</span>
+          </div>
+          <div className="card__body">
+            {data.receivables === null ? (
+              <p className="muted">{t("reports.receivables.none")}</p>
+            ) : data.receivables.companies.length === 0 ? (
+              <p className="muted">{t("reports.receivables.empty")}</p>
+            ) : (
+              <>
+                <div className="reports__figures">
+                  <span>
+                    {t("reports.receivables.claimed")} <b className="num">{formatEgp(data.receivables.claimed)}</b>
+                  </span>
+                  <span>
+                    {t("reports.receivables.paid")} <b className="num">{formatEgp(data.receivables.paid)}</b>
+                  </span>
+                  <span>
+                    {t("reports.receivables.due")} <b className="num">{formatEgp(data.receivables.due)}</b>
+                  </span>
+                </div>
+                <ul className="reports__list">
+                  {data.receivables.companies.map((company) => (
+                    <li key={company.key}>
+                      <span>{company.name}</span>
+                      <span className="num">{formatEgp(company.due)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="card__head">
+            <div className="card__title">
+              <Icon name="calendar" />
+              {t("reports.attendance")}
+            </div>
+            <span className="muted reports__period">{periodText(start, end)}</span>
+          </div>
+          <div className="card__body">
+            <div className="reports__figures">
+              <span>
+                {t("reports.attendance.seen")} <b className="num">{a.seen}</b>
+              </span>
+              <span>
+                {t("reports.attendance.missed")} <b className="num">{a.missed}</b>
+              </span>
+              <span>
+                {t("reports.attendance.rate")}{" "}
+                <b className="num">
+                  {a.no_show_bp === null ? "—" : `${(a.no_show_bp / 100).toFixed(1)}%`}
+                </b>
+              </span>
+            </div>
+            {a.no_show_bp === null && <p className="muted">{t("reports.attendance.none")}</p>}
+          </div>
+        </div>
+      </div>
+
+      <p className="reports__gaps muted">{t("reports.gaps")}</p>
+    </div>
+  );
+}
+
+export function ReportsPage() {
+  const today = cairoToday();
+  const [start, setStart] = useState(() => monthStart(today));
+  const [end, setEnd] = useState(() => today);
+  const q = useReports(start, end);
+  const data = q.data;
+  const { current } = useBranch();
+  const scope = data
+    ? data.scope.all_branches
+      ? t("home.scope.all")
+      : data.scope.branches.map((b) => b.name_ar).join(" · ")
+    : (current?.name_ar ?? "");
+
+  const pick = (from: string, to: string) => {
+    setStart(from);
+    setEnd(to);
+  };
+
+  return (
+    <>
+      <div className="page-head">
+        <div className="grow">
+          <h1 className="page-head__title">
+            {t("reports.title")}
+            <PeriodPill start={start} end={end} />
+          </h1>
+          <div className="page-head__sub">{scope}</div>
+        </div>
+        <div className="page-head__actions reports__presets">
+          <div className="segmented" role="group" aria-label={t("reports.period")}>
+            <button
+              className={`segmented__item${start === today && end === today ? " is-active" : ""}`}
+              type="button"
+              onClick={() => pick(today, today)}
+            >
+              {t("reports.preset.today")}
+            </button>
+            <button
+              className={`segmented__item${start === addDays(today, -6) && end === today ? " is-active" : ""}`}
+              type="button"
+              onClick={() => pick(addDays(today, -6), today)}
+            >
+              {t("reports.preset.week")}
+            </button>
+            <button
+              className={`segmented__item${start === monthStart(today) && end === today ? " is-active" : ""}`}
+              type="button"
+              onClick={() => pick(monthStart(today), today)}
+            >
+              {t("reports.preset.month")}
+            </button>
+            <button
+              className={`segmented__item${start === previousMonthStart(today) && end === addDays(monthStart(today), -1) ? " is-active" : ""}`}
+              type="button"
+              onClick={() => pick(previousMonthStart(today), addDays(monthStart(today), -1))}
+            >
+              {t("reports.preset.last_month")}
+            </button>
+          </div>
+          <label className="reports__date">
+            {t("reports.from")}
+            <input
+              type="date"
+              className="input"
+              value={start}
+              max={end}
+              onChange={(e) => e.target.value && setStart(e.target.value)}
+            />
+          </label>
+          <label className="reports__date">
+            {t("reports.to")}
+            <input
+              type="date"
+              className="input"
+              value={end}
+              min={start}
+              onChange={(e) => e.target.value && setEnd(e.target.value)}
+            />
+          </label>
+        </div>
+      </div>
+
+      {q.isPending ? (
+        <div className="card home-empty" role="status">
+          <p className="muted">{t("common.loading")}</p>
+        </div>
+      ) : !data ? (
+        <div className="card home-empty" role="alert">
+          <p className="muted">{t("reports.load_error")}</p>
+          <button className="btn btn--secondary" type="button" onClick={() => void q.refetch()}>
+            {t("common.retry")}
+          </button>
+        </div>
+      ) : (
+        <ReportBody data={data} />
+      )}
+    </>
+  );
+}

@@ -1,0 +1,74 @@
+/* The reports screen: four money figures, three revenue tables, receivables and attendance. */
+
+.reports { display: grid; gap: 14px; }
+
+.reports__cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.reports__presets { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+.reports__date {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-small);
+  color: var(--color-muted);
+}
+
+.reports__date .input { padding: 6px 8px; }
+
+/* A table wide enough for five money columns scrolls inside its card, never the page. */
+.reports__table-wrap { overflow-x: auto; }
+.reports__table { width: 100%; }
+.reports__table tfoot th {
+  border-block-start: 1px solid var(--color-border);
+  font-weight: 600;
+  padding-block: 8px;
+}
+
+/* The period sits on every card, so a figure cannot be read without it. */
+.reports__period { font-size: var(--text-small); white-space: nowrap; }
+
+.reports__note { margin: 0; padding: 0 16px 12px; font-size: var(--text-small); }
+
+.reports__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.reports__figures { display: flex; flex-wrap: wrap; gap: 18px; font-size: var(--text-small); }
+.reports__figures b { font-weight: 600; }
+
+.reports__list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.reports__list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--text-small);
+}
+
+.reports__gaps {
+  margin: 0;
+  font-size: var(--text-small);
+  line-height: 1.7;
+}
+
+@media (max-width: 1100px) {
+  .reports__cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .reports__pair { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 720px) {
+  .reports__cards { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Printed or saved as PDF, the period travels with the numbers and the chrome does not. */
+@media print {
+  .rail, .topbar, .page-head__actions { display: none !important; }
+  .reports__period { display: inline; color: #000; }
+  .card { break-inside: avoid; border: 1px solid #999; }
+}

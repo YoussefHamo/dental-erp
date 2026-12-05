@@ -13,6 +13,7 @@ import "./styles/chart.css";
 import "./styles/permissions.css";
 import "./styles/app.css";
 import "./styles/home.css";
+import "./styles/reports.css";
 import { App } from "./App";
 
 const el = document.getElementById("root");

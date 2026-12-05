@@ -1,0 +1,89 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import { ar } from "../i18n/ar";
+import type { Report } from "../features/reports/types";
+import { BRANCH, http, HttpResponse, managerMe, receptionMe, server } from "./server";
+import { renderApp } from "./render";
+
+const row = (key: number, code: string, name: string, procedures: number, gross: string) => ({
+  key, code, name, procedures, gross,
+  discount: "0.00", patient: gross, company: "0.00",
+});
+
+const month: Report = {
+  start: "2026-12-01", end: "2026-12-05",
+  scope: { all_branches: true, branches: [BRANCH(1, "MI", "ميامي"), BRANCH(2, "SM", "سموحة")] },
+  money: { collected: "12450.00", cash: "8000.00", refunded: "150.00", outstanding: "3200.00", invoices_issued: 12 },
+  by_branch: [row(1, "MI", "ميامي", 30, "9000.00"), row(2, "SM", "سموحة", 12, "3450.00")],
+  by_doctor: [row(5, "", "د. أحمد سمير", 20, "7000.00")],
+  by_procedure: [row(3, "", "حشو", 15, "4500.00")],
+  receivables: {
+    claimed: "5000.00", paid: "2000.00", due: "3000.00",
+    companies: [{ key: 1, name: "شركة النيل", claimed: "5000.00", paid: "2000.00", due: "3000.00" }],
+  },
+  attendance: { by_status: { done: 30, noshow: 3 }, seen: 30, missed: 3, no_show_bp: 909 },
+};
+
+const ownerMe = () =>
+  http.get("/api/v1/auth/me/", () =>
+    HttpResponse.json({ ...receptionMe, permissions: ["branches.read", "invoices.read", "claims.read", "reports.read"] }),
+  );
+
+describe("the reports screen", () => {
+  it("shows the period, the money, the three revenue tables and what companies owe", async () => {
+    server.use(ownerMe(), http.get("/api/v1/reports/", () => HttpResponse.json(month)));
+    renderApp("/reports");
+
+    expect(await screen.findByText(ar["reports.kpi.collected"])).toBeInTheDocument();
+    // Collected appears twice: the money card and the branch table's own total.
+    expect(screen.getAllByText("12,450.00").length).toBeGreaterThan(1);
+    expect(screen.getByText("3,200.00")).toBeInTheDocument();
+    expect(screen.getAllByText("12").length).toBeGreaterThan(0);
+    // Revenue by branch, by doctor and by procedure, each with its totals row.
+    expect(screen.getByText(ar["reports.by_branch"])).toBeInTheDocument();
+    expect(screen.getByText(ar["reports.by_doctor"])).toBeInTheDocument();
+    expect(screen.getByText(ar["reports.by_procedure"])).toBeInTheDocument();
+    expect(screen.getByText("شركة النيل")).toBeInTheDocument();
+    // 3 no-shows out of 33 visits.
+    expect(screen.getByText("9.1%")).toBeInTheDocument();
+    // The period is on the screen, not only implied by the picker.
+    expect(screen.getAllByText(/1 ديسمبر/).length).toBeGreaterThan(0);
+    // What the database cannot answer is named in the owner's words, not left as a zero.
+    expect(screen.getByText(ar["reports.gaps"])).toBeInTheDocument();
+  });
+
+  it("tells a manager the doctors' money is their own branches, and hides receivables", async () => {
+    server.use(
+      http.get("/api/v1/auth/me/", () => HttpResponse.json(managerMe)),
+      http.get("/api/v1/reports/", () =>
+        HttpResponse.json({ ...month, scope: { all_branches: false, branches: [BRANCH(1, "MI", "ميامي")] }, receivables: null }),
+      ),
+    );
+    renderApp("/reports");
+
+    expect(await screen.findByText(ar["reports.doctor_note.mine"])).toBeInTheDocument();
+    expect(screen.getByText(ar["reports.receivables.none"])).toBeInTheDocument();
+  });
+
+  it("asks for the day when the period is set to today", async () => {
+    const asked: { start: string; end: string }[] = [];
+    server.use(
+      ownerMe(),
+      http.get("/api/v1/reports/", ({ request }) => {
+        const url = new URL(request.url);
+        asked.push({
+          start: url.searchParams.get("start") ?? "",
+          end: url.searchParams.get("end") ?? "",
+        });
+        return HttpResponse.json(month);
+      }),
+    );
+    renderApp("/reports");
+    await screen.findByText(ar["reports.kpi.collected"]);
+    await userEvent.click(screen.getByRole("button", { name: ar["reports.preset.today"] }));
+    await waitFor(() => expect(asked.length).toBeGreaterThan(1));
+    const last = asked[asked.length - 1]!;
+    expect(last.start).toBe(last.end);
+  });
+});
