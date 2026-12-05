@@ -8,8 +8,9 @@ from rest_framework.response import Response
 from apps.core.api import serializers as s
 from apps.core.api.exception_handler import client_ip
 from apps.core.errors import NotFoundInBranch
+from apps.core.models import Role
 from apps.core.permissions import RolePermission
-from apps.core.permissions_registry import P
+from apps.core.permissions_registry import P, RoleCode
 from apps.core.services import staff as service
 
 
@@ -42,15 +43,46 @@ def staff_out(user) -> dict:
     }
 
 
-class StaffListView(GenericAPIView):
-    """Everyone active, and adding a new person."""
+class StaffRoleOptionsView(GenericAPIView):
+    """The roles this person may hand out, by name only.
+
+    staff.manage needs a role to add somebody, and the role list itself is roles.manage: the
+    permission sets behind those names stay with the owner. The owner role is never offered -
+    there is one owner, and create_staff refuses a second.
+    """
 
     permission_classes = [RolePermission]
-    permission_map = {"GET": P.ROLES_MANAGE, "POST": P.ROLES_MANAGE}
+    permission_map = {"GET": P.STAFF_MANAGE}
+
+    def get(self, request):
+        rows = (
+            Role.objects.filter(is_deleted=False)
+            .exclude(code=RoleCode.OWNER)
+            .order_by("-is_system", "code")
+        )
+        return Response(
+            [
+                {
+                    "id": role.pk,
+                    "code": role.code,
+                    "name_ar": role.name_ar,
+                    "name_en": role.name_en,
+                    "all_branches": role.all_branches,
+                }
+                for role in rows
+            ]
+        )
+
+
+class StaffListView(GenericAPIView):
+    """Everyone this person may manage, and adding a new person."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.STAFF_MANAGE, "POST": P.STAFF_MANAGE}
     serializer_class = s.StaffCreateSerializer
 
     def get(self, request):
-        return Response([staff_out(user) for user in service.staff_list()])
+        return Response([staff_out(person) for person in service.staff_list(request.user)])
 
     def post(self, request):
         data = self.get_serializer(data=request.data)
@@ -70,14 +102,21 @@ class StaffListView(GenericAPIView):
 
 
 class StaffDetailView(GenericAPIView):
-    """One person: read the row, or set their role and branches."""
+    """One person: read the row, or set their branches and grade.
+
+    staff.manage reaches this; the role field inside it stays the owner's (see service.assign).
+    """
 
     permission_classes = [RolePermission]
-    permission_map = {"GET": P.ROLES_MANAGE, "PATCH": P.ROLES_MANAGE}
+    # Read with either power; the patch splits inside the service (role vs branch and grade).
+    permission_map = {
+        "GET": (P.STAFF_MANAGE, P.ROLES_MANAGE),
+        "PATCH": (P.STAFF_MANAGE, P.ROLES_MANAGE),
+    }
     serializer_class = s.StaffUpdateSerializer
 
     def get(self, request, pk):
-        staff = service.staff_by_id(pk)
+        staff = service.staff_by_id(request.user, pk)
         if staff is None:
             raise NotFoundInBranch("Not found.")
         return Response(staff_out(staff))
@@ -104,7 +143,7 @@ class StaffPermissionView(GenericAPIView):
     serializer_class = s.StaffPermissionSerializer
 
     def get(self, request, pk):
-        staff = service.staff_by_id(pk)
+        staff = service.staff_by_id(request.user, pk)
         if staff is None:
             raise NotFoundInBranch("Not found.")
         return Response(staff_out(staff))

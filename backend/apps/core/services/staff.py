@@ -9,9 +9,15 @@ from __future__ import annotations
 from django.contrib.auth import password_validation
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 
-from apps.core.errors import InvariantViolation, NotFoundInBranch, ValidationFailed
+from apps.core.errors import (
+    InvariantViolation,
+    NotFoundInBranch,
+    PermissionDeniedForRole,
+    ValidationFailed,
+)
 from apps.core.models import AuditAction, Branch, Role, User, UserPermission
 from apps.core.permissions_registry import ALL_PERMISSIONS, P, RoleCode
 from apps.core.selectors import allowed_branch_ids
@@ -20,23 +26,33 @@ from apps.core.services.audit import record_audit
 OWNER = RoleCode.OWNER.value
 
 
-def staff_list():
-    """Everyone active, with their role, branches and overrides."""
-    return (
-        User.objects.filter(is_active=True)
-        .select_related("role")
-        .prefetch_related("branches", "permission_overrides")
-        .order_by("employee_id")
-    )
+def _sees_everyone(user: User) -> bool:
+    """roles.manage is a whole-centre power, so whoever holds it reads every person; staff.manage
+    is a branch power and reads that branch."""
+    return user.role.all_branches or user.has_permission_code(P.ROLES_MANAGE)
 
 
-def staff_by_id(pk: int) -> User | None:
-    return (
-        User.objects.filter(pk=pk)
-        .select_related("role")
-        .prefetch_related("branches", "permission_overrides")
-        .first()
-    )
+def _visible_to(user: User) -> QuerySet:
+    """The people this person may manage: their own branches, or everyone for an all-branch role.
+
+    staff.manage is a branch power for a manager and HR, so the list is a branch list. A person
+    with no branch rows of their own still sees their own row, never everyone's.
+    """
+    qs = User.objects.select_related("role").prefetch_related("branches", "permission_overrides")
+    if _sees_everyone(user):
+        return qs
+    mine = allowed_branch_ids(user)
+    return qs.filter(Q(branches__in=mine) | Q(pk=user.pk)).distinct()
+
+
+def staff_list(user: User):
+    """Everyone active this person may manage, with their role, branches and overrides."""
+    return _visible_to(user).filter(is_active=True).order_by("employee_id")
+
+
+def staff_by_id(user: User, pk: int) -> User | None:
+    """One person, or None when they are outside this person's branches (a 404, never a 403)."""
+    return _visible_to(user).filter(pk=pk).first()
 
 
 def _checked(overrides) -> dict[str, str]:
@@ -96,6 +112,25 @@ def set_overrides(*, user: User, staff_id: int, overrides, ip: str | None = None
         ip=ip,
     )
     return staff
+
+
+def _refuse_unreachable(*, user: User, staff: User) -> None:
+    """A manager or HR may only touch a person who works in one of their own branches."""
+    if _sees_everyone(user):
+        return
+    mine = allowed_branch_ids(user)
+    if not set(staff.branches.values_list("pk", flat=True)) & mine:
+        raise NotFoundInBranch("Not found.")
+
+
+def _refuse_foreign_branches(*, user: User, branch_ids: list[int]) -> None:
+    """A manager or HR reaches only their own branches, so they may place nobody outside them.
+
+    A 404, not a 403: the branch is not theirs to know about (SECURITY.md s4).
+    """
+    outside = set(branch_ids) - allowed_branch_ids(user)
+    if outside:
+        raise NotFoundInBranch("Not found.")
 
 
 def _refuse_orphaning(*, staff: User, role: Role, lost_branch_ids: list[int]) -> None:
@@ -234,6 +269,7 @@ def create_staff(
                 code="branches_required",
                 field_errors={"branches": ["required"]},
             )
+        _refuse_foreign_branches(user=user, branch_ids=list(found))
         branches = list(found.values())
     grade = None
     if grade_code:
@@ -362,14 +398,26 @@ def assign(
     staff = User.objects.select_for_update().select_related("role").filter(pk=staff_id).first()
     if staff is None:
         raise NotFoundInBranch("Not found.")
+    _refuse_unreachable(user=user, staff=staff)
     if staff.role.code == OWNER:
         raise InvariantViolation(
             "The owner keeps the owner role and every branch.", code="owner_staff"
         )
     if not staff.is_active:
         raise InvariantViolation("This person is deactivated.", code="inactive_staff")
+    if {"branches", "grade"} & set(changes) and not user.has_permission_code(P.STAFF_MANAGE):
+        # The other half of the split: whoever only manages roles does not place people.
+        raise PermissionDeniedForRole(
+            "Setting a branch or a grade is staff.manage.", code="staff_manage_required"
+        )
     role = staff.role
     if "role" in changes:
+        if not user.has_permission_code(P.ROLES_MANAGE):
+            # Who holds which role is the roles half of the split: staff.manage gives a person
+            # their branch and grade, not a new set of powers.
+            raise PermissionDeniedForRole(
+                "Changing someone's role is the owner's.", code="role_change_needs_roles_manage"
+            )
         if staff.pk == user.pk:
             raise InvariantViolation("You cannot change your own role.", code="own_role")
         role = Role.objects.filter(pk=changes["role"], is_deleted=False).first()
@@ -400,6 +448,7 @@ def assign(
                 code="inactive_branch",
                 field_errors={"branches": [f"Closed: {code}" for code in inactive]},
             )
+        _refuse_foreign_branches(user=user, branch_ids=wanted)
         if role.all_branches and wanted:
             raise ValidationFailed(
                 "This role sees every branch already.",
