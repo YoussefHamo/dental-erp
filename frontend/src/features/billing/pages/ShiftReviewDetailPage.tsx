@@ -69,6 +69,7 @@ export function ShiftReviewDetailPage() {
             <div className="totals__row"><span>{t("shift.float")}</span><span className="v">{formatEgp(s.opening_float)}</span></div>
             <div className="totals__row"><span>{t("shift.cash_collected")}</span><span className="v">{formatEgp(s.cash_collected)}</span></div>
             <div className="totals__row"><span>{t("shift.cash_refunded")}</span><span className="v">{formatEgp(s.cash_refunded)}</span></div>
+            <div className="totals__row"><span>{t("shift.cash_deposits")}</span><span className="v" data-testid="cash-deposits">{formatEgp(s.cash_deposits ?? "0.00")}</span></div>
             <div className="totals__row totals__row--due"><span>{t("shift.expected")}</span><span className="v" data-testid="expected">{formatEgp(s.expected_cash)}</span></div>
             <div className="totals__row"><span>{t("shift.counted")}</span><span className="v">{s.counted_cash ? formatEgp(s.counted_cash) : "—"}</span></div>
             <div className="totals__row">
@@ -97,6 +98,7 @@ export function ShiftReviewDetailPage() {
                   <th>{t("shift.review.method")}</th>
                   <th className="cell-num">{t("shift.review.payments")}</th>
                   <th className="cell-num">{t("shift.review.refunds")}</th>
+                  <th className="cell-num">{t("shift.review.deposits")}</th>
                   <th className="cell-num">{t("shift.review.net")}</th>
                 </tr>
               </thead>
@@ -106,6 +108,7 @@ export function ShiftReviewDetailPage() {
                     <td>{t(`bill.method.${m}` as MessageKey)}</td>
                     <td className="cell-num">{formatEgp(s.by_method[m].payments)}</td>
                     <td className="cell-num">{formatEgp(s.by_method[m].refunds)}</td>
+                    <td className="cell-num">{formatEgp(s.by_method[m].deposits ?? "0.00")}</td>
                     <td className="cell-num">{formatEgp(s.by_method[m].net)}</td>
                   </tr>
                 ))}
