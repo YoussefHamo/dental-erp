@@ -69,7 +69,11 @@ function errorText(err: unknown): string {
 /** The answer form: the reviewer sets the split, and the answer is read from it (Youssef, 5 Dec). */
 function DecisionForm({ row, onDone }: { row: ApprovalRow; onDone: () => void }) {
   const decide = useDecideApproval(row.id);
-  const [company, setCompany] = useState<string>(row.approved_percent ?? "100");
+  // The reviewer's number starts where the card left it: 100 only when there is no card to beat,
+  // or a click-through would have the company paying everything on a 50% card (Main, 5 Dec).
+  const [company, setCompany] = useState<string>(
+    row.approved_percent ?? row.coverage_percent ?? "100",
+  );
   const [reason, setReason] = useState("");
   const [msg, setMsg] = useState("");
 
@@ -103,6 +107,13 @@ function DecisionForm({ row, onDone }: { row: ApprovalRow; onDone: () => void })
       <div className="field">
         <span className="field__label">{t("approvals.split")}</span>
         <p className="field__hint">{t("approvals.split_hint")}</p>
+        {row.medical_card_number && (
+          // Its own line: a Latin card number inside the sentence flips the whole line in Arabic.
+          <p className="field__hint" data-testid="split-card">
+            {t("approvals.split_card")} <span className="num">{row.coverage_percent}</span>% ·{" "}
+            <span className="num ltr">{row.medical_card_number}</span>
+          </p>
+        )}
         <div className="split-grid">
           <div className="split-box">
             <label className="field__label" htmlFor={`co-${row.id}`}>

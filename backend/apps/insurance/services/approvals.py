@@ -199,7 +199,9 @@ def decide_approval(
     request.decided_by = user
     request.updated_by = user
     if status == ApprovalStatus.APPROVED:
-        request.approved_percent_bp = None
+        # A full approval is the company carrying the whole gross: the split is the answer, and the
+        # card's coverage is not applied on top of it (Youssef, 5 Dec: "يغطي زي ما المراجع بيقول").
+        request.approved_percent_bp = approved_percent_bp
         request.approved_amount_pt = None
     elif status == ApprovalStatus.PARTIAL:
         # The percent is the decision; the amount follows the frozen gross at completion.
@@ -288,14 +290,19 @@ def prior_approval_for(*, patient_id: int, tooth: str, procedure_type_id: int):
 
 
 def coverage_from_approval(entry: ToothEntry, card_coverage: int) -> int:
-    """What the company actually carries: the decision wins over the card (rules 34-35)."""
+    """What the company actually carries: the decision wins over the card (rules 34-35).
+
+    The reviewer's percent is the company's share of the gross, full stop. The card's coverage is
+    what applies when nobody answered, or when an answer predates the split and carries no percent
+    (Youssef, 5 Dec: "الكلمه الاخيره ترجع للمراجع").
+    """
     last = _last_answer(entry)
     if last is None:
         return card_coverage
     if last.status == ApprovalStatus.REJECTED:
         return 0
-    if last.status == ApprovalStatus.PARTIAL:
-        return last.approved_percent_bp or 0
+    if last.approved_percent_bp is not None:
+        return last.approved_percent_bp
     return card_coverage
 
 
@@ -362,7 +369,10 @@ def _apply_late_decision(
             "This month's claim was already sent to the company.", code="claim_batch_sent"
         )
     company = request.company
-    if status == ApprovalStatus.REJECTED:
+    if approved_percent_bp is not None and status != ApprovalStatus.REJECTED:
+        # The reviewer's split is the share, whether the answer is full or partial.
+        coverage = approved_percent_bp
+    elif status == ApprovalStatus.REJECTED:
         coverage = 0
     elif status == ApprovalStatus.PARTIAL:
         coverage = approved_percent_bp or 0

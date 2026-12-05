@@ -607,3 +607,18 @@ def test_22_the_receipt_prints_server_numbers_for_the_chosen_payment(world):
         .status_code
         == 404
     )
+
+
+def test_22_an_invoice_with_nothing_collected_has_no_receipt(world):
+    """A collection receipt prints a payment (Main, 5 Dec). The screen refuses to show one, and the
+    server refuses to hand one out, so the rule cannot be bypassed with the URL."""
+    open_shift(world)
+    inv = issued(world, lines=[line(world, "FILL")])
+    r = world["c"]["reception"].get(f"/api/v1/invoices/{inv['id']}/receipt/")
+    assert r.status_code == 409, r.json()
+    assert r.json()["error"]["code"] == "no_payment_to_print"
+
+    pay(world, inv["id"], 85_000)
+    again = world["c"]["reception"].get(f"/api/v1/invoices/{inv['id']}/receipt/")
+    assert again.status_code == 200, again.json()
+    assert again.json()["payment"]["amount"] == "850.00"

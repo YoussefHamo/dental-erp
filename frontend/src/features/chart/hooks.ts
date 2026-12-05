@@ -26,6 +26,15 @@ export function useSetEntryStatus(patient: number) {
   return useMutation({ mutationFn: (v: { entry: number; status: string }) => api.setEntryStatus(v.entry, v.status), onSuccess: invalidate });
 }
 
+/** Was this procedure approved on this tooth before? Asked at the moment a tooth is charted, so it
+ *  is a call the click makes, not a query a render runs. */
+export function usePriorApproval(patient: number) {
+  return useMutation({
+    mutationFn: (v: { tooth: string; procedureType: number }) =>
+      api.fetchPriorApproval(patient, v.tooth, v.procedureType),
+  });
+}
+
 export const usePlans = (patient: number, enabled: boolean) =>
   useQuery({
     queryKey: api.planKeys.list(patient),

@@ -7,6 +7,7 @@ import re
 from django.db import transaction
 from django.utils import timezone
 
+from apps.appointments.services.schedule import CAIRO
 from apps.billing.models import DoctorBilling
 from apps.billing.services.common import today_cairo
 from apps.billing.services.pricing import grade_of, price_for
@@ -149,8 +150,16 @@ def record_entry(
         doctor=_treating_doctor(user),
         plan=plan,
         appointment=appointment,
-        # Known at creation, so the day-scoped guard is checked by the insert itself.
-        completed_on=today_cairo() if status == ProcedureStatus.COMPLETED else None,
+        # The day the guard keys on: the visit's own day when it came from the calendar, so a
+        # filling three months ago does not block a real one today, and today's two paths still
+        # collide (reviewer, 5 Dec).
+        completed_on=(
+            appointment.start.astimezone(CAIRO).date()
+            if status == ProcedureStatus.COMPLETED and appointment is not None
+            else today_cairo()
+            if status == ProcedureStatus.COMPLETED
+            else None
+        ),
         note=note[:300],
         created_by=user,
         updated_by=user,
@@ -216,6 +225,14 @@ def set_entry_status(
                 code="approval_pending",
             )
     if status == ProcedureStatus.COMPLETED:
+        if entry.completed_on is None:
+            # The day the guard keys on: the visit's own day when there is one, so the calendar path
+            # and the patient-file path land on the same day for the same visit.
+            entry.completed_on = (
+                entry.appointment.start.astimezone(CAIRO).date()
+                if entry.appointment_id is not None and entry.appointment is not None
+                else today_cairo()
+            )
         # Same lock as a creation: the duplicate check and the write happen inside it.
         Patient.objects.select_for_update().get(pk=entry.patient_id)
         _refuse_double_completion(entry)
@@ -317,11 +334,11 @@ def _refuse_double_completion(entry: ToothEntry) -> None:
     """
     from apps.billing.models import InvoiceStatus
 
-    # The visit, not the tooth for ever: the same appointment when the chart was opened from the
-    # calendar, the Cairo day when it was not (Youssef, 5 Dec).
-    same_visit = {"appointment_id": entry.appointment_id}
-    if entry.appointment_id is None:
-        same_visit = {"appointment__isnull": True, "completed_on": entry.completed_on}
+    # The visit is the Cairo day, not the appointment: the calendar path and the patient-file path
+    # reach the same tooth on the same day, and one of them carries a visit while the other does
+    # not. Keying on the appointment let both through (reviewer, 5 Dec: tooth 31 completed twice,
+    # four parallel mixed calls on tooth 33 made two).
+    same_visit = {"completed_on": entry.completed_on}
     twice = (
         ToothEntry.objects.filter(
             patient_id=entry.patient_id,

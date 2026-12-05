@@ -89,3 +89,13 @@ export interface TreatmentPlan {
   entries: ToothEntry[];
   summary: { count: number; teeth: string[]; types: string[] };
 }
+
+/** Was there an approval for this procedure on this tooth before? (Youssef, 5 Dec) */
+export type PriorApproval = {
+  found: boolean;
+  status?: string;
+  decided_on?: string | null;
+  entry?: number;
+  approved_percent_bp?: number | null;
+  company?: string;
+};

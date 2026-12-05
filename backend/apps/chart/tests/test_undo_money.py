@@ -73,22 +73,26 @@ def assert_paper(world, invoice_id):
 
     The printed lines sum to الإجمالي, and الإجمالي - الخصم = المطلوب. Run after every operation
     in this suite, so drift cannot come back through any one of them."""
-    for url in (f"/api/v1/invoices/{invoice_id}/", f"/api/v1/invoices/{invoice_id}/receipt/"):
-        doc = world["c"]["reception"].get(url).json()
+    docs = [world["c"]["reception"].get(f"/api/v1/invoices/{invoice_id}/").json()]
+    rec = world["c"]["reception"].get(f"/api/v1/invoices/{invoice_id}/receipt/")
+    if rec.status_code == 200:
+        docs.append(rec.json())
+    else:
+        # A receipt exists only for money collected: nothing collected, no receipt to check
+        # (Main, 5 Dec: the server refuses it too, not just the screen).
+        assert rec.status_code == 409, rec.json()
+    for doc in docs:
         charges = sum(parse_egp(ln["total"]) for ln in doc["lines"] if not ln["is_reversal"])
         reversals = sum(parse_egp(ln["total"]) for ln in doc["lines"] if ln["is_reversal"])
-        assert charges - reversals == parse_egp(doc["gross"]), (url, doc)
-        assert parse_egp(doc["gross"]) - parse_egp(doc["discount"]) == parse_egp(doc["total"]), (
-            url,
-            doc,
-        )
+        assert charges - reversals == parse_egp(doc["gross"]), doc
+        assert parse_egp(doc["gross"]) - parse_egp(doc["discount"]) == parse_egp(doc["total"]), doc
         if "net" in doc["lines"][0]:
             # The screen's الصافي column: the net the data carries, and it sums to المطلوب.
             nets = sum(
                 parse_egp(ln["net"]) if not ln["is_reversal"] else -parse_egp(ln["net"])
                 for ln in doc["lines"]
             )
-            assert nets == parse_egp(doc["total"]), (url, doc)
+            assert nets == parse_egp(doc["total"]), doc
 
 
 def test_an_unbilled_undo_needs_no_shift_and_writes_no_line_and_no_credit(world, completed):

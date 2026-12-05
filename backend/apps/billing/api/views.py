@@ -347,6 +347,13 @@ class ReceiptView(GenericAPIView):
             raise InvariantViolation("A draft has no receipt yet.", code="invoice_not_issued")
         else:
             pay = inv.payments.select_related("created_by").order_by("-received_at", "-id").first()
+        if pay is None or pay.amount_pt <= 0:
+            # A collection receipt prints a payment. The screen refuses to show one without it;
+            # the server refuses to hand one out, so the rule cannot be bypassed (reviewer, 5 Dec).
+            raise InvariantViolation(
+                "مفيش دفعة في الفاتورة دي، فمفيش إيصال يطبع.",
+                code="no_payment_to_print",
+            )
         return Response(s.receipt_out(inv, pay, request.user))
 
 

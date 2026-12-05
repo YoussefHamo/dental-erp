@@ -4,6 +4,7 @@ from rest_framework import serializers
 
 from apps.billing.api.serializers import EgpField
 from apps.core.api.base import StrictSerializer
+from apps.core.errors import ValidationFailed
 from apps.core.permissions_registry import P
 from apps.insurance.models import (
     ApprovalRequest,
@@ -106,6 +107,28 @@ class ApprovalDecisionSerializer(StrictSerializer):
     company_percent = serializers.DecimalField(
         max_digits=5, decimal_places=2, required=False, allow_null=True, default=None
     )
+
+    def validate(self, attrs):
+        # The split is the decision, so a caller may send it alone. Sending both and disagreeing is
+        # a contradiction, not a preference: the split must not quietly overrule the outcome.
+        status = attrs.get("status")
+        percent = attrs.get("company_percent")
+        if status is not None and percent is not None:
+            bp = int(round(float(percent) * 100))
+            derived = (
+                ApprovalStatus.REJECTED
+                if bp == 0
+                else ApprovalStatus.APPROVED
+                if bp >= 10_000
+                else ApprovalStatus.PARTIAL
+            )
+            if status != derived:
+                raise ValidationFailed(
+                    "الرد والنسبة مش متطابقين.",
+                    field_errors={"status": ["Contradicts the split."]},
+                    code="approval_status_contradicts_split",
+                )
+        return attrs
     approved_percent = serializers.DecimalField(
         max_digits=5, decimal_places=2, required=False, allow_null=True, default=None
     )
@@ -124,6 +147,9 @@ def approval_out(request: ApprovalRequest) -> dict:
         "tooth": request.entry.tooth,
         "procedure": request.entry.procedure_type.name_ar,
         "company": {"id": request.company_id, "name": request.company.name},
+        # What the card says, so the reviewer can overrule a number he can see (Main, 5 Dec).
+        "coverage_percent": bp_to_percent(request.patient.coverage_percent_bp),
+        "medical_card_number": request.patient.medical_card_number,
         "status": request.status,
         "requested_amount": fmt_egp(request.requested_amount_pt),
         "approved_percent": bp_to_percent(request.approved_percent_bp),

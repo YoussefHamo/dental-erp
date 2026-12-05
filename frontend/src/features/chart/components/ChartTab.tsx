@@ -11,9 +11,9 @@ import { usePatientAppointments } from "../../appointments/hooks";
 import { Dialog } from "../../appointments/components/Dialog";
 import { cairoDay } from "../../appointments/time";
 import { EntriesTable } from "./EntriesTable";
-import { useAddEntry, useChart, usePlans, useSetToothCondition } from "../hooks";
-import { fetchPriorApproval, type PriorApproval } from "../api";
-import type { ChartView, Dentition, ProcedureType, ToothEntry } from "../types";
+import { useAddEntry, useChart, usePlans, usePriorApproval, useSetToothCondition } from "../hooks";
+
+import type { ChartView, Dentition, PriorApproval, ProcedureType, ToothEntry } from "../types";
 
 /** The right jaw is drawn from the crops; the left jaw is the same crop mirrored in code (spec 04). */
 const MIRROR_QUADRANT: Record<string, string> = { "2": "1", "3": "4", "6": "5", "7": "8" };
@@ -57,6 +57,7 @@ export function ChartTab({ patient, appointment }: { patient: Patient; appointme
   // A repeat of the same procedure on the same tooth: the doctor is told the earlier approval's
   // date and chooses (Youssef, 5 Dec). Nothing is written until they answer.
   const [repeat, setRepeat] = useState<{ tooth: string; prior: PriorApproval } | null>(null);
+  const priorApproval = usePriorApproval(patient.id);
 
   const q = useChart(patient.id, dentition, canRead);
   const canReadPlans = me?.permissions.includes("plans.read") ?? false;
@@ -110,7 +111,7 @@ export function ChartTab({ patient, appointment }: { patient: Patient; appointme
     if (!selectedType) return;
     // An insured patient may have had this same procedure approved on this tooth before.
     if (patient.payer_type === "corporate") {
-      const prior = await fetchPriorApproval(patient.id, tooth, selectedType.id);
+      const prior = await priorApproval.mutateAsync({ tooth, procedureType: selectedType.id });
       if (prior.found) {
         setRepeat({ tooth, prior });
         return;

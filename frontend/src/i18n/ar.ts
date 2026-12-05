@@ -1061,6 +1061,7 @@ export const ar = {
   "approvals.money_note": "الرد بيسجل التقسيم: الشركة على قد نسبتها، والباقي على المريض.",
   "approvals.split": "تقسيم الشركة ونصيب المريض",
   "approvals.split_hint": "اكتب نسبة الشركة، والباقي على المريض.",
+  "approvals.split_card": "البطاقة بتغطي",
   "approvals.split_company": "الشركة",
   "approvals.split_patient": "المريض",
   "approvals.split_outcome": "الرد هيتسجل:",

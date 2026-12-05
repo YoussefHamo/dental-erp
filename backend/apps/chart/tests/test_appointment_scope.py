@@ -158,3 +158,63 @@ def test_the_manager_charts_into_any_visit_in_the_branch(world, patient_obj, kin
     )
     assert r.status_code == 201, r.content
     assert r.json()["appointment"] == theirs.pk
+
+
+def test_one_tooth_cannot_be_completed_twice_on_one_day_whichever_path_comes_first(
+    world, patient_obj, kind
+):
+    """The visit is the day, not the appointment (reviewer, 5 Dec).
+
+    The calendar path carries an appointment and the patient-file path carries none. Keyed on the
+    appointment, the two never saw each other and the same tooth was completed and charged twice.
+    """
+    from apps.chart.services import set_entry_status
+    from apps.core.errors import InvariantViolation
+
+    from_visit = record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="31",
+        procedure_type_id=kind.pk,
+        status="planned",
+        appointment_id=visit(world, world["doctor"]).pk,
+    )
+    set_entry_status(user=world["doctor"], entry=from_visit, status="completed")
+
+    from_file = record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="31",
+        procedure_type_id=kind.pk,
+        status="planned",
+    )
+    with pytest.raises(InvariantViolation) as exc:
+        set_entry_status(user=world["doctor"], entry=from_file, status="completed")
+    assert exc.value.code == "entry_already_completed"
+
+    # And the other way round: the file first, the visit second.
+    other = record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="32",
+        procedure_type_id=kind.pk,
+        status="planned",
+    )
+    set_entry_status(user=world["doctor"], entry=other, status="completed")
+    later = record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="32",
+        procedure_type_id=kind.pk,
+        status="planned",
+        # The same day, so the day-scoped guard is what decides: a visit that crosses midnight
+        # would be a different day and a legitimate second completion.
+        appointment_id=visit(world, world["doctor"], hours=0).pk,
+    )
+    with pytest.raises(InvariantViolation) as exc:
+        set_entry_status(user=world["doctor"], entry=later, status="completed")
+    assert exc.value.code == "entry_already_completed"

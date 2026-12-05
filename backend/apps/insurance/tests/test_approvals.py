@@ -439,3 +439,37 @@ def test_the_split_is_a_percent_from_0_to_100(world, priced_type, reviewer):
         refused = decide(reviewer, request_id, company_percent=bad)
         assert refused.status_code == 400, (bad, refused.json())
         assert refused.json()["error"]["code"] == "bad_approval_percent"
+
+
+def test_the_reviewers_percent_is_the_share_even_when_the_card_says_less(world, priced_type, reviewer):
+    """Youssef, 5 Dec: "يغطي زي ما المراجع بيقول، الكلمه الاخيره ترجع للمراجع".
+
+    A 50% card and a reviewer who says 100 means the company carries the whole gross. The card is
+    what applies when nobody answered, not a ceiling over the answer.
+    """
+    _, patient_id = company_patient(world, coverage="50.00")
+    entry = planned(world, priced_type, patient_id)
+    request_id = ask(world, entry).json()["id"]
+
+    r = decide(reviewer, request_id, company_percent="100")
+    assert r.status_code == 200, r.json()
+    set_entry_status(user=world["doctor"], entry=entry, status="completed")
+    entry.refresh_from_db()
+    assert entry.coverage_percent_bp == 10_000
+    assert entry.company_share_pt == entry.gross_pt
+    assert entry.patient_share_pt == 0
+
+
+def test_an_answer_and_a_split_that_disagree_are_refused(world, priced_type, reviewer):
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    request_id = ask(world, entry).json()["id"]
+
+    r = decide(reviewer, request_id, status="rejected", company_percent="100")
+    assert r.status_code == 400, r.json()
+    assert r.json()["error"]["code"] == "approval_status_contradicts_split"
+
+    # Saying the same thing twice is not a contradiction.
+    same = decide(reviewer, request_id, status="partial", company_percent="60")
+    assert same.status_code == 200, same.json()
+    assert same.json()["approved_percent"] == "60.00"

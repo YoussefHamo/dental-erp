@@ -50,6 +50,9 @@ export interface ApprovalRow {
   tooth: string;
   procedure: string;
   company: { id: number; name: string };
+  /** The card's coverage, the number the reviewer is overruling; null for a cash patient. */
+  coverage_percent: string | null;
+  medical_card_number: string;
   status: ApprovalStatus;
   requested_amount: string;
   approved_percent: string | null;

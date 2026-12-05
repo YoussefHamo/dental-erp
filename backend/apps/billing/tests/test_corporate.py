@@ -8,7 +8,7 @@ from datetime import date, timedelta
 import pytest
 
 from apps.billing.models import DoctorGrade, ProcedurePrice
-from apps.billing.tests.helpers import code_of, draft, issued, line, open_shift
+from apps.billing.tests.helpers import code_of, draft, issued, line, open_shift, pay
 from apps.core.models import AuditLog, Branch
 from apps.insurance.models import Company
 from apps.patients.tests.helpers import payload
@@ -85,6 +85,8 @@ def test_rule24_the_invoice_stores_company_and_card_and_shows_them_on_the_receip
     inv = issued(corp | {"patient": corp["cpatient"]})
     assert inv["payer_type"] == "corporate" and inv["company"]["name"] == "شركة النيل"
     assert inv["medical_card_number"] == CARD
+    # A receipt prints a payment; the payer block is checked on the paper it prints.
+    assert pay(corp, inv["id"], 10_000).status_code == 201
     receipt = corp["c"]["reception"].get(f"/api/v1/invoices/{inv['id']}/receipt/").json()
     assert receipt["payer"] == {"company": "شركة النيل", "medical_card_number": CARD}
 
@@ -92,6 +94,7 @@ def test_rule24_the_invoice_stores_company_and_card_and_shows_them_on_the_receip
 def test_rule24_a_cash_invoice_has_no_payer_block(corp):
     inv = issued(corp)
     assert inv["payer_type"] == "cash" and inv["company"] is None
+    assert pay(corp, inv["id"], 10_000).status_code == 201
     assert (
         corp["c"]["reception"].get(f"/api/v1/invoices/{inv['id']}/receipt/").json()["payer"] is None
     )

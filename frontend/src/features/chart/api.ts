@@ -1,6 +1,7 @@
 import { http } from "../../lib/http";
 import type {
   ChartData,
+  PriorApproval,
   Dentition,
   ToothCondition,
   ToothEntry,
@@ -28,16 +29,6 @@ export const addEntry = (
     ask_approval?: boolean;
   },
 ) => http.post<ToothEntry>(`/patients/${patient}/chart/entries/`, body);
-
-/** Was there an approval for this procedure on this tooth before? (Youssef, 5 Dec) */
-export type PriorApproval = {
-  found: boolean;
-  status?: string;
-  decided_on?: string | null;
-  entry?: number;
-  approved_percent_bp?: number | null;
-  company?: string;
-};
 
 export const fetchPriorApproval = (patient: number, tooth: string, procedureType: number) =>
   http.get<PriorApproval>(
