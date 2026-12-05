@@ -192,12 +192,18 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
     entry (`completed_by`), not the one who recorded it, so the money follows the doctor whose grade
     priced it. An entry is billed at most once, only when Completed (`entry_not_completed`) and only
     when it has something left for the patient (`entry_nothing_to_pay`). The same tooth completed
-    twice for the same procedure type IN THE SAME VISIT refuses the second charge
-    (`entry_already_completed`, 409): a double submit is a second click, not a second filling. A
-    later visit gets its own allowance (Youssef, 5 Dec). The visit is the entry's `appointment`
-    when the chart was opened from the calendar, and the Cairo day (`completed_on`) when it was
-    not, so a screen that passes no appointment still refuses a double-click. Two partial unique
-    indexes hold it at the database level as well (`one_live_completion_per_visit`,
+    twice for the same procedure type ON THE SAME CAIRO DAY refuses the second charge
+    (`entry_already_completed`, 409): a double submit is a second click, not a second filling, and
+    a later day gets its own allowance (Youssef, 5 Dec). The day is the boundary, not the
+    appointment, because the calendar path and the patient-file path are the same visit seen from
+    two screens: one carries an appointment and the other carries none, and keyed on the
+    appointment the two never saw each other and one tooth was completed and charged twice
+    (reviewer, 5 Dec: tooth 31 gave 201 then 201, and four parallel mixed calls on tooth 33 made
+    two). The day is still what keeps a filling three months ago from blocking a real one today,
+    which is the allowance Youssef asked for. The day is the visit's own Cairo day when the
+    completion came from the calendar and today in Cairo otherwise, and the check runs under the
+    patient row lock, so two calls arriving together cannot both pass. Two partial unique indexes
+    hold it at the database level as well (`one_live_completion_per_visit`,
     `one_live_completion_per_day`). Voiding or discarding the invoice
     releases its entries, and the corrected invoice bills them again.
     While an ISSUED invoice carries a procedure the chart cannot take it out of Completed (409
@@ -249,11 +255,21 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
     to carry at the prices of the day (0 while no price applies yet) and when it was sent. The
     chart shows the colour next to the procedure: none for a cash patient, blue `requested`, yellow
     `partial`, green `approved`, red `rejected`.
-35. The company reviewer answers (`approvals.decide`; reception cannot): `approved`, `partial` with
-    the percent the company takes, or `rejected` with a reason, recorded with who answered and when.
-    The decision wins over the card when the procedure is completed: a rejected procedure is priced
-    at the company's listed price and the patient carries the whole gross (coverage 0), a partial
-    decision prices at the approved percent, an approved one at the card's coverage. The freeze is
+35. The company reviewer answers (`approvals.decide`; reception cannot), and the split is the
+    answer: the company's share of the gross, spoken as a percent from 0 to 100, recorded with who
+    answered and when. The answer is read from that percent - 100 is a full approval, anything
+    between is a partial, 0 is a rejection and still needs the reason the company gave - and a
+    caller that sends both an outcome and a percent must agree with itself
+    (`approval_status_contradicts_split`). The reviewer has the last word, so the typed percent IS
+    the company's share when the procedure is completed: a rejected procedure is priced at the
+    company's listed price and the patient carries the whole gross (coverage 0), a partial decision
+    prices at the approved percent, and a full approval prices at 100% - the card's coverage is NOT
+    applied on top of the answer (Youssef, 5 Dec: "يغطي زي ما المراجع بيقول، الكلمه الاخيره ترجع
+    للمراجع"). At 100 on a 50% card the company carries the whole gross, and at 50 on an 80% card it
+    carries half. The card is what applies when nobody answered, or when an answer predates this
+    rule and carries no percent. The decision screen therefore starts the percent at the card's
+    coverage and names the card beside it, so the reviewer sees the number he is overruling before
+    he overrules it. The freeze is
     still the only place the amounts are written, so a decision after completion cannot move frozen
     money: answering a completed procedure is refused (409 `entry_completed`) until the adjustment
     row and the claim batch arrive.

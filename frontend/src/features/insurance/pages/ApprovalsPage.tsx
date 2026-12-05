@@ -29,6 +29,9 @@ const STATUS_KEY: Record<ApprovalStatus, Parameters<typeof t>[0]> = {
   canceled: "approvals.status.canceled",
 };
 
+/** A coverage is a percentage, not money: "100", not "100.00" (Main, 5 Dec). */
+const pctText = (value: string | null) => (value === null ? "" : String(Number(value)));
+
 const day = (iso: string | null) => (iso ? shortDate(iso.slice(0, 10)) : "—");
 
 /** A batch's month ("2026-12") as words, so it is never a bare 12/2026. */
@@ -110,7 +113,7 @@ function DecisionForm({ row, onDone }: { row: ApprovalRow; onDone: () => void })
         {row.medical_card_number && (
           // Its own line: a Latin card number inside the sentence flips the whole line in Arabic.
           <p className="field__hint" data-testid="split-card">
-            {t("approvals.split_card")} <span className="num">{row.coverage_percent}</span>% ·{" "}
+            {t("approvals.split_card")} <span className="num">{pctText(row.coverage_percent)}</span>% ·{" "}
             <span className="num ltr">{row.medical_card_number}</span>
           </p>
         )}
