@@ -28,7 +28,7 @@ export function TimeSelect({
   // A value the server sent that is not on the quarter hour is kept as it is, never rounded here.
   const options = QUARTERS.includes(value) ? QUARTERS : [...QUARTERS, value].sort();
   return (
-    <div className="select-wrap">
+    <div className="select-wrap select-wrap--ltr">
       <select
         className="select num"
         id={id}

@@ -215,6 +215,19 @@
   pointer-events: none;
 }
 
+/* A select whose value is LTR - a 24-hour time, say - puts its text at the physical left, while the
+   wrapper's chevron sits at the inline end, which in this RTL app is also the physical left. The
+   two would collide, so a wrapper marked LTR takes the arrow, and the room for it, to the right. */
+.select-wrap--ltr::after {
+  inset-inline-end: auto;
+  right: var(--space-3);
+}
+
+.select-wrap--ltr .select {
+  padding-inline-end: var(--space-3);
+  padding-right: var(--space-8);
+}
+
 .select {
   appearance: none;
   padding-inline-end: var(--space-8);
