@@ -1,3 +1,4 @@
+import { DateField } from "../../../design-system/DateField";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -169,12 +170,11 @@ export function PrescriptionTab({ patient, canWrite }: { patient: number; canWri
           <label className="field__label" htmlFor="rx-date">
             {t("patients.rx.date")}
           </label>
-          <input
+          <DateField
             id="rx-date"
-            className="input"
-            type="date" lang="ar-EG"
+            label={t("patients.rx.date")}
             value={issuedOn}
-            onChange={(e) => setIssuedOn(e.target.value)}
+            onChange={setIssuedOn}
           />
           {drugs.map((d, i) => (
             <div key={i} className="rx-drug">

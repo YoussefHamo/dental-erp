@@ -507,3 +507,22 @@
   color: var(--color-text-muted);
 }
 
+
+/* ---------- Date field --------------------------------------------------- */
+.date-field { display: inline-flex; align-items: center; }
+.date-field__value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font: inherit;
+  white-space: nowrap;
+}
+/* The native input never shows its own numeric order; it only opens the picker. */
+.date-field__native {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}

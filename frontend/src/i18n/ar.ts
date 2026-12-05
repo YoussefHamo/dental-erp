@@ -86,7 +86,7 @@ export const ar = {
   "reports.kpi.invoices": "فواتير الفترة",
   "reports.bridge.invoices": "الفواتير",
   "reports.bridge.paid": "مدفوع",
-  "reports.bridge.advance": "سلف",
+  "reports.bridge.advance": "عربون",
   "reports.bridge.due": "متبقي",
   "reports.bridge.unbacked": "من الفواتير",
   "reports.bridge.unbacked_what": "خدمات من غير إجراء مكتمل",

@@ -1,3 +1,4 @@
+import { DateField } from "../../../design-system/DateField";
 import { useState } from "react";
 import { Navigate } from "react-router-dom";
 
@@ -632,11 +633,10 @@ export function AppointmentSettingsPage() {
               <div className="sched-exceptions__form">
                 <label className="field">
                   <span className="field__label">{t("sched.exception_date")}</span>
-                  <input
-                    className="input num"
-                    type="date" lang="ar-EG"
+                  <DateField
+                    label={t("sched.exception_date")}
                     value={exDate}
-                    onChange={(e) => setExDate(e.target.value)}
+                    onChange={setExDate}
                   />
                 </label>
                 <label className="check">

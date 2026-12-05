@@ -1,3 +1,4 @@
+import { DateField } from "../../../design-system/DateField";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -178,12 +179,11 @@ export function ConsentTab({ patient, canWrite }: { patient: number; canWrite: b
           <label className="field__label" htmlFor="consent-date">
             {t("patients.consent.signed_on")}
           </label>
-          <input
+          <DateField
             id="consent-date"
-            className="input"
-            type="date" lang="ar-EG"
+            label={t("patients.consent.signed_on")}
             value={signedOn}
-            onChange={(e) => setSignedOn(e.target.value)}
+            onChange={setSignedOn}
           />
           <label className="field__label" htmlFor="consent-signature">
             {t("patients.consent.signature")}

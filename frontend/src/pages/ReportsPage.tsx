@@ -1,5 +1,6 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 
+import { DateField } from "../design-system/DateField";
 import { Icon } from "../design-system/Icon";
 import { useBranch } from "../features/shell/branchContext";
 import { useReports } from "../features/reports/hooks";
@@ -7,12 +8,11 @@ import type { Report, ReportMoneyRow } from "../features/reports/types";
 import { addDays, cairoToday } from "../features/appointments/time";
 import { formatEgp } from "../features/billing/money";
 import { t } from "../i18n";
-import { formatLongDate, formatShortDate } from "../lib/format";
+import { formatLongDate } from "../lib/format";
 
 /** The day on the centre's clock, as a date the long formatter can print. Noon keeps a day from
  *  sliding backwards through a timezone conversion. */
 const longDay = (day: string) => formatLongDate(new Date(`${day}T12:00:00Z`));
-const shortDay = (day: string) => formatShortDate(new Date(`${day}T12:00:00Z`));
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const monthStart = (day: string) => `${day.slice(0, 7)}-01`;
 const previousMonthStart = (day: string) => {
@@ -26,51 +26,6 @@ const periodText = (start: string, end: string) =>
 
 const sumOf = (rows: ReportMoneyRow[], field: "gross" | "patient" | "company") =>
   formatEgp(rows.reduce((total, row) => total + Number(row[field]), 0).toFixed(2));
-
-/** A date shown as a date, not as a bare numeric field: the button carries the day in the same
- *  words as the rest of the screen, and the native input behind it only supplies the picker. */
-function DateField({
-  label,
-  value,
-  min,
-  max,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  min?: string;
-  max?: string;
-  onChange: (next: string) => void;
-}) {
-  const picker = useRef<HTMLInputElement>(null);
-  return (
-    <div className="reports__date">
-      <span>{label}</span>
-      <button
-        type="button"
-        className="input reports__date-value num"
-        onClick={() => {
-          const input = picker.current;
-          if (!input) return;
-          if (typeof input.showPicker === "function") input.showPicker();
-          else input.focus();
-        }}
-      >
-        <Icon name="calendar" /> {shortDay(value)}
-      </button>
-      <input
-        ref={picker}
-        className="reports__date-native"
-        type="date"
-        aria-label={label}
-        value={value}
-        min={min}
-        max={max}
-        onChange={(e) => e.target.value && onChange(e.target.value)}
-      />
-    </div>
-  );
-}
 
 function PeriodPill({ start, end }: { start: string; end: string }) {
   return (
