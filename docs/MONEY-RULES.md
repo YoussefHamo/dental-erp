@@ -18,6 +18,13 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
 4. The unit price is frozen on the line when it is added: the newest `effective_from <= invoice date`
    price for (procedure, branch, doctor grade). A price is never edited or deleted; a change is a new
    row with a new date, so old invoices do not move. No price for that day: 409 `no_price`.
+   A price row with `branch` NULL is the center row, what a branch that has no row of its own
+   charges: the read takes this branch's newest row first, and only then the center one. A branch
+   row and a center row starting on the same day resolve to the branch row, and two rows sharing a
+   date resolve to the newest row, so the answer never depends on row order. The unique-per-day
+   constraint coalesces `branch` to 0 so two center rows for one day and grade cannot both exist
+   (Postgres treats NULLs as distinct). A price may be dated in the past: it is safe because
+   `InvoiceLine` carries its own `unit_price_pt` and never re-reads the price row.
 5. Grades are rows (seeded: specialist, consultant; spec 04 line 32). A doctor with no grade cannot be invoiced.
 
 ## Discounts
@@ -79,13 +86,18 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     (owner, manager, reception); discount (owner, manager); unlimited discount (owner); take payment
     (owner, manager, reception); refund (accountant, owner); void (owner, manager); open and close own
     shift (owner, manager, reception, accountant); review shifts (owner, manager, accountant); manage
-    prices (owner). Doctors and warehouse see no money.
+    prices (owner). Doctors and warehouse see no revenue, collections or reports; list prices are
+    not revenue, so doctors and reception hold `pricing.read` to quote a patient, and the accountant
+    holds it to read the book. A branch manager holds `pricing.read` for their own branches only,
+    never the consolidated book (spec 03). Writing prices stays `pricing.manage`, the owner alone,
+    and a center row is owner-only whatever the branch grant.
 22. Receipts print server numbers only, 80 mm, black and white, with a Code 128 barcode of the invoice number.
 
 ## Corporate patients (companies)
 23. A contracted company (`insurance.Company`: name, active, optional contract dates, contact) has its
     own price list: `ProcedurePrice` rows with `company` set, per branch and doctor grade, effective-dated
-    and never edited, exactly like the cash list (`company` NULL). There is no second price table. Owner and
+    and never edited, exactly like the cash list (`company` NULL), and with the same center-row fallback
+   when `branch` is NULL (rule 4). There is no second price table. Owner and
     branch manager add company prices (`companies.prices.manage`; Youssef, 4 Dec 2026: this overrides
     rule 21 for company lists only, the cash list stays owner-only). A manager adds prices only for their
     own branches (other branch: 404). Company records are created and edited by

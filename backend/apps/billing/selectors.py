@@ -20,6 +20,7 @@ from apps.billing.services.common import (
     today_cairo,
 )
 from apps.billing.services.installments import plan_status
+from apps.billing.services.pricing import newest_price
 from apps.chart.models import ProcedureStatus, ToothEntry
 from apps.core.models import User
 from apps.core.selectors import for_user
@@ -95,17 +96,8 @@ def catalogue(user: User, branch_id: int, doctor_id: int | None, on, company=Non
     for proc in Procedure.objects.filter(is_active=True).order_by("category", "name_ar"):
         price = None
         if billing is not None:
-            price = (
-                ProcedurePrice.objects.filter(
-                    procedure=proc,
-                    branch_id=branch_id,
-                    grade=billing.grade,
-                    company=company,
-                    effective_from__lte=on,
-                )
-                .order_by("-effective_from")
-                .first()
-            )
+            # This branch's own row, else the center row it inherits (MONEY-RULES 4).
+            price = newest_price(proc, branch_id, billing.grade, on, company)
         rows.append(
             {
                 "id": proc.pk,

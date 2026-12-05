@@ -15,7 +15,7 @@ class LoginInSerializer(StrictSerializer):
 class BranchOutSerializer(serializers.ModelSerializer):
     class Meta:
         model = Branch
-        fields = ["id", "code", "name_ar", "name_en", "is_active"]
+        fields = ["id", "code", "name_ar", "name_en", "address", "phone", "is_active"]
         read_only_fields = fields
 
 
@@ -95,16 +95,20 @@ class BranchCreateInSerializer(StrictSerializer):
     code = serializers.RegexField(r"^[A-Z]{2}$", max_length=2)
     name_ar = serializers.CharField(max_length=120)
     name_en = serializers.CharField(max_length=120, required=False, allow_blank=True, default="")
+    address = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+    phone = serializers.CharField(max_length=30, required=False, allow_blank=True, default="")
 
 
 class BranchUpdateInSerializer(StrictSerializer):
     name_ar = serializers.CharField(max_length=120, required=False)
     name_en = serializers.CharField(max_length=120, required=False, allow_blank=True)
+    address = serializers.CharField(max_length=200, required=False, allow_blank=True)
+    phone = serializers.CharField(max_length=30, required=False, allow_blank=True)
     is_active = serializers.BooleanField(required=False)
     reason = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
 
     def validate(self, attrs):
-        if not {"name_ar", "name_en", "is_active"} & set(attrs):
+        if not {"name_ar", "name_en", "address", "phone", "is_active"} & set(attrs):
             raise serializers.ValidationError("Nothing to change.")
         return attrs
 

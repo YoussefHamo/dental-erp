@@ -81,6 +81,10 @@ class Branch(BaseModel):
     code = models.CharField(max_length=2)
     name_ar = models.CharField(max_length=120)
     name_en = models.CharField(max_length=120, blank=True, default="")
+    # How the branch is reached, shown on the branches screen and printed on documents later.
+    # Working hours are NOT here: spec 05 keeps them in the appointments settings.
+    address = models.CharField(max_length=200, blank=True, default="")
+    phone = models.CharField(max_length=30, blank=True, default="")
     is_active = models.BooleanField(default=True)
 
     class Meta:

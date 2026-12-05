@@ -136,10 +136,18 @@ class ProcedureCreateSerializer(StrictSerializer):
 
 class PriceCreateSerializer(StrictSerializer):
     procedure = serializers.IntegerField()
-    branch = serializers.IntegerField()
+    # Omitted or null writes the center row: the price a branch with no price of its own charges.
+    branch = serializers.IntegerField(required=False, allow_null=True, default=None)
     grade = serializers.CharField(max_length=20)
     amount = EgpField()
     effective_from = serializers.DateField()
+
+
+class PriceListQuerySerializer(StrictSerializer):
+    branch = serializers.IntegerField()
+    grade = serializers.CharField(max_length=20, required=False, allow_blank=True, default="")
+    q = serializers.CharField(max_length=80, required=False, allow_blank=True, default="")
+    include_inactive = serializers.BooleanField(required=False, default=False)
 
 
 class CatalogueQuerySerializer(StrictSerializer):

@@ -49,4 +49,15 @@ class Command(BaseCommand):
                     effective_from=date(2026, 1, 1),
                     defaults={"amount_pt": egp * 100},
                 )
-        self.stdout.write("demo billing data ready")
+                # The center row (branch NULL) the other five branches inherit. Same numbers as
+                # Miami so a demo reads coherently; this command is dev-only and refuses to run
+                # in production, so a seeded number is never mistaken for a price the owner set.
+                ProcedurePrice.objects.get_or_create(
+                    procedure=proc,
+                    branch=None,
+                    grade=grades[grade],
+                    company=None,
+                    effective_from=date(2026, 1, 1),
+                    defaults={"amount_pt": egp * 100},
+                )
+        self.stdout.write("demo billing data ready (dev-only: branch and center prices are seeded)")

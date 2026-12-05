@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from datetime import datetime, time, timedelta
 
+from django.db.models import Q
 from rest_framework.generics import GenericAPIView
 from rest_framework.response import Response
 
 from apps.appointments.services.schedule import CAIRO  # noqa: F401
 from apps.billing import selectors
 from apps.billing.api import serializers as s
-from apps.billing.models import InvoiceStatus
+from apps.billing.models import DoctorGrade, InvoiceStatus, Procedure
 from apps.billing.money import fmt_egp
 from apps.billing.services import (
     advances,
@@ -22,6 +23,7 @@ from apps.billing.services import (
 from apps.billing.services.common import today_cairo
 from apps.core.api.exception_handler import client_ip
 from apps.core.errors import InvariantViolation, NotFoundInBranch
+from apps.core.models import Branch
 from apps.core.permissions import RolePermission
 from apps.core.permissions_registry import P
 from apps.patients.services.patients import get_patient_for_user
@@ -87,8 +89,66 @@ class ProcedureCreateView(GenericAPIView):
 
 class PriceCreateView(GenericAPIView):
     permission_classes = [RolePermission]
-    permission_map = {"POST": P.PRICING_MANAGE}
+    permission_map = {"POST": P.PRICING_MANAGE, "GET": P.PRICING_READ}
     serializer_class = s.PriceCreateSerializer
+
+    def get(self, request):
+        """The price book for one branch: every service and grade with the price that applies
+        today, and whether that number is the branch's own or the center price it inherits."""
+        from apps.core.selectors import allowed_branch_ids
+
+        q = s.PriceListQuerySerializer(data=request.query_params)
+        q.is_valid(raise_exception=True)
+        branch_id = q.validated_data["branch"]
+        if branch_id not in allowed_branch_ids(request.user):
+            raise NotFoundInBranch("Not found.")
+        branch = Branch.objects.filter(pk=branch_id).first()
+        if branch is None:
+            raise NotFoundInBranch("Not found.")
+        grades = list(DoctorGrade.objects.order_by("sort", "code"))
+        if q.validated_data.get("grade"):
+            grades = [g for g in grades if g.code == q.validated_data["grade"]]
+            if not grades:
+                raise NotFoundInBranch("Not found.")
+        procedures = Procedure.objects.all()
+        if not q.validated_data["include_inactive"]:
+            procedures = procedures.filter(is_active=True)
+        needle = q.validated_data["q"].strip()
+        if needle:
+            procedures = procedures.filter(
+                Q(name_ar__icontains=needle)
+                | Q(code__icontains=needle)
+                | Q(category__icontains=needle)
+            )
+        procedures = procedures.order_by("category", "name_ar")
+        prices = pricing.price_map(branch_id, today_cairo())
+        rows = []
+        for proc in procedures:
+            for grade in grades:
+                row = prices.get((proc.pk, grade.pk))
+                rows.append(
+                    {
+                        "procedure": proc.pk,
+                        "code": proc.code,
+                        "name_ar": proc.name_ar,
+                        "category": proc.category,
+                        "is_active": proc.is_active,
+                        "grade": grade.code,
+                        "amount": None if row is None else fmt_egp(row.amount_pt),
+                        "effective_from": None if row is None else row.effective_from.isoformat(),
+                        # "branch": this branch's own row. "center": the row it inherits.
+                        "source": None
+                        if row is None
+                        else ("branch" if row.branch_id else "center"),
+                    }
+                )
+        return Response(
+            {
+                "branch": {"id": branch.pk, "code": branch.code, "name_ar": branch.name_ar},
+                "grades": [{"code": g.code, "name_ar": g.name_ar} for g in grades],
+                "rows": rows,
+            }
+        )
 
     def post(self, request):
         d = s.PriceCreateSerializer(data=request.data)

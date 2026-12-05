@@ -5,9 +5,15 @@ from __future__ import annotations
 from datetime import date
 
 from django.db import IntegrityError, transaction
+from django.db.models import F, Q
 
 from apps.billing.models import DoctorBilling, DoctorGrade, Procedure, ProcedurePrice
-from apps.core.errors import InvariantViolation, NotFoundInBranch, ValidationFailed
+from apps.core.errors import (
+    InvariantViolation,
+    NotFoundInBranch,
+    PermissionDeniedForRole,
+    ValidationFailed,
+)
 from apps.core.models import AuditAction, Branch, User
 from apps.core.selectors import allowed_branch_ids
 from apps.core.services.audit import record_audit
@@ -40,22 +46,52 @@ def ensure_billing_row(user: User, grade_code: str = "specialist") -> DoctorBill
     return DoctorBilling.objects.create(doctor=user, grade=grade)
 
 
-def price_for(
-    procedure: Procedure, branch_id: int, grade: DoctorGrade, on: date, company=None
-) -> ProcedurePrice:
-    """The cash list when company is None, else that company's own list. A company never falls
-    back to the cash price (MONEY-RULES 25)."""
-    price = (
+def newest_price(
+    procedure: Procedure, branch_id: int | None, grade: DoctorGrade, on: date, company=None
+) -> ProcedurePrice | None:
+    """The price that applies on a day: this branch's own row, else the center row (branch NULL).
+
+    A branch price and a center price starting on the same day resolve to the branch price, and
+    two rows sharing a date resolve to the newest one, so the read is deterministic and never
+    depends on row order (MONEY-RULES 4).
+    """
+    return (
         ProcedurePrice.objects.filter(
+            Q(branch_id=branch_id) | Q(branch__isnull=True),
             procedure=procedure,
-            branch_id=branch_id,
             grade=grade,
             company=company,
             effective_from__lte=on,
         )
-        .order_by("-effective_from")
+        .order_by(F("branch_id").asc(nulls_last=True), "-effective_from", "-id")
         .first()
     )
+
+
+def price_map(
+    branch_id: int | None, on: date, company=None
+) -> dict[tuple[int, int], ProcedurePrice]:
+    """Every price that applies on a day for one branch, in one query, resolved exactly as
+    newest_price does: this branch's row first, then the center row, newest first. Keyed by
+    (procedure id, grade id), so a list read never runs one query per row (MONEY-RULES 4)."""
+    rows = ProcedurePrice.objects.filter(
+        Q(branch_id=branch_id) | Q(branch__isnull=True),
+        company=company,
+        effective_from__lte=on,
+    ).order_by(F("branch_id").asc(nulls_last=True), "-effective_from", "-id")
+    out: dict[tuple[int, int], ProcedurePrice] = {}
+    for row in rows:
+        out.setdefault((row.procedure_id, row.grade_id), row)
+    return out
+
+
+def price_for(
+    procedure: Procedure, branch_id: int, grade: DoctorGrade, on: date, company=None
+) -> ProcedurePrice:
+    """The cash list when company is None, else that company's own list. A company never falls
+    back to the cash price (MONEY-RULES 25). A branch with no price of its own charges the
+    center price (MONEY-RULES 4)."""
+    price = newest_price(procedure, branch_id, grade, on, company)
     if price is None and company is not None:
         raise InvariantViolation(
             f"{company.name} has no price for {procedure.name_ar} here on that day. "
@@ -91,19 +127,35 @@ def add_price(
     *,
     user: User,
     procedure_id: int,
-    branch_id: int,
+    branch_id: int | None,
     grade_code: str,
     amount_pt: int,
     effective_from: date,
     company_id: int | None = None,
     ip=None,
 ) -> ProcedurePrice:
-    """A price is never edited: a change is a new row with a later date."""
-    if branch_id not in allowed_branch_ids(user):
-        raise NotFoundInBranch("Not found.")
+    """A price is never edited: a change is a new row with a later date (MONEY-RULES 4).
+
+    `branch_id=None` writes the center row, the price every branch without its own
+    inherits. It is the whole price book, so only a caller who sees every branch (the owner)
+    may write it; a branch-scoped grant never reaches it."""
+    if branch_id is None:
+        if not user.role.all_branches:
+            raise PermissionDeniedForRole("Only the owner sets a center price.")
+        branch = None
+    else:
+        if branch_id not in allowed_branch_ids(user):
+            raise NotFoundInBranch("Not found.")
+        branch = Branch.objects.filter(pk=branch_id).first()
+        if branch is None:
+            raise ValidationFailed("Unknown procedure, grade or branch.")
+        if not branch.is_active:
+            raise ValidationFailed(
+                "This branch is deactivated, so it takes no new price.",
+                code="branch_inactive",
+            )
     procedure = Procedure.objects.filter(pk=procedure_id).first()
     grade = DoctorGrade.objects.filter(code=grade_code).first()
-    branch = Branch.objects.filter(pk=branch_id).first()
     company = None
     if company_id is not None:
         from apps.insurance.models import Company
@@ -117,8 +169,10 @@ def add_price(
                 "This company takes a percent of the center price, so it has no price list.",
                 code="percent_company_has_no_price_list",
             )
-    if procedure is None or grade is None or branch is None:
+    if procedure is None or grade is None:
         raise ValidationFailed("Unknown procedure, grade or branch.")
+    # What this row replaces, so the audit log reads as a sentence: from 850.00 to 999.00.
+    previous = newest_price(procedure, branch_id, grade, effective_from, company)
     try:
         with transaction.atomic():
             price = ProcedurePrice.objects.create(
@@ -140,10 +194,18 @@ def add_price(
         branch=branch,
         object_type="procedure_price",
         object_id=price.pk,
+        before=None
+        if previous is None
+        else {
+            "amount_pt": previous.amount_pt,
+            "effective_from": previous.effective_from.isoformat(),
+            "source": "branch" if previous.branch_id else "center",
+        },
         after={
             "procedure": procedure.code,
             "grade": grade.code,
             "company": company.name if company else None,
+            "branch": branch.code if branch else "center",
             "amount_pt": amount_pt,
             "effective_from": effective_from.isoformat(),
         },

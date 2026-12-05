@@ -8,7 +8,7 @@ from apps.core.errors import InvariantViolation, ValidationFailed
 from apps.core.models import AuditAction, Branch, Center, User
 from apps.core.services.audit import record_audit
 
-EDITABLE_FIELDS = ("name_ar", "name_en", "is_active")
+EDITABLE_FIELDS = ("name_ar", "name_en", "address", "phone", "is_active")
 
 
 def _snapshot(branch: Branch) -> dict[str, Any]:
@@ -17,7 +17,14 @@ def _snapshot(branch: Branch) -> dict[str, Any]:
 
 @transaction.atomic
 def create_branch(
-    *, user: User, code: str, name_ar: str, name_en: str = "", ip: str | None = None
+    *,
+    user: User,
+    code: str,
+    name_ar: str,
+    name_en: str = "",
+    address: str = "",
+    phone: str = "",
+    ip: str | None = None,
 ) -> Branch:
     # One Center per deployment (ARCHITECTURE.md s10). Resale means a separate deployment, so more
     # than one Center here is a data error, not a case to guess at.
@@ -34,6 +41,8 @@ def create_branch(
                 code=code,
                 name_ar=name_ar,
                 name_en=name_en,
+                address=address,
+                phone=phone,
                 created_by=user,
                 updated_by=user,
             )
