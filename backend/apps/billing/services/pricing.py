@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 
 from django.db import IntegrityError, transaction
-from django.db.models import F, Q
+from django.db.models import Exists, F, OuterRef, Q
 
 from apps.billing.models import DoctorBilling, DoctorGrade, Procedure, ProcedurePrice
 from apps.core.errors import (
@@ -85,8 +85,18 @@ def price_plan(branch_id: int | None, on: date, company=None) -> dict[tuple[int,
         .order_by("procedure_id", "grade_id", *priority, "-effective_from", "-id")
         .distinct("procedure_id", "grade_id")
     )
+    # A center change only ever applies to a branch that has no row of its own: the read prefers
+    # the branch row whatever the date, so a queued center row for a branch that has one would be
+    # a promise that never comes true.
+    branch_has_row = ProcedurePrice.objects.filter(
+        branch_id=branch_id,
+        company=company,
+        procedure_id=OuterRef("procedure_id"),
+        grade_id=OuterRef("grade_id"),
+    )
     pending = (
         ProcedurePrice.objects.filter(scope, company=company, effective_from__gt=on)
+        .filter(Q(branch_id=branch_id) | ~Exists(branch_has_row))
         .order_by("procedure_id", "grade_id", *priority, "effective_from", "id")
         .distinct("procedure_id", "grade_id")
     )
