@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from apps.billing.models import Invoice, InvoiceLine, LineKind, PatientCredit
+from apps.billing.models import Invoice, InvoiceLine, LineKind, PatientCredit, Shift
 from apps.billing.selectors import patient_balance_pt
 from apps.billing.tests.helpers import open_shift, pay
 from apps.chart.models import ToothEntry, UndoStatus
 from apps.chart.services import apply_undo, request_undo
 from apps.core.errors import InvariantViolation
 from apps.patients.tests.helpers import payload
+from django.utils import timezone
 
 pytestmark = pytest.mark.django_db
 
@@ -150,11 +151,16 @@ def test_a_draft_loses_the_line_and_is_recomputed(world, patient, completed):
 
 def test_no_open_shift_refuses_and_writes_nothing(world, patient, completed):
     inv = invoiced(world, patient, completed)
+    # Not the actor's and not the branch's: no open shift anywhere in the branch.
+    Shift.objects.filter(branch_id=inv.branch_id, closed_at__isnull=True).update(
+        closed_at=timezone.now()
+    )
     undo = request_undo(user=world["doctor"], entry=completed, reason="بلا شفت")
     before_total = inv.total_pt
     with pytest.raises(InvariantViolation) as caught:
         apply_undo(user=world["users"]["manager"], undo=undo)
     assert caught.value.code == "no_open_shift"
+    assert "مفيش شفت مفتوح في الفرع" in str(caught.value)
     undo.refresh_from_db()
     assert undo.status == UndoStatus.REQUESTED
     inv.refresh_from_db()
@@ -162,6 +168,29 @@ def test_no_open_shift_refuses_and_writes_nothing(world, patient, completed):
     completed.refresh_from_db()
     assert completed.status == "completed"
     assert not PatientCredit.objects.exists()
+
+
+def test_the_branch_shift_carries_a_deciding_doctors_undo(world, patient, completed):
+    """A doctor runs no drawer: the reception request he confirms lands on the branch's shift."""
+    invoiced(world, patient, completed)
+    branch_shift = Shift.objects.get(branch_id=completed.branch_id, closed_at__isnull=True)
+    undo = request_undo(user=world["users"]["reception"], entry=completed, reason="ما اتعملش")
+    applied = apply_undo(user=world["doctor"], undo=undo)
+    assert applied.reversal_line.reversal_shift_id == branch_shift.pk
+    assert applied.reversal_line.reversal_shift.user_id != world["doctor"].pk
+
+
+def test_the_actors_own_open_shift_wins(world, patient, completed):
+    """A cashier undoing their own work stays on their own drawer, not the branch's other one."""
+    invoiced(world, patient, completed)
+    branch_shift = Shift.objects.get(branch_id=completed.branch_id, closed_at__isnull=True)
+    own = open_shift(world, "manager")
+    undo = request_undo(user=world["doctor"], entry=completed, reason="السن الغلط")
+    applied = apply_undo(user=world["users"]["manager"], undo=undo)
+    assert applied.reversal_line.reversal_shift_id != branch_shift.pk
+    own_shift = Shift.objects.get(user=world["users"]["manager"], closed_at__isnull=True)
+    assert applied.reversal_line.reversal_shift_id == own_shift.pk
+    assert own is not None
 
 
 def test_a_closed_shift_never_moves(world, patient, completed):

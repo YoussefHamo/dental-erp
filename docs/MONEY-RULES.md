@@ -243,8 +243,12 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
     doctor undoes at once from Settings. The requester never decides their own request, whatever
     they hold. A reason is required on every path and stays on the undo row and in the audit, and
     the owner and the admin get an in-app alert on every applied undo, direct or approved
-    (spec 03). Every undo needs the actor's current open shift and is refused without one
-    (409 `no_open_shift`), so the act always belongs to a shift even when no money moves. A
+    (spec 03). An undo that moves money - a reversal line or a credit on an issued invoice -
+    belongs to a shift: the actor's own open shift when they have one, else the branch's
+    currently open shift, most recently opened, and the reversal row names the shift that
+    carried it; a branch with no open shift at all refuses (409 `no_open_shift`, "مفيش شفت
+    مفتوح في الفرع"), and a doctor is never told to open one. An undo that moves no money needs
+    no shift. A
     procedure carrying a company share, an adjustment row or a claim line refuses
     (409 `entry_company_share`) and is handled from the companies screen instead: a doctor's undo
     never moves a third party's money. On the money side a reversal line of kind `reversal` is

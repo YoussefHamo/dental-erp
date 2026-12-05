@@ -664,7 +664,14 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
     first. Only an undo that moves money - a reversal line or a credit on an issued invoice -
     needs the actor's open shift.
     """
-    from apps.billing.models import Invoice, InvoiceLine, InvoiceStatus, LineKind, PatientCredit
+    from apps.billing.models import (
+        Invoice,
+        InvoiceLine,
+        InvoiceStatus,
+        LineKind,
+        PatientCredit,
+        Shift,
+    )
     from apps.billing.services.common import lock_shifts, open_shift_of, paid_toward
     from apps.billing.services.invoices import compute_totals
 
@@ -696,11 +703,23 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
             inv.updated_by = user
             inv.save()
         else:
-            # Only an undo that moves money needs a shift to belong to (rule 37). Lock order
-            # everywhere in billing: shifts by id, then the invoice (common.py).
+            # Only an undo that moves money needs a shift to belong to (rule 37). The reversal
+            # and the credit land on the actor's own open shift when they have one - a cashier
+            # undoing their own work stays on their own drawer - and otherwise on the branch's
+            # currently open shift, most recently opened, so a doctor who runs no drawer can
+            # still answer the reception request the screen names his. Lock order everywhere in
+            # billing: shifts by id, then the invoice (common.py).
             shift = open_shift_of(user, undo.branch_id)
             if shift is None:
-                raise InvariantViolation("افتح شفت الأول عشان التراجع يتسجل.", code="no_open_shift")
+                shift = (
+                    Shift.objects.filter(branch_id=undo.branch_id, closed_at__isnull=True)
+                    .order_by("-opened_at", "-pk")
+                    .first()
+                )
+            if shift is None:
+                raise InvariantViolation(
+                    "مفيش شفت مفتوح في الفرع عشان التراجع يتسجل.", code="no_open_shift"
+                )
             lock_shifts(user, {shift.pk, line.invoice.shift_id})
             inv = Invoice.objects.select_for_update(of=("self",)).get(pk=line.invoice_id)
             invoice_before = {"gross_pt": inv.gross_pt, "total_pt": inv.total_pt}
