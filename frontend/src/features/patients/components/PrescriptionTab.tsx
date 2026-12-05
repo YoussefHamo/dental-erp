@@ -43,7 +43,7 @@ export function PrintSheet({ row }: { row: PrescriptionRow }) {
           {t("patients.rx.date")}: {shortDate(row.issued_on)}
         </span>
       </div>
-      <h2 className="print-sheet__title">{t("patients.tab.rx")}</h2>
+      <h2 className="print-sheet__title">{t("print.rx_title")}</h2>
       <table className="print-sheet__table">
         <thead>
           <tr>
@@ -66,7 +66,11 @@ export function PrintSheet({ row }: { row: PrescriptionRow }) {
           ))}
         </tbody>
       </table>
-      {row.notes && <p className="print-sheet__notes">{row.notes}</p>}
+      {row.notes && (
+        <p className="print-sheet__notes">
+          <strong>{t("print.notes")}</strong> {row.notes}
+        </p>
+      )}
       <footer className="print-sheet__foot">
         <span>
           {t("patients.rx.doctor")}: {row.doctor}
