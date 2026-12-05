@@ -98,6 +98,16 @@ answers `403 must_change_password` except `/api/v1/auth/me/`, `/api/v1/auth/pass
 `/api/v1/auth/logout/`, `/api/v1/auth/token/logout/` and `/api/v1/auth/csrf/`. Both the session
 cookie and a bearer token are checked. Each refusal writes a `permission_denied` audit row.
 
+### 4c. Times
+
+Storage is UTC. Display, and the hours a person types, are Africa/Cairo wall-clock, which is UTC+2
+in winter and UTC+3 while Egypt's summer time is in force, so the offset is never written down in
+the code or on a screen: the zone does the arithmetic.
+Every comparison between an appointment and a branch's or a doctor's hours converts the stored
+instant into Cairo first; comparing the UTC clock against a 10:00 opening reads a 10:00 visit as
+08:00 and refuses a save that is legal at the clinic. The screen says only that the times it shows
+are Cairo's, because that is what a branch manager needs to know.
+
 ## 5. Input validation and data access
 
 - Serializers are the validation boundary: every write endpoint has an input

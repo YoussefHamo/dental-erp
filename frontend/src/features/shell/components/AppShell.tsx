@@ -29,7 +29,7 @@ export function AppShell() {
     return (
       <div className="app app--gate">
         <div className="app__main">
-          <main className="page">
+          <main className="page page--gate">
             <Outlet />
           </main>
         </div>

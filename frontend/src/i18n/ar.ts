@@ -1202,7 +1202,7 @@ export const ar = {
   "sched.open": "يفتح",
   "sched.close": "يقفل",
   "sched.closed": "مقفول",
-  "sched.timezone_note": "كل الأوقات هنا بتوقيت القاهرة (UTC+2)، والسيرفر بيخزنها UTC.",
+  "sched.timezone_note": "كل الأوقات هنا بتوقيت القاهرة.",
   "sched.no_break": "بدون راحة",
   "sched.exception_what": "التغيير",
   "sched.default_note": "الفرع ده لسه على الساعات الافتراضية 9 صباحًا – 11 مساءً. أول حفظ بيثبّت جدوله.",
