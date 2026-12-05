@@ -228,6 +228,7 @@ export function ChartTab({ patient, appointment }: { patient: Patient; appointme
             title={t("pt.chart.repeat_title")}
             onClose={() => setRepeat(null)}
             dismissible={false}
+            closeButton
             footer={
               <>
                 <button
@@ -259,6 +260,9 @@ export function ChartTab({ patient, appointment }: { patient: Patient; appointme
               {t("pt.chart.repeat_body")}{" "}
               <span className="date">{shortDate(repeat.prior.decided_on ?? "")}</span>
               {repeat.prior.company ? ` · ${repeat.prior.company}` : ""}
+            </p>
+            <p style={{ margin: "8px 0 0" }} data-testid="repeat-rule">
+              {t("pt.chart.repeat_rule")}
             </p>
           </Dialog>
         )}

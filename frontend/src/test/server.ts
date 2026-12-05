@@ -31,6 +31,8 @@ export const server = setupServer(
   http.get("/api/v1/advances/", () => HttpResponse.json([])),
   // The chart's procedures table asks for the patient's approvals; empty by default.
   http.get("/api/v1/approvals/", () => HttpResponse.json([])),
+  // The reviewer's screen also lists claims sent to a company; empty by default.
+  http.get("/api/v1/claims/", () => HttpResponse.json([])),
   // The rail badge asks for the undo queue on every signed-in screen; empty by default.
   http.get("/api/v1/chart/undo-requests/", () => HttpResponse.json({ results: [] })),
   // The reports screen: an empty current month by default, so a test that lands there never hangs.

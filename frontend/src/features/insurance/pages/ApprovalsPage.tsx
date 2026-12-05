@@ -6,7 +6,10 @@ import { t } from "../../../i18n";
 import { ApiError } from "../../../lib/http";
 import { useMe } from "../../auth/hooks";
 import { ClaimPill } from "../components/ClaimPill";
-import { useApprovals, useCancelApproval, useCompanies, useDecideApproval } from "../hooks";
+import { useApprovals, useCancelApproval, useClaimBatches, useCompanies, useDecideApproval } from "../hooks";
+import { formatEgp } from "../../billing/money";
+import { shortDate } from "../../../lib/format";
+import { Link } from "react-router-dom";
 import type { ApprovalRow, ApprovalStatus } from "../types";
 
 const STATUSES: (ApprovalStatus | "all")[] = [
@@ -27,6 +30,10 @@ const STATUS_KEY: Record<ApprovalStatus, Parameters<typeof t>[0]> = {
 };
 
 const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "—");
+
+/** A batch's month ("2026-12") as words, so it is never a bare 12/2026. */
+const monthText = (month: string) =>
+  month ? new Intl.DateTimeFormat("ar-EG-u-nu-latn-ca-gregory", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${month}-01T12:00:00Z`)) : "—";
 
 function errorText(err: unknown): string {
   if (err instanceof ApiError) {
@@ -275,12 +282,15 @@ export function ApprovalsPage() {
 
   const approvals = useApprovals(status === "all" ? undefined : status, allowed);
   const companies = useCompanies(allowed);
+  // The reviewer's second job: claims already sent to a company that have not come back paid.
+  const claims = useClaimBatches(undefined, allowed);
 
   if (me.isPending) return <p className="pt-pad" role="status">{t("common.loading")}</p>;
   if (me.data && !allowed) return <Navigate to="/" replace />;
 
   const rows = (approvals.data ?? []).filter((r) => companyId === "all" || r.company.id === companyId);
   const open = rows.find((r) => r.id === openId) ?? null;
+  const waiting = (claims.data ?? []).filter((b) => b.status === "submitted");
 
   return (
     <>
@@ -290,6 +300,38 @@ export function ApprovalsPage() {
           <p className="page-head__sub">{t("approvals.sub")}</p>
         </div>
       </div>
+
+      {waiting.length > 0 && (
+        <div className="card" data-testid="claims-waiting">
+          <div className="card__head">
+            <div className="card__title">{t("approvals.claims_waiting")}</div>
+            <div className="spacer" />
+            <Link className="caption" to="/claims">{t("approvals.claims_link")}</Link>
+          </div>
+          <table className="lines">
+            <thead>
+              <tr>
+                <th>{t("approvals.claim_company")}</th>
+                <th>{t("approvals.claim_month")}</th>
+                <th>{t("approvals.claim_lines")}</th>
+                <th>{t("approvals.claim_amount")}</th>
+                <th>{t("approvals.claim_sent")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {waiting.map((b) => (
+                <tr key={b.id}>
+                  <td>{b.company.name}</td>
+                  <td><span className="date">{monthText(b.month)}</span></td>
+                  <td><span className="num">{b.lines_count}</span></td>
+                  <td className="cell-num"><span className="num">{formatEgp(b.claimed)}</span></td>
+                  <td><span className="date">{shortDate(b.submitted_at?.slice(0, 10))}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <div className="card">
         <div className="card__head">

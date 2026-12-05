@@ -3,7 +3,7 @@ import { useEffect, type ReactNode } from "react";
 import { Icon } from "../../../design-system/Icon";
 import { t } from "../../../i18n";
 
-export function Dialog({ title, onClose, children, footer, dismissible = true }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; dismissible?: boolean }) {
+export function Dialog({ title, onClose, children, footer, dismissible = true, closeButton = dismissible }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; dismissible?: boolean; closeButton?: boolean }) {
   useEffect(() => {
     if (!dismissible) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -19,7 +19,7 @@ export function Dialog({ title, onClose, children, footer, dismissible = true }:
       <div className="dlg" role="dialog" aria-modal="true" aria-label={title}>
         <div className="dlg__head">
           <h2 className="dlg__title">{title}</h2>
-          {dismissible && (
+          {closeButton && (
             <button className="icon-btn icon-btn--sm" type="button" aria-label={t("common.close")} onClick={onClose}>
               <Icon name="x" />
             </button>
