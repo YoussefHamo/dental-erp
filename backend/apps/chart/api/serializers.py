@@ -28,6 +28,9 @@ class EntryCreateSerializer(serializers.Serializer):
     # The visit the chart was opened from (Youssef, 5 Dec). Only a visit this user may see is
     # accepted, under the calendar's own rule.
     appointment = serializers.IntegerField(required=False, allow_null=True)
+    # A repeat of the same procedure on the same tooth: the doctor was told a previous approval
+    # exists and chose to ask again, so the entry and its request are created together.
+    ask_approval = serializers.BooleanField(required=False, default=False)
 
 
 class UndoCreateSerializer(serializers.Serializer):

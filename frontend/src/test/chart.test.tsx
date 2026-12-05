@@ -101,6 +101,40 @@ describe("dental chart", () => {
     expect(note.querySelector(".num")?.textContent).toBe("4:30 PM");
   });
 
+  it("a repeat of the same procedure on the same tooth asks before it writes anything", async () => {
+    const insured = { ...patient, payer_type: "corporate", company_name: "شركة النيل", coverage_percent: "80.00" };
+    const posts: Record<string, unknown>[] = [];
+    server.use(
+      http.get("/api/v1/auth/me/", () => HttpResponse.json(doctorMe)),
+      http.get("/api/v1/patients/7/", () => HttpResponse.json(insured)),
+      http.get("/api/v1/patients/7/balance/", () => HttpResponse.json({ balance: "0.00" })),
+      http.get("/api/v1/patients/7/chart/", () => HttpResponse.json(chart())),
+      http.get("/api/v1/patients/7/chart/prior-approval/", () =>
+        HttpResponse.json({ found: true, status: "approved", decided_on: "2026-09-14", entry: 3, company: "شركة النيل" }),
+      ),
+      http.post("/api/v1/patients/7/chart/entries/", async ({ request }) => {
+        posts.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json({ id: 9, dentition: "permanent", tooth: "16", procedure_type: types[0], surface: "whole", status: "planned", doctor: { id: 4, name: "د. أحمد سمير" }, note: "", created_at: "2026-12-05T14:31:00Z" }, { status: 201 });
+      }),
+    );
+    renderApp("/patients/7?tab=chart");
+    await userEvent.click(await screen.findByTestId("tooth-16"));
+
+    const block = await screen.findByTestId("repeat-approval");
+    // The doctor is shown the earlier approval's date, in words, before anything is written.
+    expect(block.textContent).toContain("14 سبتمبر 2026");
+    expect(posts).toHaveLength(0);
+
+    await userEvent.click(screen.getByTestId("repeat-cancel"));
+    expect(screen.queryByTestId("repeat-approval")).toBeNull();
+    expect(posts).toHaveLength(0); // cancelling records nothing at all
+
+    await userEvent.click(screen.getByTestId("tooth-16"));
+    await userEvent.click(await screen.findByTestId("repeat-approve"));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toMatchObject({ tooth: "16", procedure_type: 1, ask_approval: true });
+  });
+
   it("mirrors the completed fill with the tooth on the left jaw", async () => {
     const completed = (tooth: string) => ({ id: Number(tooth), dentition: "permanent", tooth, procedure_type: types[0], surface: "whole", status: "completed", doctor: { id: 4, name: "د. أحمد سمير" }, note: "", created_at: "2026-12-04T10:00:00Z" });
     server.use(...base(doctorMe), http.get("/api/v1/patients/7/chart/", () => HttpResponse.json(chart([completed("16"), completed("26")]))));

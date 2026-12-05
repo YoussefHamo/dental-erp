@@ -241,6 +241,28 @@ def claim_status_of(entry: ToothEntry) -> str | None:
     return last.status if last is not None else "none"
 
 
+def prior_approval_for(*, patient_id: int, tooth: str, procedure_type_id: int):
+    """The last answered approval for the same procedure on the same tooth (Youssef, 5 Dec).
+
+    A repeat of the same procedure on the same tooth in a later visit needs the company's word
+    again. A different procedure on that tooth is none of our business, so the tooth alone is not
+    enough to fire it. Only an approval the company actually gave counts: a rejection is not a
+    thing to warn about.
+    """
+    return (
+        ApprovalRequest.objects.filter(
+            is_deleted=False,
+            patient_id=patient_id,
+            entry__tooth=tooth,
+            entry__procedure_type_id=procedure_type_id,
+            status__in=[ApprovalStatus.APPROVED, ApprovalStatus.PARTIAL],
+        )
+        .select_related("entry")
+        .order_by("-decided_at", "-pk")
+        .first()
+    )
+
+
 def coverage_from_approval(entry: ToothEntry, card_coverage: int) -> int:
     """What the company actually carries: the decision wins over the card (rules 34-35)."""
     last = _last_answer(entry)

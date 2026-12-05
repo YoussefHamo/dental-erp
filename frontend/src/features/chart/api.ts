@@ -25,8 +25,24 @@ export const addEntry = (
     status?: string;
     plan?: number;
     appointment?: number;
+    ask_approval?: boolean;
   },
 ) => http.post<ToothEntry>(`/patients/${patient}/chart/entries/`, body);
+
+/** Was there an approval for this procedure on this tooth before? (Youssef, 5 Dec) */
+export type PriorApproval = {
+  found: boolean;
+  status?: string;
+  decided_on?: string | null;
+  entry?: number;
+  approved_percent_bp?: number | null;
+  company?: string;
+};
+
+export const fetchPriorApproval = (patient: number, tooth: string, procedureType: number) =>
+  http.get<PriorApproval>(
+    `/patients/${patient}/chart/prior-approval/?tooth=${encodeURIComponent(tooth)}&procedure_type=${procedureType}`,
+  );
 
 export const setEntryStatus = (entry: number, status: string) =>
   http.patch<ToothEntry>(`/chart/entries/${entry}/`, { status });

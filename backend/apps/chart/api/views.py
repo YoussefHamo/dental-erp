@@ -80,6 +80,42 @@ class PatientChartView(GenericAPIView):
         )
 
 
+class PriorApprovalView(GenericAPIView):
+    """Was there an approval for this procedure on this tooth before? (Youssef, 5 Dec)
+
+    The chart asks before it writes anything: if the company already answered the same procedure
+    on the same tooth in an earlier visit, the doctor is told its date and chooses.
+    """
+
+    permission_classes = [RolePermission, BranchScopedPermission]
+    permission_map = {"GET": P.CHART_READ}
+
+    def get(self, request, pk):
+        patient = get_patient_for_user(request.user, pk)
+        self.check_object_permissions(request, patient)
+        tooth = (request.query_params.get("tooth") or "").strip()
+        procedure_type = request.query_params.get("procedure_type")
+        if not tooth or not procedure_type:
+            return Response({"found": False})
+        from apps.insurance.services.approvals import prior_approval_for
+
+        prior = prior_approval_for(
+            patient_id=patient.pk, tooth=tooth, procedure_type_id=int(procedure_type)
+        )
+        if prior is None:
+            return Response({"found": False})
+        return Response(
+            {
+                "found": True,
+                "status": prior.status,
+                "decided_on": (prior.decided_at.date().isoformat() if prior.decided_at else None),
+                "entry": prior.entry_id,
+                "approved_percent_bp": prior.approved_percent_bp,
+                "company": prior.company.name if prior.company_id else "",
+            }
+        )
+
+
 class ChartEntryCreateView(GenericAPIView):
     permission_classes = [RolePermission, BranchScopedPermission]
     permission_map = {"POST": P.CHART_WRITE}
@@ -91,19 +127,28 @@ class ChartEntryCreateView(GenericAPIView):
         data = EntryCreateSerializer(data=request.data)
         data.is_valid(raise_exception=True)
         v = data.validated_data
-        entry = services.record_entry(
-            user=request.user,
-            patient=patient,
-            dentition=v["dentition"],
-            tooth=v["tooth"],
-            procedure_type_id=v["procedure_type"],
-            surface=v.get("surface", Surface.WHOLE),
-            status=v.get("status", ProcedureStatus.PLANNED),
-            note=v.get("note", ""),
-            plan_id=v.get("plan"),
-            appointment_id=v.get("appointment"),
-            ip=client_ip(request),
-        )
+        from django.db import transaction
+
+        with transaction.atomic():
+            entry = services.record_entry(
+                user=request.user,
+                patient=patient,
+                dentition=v["dentition"],
+                tooth=v["tooth"],
+                procedure_type_id=v["procedure_type"],
+                surface=v.get("surface", Surface.WHOLE),
+                status=v.get("status", ProcedureStatus.PLANNED),
+                note=v.get("note", ""),
+                plan_id=v.get("plan"),
+                appointment_id=v.get("appointment"),
+                ip=client_ip(request),
+            )
+            if v.get("ask_approval"):
+                # The entry and its request stand or fall together: a procedure waiting on the
+                # company must never be left in the chart without the request that explains it.
+                from apps.insurance.services.approvals import request_approval
+
+                request_approval(user=request.user, entry=entry, ip=client_ip(request))
         entry = ToothEntry.objects.select_related("procedure_type", "doctor").get(pk=entry.pk)
         return Response(entry_out(entry, request.user), status=201)
 

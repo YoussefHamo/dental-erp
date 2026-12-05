@@ -11,6 +11,7 @@ import { usePatientAppointments } from "../../appointments/hooks";
 import { cairoDay } from "../../appointments/time";
 import { EntriesTable } from "./EntriesTable";
 import { useAddEntry, useChart, usePlans, useSetToothCondition } from "../hooks";
+import { fetchPriorApproval, type PriorApproval } from "../api";
 import type { ChartView, Dentition, ProcedureType, ToothEntry } from "../types";
 
 /** The right jaw is drawn from the crops; the left jaw is the same crop mirrored in code (spec 04). */
@@ -52,6 +53,9 @@ export function ChartTab({ patient, appointment }: { patient: Patient; appointme
   const [status, setStatus] = useState("planned");
   const [condition, setCondition] = useState("");
   const [planId, setPlanId] = useState<number | null>(null);
+  // A repeat of the same procedure on the same tooth: the doctor is told the earlier approval's
+  // date and chooses (Youssef, 5 Dec). Nothing is written until they answer.
+  const [repeat, setRepeat] = useState<{ tooth: string; prior: PriorApproval } | null>(null);
 
   const q = useChart(patient.id, dentition, canRead);
   const canReadPlans = me?.permissions.includes("plans.read") ?? false;
@@ -83,6 +87,19 @@ export function ChartTab({ patient, appointment }: { patient: Patient; appointme
   if (q.isPending) return <p className="pt-pad" role="status">{t("common.loading")}</p>;
   if (q.isError) return <p className="pt-pad" role="alert">{t("common.generic_error")}</p>;
 
+  async function writeEntry(tooth: string, askApproval: boolean) {
+    if (!selectedType) return;
+    await addEntry.mutateAsync({
+      dentition,
+      tooth,
+      procedure_type: selectedType.id,
+      status,
+      ...(planId ? { plan: planId } : {}),
+      ...(appointment ? { appointment } : {}),
+      ...(askApproval ? { ask_approval: true } : {}),
+    });
+  }
+
   async function onTooth(tooth: string) {
     if (!canWrite) return;
     if (condition) {
@@ -90,6 +107,14 @@ export function ChartTab({ patient, appointment }: { patient: Patient; appointme
       return;
     }
     if (!selectedType) return;
+    // An insured patient may have had this same procedure approved on this tooth before.
+    if (patient.payer_type === "corporate") {
+      const prior = await fetchPriorApproval(patient.id, tooth, selectedType.id);
+      if (prior.found) {
+        setRepeat({ tooth, prior });
+        return;
+      }
+    }
     await addEntry.mutateAsync({
       dentition,
       tooth,
@@ -193,6 +218,40 @@ export function ChartTab({ patient, appointment }: { patient: Patient; appointme
               t("pt.chart.visit_plain")
             )}
           </p>
+        )}
+        {repeat && (
+          <div className="lock-note" role="alertdialog" data-testid="repeat-approval">
+            <b>{t("pt.chart.repeat_title")}</b>
+            <div>
+              {t("pt.chart.repeat_body")}{" "}
+              <span className="date">{shortDate(repeat.prior.decided_on ?? "")}</span>
+              {repeat.prior.company ? ` · ${repeat.prior.company}` : ""}
+            </div>
+            <div className="caption muted">{t("pt.chart.repeat_ask")}</div>
+            <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+              <button
+                type="button"
+                className="btn btn--primary btn--sm"
+                data-testid="repeat-approve"
+                disabled={addEntry.isPending}
+                onClick={async () => {
+                  const tooth = repeat.tooth;
+                  setRepeat(null);
+                  await writeEntry(tooth, true);
+                }}
+              >
+                {t("pt.chart.repeat_approve")}
+              </button>
+              <button
+                type="button"
+                className="btn btn--secondary btn--sm"
+                data-testid="repeat-cancel"
+                onClick={() => setRepeat(null)}
+              >
+                {t("pt.chart.repeat_cancel")}
+              </button>
+            </div>
+          </div>
         )}
         {!canWrite && <p className="lock-note" role="status">{t("pt.chart.readonly")}</p>}
         {addEntry.isError && <p className="lock-note" role="alert">{billError(addEntry.error)}</p>}

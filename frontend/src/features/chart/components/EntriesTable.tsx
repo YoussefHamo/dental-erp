@@ -144,7 +144,12 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
                 </td>
                 <td>{t(`chart.status.${entry.status}` as Parameters<typeof t>[0])}</td>
                 <td>{entry.doctor?.name ?? "—"}</td>
-                <td>{claim && claim !== "none" ? <ClaimPill status={claim} /> : <span className="muted">{t("pt.chart.claim_none")}</span>}</td>
+                <td>
+                  {claim && claim !== "none" ? <ClaimPill status={claim} /> : <span className="muted">{t("pt.chart.claim_none")}</span>}
+                  {/* Waiting on the reviewer is the reason this row cannot be completed, so it
+                      says so in words next to the colour (Youssef, 5 Dec). */}
+                  {claim === "requested" && <div className="chart-entries__why">{t("pt.chart.awaiting_reviewer")}</div>}
+                </td>
                 <td>
                   {entry.undo && <UndoStrip undo={entry.undo} />}
                   {canUndo && entry.status === "completed" && entry.undo?.status !== "requested" && undoing !== entry.id && (

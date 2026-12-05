@@ -5,6 +5,11 @@ from apps.chart.api import views
 urlpatterns = [
     path("patients/<int:pk>/chart/", views.PatientChartView.as_view(), name="patient-chart"),
     path(
+        "patients/<int:pk>/chart/prior-approval/",
+        views.PriorApprovalView.as_view(),
+        name="patient-chart-prior-approval",
+    ),
+    path(
         "patients/<int:pk>/chart/entries/",
         views.ChartEntryCreateView.as_view(),
         name="patient-chart-entry",
