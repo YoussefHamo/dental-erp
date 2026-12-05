@@ -154,6 +154,7 @@ def record_entry(
         # The day the guard keys on: the visit's own day when it came from the calendar, so a
         # filling three months ago does not block a real one today, and today's two paths still
         # collide (reviewer, 5 Dec).
+        completed_at=timezone.now() if status == ProcedureStatus.COMPLETED else None,
         completed_on=(
             appointment.start.astimezone(CAIRO).date()
             if status == ProcedureStatus.COMPLETED and appointment is not None
@@ -226,6 +227,10 @@ def set_entry_status(
                 code="approval_pending",
             )
     if status == ProcedureStatus.COMPLETED:
+        if entry.completed_at is None:
+            # Stamped once, when the status becomes completed. Taking a completion back leaves it,
+            # so the guard still knows the work was done that day.
+            entry.completed_at = timezone.now()
         if entry.completed_on is None:
             # The day the guard keys on: the visit's own day when there is one, so the calendar path
             # and the patient-file path land on the same day for the same visit.
@@ -244,7 +249,15 @@ def set_entry_status(
 
     try:
         with db_transaction.atomic():
-            entry.save(update_fields=["status", "completed_on", "updated_by", "updated_at"])
+            entry.save(
+                update_fields=[
+                    "status",
+                    "completed_on",
+                    "completed_at",
+                    "updated_by",
+                    "updated_at",
+                ]
+            )
     except IntegrityError as exc:
         if "one_live_completion" in str(exc):
             raise _duplicate_completion() from exc
@@ -345,9 +358,11 @@ def _refuse_double_completion(entry: ToothEntry) -> None:
     # Both days count, because a completion can be stamped with a visit that is not today: a visit
     # from 90 days ago completed this morning carries the old day, and a visit dated tomorrow
     # carries tomorrow. So another completion is in the way when it carries the same stamped day,
-    # or when it was written today whatever day it carries (reviewer, 5 Dec).
+    # or when it was completed today whatever day it carries (reviewer, 5 Dec).
     day_start = datetime.combine(today_cairo(), time.min, tzinfo=CAIRO)
-    written_today = Q(updated_at__gte=day_start, updated_at__lt=day_start + timedelta(days=1))
+    completed_today = Q(
+        completed_at__gte=day_start, completed_at__lt=day_start + timedelta(days=1)
+    )
     same_day = Q(completed_on=entry.completed_on) if entry.completed_on else Q(pk__in=[])
     twice = (
         ToothEntry.objects.filter(
@@ -358,7 +373,7 @@ def _refuse_double_completion(entry: ToothEntry) -> None:
             status=ProcedureStatus.COMPLETED,
             is_deleted=False,
         )
-        .filter(same_day | written_today)
+        .filter(same_day | completed_today)
         .exclude(pk=entry.pk)
         .exclude(invoice_line__invoice__status=InvoiceStatus.VOID)
         .exists()

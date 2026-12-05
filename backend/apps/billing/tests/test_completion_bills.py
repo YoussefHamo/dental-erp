@@ -271,7 +271,7 @@ def test_the_same_tooth_may_be_completed_again_in_a_later_visit(world, patient_o
     old_day = first_visit.start.astimezone(CAIRO).date()
     ToothEntry.objects.filter(pk=first.pk).update(
         completed_on=old_day,
-        updated_at=datetime.combine(old_day, time(11, 0), tzinfo=CAIRO),
+        completed_at=datetime.combine(old_day, time(11, 0), tzinfo=CAIRO),
     )
     first_draft = Invoice.objects.get(patient=patient_obj, status=InvoiceStatus.DRAFT)
     issue(user=world["users"]["reception"], invoice_id=first_draft.pk)
@@ -403,3 +403,41 @@ def test_taking_a_completion_back_does_not_crash_the_next_line(world, patient_ob
     positions = sorted(ln.position for ln in live)
     assert len(positions) == len(set(positions))
     assert second.refresh_from_db() is None  # the second completion stands, with its line
+
+
+def test_voiding_an_old_invoice_does_not_block_todays_filling(world, patient_obj, type_for):
+    """The guard reads when the work was completed, not when the row was last touched (Main, 5 Dec).
+
+    Voiding an old invoice rewrites updated_at to today, so a guard reading it would refuse a new
+    filling on that tooth until tomorrow.
+    """
+    from datetime import datetime, time, timedelta
+
+    from apps.appointments.services.schedule import CAIRO
+    open_shift(world)
+    kind = type_for("FILLVOID", "FILL")
+    old = record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="21",
+        procedure_type_id=kind.pk,
+        status="completed",
+    )
+    old_day = datetime.now(CAIRO).date() - timedelta(days=60)
+    ToothEntry.objects.filter(pk=old.pk).update(
+        completed_on=old_day,
+        completed_at=datetime.combine(old_day, time(11, 0), tzinfo=CAIRO),
+        # The row is touched today by something else entirely, which is the trap.
+        updated_at=datetime.now(CAIRO),
+    )
+
+    today = record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="21",
+        procedure_type_id=kind.pk,
+        status="completed",
+    )
+    assert today.pk != old.pk

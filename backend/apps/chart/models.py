@@ -199,6 +199,10 @@ class ToothEntry(BranchScopedModel):
     # The day the procedure was completed, in the centre's timezone: the visit's stand-in when
     # there is no appointment, and the thing the day-scoped guard indexes on.
     completed_on = models.DateField(null=True, blank=True)
+    # When the completion was written, stamped once and never rewritten. updated_at is "last
+    # touched" - voiding an old invoice moves it to today - so the duplicate guard cannot read it
+    # (Main, 5 Dec).
+    completed_at = models.DateTimeField(null=True, blank=True)
 
     @property
     def latest_undo(self):
