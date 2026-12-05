@@ -337,7 +337,9 @@ export function InvoicePage() {
             )}
           </div>
 
-          {receipt.data && (
+          {/* A collection receipt prints a payment. No payment, or a payment that collected
+              nothing, means there is no receipt: printing one would show المدفوع 0.00. */}
+          {receipt.data?.payment && Number(receipt.data.payment.amount) > 0 && (
             <div className="receipt-wrap">
               <div className="receipt-wrap__head"><Icon name="printer" /><span>{t("bill.receipt")}</span><span className="receipt-wrap__size">80 mm</span></div>
               {inv && inv.payments.length > 1 && (
