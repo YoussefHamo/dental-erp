@@ -64,8 +64,8 @@ const invoiceBase = {
   id: 9, number: null, status: "draft", paid_state: "unpaid", invoice_date: "2026-12-04", branch: { id: 1, code: "MI" },
   patient: { id: 3, full_name: "نورهان سيد", file_number: "MI-000123" }, doctor: { id: 7, full_name: "د. أحمد" },
   total: "850.00", paid: "0.00", remaining: "850.00", appointment: null, shift: 5, notes: "", discount_reason: "", void_reason: "", issued_at: null,
-  gross: "850.00", discount: "0.00", invoice_discount: "0.00", payments: [], installments: null, patient_balance: "850.00",
-  lines: [{ id: 1, procedure: 2, name_ar: "حشو كومبوزيت", tooth: "", doctor: { id: 7, full_name: "د. أحمد" }, quantity: 1, unit_price: "850.00", discount: "0.00", discount_reason: "", total: "850.00" }],
+  gross: "850.00", discount: "0.00", invoice_discount: "0.00", credit: "0.00", payments: [], installments: null, patient_balance: "850.00",
+  lines: [{ id: 1, procedure: 2, name_ar: "حشو كومبوزيت", tooth: "", doctor: { id: 7, full_name: "د. أحمد" }, quantity: 1, unit_price: "850.00", discount: "0.00", discount_reason: "", total: "850.00", kind: "charge", is_reversal: false }],
 };
 
 describe("invoice page collect", () => {
@@ -145,5 +145,35 @@ describe("invoice page collect", () => {
     await userEvent.click(screen.getByRole("button", { name: ar["bill.refund_confirm"] }));
     expect(await screen.findByText(ar["bill.refund_over"])).toBeInTheDocument();
     expect(calls).toBe(0);
+  });
+});
+
+describe("an invoice after an undo", () => {
+  const common = () => server.use(
+    http.get("/api/v1/shifts/current/", () => HttpResponse.json(shift)),
+    http.get("/api/v1/schedule/", () => HttpResponse.json({ date: "2026-12-04", branch: { id: 1, code: "MI" }, doctors: [{ id: 7, full_name: "د. أحمد", hours: null }], appointments: [], waitlist: [] })),
+    http.get("/api/v1/billing/procedures/", () => HttpResponse.json([])),
+    http.get("/api/v1/patients/3/balance/", () => HttpResponse.json({ patient: 3, balance: "0.00" })),
+    http.get("/api/v1/invoices/9/receipt/", () => err("x")),
+  );
+  const charge = { id: 1, procedure: 2, name_ar: "حشو كومبوزيت", tooth: "26", doctor: { id: 7, full_name: "د. أحمد" }, quantity: 1, unit_price: "3000.00", discount: "0.00", discount_reason: "", total: "3000.00", kind: "charge", is_reversal: false };
+  const reversal = { ...charge, id: 2, kind: "reversal", is_reversal: true };
+
+  it("renders the reversal negative, the credit as its own row, and no payment box", async () => {
+    common();
+    const undone = {
+      ...invoiceBase, status: "issued", number: "INV-MI-000001", paid_state: "paid",
+      gross: "0.00", total: "0.00", paid: "3000.00", credit: "3000.00", remaining: "0.00",
+      lines: [charge, reversal],
+    };
+    server.use(http.get("/api/v1/invoices/9/", () => HttpResponse.json(undone)));
+    renderApp("/invoices/9");
+    // The line beside the charge, negative and labelled - the printed lines add up to الإجمالي.
+    expect(await screen.findByText(ar["bill.reversal"], { exact: false })).toBeInTheDocument();
+    expect(screen.getAllByText("-3,000.00").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(ar["bill.credit"]).length).toBeGreaterThan(0);
+    // Settled: the payment box is replaced by a line that says so, and المتبقي is 0, never -850.
+    expect(screen.queryByLabelText(ar["bill.amount_now"])).toBeNull();
+    expect(screen.getAllByText(ar["bill.settled"], { exact: false }).length).toBeGreaterThan(0);
   });
 });

@@ -82,7 +82,10 @@ export function InvoicePage() {
   const server = inv && inv.status !== "draft" ? inv : null;
   const showTotal = server ? toPiasters(server.total) : totals.total;
   const showPaid = server ? toPiasters(server.paid) : 0;
-  const remainingPt = showTotal - showPaid;
+  // A credit the clinic holds for the patient settles the rest: the invoice never owes less
+  // than nothing, and the credit is its own row, never a negative المتبقي.
+  const remainingPt = Math.max(0, showTotal - showPaid);
+  const creditPt = server?.credit ? toPiasters(server.credit) : 0;
   const amountPt = pay.amount.trim() ? toPiasters(parseAmountInput(pay.amount) ?? "0") : 0;
   const open = shift.data;
 
@@ -235,27 +238,34 @@ export function InvoicePage() {
             <table className="lines">
               <thead><tr>
                 <th className="lines__idx">#</th><th>{t("bill.proc")}</th><th>{t("bill.tooth")}</th><th className="cell-num">{t("bill.qty")}</th>
-                <th className="cell-num">{t("bill.price")}</th><th className="cell-num">{t("bill.discount")}</th><th className="cell-num">{t("bill.line_total")}</th><th />
+                <th className="cell-num">{t("bill.price")}</th><th className="cell-num">{t("bill.discount")}</th><th className="cell-num">{t("bill.line_before_discount")}</th><th className="cell-num">{t("bill.line_net")}</th><th />
               </tr></thead>
               <tbody>
-                {(draft ? lines : (inv?.lines ?? []).map((l) => ({ key: l.id, procedure: l.procedure, name_ar: l.name_ar, unit_price: l.unit_price, quantity: l.quantity, tooth: l.tooth, discount: l.discount, discount_reason: l.discount_reason } as LineDraft))).map((l, i) => {
+                {(draft ? lines : (inv?.lines ?? []).map((l) => ({ key: l.id, procedure: l.procedure, name_ar: l.name_ar, unit_price: l.unit_price, quantity: l.quantity, tooth: l.tooth, discount: l.discount, discount_reason: l.discount_reason, is_reversal: l.is_reversal, total: l.total } as LineDraft))).map((l, i) => {
                   const gross = toPiasters(l.unit_price ?? "0") * l.quantity;
                   const dpt = toPiasters(parseAmountInput(l.discount) ?? "0");
+                  // A saved line shows the server's own numbers, never arithmetic done here: a
+                  // reversal's discount lives on its charge, so unit x qty - discount would
+                  // over-reverse it. A draft previews with the same two numbers the server will
+                  // send, so a line never changes value when it is issued.
+                  const before = l.total !== undefined ? toPiasters(l.total) : gross;
+                  const net = l.net !== undefined ? toPiasters(l.net) : Math.max(0, gross - dpt);
                   return (
-                    <tr key={l.key}>
+                    <tr key={l.key} className={l.is_reversal ? "lines__row--reversal" : undefined}>
                       <td className="lines__idx num">{i + 1}</td>
-                      <td><div className="lines__proc">{l.name_ar}</div></td>
+                      <td><div className="lines__proc">{l.name_ar}{l.is_reversal && <span className="muted"> · {t("bill.reversal")}</span>}</div></td>
                       <td>{draft ? <input className="input" aria-label={t("bill.tooth")} size={3} value={l.tooth} onChange={(e) => patchLine(l.key, { tooth: e.target.value })} /> : (l.tooth ? <span className="tooth">{l.tooth}</span> : <span className="muted">—</span>)}</td>
                       <td className="cell-num">{draft ? <input className="input input--num" aria-label={t("bill.qty")} size={2} value={l.quantity} onChange={(e) => patchLine(l.key, { quantity: Math.max(1, Math.min(99, Number(e.target.value) || 1)) })} /> : l.quantity}</td>
                       <td className="cell-num">{formatEgp(l.unit_price ?? "0")}</td>
                       <td className="cell-num">{draft && canDiscount ? <input className="input input--num" aria-label={t("bill.discount")} size={6} value={l.discount} onChange={(e) => patchLine(l.key, { discount: e.target.value })} /> : formatEgp(parseAmountInput(l.discount) ?? "0.00")}</td>
-                      <td className="cell-num">{formatEgp(fromPiasters(Math.max(0, gross - dpt)))}</td>
+                      <td className="cell-num">{formatEgp(fromPiasters(l.is_reversal ? -before : before))}</td>
+                      <td className="cell-num">{formatEgp(fromPiasters(l.is_reversal ? -net : net))}</td>
                       <td className="cell-end">{draft && <button className="icon-btn icon-btn--sm lines__del" type="button" aria-label={t("bill.remove_line")} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}><Icon name="x" /></button>}</td>
                     </tr>
                   );
                 })}
               </tbody>
-              <tfoot><tr><td colSpan={6}>{t("bill.gross")} (EGP)</td><td className="cell-num bold">{formatEgp(fromPiasters(server ? toPiasters(server.gross) : totals.gross))}</td><td /></tr></tfoot>
+              <tfoot><tr><td colSpan={7}>{t("bill.gross")} (EGP)</td><td className="cell-num bold">{formatEgp(fromPiasters(server ? toPiasters(server.gross) : totals.gross))}</td><td /></tr></tfoot>
             </table>
             {draft && (
               <div className="add-line">
@@ -268,7 +278,14 @@ export function InvoicePage() {
             )}
           </div>
 
-          {canPay && inv?.status !== "void" && (
+          {canPay && inv?.status !== "void" && (inv?.status === "issued" && remainingPt <= 0 ? (
+            <div className="card pay">
+              <div className="pay__head"><div className="card__title"><Icon name="check" /> {t("bill.settled")}</div></div>
+              <div className="pay__body">
+                <p className="lock-note"><Icon name="wallet" /><span>{creditPt > 0 ? `${t("bill.settled_credit")} ${formatEgp(fromPiasters(creditPt))}` : t("bill.settled")}</span></p>
+              </div>
+            </div>
+          ) : (
             <PaymentPanel value={pay} onChange={setPay} remainingPt={remainingPt}>
               <div className="pay__label"><Icon name="lock" className="u-11" /> {t("bill.invoice_discount")}</div>
               <div className="input-group">
@@ -278,7 +295,7 @@ export function InvoicePage() {
               {canDiscount && draft && <input className="input" aria-label={t("bill.discount_reason")} placeholder={t("bill.discount_reason")} value={discReason} onChange={(e) => setDiscReason(e.target.value)} />}
               {!canDiscount && <p className="lock-note"><Icon name="lock" /><span>{t("bill.discount_locked")}</span></p>}
             </PaymentPanel>
-          )}
+          ))}
           {server && server.payments.length > 0 && perms.includes("payments.refund") && (
             <div className="card"><table className="lines"><tbody>{server.payments.filter((p) => p.kind === "payment").map((p) => {
               const back = server.payments.filter((r) => r.refund_of === p.id).reduce((a, r) => a + toPiasters(r.amount), 0);
@@ -304,14 +321,16 @@ export function InvoicePage() {
           <div className="card totals">
             <div className="card__head"><div className="card__title"><Icon name="wallet" /> {t("bill.summary")}</div><div className="spacer" /><span className="caption muted">EGP</span></div>
             <div className="totals__row"><span>{t("bill.gross")}</span><span className="v">{formatEgp(fromPiasters(server ? toPiasters(server.gross) : totals.gross))}</span></div>
-            <div className="totals__row totals__row--discount"><span>{t("bill.discount")}</span><span className="v">{formatEgp(fromPiasters(server ? toPiasters(server.discount) + toPiasters(server.invoice_discount) : totals.discount))}</span></div>
+            {/* The server's discount already counts the line discounts and the invoice discount. */}
+            <div className="totals__row totals__row--discount"><span>{t("bill.discount")}</span><span className="v">{formatEgp(fromPiasters(server ? toPiasters(server.discount) : totals.discount))}</span></div>
             <div className="totals__row"><span>{t("bill.due")}</span><span className="v">{formatEgp(fromPiasters(showTotal))}</span></div>
             <div className="totals__row totals__row--paid"><span>{t("bill.paid")}</span><span className="v">{formatEgp(fromPiasters(showPaid + amountPt))}</span></div>
-            <div className="totals__row totals__row--due"><span>{t("bill.remaining")}</span><span className="v">{(() => { const r = remainingAfter(remainingPt, pay); return formatEgp(fromPiasters(r ?? remainingPt)); })()}</span></div>
+            {creditPt > 0 && <div className="totals__row"><span>{t("bill.credit")}</span><span className="v">{formatEgp(fromPiasters(creditPt))}</span></div>}
+            <div className="totals__row totals__row--due"><span>{t("bill.remaining")}</span><span className="v">{(() => { const r = remainingAfter(remainingPt, pay); return formatEgp(fromPiasters(Math.max(0, r ?? remainingPt))); })()}</span></div>
             {error && !reasonFor && <p className="field__error" role="alert">{error}</p>}
             {canPay && inv?.status !== "void" && (
               <div className="totals__cta">
-                <button className="btn btn--glass btn--lg btn--block" type="button" disabled={busy || !open} onClick={collect}><Icon name="check" /><span>{t("bill.collect")}</span></button>
+                <button className="btn btn--glass btn--lg btn--block" type="button" disabled={busy || !open || (inv?.status === "issued" && remainingPt <= 0)} onClick={collect}><Icon name="check" /><span>{t("bill.collect")}</span></button>
                 {draft && <button className="btn btn--secondary btn--block" type="button" disabled={busy || !open} onClick={onDraft}>{t("bill.save_draft")}</button>}
               </div>
             )}

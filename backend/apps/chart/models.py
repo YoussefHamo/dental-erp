@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 from apps.core.models import BaseModel, BranchScopedModel
 
@@ -46,6 +47,13 @@ class ToothCondition(models.TextChoices):
     MISSING = "missing", "مفقود"
     CROWN = "crown", "تاج"
     IMPLANT = "implant", "زرعة"
+
+
+class UndoStatus(models.TextChoices):
+    REQUESTED = "requested", "مطلوب"
+    APPROVED = "approved", "معتمد"
+    REFUSED = "refused", "مرفوض"
+    CANCELLED = "cancelled", "ملغي"
 
 
 class PlanStatus(models.TextChoices):
@@ -179,6 +187,20 @@ class ToothEntry(BranchScopedModel):
         TreatmentPlan, null=True, blank=True, on_delete=models.PROTECT, related_name="entries"
     )
 
+    @property
+    def latest_undo(self):
+        """The newest undo request that was not taken back (MONEY-RULES 37): what the chart
+        shows on the entry, so the next doctor who opens this tooth sees that a completion was
+        undone and why."""
+        if not hasattr(self, "_latest_undo"):
+            self._latest_undo = (
+                self.undo_requests.exclude(status="cancelled")
+                .select_related("requested_by", "decided_by", "entry__procedure_type")
+                .order_by("-requested_at", "-pk")
+                .first()
+            )
+        return self._latest_undo
+
     class Meta:
         indexes = [models.Index(fields=["patient", "dentition"], name="tooth_patient_set")]
         constraints = [
@@ -207,3 +229,69 @@ class ToothConditionRow(BranchScopedModel):
                 name="uniq_live_tooth_condition",
             ),
         ]
+
+
+class UndoRequest(BranchScopedModel):
+    """Asking to take a completed procedure back off the account (MONEY-RULES 37, spec 04).
+
+    approved means applied: the decision and the money move commit together, so there is no
+    approved-but-not-applied state to get stuck in. A direct undo (chart.undo_direct) is created
+    already approved with direct=True and decided_by set to the actor.
+
+    The freeze the undo removed is kept here, column for column, because the entry goes back to
+    planned and carries none of it (MONEY-RULES 28).
+    """
+
+    entry = models.ForeignKey(ToothEntry, on_delete=models.PROTECT, related_name="undo_requests")
+    status = models.CharField(
+        max_length=9, choices=UndoStatus.choices, default=UndoStatus.REQUESTED, db_index=True
+    )
+    reason = models.CharField(max_length=300)  # the requester's, required
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    requested_at = models.DateTimeField(default=timezone.now)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_note = models.CharField(max_length=300, blank=True, default="")
+    # True when chart.undo_direct applied it with no request behind it.
+    direct = models.BooleanField(default=False)
+    applied_at = models.DateTimeField(null=True, blank=True)
+    # The line written beside the charge, at the charge's own frozen price.
+    reversal_line = models.ForeignKey(
+        "billing.InvoiceLine", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    # The freeze as it stood when the undo was applied.
+    gross_pt = models.BigIntegerField(null=True, blank=True)
+    discount_pt = models.BigIntegerField(default=0)
+    patient_share_pt = models.BigIntegerField(default=0)
+    company_share_pt = models.BigIntegerField(default=0)
+    coverage_percent_bp = models.PositiveIntegerField(null=True, blank=True)
+    company_share_percent_bp = models.PositiveIntegerField(null=True, blank=True)
+    price_source = models.CharField(max_length=8, blank=True, default="")
+    price = models.ForeignKey(
+        "billing.ProcedurePrice", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    invoice_line = models.ForeignKey(
+        "billing.InvoiceLine", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    completed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+
+    class Meta:
+        ordering = ["-requested_at", "-pk"]
+        indexes = [models.Index(fields=["entry", "status"], name="undo_entry_status")]
+        constraints = [
+            # One open request per procedure: a second one would ask the same question twice.
+            models.UniqueConstraint(
+                fields=["entry"],
+                condition=models.Q(status="requested", is_deleted=False),
+                name="uniq_open_undo",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.entry_id}: {self.status}"

@@ -48,6 +48,8 @@
 
 /* ---- line items ------------------------------------------------------ */
 .lines { width: 100%; font-size: 12.5px; }
+/* An undo's line sits beside the charge and reads as a correction, not a second charge. */
+.lines__row--reversal td { color: var(--color-text-secondary); }
 .lines thead th {
   height: 30px;
   padding-block: 0;
@@ -363,6 +365,8 @@
   #receipt .receipt__brand-name { font-size: 13pt; }
   #receipt .receipt__title, #receipt .receipt__sum .strong { font-weight: 700; }
   #receipt .receipt__sum .strong { font-size: 11.5pt; }
+  /* At 11.5pt the ي of المتبقي hangs below its line box and the dashed rule cut through it. */
+  #receipt .receipt__sum > div:last-child { padding-block-end: 1.2mm; }
   #receipt hr { border-color: #000; border-style: dashed; }
   #receipt .receipt__logo { filter: grayscale(1) contrast(1.4); }
 }

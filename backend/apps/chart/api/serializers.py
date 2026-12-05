@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
+from apps.chart import services as chart_services
 from apps.chart.models import (
     Dentition,
     ProcedureStatus,
@@ -11,6 +12,7 @@ from apps.chart.models import (
     ToothConditionRow,
     ToothEntry,
     TreatmentPlan,
+    UndoStatus,
 )
 from apps.insurance.services.approvals import claim_status_of
 
@@ -23,6 +25,15 @@ class EntryCreateSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=ProcedureStatus.choices, required=False)
     note = serializers.CharField(max_length=300, required=False, allow_blank=True)
     plan = serializers.IntegerField(required=False, allow_null=True)
+
+
+class UndoCreateSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=300, allow_blank=True, default="")
+
+
+class UndoDecisionSerializer(serializers.Serializer):
+    decision = serializers.ChoiceField(choices=["approve", "refuse"])
+    note = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
 
 
 class EntryStatusSerializer(serializers.Serializer):
@@ -41,7 +52,12 @@ def type_out(t: ProcedureType) -> dict:
     return {"id": t.pk, "code": t.code, "name_ar": t.name_ar, "color": t.color, "sort": t.sort}
 
 
-def entry_out(e: ToothEntry) -> dict:
+def entry_out(e: ToothEntry, user=None) -> dict:
+    undo = undo_out(e.latest_undo) if e.latest_undo else None
+    if undo is not None and user is not None and undo["status"] == "requested":
+        # The waiting line names its decider and says "your reply" when it is the viewer's
+        # (spec 04): a request that reads as somebody else's job sits unanswered.
+        undo["can_decide"] = chart_services._decider_error(user, e.latest_undo) is None
     return {
         "id": e.pk,
         "dentition": e.dentition,
@@ -54,8 +70,41 @@ def entry_out(e: ToothEntry) -> dict:
         # The claim colour next to the procedure (spec 04): none, requested, partial, approved,
         # rejected. Cash patients have none.
         "claim_status": claim_status_of(e),
+        # The undo, right on the entry (spec 04): the next doctor who opens this tooth sees that
+        # a completion was undone and why, without opening the audit.
+        "undo": undo,
         "created_at": e.created_at.isoformat(),
     }
+
+
+def undo_out(u) -> dict:
+    out = {
+        "id": u.pk,
+        "entry": u.entry_id,
+        "status": u.status,
+        "reason": u.reason,
+        "requested_by": {"id": u.requested_by_id, "name": u.requested_by.full_name},
+        "requested_at": u.requested_at.isoformat(),
+        "decided_by": {"id": u.decided_by_id, "name": u.decided_by.full_name}
+        if u.decided_by_id
+        else None,
+        "decided_at": u.decided_at.isoformat() if u.decided_at else None,
+        "decision_note": u.decision_note,
+        "direct": u.direct,
+        "applied_at": u.applied_at.isoformat() if u.applied_at else None,
+        "patient": u.entry.patient_id,
+        "patient_name": u.entry.patient.full_name,
+        "branch": u.branch_id,
+        "branch_name": u.branch.name_ar,
+        "tooth": u.entry.tooth,
+        "procedure": u.entry.procedure_type.name_ar,
+    }
+    if u.status == UndoStatus.REQUESTED:
+        decider = chart_services.expected_decider(u)
+        out["waiting_on"] = (
+            {"id": decider.pk, "name": decider.full_name} if decider is not None else None
+        )
+    return out
 
 
 class PlanCreateSerializer(serializers.Serializer):

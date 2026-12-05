@@ -5,6 +5,7 @@ import time
 from django.contrib.auth import login, logout
 from django.core.exceptions import PermissionDenied
 from django.middleware.csrf import CsrfViewMiddleware
+from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import serializers
 from rest_framework.authentication import SessionAuthentication
@@ -17,7 +18,7 @@ from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from apps.core.api.base import StrictSerializer
 from apps.core.api.exception_handler import client_ip
 from apps.core.api.serializers import LoginInSerializer, MeOutSerializer
-from apps.core.errors import InvalidCredentials
+from apps.core.errors import InvalidCredentials, NotFoundInBranch
 from apps.core.models import Center
 from apps.core.services import auth as auth_service
 from apps.core.services import tokens as token_service
@@ -155,3 +156,44 @@ class TokenLogoutView(APIView):
             refresh_value=data.validated_data["refresh"], ip=client_ip(request)
         )
         return Response(status=204)
+
+
+class NotificationListView(APIView):
+    """The caller's own notices, newest first, with the unread count for the rail badge."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        rows = request.user.notifications.select_related("branch")[:50]
+        return Response(
+            {
+                "unread": request.user.notifications.filter(read_at__isnull=True).count(),
+                "results": [
+                    {
+                        "id": row.pk,
+                        "kind": row.kind,
+                        "title_ar": row.title_ar,
+                        "body_ar": row.body_ar,
+                        "object_type": row.object_type,
+                        "object_id": row.object_id,
+                        "created_at": row.created_at.isoformat(),
+                        "read": row.read_at is not None,
+                    }
+                    for row in rows
+                ],
+            }
+        )
+
+
+class NotificationReadView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        row = request.user.notifications.filter(pk=pk).first()
+        if row is None:
+            # Someone else's notification is not found here, never acknowledged (404).
+            raise NotFoundInBranch("Not found.")
+        if row.read_at is None:
+            row.read_at = timezone.now()
+            row.save(update_fields=["read_at", "updated_at"])
+        return Response({"ok": True})

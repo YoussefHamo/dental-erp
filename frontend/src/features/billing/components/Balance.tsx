@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { t } from "../../../i18n";
 import { http } from "../../../lib/http";
 import { useMe } from "../../auth/hooks";
-import { formatEgp } from "../money";
+import { formatEgp, fromPiasters, toPiasters } from "../money";
 
 /** Display-only running balance: total invoiced minus total paid, computed by the server.
  *  A failure shows a dash and never blocks the page. */
@@ -15,7 +15,9 @@ export function Balance({ patientId, className }: { patientId: number; className
     queryFn: () => http.get<{ balance: string }>(`/patients/${patientId}/balance/`),
     retry: false,
   });
-  const text = q.data ? formatEgp(q.data.balance) : "—";
+  // A negative balance is the patient's money the clinic holds, never a debt shown backwards.
+  const neg = q.data ? toPiasters(q.data.balance) < 0 : false;
+  const text = !q.data ? "—" : neg ? `${formatEgp(fromPiasters(-toPiasters(q.data.balance)))} ${t("bill.balance_credit")}` : formatEgp(q.data.balance);
   return (
     <span className={className} title={t("bill.balance_tip")} data-testid="patient-balance">{text}</span>
   );

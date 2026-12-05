@@ -9,6 +9,7 @@ from apps.billing.models import (
     DoctorBilling,
     Invoice,
     InvoiceStatus,
+    PatientCredit,
     Payment,
     Procedure,
     ProcedurePrice,
@@ -75,13 +76,21 @@ def patient_balance_pt(user: User, patient_id: int) -> int:
     )
     unpaid = 0
     for inv in invoices:
-        unpaid += inv.total_pt - paid_toward(inv.pk)
+        # An undo can drop the total below what was received; the excess sits in a credit row
+        # (rule 37) and comes off below, so the invoice itself never owes less than nothing.
+        unpaid += max(inv.total_pt - paid_toward(inv.pk), 0)
     # Whatever of a deposit the invoices have not used yet is still the patient's money.
     deposits = Advance.objects.filter(patient_id=patient_id, is_deleted=False)
     deposit_pt = 0
     for adv in deposits:
         deposit_pt += advance_remaining_pt(adv)
-    return int(unbilled) + unpaid - deposit_pt
+    credits = (
+        PatientCredit.objects.filter(patient_id=patient_id, is_deleted=False).aggregate(
+            t=Sum("amount_pt")
+        )["t"]
+        or 0
+    )
+    return int(unbilled) + unpaid - deposit_pt - int(credits)
 
 
 def catalogue(user: User, branch_id: int, doctor_id: int | None, on, company=None) -> list[dict]:
@@ -115,15 +124,29 @@ def catalogue(user: User, branch_id: int, doctor_id: int | None, on, company=Non
     return rows
 
 
+def invoice_credit_pt(invoice_id: int) -> int:
+    """What the clinic holds for the patient on this invoice (rule 37)."""
+    return int(
+        PatientCredit.objects.filter(invoice_id=invoice_id, is_deleted=False).aggregate(
+            t=Sum("amount_pt")
+        )["t"]
+        or 0
+    )
+
+
 def invoice_money(inv: Invoice) -> dict:
     paid = paid_toward(inv.pk) if inv.status != InvoiceStatus.DRAFT else 0
+    # An undo can drop the total below what was received; the excess is a credit row (rule 37)
+    # and the invoice itself never owes less than nothing.
+    credit = invoice_credit_pt(inv.pk) if inv.status == InvoiceStatus.ISSUED else 0
     return {
         "gross_pt": inv.gross_pt,
         "discount_pt": inv.discount_pt,
         "invoice_discount_pt": inv.invoice_discount_pt,
         "total_pt": inv.total_pt,
         "paid_pt": paid,
-        "remaining_pt": 0 if inv.status == InvoiceStatus.VOID else inv.total_pt - paid,
+        "credit_pt": credit,
+        "remaining_pt": 0 if inv.status == InvoiceStatus.VOID else max(inv.total_pt - paid, 0),
         "paid_state": "void"
         if inv.status == InvoiceStatus.VOID
         else paid_state(inv.total_pt, paid),

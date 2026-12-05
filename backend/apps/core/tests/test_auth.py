@@ -27,6 +27,7 @@ def test_login_succeeds_and_returns_me_with_only_permitted_branches(make_user):
         "approvals.request",
         "branches.read",
         "chart.read",
+        "chart.undo_request",
         "companies.pick",
         "installments.manage",
         "invoices.read",

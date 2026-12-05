@@ -1,4 +1,5 @@
 import { ApprovalsPage } from "./features/insurance/pages/ApprovalsPage";
+import { UndoQueuePage } from "./features/chart/pages/UndoQueuePage";
 import { ClaimsPage } from "./features/insurance/pages/ClaimsPage";
 import { CompaniesPage } from "./features/insurance/pages/CompaniesPage";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -34,6 +35,7 @@ export const routes: RouteObject[] = [
       { path: "shift/review", element: <ShiftReviewPage /> },
       { path: "shift/review/:id", element: <ShiftReviewDetailPage /> },
       { path: "approvals", element: <ApprovalsPage /> },
+      { path: "undos", element: <UndoQueuePage /> },
       { path: "claims", element: <ClaimsPage /> },
       { path: "settings/companies", element: <CompaniesPage /> },
       { path: "settings/permissions", element: <PermissionsPage /> },

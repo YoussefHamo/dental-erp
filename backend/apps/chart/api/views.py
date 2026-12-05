@@ -9,10 +9,13 @@ from apps.chart.api.serializers import (
     EntryStatusSerializer,
     PlanCreateSerializer,
     ToothConditionSerializer,
+    UndoCreateSerializer,
+    UndoDecisionSerializer,
     condition_out,
     entry_out,
     plan_out,
     type_out,
+    undo_out,
 )
 from apps.chart.models import (
     Dentition,
@@ -21,6 +24,7 @@ from apps.chart.models import (
     ToothCondition,
     ToothEntry,
     TreatmentPlan,
+    UndoRequest,
 )
 from apps.core.api.exception_handler import client_ip
 from apps.core.errors import NotFoundInBranch
@@ -57,7 +61,7 @@ class PatientChartView(GenericAPIView):
             {
                 "patient": patient.pk,
                 "dentition": dentition,
-                "entries": [entry_out(e) for e in entries],
+                "entries": [entry_out(e, request.user) for e in entries],
                 "tooth_conditions": [condition_out(c) for c in conditions],
                 "procedure_types": [type_out(t) for t in selectors.active_procedure_types()],
                 "choices": {
@@ -100,7 +104,7 @@ class ChartEntryCreateView(GenericAPIView):
             ip=client_ip(request),
         )
         entry = ToothEntry.objects.select_related("procedure_type", "doctor").get(pk=entry.pk)
-        return Response(entry_out(entry), status=201)
+        return Response(entry_out(entry, request.user), status=201)
 
 
 class ChartEntryStatusView(GenericAPIView):
@@ -119,7 +123,7 @@ class ChartEntryStatusView(GenericAPIView):
             status=data.validated_data["status"],
             ip=client_ip(request),
         )
-        return Response(entry_out(entry))
+        return Response(entry_out(entry, request.user))
 
 
 class ToothConditionView(GenericAPIView):
@@ -188,3 +192,103 @@ class PlanAcceptView(GenericAPIView):
         plan = services.accept_plan(user=request.user, plan=plan, ip=client_ip(request))
         plan = selectors.plans_for_patient(request.user, plan.patient_id).get(pk=plan.pk)
         return Response(plan_out(plan))
+
+
+def _undo_for_user(user, pk: int) -> UndoRequest:
+    row = (
+        for_user(
+            UndoRequest.objects.select_related(
+                "entry", "entry__procedure_type", "requested_by", "decided_by"
+            ),
+            user,
+        )
+        .filter(pk=pk)
+        .first()
+    )
+    if row is None:
+        raise NotFoundInBranch("Not found.")
+    return row
+
+
+class EntryUndoView(GenericAPIView):
+    """Ask to undo a completed procedure; a chart.undo_direct holder applies it at once."""
+
+    permission_classes = [RolePermission, BranchScopedPermission]
+    permission_map = {"POST": P.CHART_UNDO_REQUEST}
+    branch_attr = "branch_id"
+
+    def post(self, request, pk):
+        entry = _entry_for_user(request.user, pk)
+        self.check_object_permissions(request, entry)
+        data = UndoCreateSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        row = services.request_undo(
+            user=request.user,
+            entry=entry,
+            reason=data.validated_data["reason"],
+            ip=client_ip(request),
+        )
+        return Response(undo_out(row), status=201)
+
+
+class UndoRequestListView(GenericAPIView):
+    """The undo queue of the caller's branches: open requests first, each with can_decide."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.CHART_READ}
+
+    def get(self, request):
+        rows = for_user(
+            UndoRequest.objects.select_related(
+                "entry",
+                "entry__procedure_type",
+                "entry__patient",
+                "branch",
+                "requested_by",
+                "decided_by",
+            ),
+            request.user,
+        )
+        status = request.query_params.get("status")
+        if status in ("requested", "approved", "refused", "cancelled"):
+            rows = rows.filter(status=status)
+        elif not status:
+            rows = rows.filter(status="requested")
+        if request.query_params.get("mine") == "1":
+            rows = rows.filter(requested_by=request.user)
+        out = []
+        for row in rows[:100]:
+            body = undo_out(row)
+            body["can_decide"] = services._decider_error(request.user, row) is None
+            out.append(body)
+        return Response({"results": out})
+
+
+class UndoDecideView(GenericAPIView):
+    """Approve (which applies) or refuse. Who may answer is the service's call."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"POST": P.CHART_READ}
+
+    def post(self, request, pk):
+        row = _undo_for_user(request.user, pk)
+        data = UndoDecisionSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        row = services.decide_undo(
+            user=request.user,
+            undo=row,
+            approve=data.validated_data["decision"] == "approve",
+            note=data.validated_data["note"],
+            ip=client_ip(request),
+        )
+        return Response(undo_out(row))
+
+
+class UndoCancelView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"POST": P.CHART_READ}
+
+    def post(self, request, pk):
+        row = _undo_for_user(request.user, pk)
+        row = services.cancel_undo(user=request.user, undo=row, ip=client_ip(request))
+        return Response(undo_out(row))

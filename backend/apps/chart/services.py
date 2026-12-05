@@ -20,11 +20,14 @@ from apps.chart.models import (
     ToothConditionRow,
     ToothEntry,
     TreatmentPlan,
+    UndoRequest,
+    UndoStatus,
 )
 from apps.core.errors import InvariantViolation, PermissionDeniedForRole, ValidationFailed
 from apps.core.models import User
-from apps.core.permissions_registry import P
+from apps.core.permissions_registry import P, RoleCode
 from apps.core.services.audit import record_audit
+from apps.core.services.notifications import holders_of, notify
 from apps.insurance.models import CompanyKind
 from apps.patients.models import Patient
 
@@ -135,8 +138,8 @@ def set_entry_status(
 ) -> ToothEntry:
     if status not in ProcedureStatus.values:
         raise ValidationFailed("Unknown status.", code="bad_status")
-    # Leaving Completed is the doctor's call too: the undo path (reception, manager, owner) is
-    # slice 4. Until then only the doctor moves an entry out of a completed status.
+    # Leaving Completed through the status endpoint stays the doctor's call; the undo path
+    # (MONEY-RULES 37) is the only other way out, and it goes through apply_undo below.
     if status in (ProcedureStatus.COMPLETED, ProcedureStatus.COMPLETED_OUTSIDE) or entry.status in (
         ProcedureStatus.COMPLETED,
         ProcedureStatus.COMPLETED_OUTSIDE,
@@ -407,3 +410,436 @@ def accept_plan(*, user: User, plan: TreatmentPlan, ip: str | None = None) -> Tr
         ip=ip,
     )
     return plan
+
+
+def _undo_reason(reason: str | None) -> str:
+    text = (reason or "").strip()
+    if not text:
+        raise ValidationFailed("اكتب سبب التراجع.", code="undo_reason_required")
+    if len(text) > 300:
+        raise ValidationFailed("السبب أطول من ٣٠٠ حرف.", code="undo_reason_too_long")
+    return text
+
+
+def _refuse_company_money(entry: ToothEntry) -> None:
+    """A third party's money is never moved by a doctor's undo (MONEY-RULES 37).
+
+    A company share, an adjustment row beside the freeze, or a line on a month's claim all mean
+    the company is part of this procedure's money, so the undo stops here and points at the
+    companies screen. A rejected approval is not this: its share is zero and the patient carries
+    the gross, so the undo may proceed and the approval stays answered.
+    """
+    from apps.insurance.models import ClaimLine
+
+    if (
+        entry.company_share_pt > 0
+        or entry.adjustments.exists()
+        or ClaimLine.objects.filter(entry=entry).exists()
+    ):
+        raise InvariantViolation(
+            "الإجراء عليه حصة شركة. اتعامل معاه من شاشة الشركات.",
+            code="entry_company_share",
+        )
+
+
+@transaction.atomic
+def request_undo(
+    *, user: User, entry: ToothEntry, reason: str | None, ip: str | None = None
+) -> UndoRequest:
+    """Ask to take a completed procedure off the account (MONEY-RULES 37, spec 04)."""
+    if not user.has_permission_code(P.CHART_UNDO_REQUEST):
+        raise PermissionDeniedForRole("مش من صلاحياتك تطلب تراجع عن إكمال.")
+    text = _undo_reason(reason)
+    if entry.status != ProcedureStatus.COMPLETED:
+        raise InvariantViolation("الإجراء مش مكتمل.", code="entry_not_completed")
+    _refuse_company_money(entry)
+    if UndoRequest.objects.filter(entry=entry, status=UndoStatus.REQUESTED).exists():
+        raise InvariantViolation("فيه طلب تراجع مفتوح للإجراء ده.", code="undo_open")
+    direct = user.has_permission_code(P.CHART_UNDO_DIRECT)
+    row = UndoRequest.objects.create(
+        branch=entry.branch,
+        entry=entry,
+        reason=text,
+        requested_by=user,
+        direct=direct,
+        created_by=user,
+    )
+    record_audit(
+        action="chart.undo.request",
+        actor=user,
+        branch=entry.branch,
+        object_type="chart.UndoRequest",
+        object_id=row.pk,
+        after={"entry": entry.pk, "reason": text, "direct": direct},
+        ip=ip,
+    )
+    if direct:
+        # chart.undo_direct: no request behind it, still a reason, still audited, still alerted.
+        apply_undo(user=user, undo=row, ip=ip)
+    else:
+        _notify_undo_requested(row)
+    return row
+
+
+def _owners():
+    return list(User.objects.filter(is_active=True, role__code=RoleCode.OWNER.value))
+
+
+def _notify_undo_requested(row: UndoRequest) -> None:
+    """The people who must answer hear at once (spec 03)."""
+    entry = row.entry
+    if row.requested_by.has_permission_code(P.CHART_COMPLETE):
+        deciders = holders_of(P.CHART_UNDO_APPROVE, entry.branch)
+    else:
+        completer = entry.completed_by or entry.doctor
+        if completer is not None and completer.is_active:
+            deciders = [completer, *_owners()]
+        else:
+            deciders = holders_of(P.CHART_UNDO_CONFIRM, entry.branch)
+    notify(
+        users=[u for u in deciders if u.pk != row.requested_by_id],
+        kind="undo_requested",
+        title_ar="طلب تراجع عن إجراء مكتمل",
+        body_ar=(
+            f"{row.requested_by.full_name} طلب التراجع عن {entry.procedure_type.name_ar} "
+            f"للمريض {entry.patient.full_name}. السبب: {row.reason}"
+        ),
+        object_type="chart.UndoRequest",
+        object_id=row.pk,
+        branch=row.branch,
+    )
+
+
+def expected_decider(undo: UndoRequest) -> User | None:
+    """The one name the waiting line gives (spec 04): who this request waits on.
+
+    A clinician's request is the money call: the branch manager, else the owner. A reception
+    request is the clinical fact: the completing doctor. When that doctor is inactive or gone,
+    no single name fits - any doctor of the branch and the owner can answer - so None and the
+    caller words it.
+    """
+    if undo.requested_by.has_permission_code(P.CHART_COMPLETE):
+        manager = (
+            User.objects.filter(
+                is_active=True,
+                role__code=RoleCode.BRANCH_MANAGER.value,
+                branches=undo.branch,
+            )
+            .order_by("pk")
+            .first()
+        )
+        if manager is not None:
+            return manager
+        return (
+            User.objects.filter(is_active=True, role__code=RoleCode.OWNER.value)
+            .order_by("pk")
+            .first()
+        )
+    completer = undo.entry.completed_by or undo.entry.doctor
+    if completer is not None and completer.is_active:
+        return completer
+    return None
+
+
+def _decider_error(user: User, undo: UndoRequest) -> str | None:
+    """None when this user may decide the request; an Arabic line naming who it goes to otherwise.
+
+    The requester never decides their own request. A clinician's request (the requester holds
+    chart.complete) is the money call: chart.undo_approve, the branch manager or the owner. A
+    reception request is the clinical fact (spec 03: the doctor accepts or rejects): the
+    completing doctor, and when that doctor is inactive or gone any doctor of the branch, and the
+    owner always - so a reception request can never deadlock.
+    """
+    if user.pk == undo.requested_by_id:
+        return "مينفعش ترد على طلبك بنفسك."
+    if undo.requested_by.has_permission_code(P.CHART_COMPLETE):
+        if not user.has_permission_code(P.CHART_UNDO_APPROVE):
+            return "طلب الدكتور بيعتمده مدير الفرع أو المالك."
+        return None
+    if user.role.code == RoleCode.OWNER.value:
+        return None
+    completer = undo.entry.completed_by or undo.entry.doctor
+    if completer is not None and completer.is_active:
+        if user.pk == completer.pk:
+            return None
+        return "الطلب ده بيأكده الدكتور اللي عمل الإجراء."
+    in_branch = user.role.all_branches or user.branches.filter(pk=undo.branch_id).exists()
+    if in_branch and user.has_permission_code(P.CHART_UNDO_CONFIRM):
+        return None
+    return "الدكتور اللي عمل الإجراء مش موجود؛ أي دكتور في الفرع يقدر يأكد."
+
+
+@transaction.atomic
+def decide_undo(
+    *, user: User, undo: UndoRequest, approve: bool, note: str | None, ip: str | None = None
+) -> UndoRequest:
+    """Answer an undo request. Approving applies it in the same transaction."""
+    if undo.status != UndoStatus.REQUESTED:
+        raise InvariantViolation("طلب التراجع ده اتقفل خلاص.", code="undo_not_requested")
+    message = _decider_error(user, undo)
+    if message is not None:
+        raise PermissionDeniedForRole(message)
+    text = (note or "").strip()
+    if not approve and not text:
+        raise ValidationFailed("اكتب سبب الرفض.", code="undo_decision_note_required")
+    if len(text) > 300:
+        raise ValidationFailed("سبب الرفض أطول من ٣٠٠ حرف.", code="undo_decision_note_too_long")
+    undo.decision_note = text
+    if approve:
+        apply_undo(user=user, undo=undo, ip=ip)
+        _notify_undo_decided(undo, approved=True)
+        return undo
+    undo.status = UndoStatus.REFUSED
+    undo.decided_by = user
+    undo.decided_at = timezone.now()
+    undo.updated_by = user
+    undo.save()
+    record_audit(
+        action="chart.undo.decide",
+        actor=user,
+        branch=undo.branch,
+        object_type="chart.UndoRequest",
+        object_id=undo.pk,
+        before={"status": "requested"},
+        after={"status": "refused", "decision_note": text},
+        ip=ip,
+    )
+    _notify_undo_decided(undo, approved=False)
+    return undo
+
+
+def _notify_undo_decided(row: UndoRequest, *, approved: bool) -> None:
+    """The requester hears the accept or the reject (spec 03)."""
+    if row.decided_by_id == row.requested_by_id:
+        return  # a direct undo: the actor already knows
+    notify(
+        users=[row.requested_by],
+        kind="undo_decided",
+        title_ar="اتقبل طلب التراجع" if approved else "اترفض طلب التراجع",
+        body_ar=(
+            f"{row.decided_by.full_name} "
+            + ("وافق" if approved else "رفض")
+            + (f". {row.decision_note}" if row.decision_note else "")
+        ),
+        object_type="chart.UndoRequest",
+        object_id=row.pk,
+        branch=row.branch,
+    )
+
+
+@transaction.atomic
+def cancel_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoRequest:
+    """The requester takes their own request back before anyone answers it."""
+    if undo.status != UndoStatus.REQUESTED:
+        raise InvariantViolation("طلب التراجع ده اتقفل خلاص.", code="undo_not_requested")
+    if undo.requested_by_id != user.pk:
+        raise PermissionDeniedForRole("اللي طلب التراجع بس هو اللي يقدر يلغيه.")
+    undo.status = UndoStatus.CANCELLED
+    undo.updated_by = user
+    undo.save()
+    record_audit(
+        action="chart.undo.cancel",
+        actor=user,
+        branch=undo.branch,
+        object_type="chart.UndoRequest",
+        object_id=undo.pk,
+        before={"status": "requested"},
+        after={"status": "cancelled"},
+        ip=ip,
+    )
+    return undo
+
+
+@transaction.atomic
+def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoRequest:
+    """The money move behind an approved undo (MONEY-RULES 37).
+
+    The decision and the application commit together, so an approved request is always an applied
+    one. Who may call this is the decide endpoint's business; this service owns the invariants.
+
+    A completed entry does not always sit on an invoice: completing freezes the price, and the
+    invoice is made from entries later (rule 30). An unbilled entry therefore leaves no reversal
+    line and no credit, and needs no shift: the most common undo is a wrong tooth on work that was
+    never billed, and a purely clinical correction should not send the doctor to open a shift
+    first. Only an undo that moves money - a reversal line or a credit on an issued invoice -
+    needs the actor's open shift.
+    """
+    from apps.billing.models import (
+        Invoice,
+        InvoiceLine,
+        InvoiceStatus,
+        LineKind,
+        PatientCredit,
+        Shift,
+    )
+    from apps.billing.services.common import lock_shifts, open_shift_of, paid_toward
+    from apps.billing.services.invoices import apply_totals, totals_from_lines
+
+    if undo.status != UndoStatus.REQUESTED:
+        raise InvariantViolation("طلب التراجع ده اتقفل خلاص.", code="undo_not_requested")
+    entry = ToothEntry.objects.select_for_update().get(pk=undo.entry_id)
+    if entry.status != ProcedureStatus.COMPLETED:
+        raise InvariantViolation("الإجراء مش مكتمل.", code="entry_not_completed")
+    _refuse_company_money(entry)
+    line = entry.invoice_line
+    if line is not None:
+        # The pointer must name a live line of its invoice: a draft edit rewrites the draft's
+        # lines, and trusting a deleted row would price the reversal from history and judge the
+        # discount guard against a line that is gone.
+        line = InvoiceLine.objects.filter(pk=line.pk, invoice_id=line.invoice_id).first()
+        if line is None:
+            raise InvariantViolation(
+                "سطر الإجراء على الفاتورة اتغير، والتراجع هنا لازم يتعمل من الإدارة.",
+                code="entry_invoice_line_stale",
+            )
+    reversal = None
+    credit = None
+    invoice_before = None
+    invoice_after = None
+    if line is not None:
+        invoice_before = {"gross_pt": line.invoice.gross_pt, "total_pt": line.invoice.total_pt}
+        amount = line.total_pt
+        if line.invoice.status == InvoiceStatus.DRAFT:
+            inv = Invoice.objects.select_for_update(of=("self",)).get(pk=line.invoice_id)
+            # A draft is editable (rule 8): the line leaves it and the draft is recomputed
+            # from its live lines, like every other line write.
+            line.delete()  # soft: the draft keeps its history
+            apply_totals(inv, totals_from_lines(inv))
+            inv.updated_by = user
+            inv.save()
+        else:
+            # Only an undo that moves money needs a shift to belong to (rule 37). The reversal
+            # and the credit land on the actor's own open shift when they have one - a cashier
+            # undoing their own work stays on their own drawer - and otherwise on the branch's
+            # currently open shift, most recently opened, so a doctor who runs no drawer can
+            # still answer the reception request the screen names his. Lock order everywhere in
+            # billing: shifts by id, then the invoice (common.py).
+            shift = open_shift_of(user, undo.branch_id)
+            if shift is None:
+                shift = (
+                    Shift.objects.filter(branch_id=undo.branch_id, closed_at__isnull=True)
+                    .order_by("-opened_at", "-pk")
+                    .first()
+                )
+            if shift is None:
+                raise InvariantViolation(
+                    "مفيش شفت مفتوح في الفرع عشان التراجع يتسجل.", code="no_open_shift"
+                )
+            lock_shifts(user, {shift.pk, line.invoice.shift_id})
+            inv = Invoice.objects.select_for_update(of=("self",)).get(pk=line.invoice_id)
+            invoice_before = {"gross_pt": inv.gross_pt, "total_pt": inv.total_pt}
+            top = max([x.position for x in InvoiceLine.all_objects.filter(invoice=inv)] + [0])
+            reversal = InvoiceLine.objects.create(
+                invoice=inv,
+                position=top + 1,
+                procedure=line.procedure,
+                name_ar=line.name_ar,
+                tooth=line.tooth,
+                doctor=line.doctor,
+                price=line.price,
+                quantity=1,
+                unit_price_pt=line.unit_price_pt,
+                discount_pt=0,
+                discount_reason="",
+                total_pt=amount,
+                kind=LineKind.REVERSAL,
+                reversal_of=line,
+                reversal_shift=shift,
+                created_by=user,
+            )
+            # The invoice is re-read off its lines, never decremented: the reversal cancels the
+            # charge, the charge's line discount goes with it, and الخصم only counts discounts
+            # on charges that still stand. The reversal is already in the lines this reads.
+            totals = totals_from_lines(inv)
+            if totals["total_pt"] < 0:
+                # Rule 3 (the discount is at most what the lines leave) would break: an
+                # invoice-level discount over procedures that are then undone. The transaction
+                # rolls back, so nothing is written.
+                raise InvariantViolation(
+                    "الفاتورة عليها خصم على الإجمالي، والتراجع هنا لازم يتعمل من الإدارة.",
+                    code="invoice_discount_blocks_undo",
+                )
+            apply_totals(inv, totals)
+            inv.updated_by = user
+            inv.save()
+            received = paid_toward(inv.pk)
+            if received > inv.total_pt:
+                # Rule 11 holds at every instant: the excess is a credit the clinic holds for
+                # the patient, written in the same transaction. It is not a refund (rule 14).
+                credit = PatientCredit.objects.create(
+                    branch=inv.branch,
+                    patient=inv.patient,
+                    invoice=inv,
+                    amount_pt=received - inv.total_pt,
+                    reason=undo.reason,
+                    shift=shift,
+                    undo_request=undo,
+                    created_by=user,
+                )
+        invoice_after = {"gross_pt": inv.gross_pt, "total_pt": inv.total_pt}
+    now = timezone.now()
+    # The freeze leaves the entry and survives, column for column, on the undo row (rule 28).
+    undo.gross_pt = entry.gross_pt
+    undo.discount_pt = entry.discount_pt
+    undo.patient_share_pt = entry.patient_share_pt
+    undo.company_share_pt = entry.company_share_pt
+    undo.coverage_percent_bp = entry.coverage_percent_bp
+    undo.company_share_percent_bp = entry.company_share_percent_bp
+    undo.price_source = entry.price_source
+    undo.price = entry.price
+    undo.invoice_line = line
+    undo.completed_by = entry.completed_by
+    undo.reversal_line = reversal
+    undo.status = UndoStatus.APPROVED
+    undo.decided_by = user
+    undo.decided_at = now
+    undo.applied_at = now
+    undo.updated_by = user
+    undo.save()
+    entry.status = ProcedureStatus.PLANNED
+    entry.gross_pt = None
+    entry.discount_pt = 0
+    entry.coverage_percent_bp = None
+    entry.company_share_percent_bp = None
+    entry.company_share_pt = 0
+    entry.patient_share_pt = 0
+    entry.price_source = ""
+    entry.price = None
+    entry.priced_at = None
+    entry.invoice_line = None
+    entry.completed_by = None
+    entry.updated_by = user
+    entry.save()
+    record_audit(
+        action="chart.undo.apply",
+        actor=user,
+        branch=entry.branch,
+        object_type="chart.UndoRequest",
+        object_id=undo.pk,
+        before={
+            "entry_status": "completed",
+            "invoice": invoice_before,
+        },
+        after={
+            "entry_status": "planned",
+            "invoice": invoice_after,
+            "reversal_line": reversal.pk if reversal else None,
+            "patient_credit": credit.pk if credit else None,
+        },
+        ip=ip,
+    )
+    # A sensitive action (spec 03): the owner hears of every applied undo, direct or approved.
+    # The actor is left out - they know what they just did.
+    notify(
+        users=[u for u in _owners() if u.pk != user.pk],
+        kind="undo_applied",
+        title_ar="تراجع عن إجراء مكتمل",
+        body_ar=(
+            f"{user.full_name} رجّع {entry.procedure_type.name_ar} للمريض "
+            f"{entry.patient.full_name} إلى مخطط. السبب: {undo.reason}"
+        ),
+        object_type="chart.UndoRequest",
+        object_id=undo.pk,
+        branch=entry.branch,
+    )
+    return undo

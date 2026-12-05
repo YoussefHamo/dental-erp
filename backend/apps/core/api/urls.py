@@ -28,4 +28,10 @@ urlpatterns = [
         role_views.PermissionCatalogueView.as_view(),
         name="permission-catalogue",
     ),
+    path("notifications/", views.NotificationListView.as_view(), name="notification-list"),
+    path(
+        "notifications/<int:pk>/read/",
+        views.NotificationReadView.as_view(),
+        name="notification-read",
+    ),
 ]

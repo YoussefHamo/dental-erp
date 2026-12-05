@@ -387,3 +387,18 @@ def test_2_the_delete_leaves_an_audit_row(world):
     world["c"]["reception"].delete(f"/api/v1/invoices/{d['id']}/")
     row = AuditLog.objects.filter(object_type="invoice", object_id=d["id"], action="soft_delete")
     assert row.count() == 1 and row.first().before["status"] == "draft"
+
+
+def test_8_a_line_keeps_its_numbers_when_the_draft_is_issued(world):
+    """The draft previews the same two numbers the server will send after issue (rule 3)."""
+    open_shift(world, "manager")
+    j = draft(
+        world, "manager", [line(world, discount="2.00", discount_reason="تسوية بسيطة")]
+    ).json()
+    before = j["lines"][0]
+    assert before["total"] == "850.00"  # the printed price, before its discount
+    assert before["net"] == "848.00"  # what the data carries
+    i = world["c"]["manager"].post(f"/api/v1/invoices/{j['id']}/issue/")
+    assert i.status_code == 200, i.json()
+    after = i.json()["lines"][0]
+    assert (after["total"], after["net"]) == (before["total"], before["net"])

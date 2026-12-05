@@ -357,3 +357,29 @@ class LoginFailureWindow(models.Model):
 
     def __str__(self) -> str:
         return f"{self.key[:8]} x{self.count}"
+
+
+class Notification(BaseModel):
+    """An in-app notice to one person (spec 03: the alerts a role gets when something in its
+    permissions happens). No SMS, no WhatsApp, no email. A person reads their own rows, like /me;
+    there is no permission codename for it."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications"
+    )
+    kind = models.CharField(max_length=30, db_index=True)
+    title_ar = models.CharField(max_length=160)
+    body_ar = models.CharField(max_length=500, blank=True, default="")
+    object_type = models.CharField(max_length=60, blank=True, default="")
+    object_id = models.CharField(max_length=40, blank=True, default="")
+    branch = models.ForeignKey(
+        Branch, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        indexes = [models.Index(fields=["user", "read_at"], name="notif_user_unread")]
+
+    def __str__(self) -> str:
+        return f"{self.user_id}:{self.kind}"

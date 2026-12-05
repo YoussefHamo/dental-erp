@@ -210,6 +210,11 @@ class Invoice(BranchScopedModel):
         indexes = [models.Index(fields=["branch", "-invoice_date"], name="inv_branch_date")]
 
 
+class LineKind(models.TextChoices):
+    CHARGE = "charge", "خدمة"
+    REVERSAL = "reversal", "تراجع"
+
+
 class InvoiceLine(BaseModel):
     invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="lines")
     position = models.PositiveSmallIntegerField()
@@ -225,6 +230,17 @@ class InvoiceLine(BaseModel):
     discount_pt = models.BigIntegerField(default=0)
     discount_reason = models.CharField(max_length=300, blank=True, default="")
     total_pt = models.BigIntegerField()
+    # MONEY-RULES 37: undoing a completed procedure writes a line of kind reversal beside the
+    # charge, at the charge's own frozen price. The sign comes from kind, so no negative amount
+    # is ever stored (rule 1). The charge is never edited and never deleted.
+    kind = models.CharField(max_length=8, choices=LineKind.choices, default=LineKind.CHARGE)
+    reversal_of = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="reversed_by"
+    )
+    # The open shift that carried the undo. A closed shift's snapshot is never rewritten.
+    reversal_shift = models.ForeignKey(
+        Shift, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
 
     class Meta:
         constraints = [
@@ -232,6 +248,18 @@ class InvoiceLine(BaseModel):
             models.CheckConstraint(condition=Q(quantity__gte=1), name="line_quantity_positive"),
             models.CheckConstraint(
                 condition=Q(discount_pt__gte=0) & Q(total_pt__gte=0), name="line_amounts_sane"
+            ),
+            models.CheckConstraint(
+                condition=Q(kind="charge", reversal_of__isnull=True, reversal_shift__isnull=True)
+                | Q(kind="reversal", reversal_of__isnull=False, reversal_shift__isnull=False),
+                name="reversal_points_at_a_line",
+            ),
+            # A charge is reversed at most once: a second undo of the same procedure would
+            # otherwise take the same money off twice.
+            models.UniqueConstraint(
+                fields=["reversal_of"],
+                condition=Q(kind="reversal", is_deleted=False),
+                name="one_reversal_per_line",
             ),
         ]
 
@@ -331,4 +359,30 @@ class Installment(BaseModel):
         constraints = [
             models.UniqueConstraint(fields=["plan", "position"], name="uniq_part_position"),
             models.CheckConstraint(condition=Q(amount_pt__gt=0), name="part_amount_positive"),
+        ]
+
+
+class PatientCredit(BranchScopedModel):
+    """Money the clinic holds for the patient after an undo dropped an issued invoice below what
+    it had already received (MONEY-RULES 37).
+
+    It is not a refund: nothing leaves the till, and a refund stays the owner's separate action
+    under rule 14. Spending it on a later invoice is not built; until then it sits against the
+    patient's balance (rule 32)."""
+
+    patient = models.ForeignKey(
+        "patients.Patient", on_delete=models.PROTECT, related_name="credits"
+    )
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="credits")
+    amount_pt = models.BigIntegerField()
+    reason = models.CharField(max_length=300, blank=True, default="")
+    # The open shift the undo belonged to, never the shift that took the payment.
+    shift = models.ForeignKey(Shift, on_delete=models.PROTECT, related_name="credits")
+    undo_request = models.ForeignKey(
+        "chart.UndoRequest", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(amount_pt__gt=0), name="credit_amount_positive"),
         ]

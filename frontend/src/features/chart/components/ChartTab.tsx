@@ -52,6 +52,7 @@ export function ChartTab({ patient }: { patient: Patient }) {
   const q = useChart(patient.id, dentition, canRead);
   const canReadPlans = me?.permissions.includes("plans.read") ?? false;
   const canRequest = me?.permissions.includes("approvals.request") ?? false;
+  const canUndo = me?.permissions.includes("chart.undo_request") ?? false;
   const approvalsQ = usePatientApprovals(patient.id, canRead);
   const plansQ = usePlans(patient.id, canReadPlans);
   const addEntry = useAddEntry(patient.id);
@@ -246,6 +247,7 @@ export function ChartTab({ patient }: { patient: Patient }) {
           entries={q.data?.entries ?? []}
           approvals={approvalsQ.data ?? []}
           canRequest={canRequest}
+          canUndo={canUndo}
         />
       </div>
     </div>
