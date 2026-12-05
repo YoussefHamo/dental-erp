@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Icon } from "../design-system/Icon";
 import { useBranch } from "../features/shell/branchContext";
@@ -7,11 +7,12 @@ import type { Report, ReportMoneyRow } from "../features/reports/types";
 import { addDays, cairoToday } from "../features/appointments/time";
 import { formatEgp } from "../features/billing/money";
 import { t } from "../i18n";
-import { formatLongDate } from "../lib/format";
+import { formatLongDate, formatShortDate } from "../lib/format";
 
 /** The day on the centre's clock, as a date the long formatter can print. Noon keeps a day from
  *  sliding backwards through a timezone conversion. */
 const longDay = (day: string) => formatLongDate(new Date(`${day}T12:00:00Z`));
+const shortDay = (day: string) => formatShortDate(new Date(`${day}T12:00:00Z`));
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const monthStart = (day: string) => `${day.slice(0, 7)}-01`;
 const previousMonthStart = (day: string) => {
@@ -25,6 +26,51 @@ const periodText = (start: string, end: string) =>
 
 const sumOf = (rows: ReportMoneyRow[], field: "gross" | "patient" | "company") =>
   formatEgp(rows.reduce((total, row) => total + Number(row[field]), 0).toFixed(2));
+
+/** A date shown as a date, not as a bare numeric field: the button carries the day in the same
+ *  words as the rest of the screen, and the native input behind it only supplies the picker. */
+function DateField({
+  label,
+  value,
+  min,
+  max,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  min?: string;
+  max?: string;
+  onChange: (next: string) => void;
+}) {
+  const picker = useRef<HTMLInputElement>(null);
+  return (
+    <div className="reports__date">
+      <span>{label}</span>
+      <button
+        type="button"
+        className="input reports__date-value num"
+        onClick={() => {
+          const input = picker.current;
+          if (!input) return;
+          if (typeof input.showPicker === "function") input.showPicker();
+          else input.focus();
+        }}
+      >
+        <Icon name="calendar" /> {shortDay(value)}
+      </button>
+      <input
+        ref={picker}
+        className="reports__date-native"
+        type="date"
+        aria-label={label}
+        value={value}
+        min={min}
+        max={max}
+        onChange={(e) => e.target.value && onChange(e.target.value)}
+      />
+    </div>
+  );
+}
 
 function PeriodPill({ start, end }: { start: string; end: string }) {
   return (
@@ -239,7 +285,7 @@ export function ReportsPage() {
   const scope = data
     ? data.scope.all_branches
       ? t("home.scope.all")
-      : data.scope.branches.map((b) => b.name_ar).join(" · ")
+      : `${t("home.scope.mine")}: ${data.scope.branches.map((b) => b.name_ar).join(" · ")}`
     : (current?.name_ar ?? "");
 
   const pick = (from: string, to: string) => {
@@ -288,26 +334,8 @@ export function ReportsPage() {
               {t("reports.preset.last_month")}
             </button>
           </div>
-          <label className="reports__date">
-            {t("reports.from")}
-            <input
-              type="date"
-              className="input"
-              value={start}
-              max={end}
-              onChange={(e) => e.target.value && setStart(e.target.value)}
-            />
-          </label>
-          <label className="reports__date">
-            {t("reports.to")}
-            <input
-              type="date"
-              className="input"
-              value={end}
-              min={start}
-              onChange={(e) => e.target.value && setEnd(e.target.value)}
-            />
-          </label>
+          <DateField label={t("reports.from")} value={start} max={end} onChange={setStart} />
+          <DateField label={t("reports.to")} value={end} min={start} onChange={setEnd} />
         </div>
       </div>
 

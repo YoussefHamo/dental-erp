@@ -362,7 +362,7 @@ export function HomePage() {
   const scope = data
     ? data.scope.all_branches
       ? t("home.scope.all")
-      : data.scope.branches.map((b) => b.name_ar).join(" · ")
+      : `${t("home.scope.mine")}: ${data.scope.branches.map((b) => b.name_ar).join(" · ")}`
     : (current?.name_ar ?? "");
 
   return (

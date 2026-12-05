@@ -86,6 +86,8 @@ describe("the home screen", () => {
     expect(screen.getAllByText("محمد فتحي").length).toBeGreaterThan(0);
     expect(screen.getAllByText("2:15 PM").length).toBeGreaterThan(0);
     expect(screen.getByText(ar["home.doctor.list"])).toBeInTheDocument();
+    // The scope line says whose branches it is listing: a bare pair of names reads as a filter.
+    expect(screen.getByText(`${ar["home.scope.mine"]}: ميامي`)).toBeInTheDocument();
     // فاضل counts only what is still ahead; the visit whose hour has passed is متأخر, in the card
     // and on its own row.
     // One متأخر on the card and one on the row whose hour has passed.

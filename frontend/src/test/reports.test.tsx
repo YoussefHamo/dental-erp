@@ -47,8 +47,11 @@ describe("the reports screen", () => {
     expect(screen.getByText("شركة النيل")).toBeInTheDocument();
     // 3 no-shows out of 33 visits.
     expect(screen.getByText("9.1%")).toBeInTheDocument();
-    // The period is on the screen, not only implied by the picker.
+    // The period is on the screen, not only implied by the picker, and the date fields print the
+    // day in words rather than a bare numeric date that could be read month-first.
     expect(screen.getAllByText(/1 ديسمبر/).length).toBeGreaterThan(0);
+    expect(screen.getByText("1 ديسمبر 2026")).toBeInTheDocument();
+    expect(screen.getByText("5 ديسمبر 2026")).toBeInTheDocument();
     // What the database cannot answer is named in the owner's words, not left as a zero.
     expect(screen.getByText(ar["reports.gaps"])).toBeInTheDocument();
   });

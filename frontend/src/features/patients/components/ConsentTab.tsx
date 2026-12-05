@@ -181,7 +181,7 @@ export function ConsentTab({ patient, canWrite }: { patient: number; canWrite: b
           <input
             id="consent-date"
             className="input"
-            type="date"
+            type="date" lang="ar-EG"
             value={signedOn}
             onChange={(e) => setSignedOn(e.target.value)}
           />

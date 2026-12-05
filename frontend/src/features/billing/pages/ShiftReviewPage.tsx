@@ -71,11 +71,11 @@ export function ShiftReviewPage() {
           </label>
           <label className="field field--inline">
             <span className="field__label">{t("shift.review.from")}</span>
-            <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+            <input className="input" type="date" lang="ar-EG" value={from} onChange={(e) => setFrom(e.target.value)} />
           </label>
           <label className="field field--inline">
             <span className="field__label">{t("shift.review.to")}</span>
-            <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+            <input className="input" type="date" lang="ar-EG" value={to} onChange={(e) => setTo(e.target.value)} />
           </label>
           <div className="filters__states" role="group" aria-label={t("shift.review.state")}>
             {([["", "shift.review.all"], ["pending", "shift.review.state.pending"], ["reviewed", "shift.review.state.reviewed"]] as const).map(

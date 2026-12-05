@@ -634,7 +634,7 @@ export function AppointmentSettingsPage() {
                   <span className="field__label">{t("sched.exception_date")}</span>
                   <input
                     className="input num"
-                    type="date"
+                    type="date" lang="ar-EG"
                     value={exDate}
                     onChange={(e) => setExDate(e.target.value)}
                   />

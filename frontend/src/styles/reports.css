@@ -20,6 +20,28 @@
 
 .reports__date .input { padding: 6px 8px; }
 
+/* The date is a value on screen, printed in words; the native picker sits behind it and never
+   shows its own numeric order, which reads month-first on a browser whose locale says so. */
+.reports__date-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font: inherit;
+  color: var(--color-text-primary);
+}
+
+.reports__date-native {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* A table wide enough for five money columns scrolls inside its card, never the page. */
 .reports__table-wrap { overflow-x: auto; }
 .reports__table { width: 100%; }

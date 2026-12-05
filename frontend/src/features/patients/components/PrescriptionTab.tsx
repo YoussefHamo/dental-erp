@@ -172,7 +172,7 @@ export function PrescriptionTab({ patient, canWrite }: { patient: number; canWri
           <input
             id="rx-date"
             className="input"
-            type="date"
+            type="date" lang="ar-EG"
             value={issuedOn}
             onChange={(e) => setIssuedOn(e.target.value)}
           />
