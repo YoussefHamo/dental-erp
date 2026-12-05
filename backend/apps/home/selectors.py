@@ -1,0 +1,220 @@
+"""The home screen's reads.
+
+Every number here is borrowed from the app that owns it: appointments from
+`appointments.selectors`, money from `billing.selectors` (the same `payments_for_user` /
+`invoices_for_user` / `invoice_money` the invoice and shift screens read), patients from
+`patients.selectors`. Nothing is stored and no table is added: if a number cannot be computed
+from what already exists, it is left out rather than invented.
+
+Scoping is `for_user` everywhere, through those selectors, so an owner sees every branch and a
+manager only their own. A doctor's appointments come back narrowed to their own schedule by
+`appointments_for_user` (they hold no booking right), and the money block is absent for anyone
+without `invoices.read` - a doctor never sees money, not even their own branch's.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+
+from django.db.models import Count, Q, Sum
+from django.utils import timezone
+
+from apps.appointments.models import Status
+from apps.appointments.selectors import appointments_for_user
+from apps.appointments.services.schedule import day_bounds
+from apps.billing.models import InvoiceStatus, PaymentKind, PaymentMethod
+from apps.billing.selectors import invoice_money, invoices_for_user, payments_for_user
+from apps.billing.services.common import today_cairo
+from apps.core.models import User
+from apps.core.permissions_registry import P
+from apps.core.selectors import branches_for_user
+from apps.patients.selectors import patients_for_user
+
+# A visit the clinic still has something to do with: booked, confirmed, arrived, or in the chair.
+PENDING = (Status.BOOKED, Status.CONFIRMED, Status.ARRIVED, Status.PROGRESS)
+
+# How many upcoming visits the team home lists.
+NEXT_LIMIT = 5
+
+
+def can_see_money(user: User) -> bool:
+    return user.has_permission_code(P.INVOICES_READ)
+
+
+def can_see_appointments(user: User) -> bool:
+    return user.has_permission_code(P.APPOINTMENTS_READ)
+
+
+def sees_own_schedule_only(user: User) -> bool:
+    """A doctor holds appointments.read but not appointments.write, and the appointments
+    selector narrows their queryset to their own column. The home follows the same rule."""
+    return not user.has_permission_code(P.APPOINTMENTS_WRITE)
+
+
+def appointments_on(user: User, day: date):
+    start, end = day_bounds(day)
+    return appointments_for_user(user).filter(start__gte=start, start__lt=end)
+
+
+def payments_on(user: User, day: date):
+    start, end = day_bounds(day)
+    return payments_for_user(user).filter(received_at__gte=start, received_at__lt=end)
+
+
+def status_counts(appointments) -> dict[str, int]:
+    """Every status, including the ones with no visit that day: a missing key would read as a
+    broken chip on the screen rather than as zero."""
+    counts = {s.value: 0 for s in Status}
+    for row in appointments.values("status").annotate(n=Count("id")):
+        counts[row["status"]] = row["n"]
+    return counts
+
+
+def money_on(user: User, day: date) -> dict | None:
+    """What came in that day and what today's issued invoices still owe.
+
+    `collected` is payments minus refunds across every method - the sum of the shift screen's
+    per-method net column for that day. `cash` is the cash part of it, which is the figure the
+    shift screen calls "كاش محصّل". Both are read from Payment rows, never from a stored total.
+    """
+    if not can_see_money(user):
+        return None
+    totals = payments_on(user, day).aggregate(
+        paid=Sum("amount_pt", filter=Q(kind=PaymentKind.PAYMENT)),
+        refunded=Sum("amount_pt", filter=Q(kind=PaymentKind.REFUND)),
+        cash=Sum("amount_pt", filter=Q(kind=PaymentKind.PAYMENT, method=PaymentMethod.CASH)),
+        cash_refunded=Sum(
+            "amount_pt", filter=Q(kind=PaymentKind.REFUND, method=PaymentMethod.CASH)
+        ),
+    )
+    issued = list(invoices_for_user(user).filter(status=InvoiceStatus.ISSUED, invoice_date=day))
+    # `invoice_money` is the invoice screen's own arithmetic: the remaining it prints per invoice.
+    outstanding = sum(invoice_money(inv)["remaining_pt"] for inv in issued)
+    return {
+        "collected_pt": (totals["paid"] or 0) - (totals["refunded"] or 0),
+        "cash_pt": (totals["cash"] or 0) - (totals["cash_refunded"] or 0),
+        "refunded_pt": totals["refunded"] or 0,
+        "outstanding_pt": outstanding,
+        "invoices_issued": len(issued),
+    }
+
+
+def branch_rows(user: User, day: date) -> list[dict]:
+    """One row per branch the user may see, in branch-code order. `collected_pt` is None where
+    the user has no money right, so the screen never draws a money column for them."""
+    branches = list(branches_for_user(user))
+    rows = {
+        b.pk: {
+            "id": b.pk,
+            "code": b.code,
+            "name_ar": b.name_ar,
+            "appointments": 0,
+            "collected_pt": None,
+        }
+        for b in branches
+    }
+    if can_see_appointments(user):
+        for row in appointments_on(user, day).values("branch_id").annotate(n=Count("id")):
+            if row["branch_id"] in rows:
+                rows[row["branch_id"]]["appointments"] = row["n"]
+    if can_see_money(user):
+        for row in (
+            payments_on(user, day)
+            .values("branch_id")
+            .annotate(
+                paid=Sum("amount_pt", filter=Q(kind=PaymentKind.PAYMENT)),
+                refunded=Sum("amount_pt", filter=Q(kind=PaymentKind.REFUND)),
+            )
+        ):
+            if row["branch_id"] in rows:
+                rows[row["branch_id"]]["collected_pt"] = (row["paid"] or 0) - (row["refunded"] or 0)
+    return [rows[b.pk] for b in branches]
+
+
+def patients_on(user: User, day: date) -> dict | None:
+    """Seen: distinct patients whose visit that day is done. New: patients registered that day."""
+    if not user.has_permission_code(P.PATIENTS_READ):
+        return None
+    start, end = day_bounds(day)
+    seen = (
+        appointments_on(user, day)
+        .filter(status=Status.DONE)
+        .values("patient_id")
+        .distinct()
+        .count()
+    )
+    new = patients_for_user(user).filter(created_at__gte=start, created_at__lt=end).count()
+    return {"seen": seen, "new": new}
+
+
+def appointment_row(a) -> dict:
+    return {
+        "id": a.pk,
+        "start": a.start.isoformat(),
+        "end": a.end.isoformat(),
+        "status": a.status,
+        "reason": a.reason,
+        "patient": {
+            "id": a.patient_id,
+            "full_name": a.patient.full_name,
+            "file_number": a.patient.file_number,
+        },
+        "doctor": {"id": a.doctor_id, "full_name": a.doctor.full_name},
+        "branch": {"id": a.branch_id, "code": a.branch.code},
+    }
+
+
+def home_for(user: User, day: date, now: datetime | None = None) -> dict:
+    """Everything the home screen shows for one day, for one person.
+
+    `view` tells the screen which shape it is drawing: "own" for a doctor's own column,
+    "team" for a branch-wide day, "basic" for a role with neither appointments nor invoices.
+    """
+    now = now or timezone.now()
+    has_appointments = can_see_appointments(user)
+    rows = list(appointments_on(user, day).order_by("start", "id")) if has_appointments else []
+    counts = status_counts(appointments_on(user, day)) if has_appointments else None
+    pending = [a for a in rows if a.status in PENDING]
+    own = sees_own_schedule_only(user)
+    money = money_on(user, day)
+
+    if own:
+        # The doctor's next patient is the next visit still open. When the hour of every open visit
+        # has already passed (a day nobody closed), the earliest of them is still the one they owe:
+        # the screen marks it late rather than pretending the day is finished.
+        upcoming = [a for a in pending if a.start >= now][:1] or pending[:1]
+    else:
+        upcoming = [a for a in pending if a.start >= now][:NEXT_LIMIT]
+
+    if own and has_appointments:
+        view = "own"
+    elif has_appointments or money is not None:
+        view = "team"
+    else:
+        view = "basic"
+
+    return {
+        "date": day.isoformat(),
+        "today": today_cairo().isoformat(),
+        "view": view,
+        "scope": {
+            "all_branches": bool(user.role.all_branches),
+            "branches": [
+                {"id": b.pk, "code": b.code, "name_ar": b.name_ar} for b in branches_for_user(user)
+            ],
+        },
+        "appointments": None
+        if counts is None
+        else {
+            "total": len(rows),
+            "by_status": counts,
+            "pending": len(pending),
+            "patients": patients_on(user, day),
+            "next": [appointment_row(a) for a in upcoming],
+            # The ordered list is the doctor's own column: nobody else draws every visit of the
+            # day on this screen.
+            "rows": [appointment_row(a) for a in rows] if own else [],
+        },
+        "money": money,
+        "branches": branch_rows(user, day),
+    }

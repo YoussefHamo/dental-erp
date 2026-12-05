@@ -1,0 +1,135 @@
+/* The home screen: a day at a glance. The page itself does not scroll (shell.css keeps .page
+   clipped), so the board inside it does, and every card keeps its own natural height. */
+
+.home {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-block-end: var(--space-3);
+}
+
+.home__stats {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: var(--space-3);
+}
+
+.home-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: var(--space-4);
+  min-width: 0;
+}
+.home-stat__label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+  font-weight: var(--weight-medium);
+}
+.home-stat__label .ico {
+  width: 15px;
+  height: 15px;
+  color: var(--color-accent);
+  flex: none;
+}
+.home-stat__value {
+  font-size: var(--text-page);
+  font-weight: var(--weight-bold);
+  line-height: 1.15;
+  color: var(--color-text-primary);
+}
+.home-stat__sub {
+  font-size: var(--text-caption);
+  color: var(--color-text-muted);
+  min-height: 16px;
+}
+.home-stat--danger .home-stat__value { color: var(--color-danger); }
+
+.home__cols {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.home__statuses {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-4);
+}
+.home__status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-block: 3px;
+  border-block-end: 1px solid var(--color-border);
+}
+.home__status:last-child { border-block-end: 0; }
+.home__status-n {
+  font-size: var(--text-subtitle);
+  font-weight: var(--weight-bold);
+  color: var(--color-text-primary);
+}
+
+/* The doctor's next patient: the one card they read from across the room. */
+.home-next__when {
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.home-next__time {
+  font-size: var(--text-subtitle);
+  font-weight: var(--weight-bold);
+  color: var(--color-accent);
+}
+.home-next {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.home-next__name {
+  font-size: var(--text-subtitle);
+  font-weight: var(--weight-bold);
+  color: var(--color-text-primary);
+}
+.home-next__meta {
+  font-size: var(--text-small);
+  color: var(--color-text-secondary);
+  margin-block-start: 2px;
+}
+
+.table tbody tr.is-next td {
+  background: var(--color-accent-soft);
+  font-weight: var(--weight-medium);
+}
+
+.home__branch-list {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  font-size: var(--text-small);
+  color: var(--color-text-primary);
+}
+.home__branch-list .num { color: var(--color-text-muted); }
+
+@media (max-width: 1100px) {
+  .home__cols { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .home__stats { grid-template-columns: minmax(0, 1fr); }
+  .home__statuses { grid-template-columns: minmax(0, 1fr); }
+}

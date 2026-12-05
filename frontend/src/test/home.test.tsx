@@ -1,0 +1,159 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import { ar } from "../i18n/ar";
+import type { Me } from "../features/auth/types";
+import type { Home, HomeAppointment } from "../features/home/types";
+import { BRANCH, http, HttpResponse, managerMe, receptionMe, server } from "./server";
+import { renderApp } from "./render";
+
+const appt = (id: number, hour: number, status: HomeAppointment["status"], name: string, doctor = "د. أحمد سمير"): HomeAppointment => ({
+  id, start: `2026-12-05T${String(hour).padStart(2, "0")}:15:00+02:00`, end: `2026-12-05T${String(hour).padStart(2, "0")}:45:00+02:00`,
+  status, reason: "كشف", patient: { id: 100 + id, full_name: name, file_number: `MI-00010${id}` },
+  doctor: { id: 5, full_name: doctor }, branch: { id: 1, code: "MI" },
+});
+
+const teamDay: Home = {
+  date: "2026-12-05", today: "2026-12-05", view: "team",
+  scope: { all_branches: true, branches: [{ id: 1, code: "MI", name_ar: "ميامي" }, { id: 2, code: "SM", name_ar: "سموحة" }] },
+  appointments: {
+    total: 42, pending: 6,
+    by_status: { booked: 4, confirmed: 2, arrived: 1, progress: 1, done: 30, noshow: 1, cancelled: 3, postponed: 0 },
+    patients: { seen: 28, new: 5 },
+    next: [appt(1, 13, "confirmed", "نورهان سيد"), appt(2, 14, "booked", "محمد فتحي")],
+    rows: [],
+  },
+  money: { collected: "12450.00", cash: "8000.00", refunded: "0.00", outstanding: "3200.00", invoices_issued: 12 },
+  branches: [
+    { id: 1, code: "MI", name_ar: "ميامي", appointments: 30, collected: "9000.00" },
+    { id: 2, code: "SM", name_ar: "سموحة", appointments: 12, collected: "3450.00" },
+  ],
+};
+
+const doctorMe: Me = {
+  ...receptionMe, id: 7, employee_id: "EMP-9002", full_name: "د. أحمد سمير",
+  role: { code: "doctor", name_ar: "طبيب", name_en: "Doctor", all_branches: false },
+  permissions: ["branches.read", "patients.read", "appointments.read", "appointments.complete"],
+};
+
+const doctorDay: Home = {
+  date: "2026-12-05", today: "2026-12-05", view: "own",
+  scope: { all_branches: false, branches: [{ id: 1, code: "MI", name_ar: "ميامي" }] },
+  appointments: {
+    total: 3, pending: 2,
+    by_status: { booked: 1, confirmed: 1, arrived: 0, progress: 0, done: 1, noshow: 0, cancelled: 0, postponed: 0 },
+    patients: { seen: 1, new: 0 },
+    next: [appt(2, 14, "confirmed", "محمد فتحي")],
+    rows: [appt(1, 9, "done", "سلمى محمود"), appt(2, 14, "confirmed", "محمد فتحي"), appt(3, 15, "booked", "هدى علي")],
+  },
+  money: null,
+  branches: [{ id: 1, code: "MI", name_ar: "ميامي", appointments: 3, collected: null }],
+};
+
+const asOwner = () => http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...receptionMe, permissions: ["invoices.read", "appointments.read", "appointments.write"] }));
+const asManager = () => http.get("/api/v1/auth/me/", () => HttpResponse.json(managerMe));
+
+describe("the home screen", () => {
+  it("shows the day's numbers, the branches and the next visits", async () => {
+    server.use(asOwner(), http.get("/api/v1/home/", () => HttpResponse.json(teamDay)));
+    renderApp("/");
+
+    expect(await screen.findByText("42")).toBeInTheDocument();
+    expect(screen.getByText("12,450.00")).toBeInTheDocument();
+    expect(screen.getByText("3,200.00")).toBeInTheDocument();
+    expect(screen.getByText("28")).toBeInTheDocument();
+    expect(screen.getByText("12 فاتورة")).toBeInTheDocument();
+    expect(screen.getByText(ar["home.scope.all"])).toBeInTheDocument();
+    // Times are the app's one 12-hour clock, on the Cairo wall clock.
+    expect(screen.getAllByText("1:15 PM").length).toBeGreaterThan(0);
+    // Per branch, the day's appointments and what each branch collected.
+    expect(screen.getByText("سموحة")).toBeInTheDocument();
+    expect(screen.getByText("9,000.00")).toBeInTheDocument();
+    expect(screen.getByText("3,450.00")).toBeInTheDocument();
+    // Every status has a chip, including the ones with nothing in them.
+    expect(screen.getByText(ar["status.postponed"])).toBeInTheDocument();
+    expect(screen.queryByText(ar["home.none_next"])).not.toBeInTheDocument();
+  });
+
+  it("draws a doctor's own day and no money at all", async () => {
+    server.use(
+      http.get("/api/v1/auth/me/", () => HttpResponse.json(doctorMe)),
+      http.get("/api/v1/home/", () => HttpResponse.json(doctorDay)),
+    );
+    renderApp("/");
+
+    expect(await screen.findByText(ar["home.next_patient"])).toBeInTheDocument();
+    expect(screen.getAllByText("محمد فتحي").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("2:15 PM").length).toBeGreaterThan(0);
+    expect(screen.getByText(ar["home.doctor.list"])).toBeInTheDocument();
+    expect(screen.getByText("سلمى محمود")).toBeInTheDocument();
+    // No money card, no branch comparison, no outstanding figure.
+    expect(screen.queryByText(ar["home.kpi.collected"])).not.toBeInTheDocument();
+    expect(screen.queryByText(ar["home.kpi.outstanding"])).not.toBeInTheDocument();
+    expect(screen.queryByText(ar["home.col.branch"])).not.toBeInTheDocument();
+  });
+
+  it("asks for the day the arrows move to", async () => {
+    const asked: string[] = [];
+    server.use(
+      asManager(),
+      http.get("/api/v1/home/", ({ request }) => {
+        asked.push(new URL(request.url).searchParams.get("date") ?? "");
+        return HttpResponse.json(teamDay);
+      }),
+    );
+    renderApp("/");
+    await screen.findByText("42");
+    await userEvent.click(screen.getByRole("button", { name: ar["booking.prev_day"] }));
+    await waitFor(() => expect(asked).toHaveLength(2));
+    const [first, second] = asked;
+    expect(second! < first!).toBe(true);
+  });
+
+  it("lands on a real screen for a role with no operational numbers", async () => {
+    server.use(
+      http.get("/api/v1/auth/me/", () =>
+        HttpResponse.json({
+          ...receptionMe,
+          role: { code: "warehouse", name_ar: "مخزن", name_en: "Warehouse", all_branches: false },
+          permissions: ["branches.read"],
+        }),
+      ),
+      http.get("/api/v1/home/", () =>
+        HttpResponse.json({
+          ...teamDay, view: "basic", appointments: null, money: null,
+          branches: [{ id: 1, code: "MI", name_ar: "ميامي", appointments: 0, collected: null }],
+        }),
+      ),
+    );
+    renderApp("/");
+
+    expect(await screen.findByText(ar["home.basic"])).toBeInTheDocument();
+    expect(screen.getByText("ميامي")).toBeInTheDocument();
+    // The old empty-state line is gone from every screen.
+    expect(screen.queryByText("لا توجد شاشات تشغيلية في هذه المرحلة.")).not.toBeInTheDocument();
+  });
+
+  it("says so when the day could not be read, and offers a retry", async () => {
+    server.use(
+      asOwner(),
+      http.get("/api/v1/home/", () => HttpResponse.json({ error: { code: "boom", message: "x", field_errors: {}, trace_id: "t" } }, { status: 500 })),
+    );
+    renderApp("/");
+    expect(await screen.findByText(ar["home.load_error"])).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: ar["common.retry"] })).toBeInTheDocument();
+  });
+});
+
+describe("the home screen's own helpers", () => {
+  it("names a branch that has no branch list", async () => {
+    // A single-branch account: the head still says which branch, and there is no comparison table.
+    server.use(
+      http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...receptionMe, branches: [BRANCH(1, "MI", "ميامي")], permissions: ["invoices.read", "appointments.read"] })),
+      http.get("/api/v1/home/", () => HttpResponse.json({ ...teamDay, scope: { all_branches: false, branches: [{ id: 1, code: "MI", name_ar: "ميامي" }] }, branches: [teamDay.branches[0]!] })),
+    );
+    renderApp("/");
+    expect(await screen.findByText("ميامي")).toBeInTheDocument();
+    expect(screen.queryByText(ar["home.col.branch"])).not.toBeInTheDocument();
+  });
+});

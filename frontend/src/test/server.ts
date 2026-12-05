@@ -33,5 +33,13 @@ export const server = setupServer(
   http.get("/api/v1/approvals/", () => HttpResponse.json([])),
   // The rail badge asks for the undo queue on every signed-in screen; empty by default.
   http.get("/api/v1/chart/undo-requests/", () => HttpResponse.json({ results: [] })),
+  // The home screen loads on "/" and on the way in from login; a quiet day by default.
+  http.get("/api/v1/home/", () =>
+    HttpResponse.json({
+      date: "2026-12-05", today: "2026-12-05", view: "basic",
+      scope: { all_branches: false, branches: [BRANCH(1, "MI", "ميامي")] },
+      appointments: null, money: null,
+      branches: [{ id: 1, code: "MI", name_ar: "ميامي", appointments: 0, collected: null }],
+    })),
 );
 export { http, HttpResponse };

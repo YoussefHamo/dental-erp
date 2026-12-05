@@ -55,7 +55,8 @@ describe("login", () => {
     await userEvent.type(await screen.findByLabelText(ar["login.identifier"]), "EMP-1042");
     await userEvent.type(screen.getByLabelText(ar["login.password"]), "pw");
     await userEvent.click(screen.getByRole("button", { name: new RegExp(ar["login.submit"]) }));
-    expect(await screen.findByRole("heading", { name: ar["home.title"] })).toBeInTheDocument();
+    // The home heading carries the day beside its title, so match the title, not the whole name.
+    expect(await screen.findByRole("heading", { name: new RegExp(ar["home.title"]) })).toBeInTheDocument();
   });
 
   it("has no remember-me control (SECURITY.md)", async () => {

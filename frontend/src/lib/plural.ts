@@ -23,6 +23,8 @@ export const peopleCount = (n: number) =>
   countAr(n, { zero: "لا أحد", one: "شخص واحد", two: "شخصان", dual: "شخصين", few: "أشخاص", many: "شخصًا" });
 export const overridesCount = (n: number) =>
   countAr(n, { zero: "لا استثناءات", one: "استثناء واحد", two: "استثناءان", dual: "استثناءين", few: "استثناءات", many: "استثناء" });
+export const invoicesCount = (n: number) =>
+  countAr(n, { zero: "لا فواتير", one: "فاتورة واحدة", two: "فاتورتان", dual: "فاتورتين", few: "فواتير", many: "فاتورة" });
 export const clinicsCount = (n: number) =>
   countAr(n, { zero: "لا عيادات", one: "عيادة واحدة", two: "عيادتان", dual: "عيادتين", few: "عيادات", many: "عيادة" });
 

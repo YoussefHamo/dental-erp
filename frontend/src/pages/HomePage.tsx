@@ -1,17 +1,395 @@
-import { t } from "../i18n";
+import { useEffect, useState, type ReactNode } from "react";
+
+import { Icon } from "../design-system/Icon";
+import { useBranch } from "../features/shell/branchContext";
+import { useHome } from "../features/home/hooks";
+import type { Home, HomeAppointment } from "../features/home/types";
+import { STATUSES, type Status } from "../features/appointments/types";
+import { addDays, cairoToday } from "../features/appointments/time";
+import { formatEgp } from "../features/billing/money";
+import { t, type MessageKey } from "../i18n";
+import { clockFromIso } from "../lib/clock";
+import { formatLongDate } from "../lib/format";
+import { appointmentsCount, invoicesCount } from "../lib/plural";
+
+/** The day on the centre's clock, as a date the long formatter can print. Noon keeps a day from
+ *  sliding backwards through a timezone conversion. */
+const longDay = (day: string) => formatLongDate(new Date(`${day}T12:00:00Z`));
+
+function StatusPill({ status }: { status: Status }) {
+  return (
+    <span className={`pill pill--${status}`}>
+      <span className="pill__dot" />
+      {t(`status.${status}` as MessageKey)}
+    </span>
+  );
+}
+
+function Stat({
+  icon,
+  label,
+  value,
+  sub,
+  tone,
+}: {
+  icon: string;
+  label: string;
+  value: string;
+  sub?: ReactNode;
+  tone?: "danger";
+}) {
+  return (
+    <div className={`card home-stat${tone ? ` home-stat--${tone}` : ""}`}>
+      <div className="home-stat__label">
+        <Icon name={icon} />
+        {label}
+      </div>
+      <div className="home-stat__value num">{value}</div>
+      {sub && <div className="home-stat__sub">{sub}</div>}
+    </div>
+  );
+}
+
+function StatusCard({ counts }: { counts: Record<Status, number> }) {
+  return (
+    <div className="card">
+      <div className="card__head">
+        <div className="card__title">
+          <Icon name="grid" />
+          {t("home.by_status")}
+        </div>
+      </div>
+      <div className="card__body home__statuses">
+        {STATUSES.map((s) => (
+          <div className="home__status" key={s}>
+            <StatusPill status={s} />
+            <span className="num home__status-n">{counts[s] ?? 0}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function NextCard({ rows, doctor }: { rows: HomeAppointment[]; doctor: boolean }) {
+  return (
+    <div className="card home-list">
+      <div className="card__head">
+        <div className="card__title">
+          <Icon name="clock" />
+          {t("home.next")}
+        </div>
+      </div>
+      {rows.length ? (
+        <div className="card__body card__body--flush">
+          <table className="table table--compact">
+            <thead>
+              <tr>
+                <th>{t("booking.time")}</th>
+                <th>{t("patients.col.name")}</th>
+                {doctor && <th>{t("booking.doctor")}</th>}
+                <th>{t("booking.status")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <td className="cell-num">{clockFromIso(r.start)}</td>
+                  <td>{r.patient.full_name}</td>
+                  {doctor && <td>{r.doctor.full_name}</td>}
+                  <td>
+                    <StatusPill status={r.status} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="card__body">
+          <p className="muted">{t("home.none_next")}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BranchCard({ data }: { data: Home }) {
+  const money = data.money !== null;
+  return (
+    <div className="card">
+      <div className="card__head">
+        <div className="card__title">
+          <Icon name="box" />
+          {t("home.branches")}
+        </div>
+      </div>
+      <div className="card__body card__body--flush">
+        <table className="table table--compact">
+          <thead>
+            <tr>
+              <th>{t("home.col.branch")}</th>
+              {data.appointments && <th>{t("home.col.appointments")}</th>}
+              {money && <th>{t("home.col.collected")}</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {data.branches.map((b) => (
+              <tr key={b.id}>
+                <td>{b.name_ar}</td>
+                {data.appointments && <td className="cell-num">{b.appointments}</td>}
+                {money && <td className="cell-num">{b.collected ? formatEgp(b.collected) : "—"}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function TeamHome({ data }: { data: Home }) {
+  const a = data.appointments;
+  const m = data.money;
+  const patients = a?.patients ?? null;
+  return (
+    <div className="home">
+      <div className="home__stats">
+        {a && (
+          <Stat
+            icon="calendar"
+            label={t("home.kpi.appointments")}
+            value={String(a.total)}
+            sub={`${appointmentsCount(a.pending)} ${t("home.kpi.pending")}`}
+          />
+        )}
+        {m && (
+          <Stat
+            icon="wallet"
+            label={t("home.kpi.collected")}
+            value={formatEgp(m.collected)}
+            sub={`${t("home.kpi.cash")} ${formatEgp(m.cash)}`}
+          />
+        )}
+        {m && (
+          <Stat
+            icon="receipt"
+            label={t("home.kpi.outstanding")}
+            value={formatEgp(m.outstanding)}
+            sub={invoicesCount(m.invoices_issued)}
+            tone={Number(m.outstanding) > 0 ? "danger" : undefined}
+          />
+        )}
+        {a && patients && (
+          <Stat
+            icon="users"
+            label={t("home.kpi.patients")}
+            value={String(patients.seen)}
+            sub={
+              <>
+                <span className="num">+{patients.new}</span> {t("home.kpi.new")}
+              </>
+            }
+          />
+        )}
+      </div>
+      <div className="home__cols">
+        {a && <StatusCard counts={a.by_status} />}
+        {a && <NextCard rows={a.next} doctor />}
+      </div>
+      {data.branches.length > 1 && <BranchCard data={data} />}
+    </div>
+  );
+}
+
+function DoctorHome({ data, now }: { data: Home; now: Date }) {
+  const a = data.appointments;
+  if (!a) return null;
+  const next = a.next[0] ?? null;
+  // An open visit whose hour has passed is the one they still owe, not the next one coming.
+  const late = next !== null && new Date(next.start) < now;
+  return (
+    <div className="home">
+      <div className="home__stats home__stats--three">
+        <Stat icon="calendar" label={t("home.doctor.total")} value={String(a.total)} />
+        <Stat icon="check" label={t("home.doctor.done")} value={String(a.by_status.done)} />
+        <Stat icon="clock" label={t("home.doctor.left")} value={String(a.pending)} />
+      </div>
+      <div className="card">
+        <div className="card__head">
+          <div className="card__title">
+            <Icon name="user" />
+            {t("home.next_patient")}
+          </div>
+          {next && (
+            <span className="home-next__when">
+              {late && <span className="pill pill--warn">{t("booking.late")}</span>}
+              <span className="home-next__time num">{clockFromIso(next.start)}</span>
+            </span>
+          )}
+        </div>
+        <div className="card__body">
+          {next ? (
+            <div className="home-next">
+              <div>
+                <div className="home-next__name">{next.patient.full_name}</div>
+                <div className="home-next__meta">
+                  <span className="num">{next.patient.file_number}</span>
+                  {next.reason ? ` · ${next.reason}` : ""}
+                </div>
+              </div>
+              <StatusPill status={next.status} />
+            </div>
+          ) : (
+            <p className="muted">{t("home.none_next")}</p>
+          )}
+        </div>
+      </div>
+      <div className="card home-list">
+        <div className="card__head">
+          <div className="card__title">
+            <Icon name="queue" />
+            {t("home.doctor.list")}
+          </div>
+        </div>
+        {a.rows.length ? (
+          <div className="card__body card__body--flush">
+            <table className="table table--compact">
+              <thead>
+                <tr>
+                  <th>{t("booking.time")}</th>
+                  <th>{t("patients.col.name")}</th>
+                  <th>{t("booking.reason")}</th>
+                  <th>{t("booking.status")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {a.rows.map((r) => (
+                  <tr key={r.id} className={r.id === next?.id ? "is-next" : undefined}>
+                    <td className="cell-num">{clockFromIso(r.start)}</td>
+                    <td>{r.patient.full_name}</td>
+                    <td>{r.reason || "—"}</td>
+                    <td>
+                      <StatusPill status={r.status} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="card__body">
+            <p className="muted">{t("home.doctor.none")}</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function BasicHome({ data }: { data: Home }) {
+  return (
+    <div className="home">
+      <div className="card">
+        <div className="card__head">
+          <div className="card__title">
+            <Icon name="box" />
+            {t("home.branches")}
+          </div>
+        </div>
+        <div className="card__body">
+          <p className="muted">{t("home.basic")}</p>
+          <ul className="home__branch-list">
+            {data.branches.map((b) => (
+              <li key={b.id}>
+                <span className="num">{b.code}</span> {b.name_ar}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function HomePage() {
+  const [day, setDay] = useState(() => cairoToday());
+  // The clock the "late" mark is read against, refreshed on the same half-minute as the calendar.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+  const q = useHome(day);
+  const data = q.data;
+  const today = data?.today ?? cairoToday();
+  // A single-branch account has no comparison to read: the top bar already names the branch.
+  const { current } = useBranch();
+  const scope = data
+    ? data.scope.all_branches
+      ? t("home.scope.all")
+      : data.scope.branches.map((b) => b.name_ar).join(" · ")
+    : (current?.name_ar ?? "");
+
   return (
     <>
       <div className="page-head">
         <div className="grow">
-          <h1 className="page-head__title">{t("home.title")}</h1>
-          <div className="page-head__sub">{t("home.sub")}</div>
+          <h1 className="page-head__title">
+            {t("home.title")}
+            <span className="pill pill--neutral">
+              <Icon name="calendar" /> {longDay(day)}
+            </span>
+          </h1>
+          <div className="page-head__sub">{scope}</div>
+        </div>
+        <div className="page-head__actions">
+          <div className="segmented" role="group" aria-label={t("booking.nav_days")}>
+            <button
+              className="segmented__item"
+              type="button"
+              aria-label={t("booking.prev_day")}
+              onClick={() => setDay(addDays(day, -1))}
+            >
+              <Icon name="chevron" className="flip-rtl" />
+            </button>
+            <button
+              className={`segmented__item${day === today ? " is-active" : ""}`}
+              type="button"
+              onClick={() => setDay(today)}
+            >
+              {t("booking.today")}
+            </button>
+            <button
+              className="segmented__item"
+              type="button"
+              aria-label={t("booking.next_day")}
+              onClick={() => setDay(addDays(day, 1))}
+            >
+              <Icon name="chevron" />
+            </button>
+          </div>
         </div>
       </div>
-      <div className="card home-empty">
-        <p className="muted">{t("home.placeholder")}</p>
-      </div>
+
+      {q.isPending ? (
+        <div className="card home-empty" role="status">
+          <p className="muted">{t("common.loading")}</p>
+        </div>
+      ) : !data ? (
+        <div className="card home-empty" role="alert">
+          <p className="muted">{t("home.load_error")}</p>
+          <button className="btn btn--secondary" type="button" onClick={() => void q.refetch()}>
+            {t("common.retry")}
+          </button>
+        </div>
+      ) : data.view === "own" ? (
+        <DoctorHome data={data} now={now} />
+      ) : data.view === "team" ? (
+        <TeamHome data={data} />
+      ) : (
+        <BasicHome data={data} />
+      )}
     </>
   );
 }
