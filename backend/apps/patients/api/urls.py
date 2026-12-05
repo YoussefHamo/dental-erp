@@ -14,6 +14,11 @@ urlpatterns = [
         name="patient-xray-file",
     ),
     path(
+        "patients/<int:pk>/xrays/<int:doc_id>/original/",
+        clinical.XrayOriginalView.as_view(),
+        name="patient-xray-original",
+    ),
+    path(
         "patients/<int:pk>/xrays/<int:doc_id>/delete/",
         clinical.XrayDeleteView.as_view(),
         name="patient-xray-delete",

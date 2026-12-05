@@ -31,6 +31,19 @@ def document_out(doc) -> dict:
         "note": doc.note,
         "uploaded_by": doc.created_by.full_name if doc.created_by else "",
         "uploaded_at": doc.created_at.isoformat(),
+        "kind": "dicom" if doc.is_dicom else ("pdf" if doc.ext == "pdf" else "image"),
+        # Only the whitelisted facts (services/dicom.py): never the DICOM patient name.
+        "dicom": (
+            {
+                "modality": doc.dicom_meta.get("modality", ""),
+                "study_date": doc.dicom_meta.get("study_date", ""),
+                "body_part": doc.dicom_meta.get("body_part", ""),
+                "device": doc.dicom_meta.get("device", ""),
+                "number_of_frames": doc.dicom_meta.get("number_of_frames", 1),
+            }
+            if doc.is_dicom
+            else None
+        ),
     }
 
 
@@ -180,8 +193,40 @@ class XrayFileView(PatientScopedView):
             from apps.core.errors import NotFoundInBranch
 
             raise NotFoundInBranch("Not found.")
-        response = FileResponse(doc.file.open("rb"), content_type=doc.mime_type)
-        response["Content-Disposition"] = f'inline; filename="{doc.pk}.{doc.ext}"'
+        if doc.is_dicom:  # the tab shows the rendered preview; the original has its own endpoint
+            response = FileResponse(doc.preview_file.open("rb"), content_type="image/png")
+            response["Content-Disposition"] = f'inline; filename="{doc.pk}.png"'
+        else:
+            response = FileResponse(doc.file.open("rb"), content_type=doc.mime_type)
+            response["Content-Disposition"] = f'inline; filename="{doc.pk}.{doc.ext}"'
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
+
+
+class XrayOriginalView(PatientScopedView):
+    """The untouched original, as an attachment under its own filename. Same permission and
+    branch scope as the preview."""
+
+    permission_map = {"GET": P.PATIENTS_READ}
+
+    def get(self, request, pk, doc_id):
+        from django.http import FileResponse
+
+        patient = self.patient(request, pk)
+        doc = selectors.documents_for_user(request.user).filter(patient=patient, pk=doc_id).first()
+        if doc is None:
+            from apps.core.errors import NotFoundInBranch
+
+            raise NotFoundInBranch("Not found.")
+        name = "".join(
+            c for c in doc.original_name.replace("\\", "/").split("/")[-1] if c.isprintable()
+        )
+        response = FileResponse(
+            doc.file.open("rb"),
+            as_attachment=True,
+            filename=name or f"{doc.pk}.{doc.ext}",
+            content_type="application/octet-stream",
+        )
         response["X-Content-Type-Options"] = "nosniff"
         return response
 

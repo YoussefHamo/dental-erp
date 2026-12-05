@@ -43,6 +43,9 @@ export const deleteXray = (patient: number, docId: number, reason: string) =>
   http.post<{ deleted: boolean }>(`/patients/${patient}/xrays/${docId}/delete/`, { reason });
 
 /** The bytes come from the authenticated endpoint, never a static URL. */
+export const xrayOriginalUrl = (patient: number, docId: number) =>
+  `/api/v1/patients/${patient}/xrays/${docId}/original/`;
+
 export const xrayFileUrl = (patient: number, docId: number) =>
   `/api/v1/patients/${patient}/xrays/${docId}/file/`;
 

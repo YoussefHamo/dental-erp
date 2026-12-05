@@ -1,8 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { ApiError } from "../lib/http";
-import { uploadErrorText } from "../features/patients/components/XrayTab";
 import type { Patient } from "../features/patients/types";
 import { ar } from "../i18n/ar";
 import { renderApp } from "./render";
@@ -223,10 +221,102 @@ describe("the medical file's clinical documents", () => {
     );
   });
 
-  it("has its own Arabic line for a DICOM file", () => {
-    const err = new ApiError(400, { code: "unsupported_dicom", message: "x" });
-    expect(uploadErrorText(err)).toBe(ar["patients.xray.err.dicom"]);
-    expect(uploadErrorText(err)).toContain("DICOM");
+  it.each([
+    ["dicom_compressed_unsupported", "patients.xray.err.dicom_compressed"],
+    ["dicom_unreadable", "patients.xray.err.dicom_unreadable"],
+    ["dicom_no_pixel_data", "patients.xray.err.dicom_no_image"],
+    ["dicom_image_too_large", "patients.xray.err.dicom_big"],
+    ["dicom_unsupported_photometric", "patients.xray.err.dicom_colour"],
+  ] as const)("shows its own Arabic line for the refusal %s", async (code, key) => {
+    server.use(
+      ...base,
+      http.get("/api/v1/patients/7/xrays/", () => HttpResponse.json(page([]))),
+      http.post("/api/v1/patients/7/xrays/", () =>
+        HttpResponse.json({ error: { code, message: "x" } }, { status: 400 }),
+      ),
+    );
+    await openTab("patients.tab.xray");
+    const input = await screen.findByLabelText(ar["patients.xray.upload"]);
+    await userEvent.upload(input, new File(["x"], "pano.dcm", { type: "application/dicom" }), {
+      applyAccept: false,
+    });
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(ar[key]);
+    expect(ar[key]).not.toBe(code);
+    expect(ar[key]).toMatch(/[\u0600-\u06FF]/);
+  });
+
+  it("states the upload limits as a sentence", () => {
+    expect(ar["patients.xray.hint"]).toBe(
+      "JPG أو PNG أو PDF لحد 15 ميجا للملف، أو DICOM غير مضغوط لحد 60 ميجا.",
+    );
+  });
+
+  it("lists a DICOM with its Arabic facts, a frame count, a preview and the original", async () => {
+    server.use(
+      ...base,
+      http.get("/api/v1/patients/7/xrays/", () =>
+        HttpResponse.json(
+          page([
+            {
+              id: 5, name: "بانوراما.jpg", mime_type: "image/jpeg", size_bytes: 204800,
+              taken_on: "2026-12-01", note: "", uploaded_by: "د. أحمد سمير",
+              uploaded_at: "2026-12-02T09:00:00Z", kind: "image", dicom: null,
+            },
+            {
+              id: 6, name: "pano.dcm", mime_type: "application/dicom", size_bytes: 8_400_000,
+              taken_on: null, note: "", uploaded_by: "د. أحمد سمير",
+              uploaded_at: "2026-12-03T09:00:00Z", kind: "dicom",
+              dicom: {
+                modality: "PX", study_date: "2026-12-01", body_part: "JAW",
+                device: "Acme Dental Pano 3000", number_of_frames: 3,
+              },
+            },
+          ]),
+        ),
+      ),
+    );
+    await openTab("patients.tab.xray");
+    const details = await screen.findByTestId("dicom-details");
+    expect(details.textContent).toContain(ar["patients.xray.modality.PX"]);
+    expect(details.textContent).toContain(ar["patients.xray.body.JAW"]);
+    expect(details.textContent).toContain("2026-12-01");
+    expect(details.textContent).toContain("Acme Dental Pano 3000");
+    expect(screen.getByTestId("dicom-frames").textContent).toContain("3");
+    expect(screen.getByRole("link", { name: ar["patients.xray.original"] })).toHaveAttribute(
+      "href",
+      "/api/v1/patients/7/xrays/6/original/",
+    );
+    await userEvent.click(screen.getByRole("button", { name: ar["patients.xray.preview"] }));
+    expect(screen.getByRole("img", { name: ar["patients.xray.preview"] })).toHaveAttribute(
+      "src",
+      "/api/v1/patients/7/xrays/6/file/",
+    );
+  });
+
+  it("keeps the x-ray table inside the card for a 160-character name", async () => {
+    const hostile = `${"a".repeat(156)}.jpg`;
+    server.use(
+      ...base,
+      http.get("/api/v1/patients/7/xrays/", () =>
+        HttpResponse.json(
+          page([
+            {
+              id: 9, name: hostile, mime_type: "image/jpeg", size_bytes: 204800,
+              taken_on: "2026-12-01", note: "", uploaded_by: "د. أحمد سمير",
+              uploaded_at: "2026-12-02T09:00:00Z", kind: "image", dicom: null,
+            },
+          ]),
+        ),
+      ),
+    );
+    await openTab("patients.tab.xray");
+    const table = await screen.findByRole("table");
+    // fixed layout plus a wrapping name cell: jsdom has no layout, so this pins the contract the
+    // stylesheet implements (patient.css .lines--xray), and the browser shot proves the pixels.
+    expect(hostile).toHaveLength(160);
+    expect(table).toHaveClass("lines--xray");
+    expect(within(table).getByText(hostile).closest("td")).toHaveClass("lines__name");
   });
 
   it("reads money as EGP, a list as a summary, and hides nothing", async () => {

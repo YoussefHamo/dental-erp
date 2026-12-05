@@ -15,6 +15,14 @@ export interface XrayRow {
   note: string;
   uploaded_by: string;
   uploaded_at: string;
+  kind?: "image" | "pdf" | "dicom";
+  dicom?: {
+    modality: string;
+    study_date: string;
+    body_part: string;
+    device: string;
+    number_of_frames: number;
+  } | null;
 }
 
 export interface DrugRow {

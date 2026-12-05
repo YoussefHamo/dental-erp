@@ -1,16 +1,21 @@
 import { useState } from "react";
 
 import { Icon } from "../../../design-system/Icon";
-import { t } from "../../../i18n";
+import { t, type MessageKey } from "../../../i18n";
+import { ar } from "../../../i18n/ar";
 import { ApiError } from "../../../lib/http";
-import { useDeleteXray, useUploadXray, useXrays, xrayFileUrl } from "../hooks";
+import { useDeleteXray, useUploadXray, useXrays, xrayFileUrl, xrayOriginalUrl } from "../hooks";
 
 /** The codes the server sends for a refused upload, each with its own Arabic line. */
 export function uploadErrorText(err: unknown): string {
   if (err instanceof ApiError) {
     const known: Record<string, string> = {
       unsupported_file_type: "patients.xray.err.type",
-      unsupported_dicom: "patients.xray.err.dicom",
+      dicom_compressed_unsupported: "patients.xray.err.dicom_compressed",
+      dicom_unreadable: "patients.xray.err.dicom_unreadable",
+      dicom_no_pixel_data: "patients.xray.err.dicom_no_image",
+      dicom_image_too_large: "patients.xray.err.dicom_big",
+      dicom_unsupported_photometric: "patients.xray.err.dicom_colour",
       file_too_large: "patients.xray.err.size",
       empty_file: "patients.xray.err.empty",
       patient_storage_full: "patients.xray.err.full",
@@ -24,6 +29,12 @@ export function uploadErrorText(err: unknown): string {
   return t("common.generic_error");
 }
 
+/** The Arabic word for a code from the machine, or the code itself when we have no word for it. */
+function label(prefix: string, code: string): string {
+  const key = `${prefix}.${code}`;
+  return key in ar ? ar[key as MessageKey] : code;
+}
+
 const kb = (bytes: number) => `${Math.max(1, Math.round(bytes / 1024))} ${t("patients.xray.kb")}`;
 
 export function XrayTab({ patient, canWrite }: { patient: number; canWrite: boolean }) {
@@ -33,6 +44,7 @@ export function XrayTab({ patient, canWrite }: { patient: number; canWrite: bool
   const [msg, setMsg] = useState("");
   const [deleting, setDeleting] = useState<number | null>(null);
   const [reason, setReason] = useState("");
+  const [previewing, setPreviewing] = useState<number | null>(null);
 
   const onPick = (file: File | undefined) => {
     if (!file) return;
@@ -58,7 +70,7 @@ export function XrayTab({ patient, canWrite }: { patient: number; canWrite: bool
             <span>{t("patients.xray.upload")}</span>
             <input
               type="file"
-              accept="image/jpeg,image/png,application/pdf"
+              accept="image/jpeg,image/png,application/pdf,application/dicom,.dcm"
               hidden
               aria-label={t("patients.xray.upload")}
               onChange={(e) => onPick(e.target.files?.[0])}
@@ -81,10 +93,11 @@ export function XrayTab({ patient, canWrite }: { patient: number; canWrite: bool
       ) : rows.data.results.length === 0 ? (
         <p className="pt-pad caption muted">{t("patients.xray.empty")}</p>
       ) : (
-        <table className="lines">
+        <table className="lines lines--xray">
           <thead>
             <tr>
               <th>{t("patients.xray.name")}</th>
+              <th>{t("patients.xray.details")}</th>
               <th>{t("patients.xray.date")}</th>
               <th>{t("patients.xray.by")}</th>
               <th>{t("patients.xray.size")}</th>
@@ -94,14 +107,68 @@ export function XrayTab({ patient, canWrite }: { patient: number; canWrite: bool
           <tbody>
             {rows.data.results.map((row) => (
               <tr key={row.id}>
-                <td>
+                <td className="lines__name">
                   <a href={xrayFileUrl(patient, row.id)} target="_blank" rel="noreferrer">
                     {row.name}
                   </a>
                 </td>
-                <td className="num">{row.taken_on ?? row.uploaded_at.slice(0, 10)}</td>
+                <td>
+                  {row.kind === "dicom" && row.dicom ? (
+                    <div data-testid="dicom-details">
+                      <div>
+                        {label("patients.xray.modality", row.dicom.modality) || "DICOM"}
+                        {row.dicom.body_part
+                          ? ` · ${label("patients.xray.body", row.dicom.body_part)}`
+                          : ""}
+                      </div>
+                      {row.dicom.study_date && (
+                        <div className="caption muted">
+                          {t("patients.xray.study_date")}:{" "}
+                          <span className="num">{row.dicom.study_date}</span>
+                        </div>
+                      )}
+                      {row.dicom.device && (
+                        <div className="caption muted">
+                          {t("patients.xray.device")}: <bdi dir="ltr">{row.dicom.device}</bdi>
+                        </div>
+                      )}
+                      {row.dicom.number_of_frames > 1 && (
+                        <div className="caption" data-testid="dicom-frames">
+                          {t("patients.xray.frames")}:{" "}
+                          <span className="num">{row.dicom.number_of_frames}</span>
+                          {" · "}
+                          {t("patients.xray.frames_note")}
+                        </div>
+                      )}
+                      <div className="row-actions">
+                        <button
+                          className="btn btn--ghost btn--sm"
+                          type="button"
+                          onClick={() => setPreviewing(previewing === row.id ? null : row.id)}
+                        >
+                          {previewing === row.id
+                            ? t("patients.xray.preview_hide")
+                            : t("patients.xray.preview")}
+                        </button>
+                        <a
+                          className="btn btn--ghost btn--sm"
+                          href={xrayOriginalUrl(patient, row.id)}
+                        >
+                          {t("patients.xray.original")}
+                        </a>
+                      </div>
+                    </div>
+                  ) : (
+                    "—"
+                  )}
+                </td>
+                <td>
+                  <span className="num">{row.taken_on ?? row.uploaded_at.slice(0, 10)}</span>
+                </td>
                 <td>{row.uploaded_by}</td>
-                <td className="num">{kb(row.size_bytes)}</td>
+                <td>
+                  <span className="num">{kb(row.size_bytes)}</span>
+                </td>
                 <td>
                   {canWrite && (
                     <button
@@ -122,6 +189,18 @@ export function XrayTab({ patient, canWrite }: { patient: number; canWrite: bool
             ))}
           </tbody>
         </table>
+      )}
+      {previewing !== null && (
+        <div className="pt-pad" data-testid="dicom-preview">
+          <p className="caption muted">
+            {rows.data?.results.find((r) => r.id === previewing)?.name}
+          </p>
+          <img
+            src={xrayFileUrl(patient, previewing)}
+            alt={t("patients.xray.preview")}
+            style={{ maxWidth: "100%", maxHeight: 520, background: "#000" }}
+          />
+        </div>
       )}
       {deleting !== null && (
         <div className="pt-pad" role="dialog" aria-label={t("patients.xray.delete")}>
