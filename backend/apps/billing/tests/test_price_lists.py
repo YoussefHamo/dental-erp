@@ -330,3 +330,28 @@ def test_a_queued_branch_row_behind_a_center_price_does_apply(world):
     assert slot["current"].branch_id is None
     assert slot["pending"].branch_id == world["branch"].pk
     assert slot["pending"].effective_from == date(2027, 1, 1)
+
+
+def test_a_center_change_earlier_than_the_branchs_own_queued_row_still_shows(world):
+    """Two queued changes: the earlier center one applies until the branch row takes over."""
+    owner = world["c"]["owner"]
+    proc = Procedure.objects.create(code="QUEUE3", name_ar="خدمة للطابور ٣", category="اختبار")
+    grade = DoctorGrade.objects.get(code="specialist")
+    center = add_price(owner, proc.pk, "specialist", 60_000, on=date(2027, 2, 3))
+    assert center.status_code == 201, center.json()
+    queued = add_price(
+        owner, proc.pk, "specialist", 90_000, on=date(2027, 6, 3), branch=world["branch"].pk
+    )
+    assert queued.status_code == 201, queued.json()
+
+    today = pricing.price_plan(world["branch"].pk, TODAY)[(proc.pk, grade.pk)]
+    assert today["current"] is None
+    assert today["pending"].branch_id is None
+    assert today["pending"].effective_from == date(2027, 2, 3)
+
+    # Once February has passed the center price is in force and June is the branch's own change.
+    later = pricing.price_plan(world["branch"].pk, date(2027, 3, 1))[(proc.pk, grade.pk)]
+    assert later["current"].branch_id is None
+    assert later["current"].amount_pt == 60_000
+    assert later["pending"].branch_id == world["branch"].pk
+    assert later["pending"].effective_from == date(2027, 6, 3)

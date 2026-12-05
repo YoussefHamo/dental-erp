@@ -85,19 +85,24 @@ def price_plan(branch_id: int | None, on: date, company=None) -> dict[tuple[int,
         .order_by("procedure_id", "grade_id", *priority, "-effective_from", "-id")
         .distinct("procedure_id", "grade_id")
     )
-    # A center change only ever applies to a branch that has no row of its own: the read prefers
-    # the branch row whatever the date, so a queued center row for a branch that has one would be
-    # a promise that never comes true.
+    # A queued center row only applies while no branch row of its own is in force on or before its
+    # date: the read prefers the branch row, so a center change behind a branch row already in
+    # force would be a promise that never comes true. A center change dated before the branch's own
+    # queued row does apply until that branch row takes over.
     branch_has_row = ProcedurePrice.objects.filter(
         branch_id=branch_id,
         company=company,
         procedure_id=OuterRef("procedure_id"),
         grade_id=OuterRef("grade_id"),
+        # Only a branch row that applies on or before this center row's own date outranks it.
+        effective_from__lte=OuterRef("effective_from"),
     )
     pending = (
         ProcedurePrice.objects.filter(scope, company=company, effective_from__gt=on)
         .filter(Q(branch_id=branch_id) | ~Exists(branch_has_row))
-        .order_by("procedure_id", "grade_id", *priority, "effective_from", "id")
+        # The next change that applies is the earliest dated one; on the same day the branch row
+        # wins over the center row it would otherwise inherit.
+        .order_by("procedure_id", "grade_id", "effective_from", *priority, "id")
         .distinct("procedure_id", "grade_id")
     )
     out: dict[tuple[int, int], dict] = {}
