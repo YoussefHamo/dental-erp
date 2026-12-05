@@ -162,9 +162,13 @@ export function XrayTab({ patient, canWrite }: { patient: number; canWrite: bool
                     "—"
                   )}
                 </td>
-                <td className="num">{row.taken_on ?? row.uploaded_at.slice(0, 10)}</td>
+                <td>
+                  <span className="num">{row.taken_on ?? row.uploaded_at.slice(0, 10)}</span>
+                </td>
                 <td>{row.uploaded_by}</td>
-                <td className="num">{kb(row.size_bytes)}</td>
+                <td>
+                  <span className="num">{kb(row.size_bytes)}</span>
+                </td>
                 <td>
                   {canWrite && (
                     <button
@@ -188,6 +192,9 @@ export function XrayTab({ patient, canWrite }: { patient: number; canWrite: bool
       )}
       {previewing !== null && (
         <div className="pt-pad" data-testid="dicom-preview">
+          <p className="caption muted">
+            {rows.data?.results.find((r) => r.id === previewing)?.name}
+          </p>
           <img
             src={xrayFileUrl(patient, previewing)}
             alt={t("patients.xray.preview")}
