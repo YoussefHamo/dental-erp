@@ -32,8 +32,16 @@ const STATUS_KEY: Record<ApprovalStatus, Parameters<typeof t>[0]> = {
 const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "—");
 
 /** A batch's month ("2026-12") as words, so it is never a bare 12/2026. */
-const monthText = (month: string) =>
-  month ? new Intl.DateTimeFormat("ar-EG-u-nu-latn-ca-gregory", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${month}-01T12:00:00Z`)) : "—";
+const monthText = (month: string) => {
+  // The API sends the batch's month as a full date, so only the year and month are read.
+  const head = (month || "").slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(head)) return "—";
+  return new Intl.DateTimeFormat("ar-EG-u-nu-latn-ca-gregory", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${head}-01T12:00:00Z`));
+};
 
 function errorText(err: unknown): string {
   if (err instanceof ApiError) {
