@@ -98,6 +98,9 @@ export function ShiftReviewDetailPage() {
 
           <div className="pay__col">
             <div className="pay__label">{t("shift.review.composition")}</div>
+            {/* Five money columns do not fit this column at 900: scroll them rather than clip a
+                figure a manager has to reconcile. */}
+            <div className="table-scroll">
             <table className="lines">
               <thead>
                 <tr>
@@ -126,6 +129,7 @@ export function ShiftReviewDetailPage() {
                 </tr>
               </tfoot>
             </table>
+            </div>
             <p className="caption muted">{t("shift.review.composition_hint")}</p>
           </div>
         </div>
