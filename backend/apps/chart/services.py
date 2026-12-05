@@ -20,6 +20,8 @@ from apps.chart.models import (
     ToothConditionRow,
     ToothEntry,
     TreatmentPlan,
+    UndoRequest,
+    UndoStatus,
 )
 from apps.core.errors import InvariantViolation, PermissionDeniedForRole, ValidationFailed
 from apps.core.models import User
@@ -407,3 +409,65 @@ def accept_plan(*, user: User, plan: TreatmentPlan, ip: str | None = None) -> Tr
         ip=ip,
     )
     return plan
+
+
+def _undo_reason(reason: str | None) -> str:
+    text = (reason or "").strip()
+    if not text:
+        raise ValidationFailed("اكتب سبب التراجع.", code="undo_reason_required")
+    if len(text) > 300:
+        raise ValidationFailed("السبب أطول من ٣٠٠ حرف.", code="undo_reason_too_long")
+    return text
+
+
+def _refuse_company_money(entry: ToothEntry) -> None:
+    """A third party's money is never moved by a doctor's undo (MONEY-RULES 37).
+
+    A company share, an adjustment row beside the freeze, or a line on a month's claim all mean
+    the company is part of this procedure's money, so the undo stops here and points at the
+    companies screen. A rejected approval is not this: its share is zero and the patient carries
+    the gross, so the undo may proceed and the approval stays answered.
+    """
+    from apps.insurance.models import ClaimLine
+
+    if (
+        entry.company_share_pt > 0
+        or entry.adjustments.exists()
+        or ClaimLine.objects.filter(entry=entry).exists()
+    ):
+        raise InvariantViolation(
+            "الإجراء عليه حصة شركة. اتعامل معاه من شاشة الشركات.",
+            code="entry_company_share",
+        )
+
+
+@transaction.atomic
+def request_undo(
+    *, user: User, entry: ToothEntry, reason: str | None, ip: str | None = None
+) -> UndoRequest:
+    """Ask to take a completed procedure off the account (MONEY-RULES 37, spec 04)."""
+    if not user.has_permission_code(P.CHART_UNDO_REQUEST):
+        raise PermissionDeniedForRole("مش من صلاحياتك تطلب تراجع عن إكمال.")
+    text = _undo_reason(reason)
+    if entry.status != ProcedureStatus.COMPLETED:
+        raise InvariantViolation("الإجراء مش مكتمل.", code="entry_not_completed")
+    _refuse_company_money(entry)
+    if UndoRequest.objects.filter(entry=entry, status=UndoStatus.REQUESTED).exists():
+        raise InvariantViolation("فيه طلب تراجع مفتوح للإجراء ده.", code="undo_open")
+    row = UndoRequest.objects.create(
+        branch=entry.branch,
+        entry=entry,
+        reason=text,
+        requested_by=user,
+        created_by=user,
+    )
+    record_audit(
+        action="chart.undo.request",
+        actor=user,
+        branch=entry.branch,
+        object_type="chart.UndoRequest",
+        object_id=row.pk,
+        after={"entry": entry.pk, "reason": text},
+        ip=ip,
+    )
+    return row
