@@ -270,9 +270,12 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     rule and carries no percent. The decision screen therefore starts the percent at the card's
     coverage and names the card beside it, so the reviewer sees the number he is overruling before
     he overrules it. The freeze is
-    still the only place the amounts are written, so a decision after completion cannot move frozen
-    money: answering a completed procedure is refused (409 `entry_completed`) until the adjustment
-    row and the claim batch arrive.
+    still the only place the amounts are written: an answer that arrives after the procedure was
+    completed never edits the snapshot. It moves the difference in a row beside it
+    (`EntryAdjustment`, reason from the answer), so the frozen gross and the split that was priced
+    stay as they were and the patient's balance follows the answer. Two things stop a late answer
+    from moving billed money: a procedure already on an invoice is refused (409 `entry_invoiced`),
+    and so is one whose claim for the month was already sent to the company (`claim_batch_sent`).
     Every approval endpoint is branch-scoped: asking, listing, answering and cancelling all read
     through the user's own branches, so another branch's procedure answers 404 - the insurance
     auditor included, which works only in the branches assigned to it. A request the company has

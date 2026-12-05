@@ -14,7 +14,7 @@ from apps.billing.selectors import patient_balance_pt
 from apps.billing.services.invoices import delete_draft
 from apps.billing.tests import conftest as billing_world
 from apps.billing.tests.helpers import open_shift
-from apps.chart.models import ProcedureType
+from apps.chart.models import ProcedureType, ToothEntry
 from apps.chart.services import record_entry, set_entry_status
 from apps.patients.models import Patient
 from apps.reports.selectors import invoice_bridge
@@ -262,6 +262,17 @@ def test_the_same_tooth_may_be_completed_again_in_a_later_visit(world, patient_o
         status="completed",
         appointment_id=first_visit.pk,
     )
+    # The fixture stands in for a completion made that day: the row was written 30 days ago, not
+    # this morning, and the guard reads when the work was written as well as the day it carries.
+    from datetime import datetime, time
+
+    from apps.appointments.services.schedule import CAIRO
+
+    old_day = first_visit.start.astimezone(CAIRO).date()
+    ToothEntry.objects.filter(pk=first.pk).update(
+        completed_on=old_day,
+        updated_at=datetime.combine(old_day, time(11, 0), tzinfo=CAIRO),
+    )
     first_draft = Invoice.objects.get(patient=patient_obj, status=InvoiceStatus.DRAFT)
     issue(user=world["users"]["reception"], invoice_id=first_draft.pk)
 
@@ -355,3 +366,40 @@ def test_a_screen_with_no_appointment_still_refuses_a_double_click(
         status="completed",
     )
     assert later.pk is not None
+
+
+def test_taking_a_completion_back_does_not_crash_the_next_line(world, patient_obj, type_for):
+    """A released line keeps its position, so the next line must not reuse it (Main, 5 Dec).
+
+    Complete A, take A back to planned, complete B on the same tooth: the second insert asked for
+    the position the released line still holds and the clinic saw a 500 on uniq_line_position.
+    """
+    from apps.billing.models import InvoiceLine
+
+    open_shift(world)
+    kind = type_for("FILLPOS", "FILL")
+    first = record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="11",
+        procedure_type_id=kind.pk,
+        status="planned",
+    )
+    second = record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="11",
+        procedure_type_id=kind.pk,
+        status="planned",
+    )
+    set_entry_status(user=world["doctor"], entry=first, status="completed")
+    set_entry_status(user=world["doctor"], entry=first, status="planned")
+    set_entry_status(user=world["doctor"], entry=second, status="completed")
+
+    draft = Invoice.objects.get(patient=patient_obj, status=InvoiceStatus.DRAFT)
+    live = InvoiceLine.objects.filter(invoice=draft)
+    positions = sorted(ln.position for ln in live)
+    assert len(positions) == len(set(positions))
+    assert second.refresh_from_db() is None  # the second completion stands, with its line

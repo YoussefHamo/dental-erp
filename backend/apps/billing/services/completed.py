@@ -117,6 +117,7 @@ def create_draft_from_entries(
     )
     inv.save()
     total = 0
+    # A draft made here is new, so its lines start at one: there is nothing to collide with.
     for position, entry in enumerate(entries, start=1):
         procedure = entry.procedure_type.billing_procedure
         share = patient_share_pt(entry)
@@ -241,7 +242,11 @@ def _add_line(invoice: Invoice, entry: ToothEntry, actor: User) -> InvoiceLine:
     """One completed procedure as one line, at the price frozen on the entry."""
     procedure = entry.procedure_type.billing_procedure
     share = patient_share_pt(entry)
-    position = (invoice.lines.aggregate(top=Max("position"))["top"] or 0) + 1
+    # Over every row, released ones included: a released line keeps its position and the
+    # (invoice, position) index counts it, so reusing that number crashes the insert
+    # (reviewer, 5 Dec: uniq_line_position on position 11 after an entry was taken back).
+    top = InvoiceLine.all_objects.filter(invoice=invoice).aggregate(top=Max("position"))["top"]
+    position = (top or 0) + 1
     line = InvoiceLine.objects.create(
         invoice=invoice,
         position=position,

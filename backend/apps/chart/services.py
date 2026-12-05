@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime, time, timedelta
 
 from django.db import transaction
 from django.utils import timezone
@@ -332,13 +333,22 @@ def _refuse_double_completion(entry: ToothEntry) -> None:
     conflict instead of making a second charge. An undone completion is not in the way, and a
     voided invoice is not either.
     """
+    from django.db.models import Q
+
     from apps.billing.models import InvoiceStatus
 
     # The visit is the Cairo day, not the appointment: the calendar path and the patient-file path
     # reach the same tooth on the same day, and one of them carries a visit while the other does
     # not. Keying on the appointment let both through (reviewer, 5 Dec: tooth 31 completed twice,
     # four parallel mixed calls on tooth 33 made two).
-    same_visit = {"completed_on": entry.completed_on}
+    #
+    # Both days count, because a completion can be stamped with a visit that is not today: a visit
+    # from 90 days ago completed this morning carries the old day, and a visit dated tomorrow
+    # carries tomorrow. So another completion is in the way when it carries the same stamped day,
+    # or when it was written today whatever day it carries (reviewer, 5 Dec).
+    day_start = datetime.combine(today_cairo(), time.min, tzinfo=CAIRO)
+    written_today = Q(updated_at__gte=day_start, updated_at__lt=day_start + timedelta(days=1))
+    same_day = Q(completed_on=entry.completed_on) if entry.completed_on else Q(pk__in=[])
     twice = (
         ToothEntry.objects.filter(
             patient_id=entry.patient_id,
@@ -347,8 +357,8 @@ def _refuse_double_completion(entry: ToothEntry) -> None:
             procedure_type_id=entry.procedure_type_id,
             status=ProcedureStatus.COMPLETED,
             is_deleted=False,
-            **same_visit,
         )
+        .filter(same_day | written_today)
         .exclude(pk=entry.pk)
         .exclude(invoice_line__invoice__status=InvoiceStatus.VOID)
         .exists()

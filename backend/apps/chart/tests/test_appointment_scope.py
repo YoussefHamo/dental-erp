@@ -39,8 +39,13 @@ def kind(world):
     )
 
 
-def visit(world, doctor, hours=1):
-    start = timezone.now().replace(minute=0, second=0, microsecond=0) + timedelta(hours=hours)
+def visit(world, doctor, hours=0, day_offset=0):
+    """A visit on a fixed hour of today in Cairo, never from the clock: built as now + an hour it
+    lands on tomorrow after 23:00 and a day-scoped test goes red every night (Main, 5 Dec)."""
+    from apps.appointments.services.schedule import CAIRO
+
+    start = timezone.now().astimezone(CAIRO).replace(hour=10, minute=0, second=0, microsecond=0)
+    start = start + timedelta(hours=hours, days=day_offset)
     return Appointment.objects.create(
         patient_id=world["patient"],
         doctor=doctor,
@@ -217,4 +222,75 @@ def test_one_tooth_cannot_be_completed_twice_on_one_day_whichever_path_comes_fir
     )
     with pytest.raises(InvariantViolation) as exc:
         set_entry_status(user=world["doctor"], entry=later, status="completed")
+    assert exc.value.code == "entry_already_completed"
+
+
+def test_a_visit_from_last_month_completed_today_blocks_todays_other_path(
+    world, patient_obj, kind
+):
+    """The stamped day can be old while the work was done this morning (Main, 5 Dec).
+
+    A completion recorded against a visit from 90 days ago carries that visit's day, so keyed on
+    the stamped day alone today's completion on the same tooth never saw it: two entries, two
+    charges.
+    """
+    from apps.chart.services import set_entry_status
+    from apps.core.errors import InvariantViolation
+
+    old_visit = visit(world, world["doctor"], day_offset=-90)
+    from_visit = record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="41",
+        procedure_type_id=kind.pk,
+        status="planned",
+        appointment_id=old_visit.pk,
+    )
+    set_entry_status(user=world["doctor"], entry=from_visit, status="completed")
+    from_visit.refresh_from_db()
+    assert from_visit.completed_on != timezone.now().astimezone().date()
+
+    from_file = record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="41",
+        procedure_type_id=kind.pk,
+        status="planned",
+    )
+    with pytest.raises(InvariantViolation) as exc:
+        set_entry_status(user=world["doctor"], entry=from_file, status="completed")
+    assert exc.value.code == "entry_already_completed"
+
+
+def test_a_visit_dated_tomorrow_completed_today_blocks_todays_other_path(
+    world, patient_obj, kind
+):
+    """The mirror case: a visit dated tomorrow, completed this morning, carries tomorrow's day."""
+    from apps.chart.services import set_entry_status
+    from apps.core.errors import InvariantViolation
+
+    tomorrow = visit(world, world["doctor"], day_offset=1)
+    from_visit = record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="42",
+        procedure_type_id=kind.pk,
+        status="planned",
+        appointment_id=tomorrow.pk,
+    )
+    set_entry_status(user=world["doctor"], entry=from_visit, status="completed")
+
+    from_file = record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="42",
+        procedure_type_id=kind.pk,
+        status="planned",
+    )
+    with pytest.raises(InvariantViolation) as exc:
+        set_entry_status(user=world["doctor"], entry=from_file, status="completed")
     assert exc.value.code == "entry_already_completed"
