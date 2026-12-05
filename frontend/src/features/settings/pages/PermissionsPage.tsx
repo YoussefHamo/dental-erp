@@ -124,7 +124,6 @@ export function PermissionsPage() {
             <thead>
               <tr>
                 <th>{t("perm.role")}</th>
-                <th>{t("perm.role_code")}</th>
                 <th>{t("perm.role_permissions")}</th>
                 <th>{t("perm.users_count")}</th>
                 <th />
@@ -134,11 +133,7 @@ export function PermissionsPage() {
               {roleRows.map((role: RoleRow) => (
                 <tr key={role.id} aria-selected={editingRole === role.id}>
                   <td>
-                    <b>{role.name_ar}</b>{" "}
-                    <span className="caption muted">{role.name_en}</span>
-                  </td>
-                  <td>
-                    <span className="num">{role.code}</span>
+                    <b>{role.name_ar}</b>
                   </td>
                   <td>
                     <span className="num">{permissionsCount(role.permissions.length)}</span>

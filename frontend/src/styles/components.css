@@ -166,6 +166,10 @@
   color: var(--color-text-muted);
   cursor: not-allowed;
 }
+/* A number that carries its noun: the unit sits beside the field so "13" reads as "13 عيادة". */
+.field__with-unit { display: flex; align-items: center; gap: var(--space-2); }
+.field__unit { color: var(--color-text-secondary); font-size: var(--text-small); white-space: nowrap; }
+
 .input--num { text-align: start; font-variant-numeric: tabular-nums; direction: ltr; }
 .input-group { position: relative; display: flex; align-items: center; }
 .input-group .ico {
@@ -194,6 +198,36 @@
   color: var(--color-text-secondary);
   pointer-events: none;
 }
+/* A select with appearance:none and no arrow reads as a text field. The wrapper draws the
+   chevron, so every screen that uses the house pattern gets one and nothing has to be added to
+   the markup. Logical placement keeps it at the inline end in either direction; the shape uses
+   physical borders because a chevron points down in both. */
+.select-wrap::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: var(--space-3);
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid var(--color-text-secondary);
+  border-bottom: 2px solid var(--color-text-secondary);
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+}
+
+/* A select whose value is LTR - a 24-hour time, say - puts its text at the physical left, while the
+   wrapper's chevron sits at the inline end, which in this RTL app is also the physical left. The
+   two would collide, so a wrapper marked LTR takes the arrow, and the room for it, to the right. */
+.select-wrap--ltr::after {
+  inset-inline-end: auto;
+  right: var(--space-3);
+}
+
+.select-wrap--ltr .select {
+  padding-inline-end: var(--space-3);
+  padding-right: var(--space-8);
+}
+
 .select {
   appearance: none;
   padding-inline-end: var(--space-8);

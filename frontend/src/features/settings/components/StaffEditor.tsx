@@ -213,18 +213,20 @@ export function StaffEditor({
             {t("perm.role")}
           </label>
           {canManageRoles ? (
-            <select
-              className="input"
-              id={`staff-role-${staff.id}`}
-              value={roleId}
-              onChange={(e) => chooseRole(Number(e.target.value))}
-            >
-              {selectableRoles.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name_ar}
-                </option>
-              ))}
-            </select>
+            <div className="select-wrap">
+              <select
+                className="select"
+                id={`staff-role-${staff.id}`}
+                value={roleId}
+                onChange={(e) => chooseRole(Number(e.target.value))}
+              >
+                {selectableRoles.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name_ar}
+                  </option>
+                ))}
+              </select>
+            </div>
           ) : (
             <>
               <p className="input" id={`staff-role-${staff.id}`}>
@@ -238,22 +240,24 @@ export function StaffEditor({
           <label className="field__label" htmlFor={`staff-grade-${staff.id}`}>
             {t("perm.grade")}
           </label>
-          <select
-            className="input"
-            id={`staff-grade-${staff.id}`}
-            value={grade}
-            onChange={(e) => {
-              setGrade(e.target.value);
-              setReview(null);
-            }}
-          >
-            <option value="">{t("perm.no_grade")}</option>
-            {grades.map((g) => (
-              <option key={g.code} value={g.code}>
-                {g.name_ar}
-              </option>
-            ))}
-          </select>
+          <div className="select-wrap">
+            <select
+              className="select"
+              id={`staff-grade-${staff.id}`}
+              value={grade}
+              onChange={(e) => {
+                setGrade(e.target.value);
+                setReview(null);
+              }}
+            >
+              <option value="">{t("perm.no_grade")}</option>
+              {grades.map((g) => (
+                <option key={g.code} value={g.code}>
+                  {g.name_ar}
+                </option>
+              ))}
+            </select>
+          </div>
           <span className="field__hint">{t("perm.grade_hint")}</span>
         </div>
       </div>

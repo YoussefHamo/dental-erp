@@ -33,6 +33,22 @@ def ensure_center_and_branches() -> Center:
     return center
 
 
+# The grades billing's data migration seeds. A database that has had its tables truncated - which
+# is what a transactional test does - keeps its schema but loses those rows, so anything that needs
+# a grade has to be able to put them back instead of assuming the migration's work survives.
+DOCTOR_GRADES = [("specialist", "أخصائي"), ("consultant", "استشاري")]
+
+
+@transaction.atomic
+def sync_doctor_grades() -> None:
+    from apps.billing.models import DoctorGrade
+
+    for sort, (code, name_ar) in enumerate(DOCTOR_GRADES):
+        DoctorGrade.all_objects.get_or_create(
+            code=code, defaults={"name_ar": name_ar, "sort": sort}
+        )
+
+
 @transaction.atomic
 def sync_roles() -> None:
     """Seed the eight system roles from ROLE_MATRIX.

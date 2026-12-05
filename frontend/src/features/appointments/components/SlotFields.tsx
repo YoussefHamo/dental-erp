@@ -12,22 +12,28 @@ export function SlotFields({ idp, doctors, durations, value, onChange }: { idp: 
   return (
     <>
       <Field id={`${idp}-doc`} label={t("booking.doctor")} required>
-        <select id={`${idp}-doc`} className="select" value={value.doctor} onChange={(e) => onChange({ ...value, doctor: Number(e.target.value) })}>
-          {doctors.map((d) => <option key={d.id} value={d.id}>{d.full_name}</option>)}
-        </select>
+        <div className="select-wrap">
+          <select id={`${idp}-doc`} className="select" value={value.doctor} onChange={(e) => onChange({ ...value, doctor: Number(e.target.value) })}>
+            {doctors.map((d) => <option key={d.id} value={d.id}>{d.full_name}</option>)}
+          </select>
+        </div>
       </Field>
       <div className="dlg__row">
         <Field id={`${idp}-time`} label={t("booking.time")} required>
-          <select id={`${idp}-time`} className="select" value={hhmm(value.start)} onChange={(e) => onChange({ ...value, start: parseHhmm(e.target.value) })}>
-            {TIMES.map((x) => <option key={x} value={x}>{x}</option>)}
-          </select>
+          <div className="select-wrap">
+            <select id={`${idp}-time`} className="select" value={hhmm(value.start)} onChange={(e) => onChange({ ...value, start: parseHhmm(e.target.value) })}>
+              {TIMES.map((x) => <option key={x} value={x}>{x}</option>)}
+            </select>
+          </div>
         </Field>
         <Field id={`${idp}-dur`} label={t("booking.duration")} required>
-          <select id={`${idp}-dur`} className="select" value={value.dur} onChange={(e) => onChange({ ...value, dur: Number(e.target.value) })}>
-            {(durations && durations.length > 0 ? durations : DURATIONS).map((d) => (
-              <option key={d} value={d}>{minutesText(d)}</option>
-            ))}
-          </select>
+          <div className="select-wrap">
+            <select id={`${idp}-dur`} className="select" value={value.dur} onChange={(e) => onChange({ ...value, dur: Number(e.target.value) })}>
+              {(durations && durations.length > 0 ? durations : DURATIONS).map((d) => (
+                <option key={d} value={d}>{minutesText(d)}</option>
+              ))}
+            </select>
+          </div>
         </Field>
       </div>
     </>

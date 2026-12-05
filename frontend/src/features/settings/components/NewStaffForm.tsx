@@ -111,37 +111,41 @@ export function NewStaffForm({ roles, branches, grades, onDone, onCancel }: Prop
           <label className="field__label" htmlFor="new-staff-role">
             {t("perm.role")}
           </label>
-          <select
-            className="input"
-            id="new-staff-role"
-            value={roleId}
-            onChange={(e) => setRoleId(Number(e.target.value))}
-          >
-            <option value={0}>{t("perm.pick_role")}</option>
-            {roles.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name_ar}
-              </option>
-            ))}
-          </select>
+          <div className="select-wrap">
+            <select
+              className="select"
+              id="new-staff-role"
+              value={roleId}
+              onChange={(e) => setRoleId(Number(e.target.value))}
+            >
+              <option value={0}>{t("perm.pick_role")}</option>
+              {roles.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name_ar}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
         <div className="field">
           <label className="field__label" htmlFor="new-staff-grade">
             {t("perm.grade")}
           </label>
-          <select
-            className="input"
-            id="new-staff-grade"
-            value={grade}
-            onChange={(e) => setGrade(e.target.value)}
-          >
-            <option value="">{t("perm.no_grade")}</option>
-            {grades.map((g) => (
-              <option key={g.code} value={g.code}>
-                {g.name_ar}
-              </option>
-            ))}
-          </select>
+          <div className="select-wrap">
+            <select
+              className="select"
+              id="new-staff-grade"
+              value={grade}
+              onChange={(e) => setGrade(e.target.value)}
+            >
+              <option value="">{t("perm.no_grade")}</option>
+              {grades.map((g) => (
+                <option key={g.code} value={g.code}>
+                  {g.name_ar}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
 

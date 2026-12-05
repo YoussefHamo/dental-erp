@@ -3,7 +3,11 @@ from __future__ import annotations
 import pytest
 from django.core.cache import cache
 
-from apps.core.services.bootstrap import ensure_center_and_branches, sync_roles
+from apps.core.services.bootstrap import (
+    ensure_center_and_branches,
+    sync_doctor_grades,
+    sync_roles,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -15,6 +19,8 @@ def _clear_cache():
 def seeded(db):
     ensure_center_and_branches()
     sync_roles()
+    # The grades arrive from a data migration, which a truncated database has already lost.
+    sync_doctor_grades()
 
 
 @pytest.fixture
