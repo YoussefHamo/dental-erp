@@ -7,7 +7,15 @@ from rest_framework import serializers
 
 from apps.appointments.services.schedule import CAIRO
 from apps.billing import selectors
-from apps.billing.models import Invoice, InvoiceStatus, Payment, PaymentKind, PaymentMethod, Shift
+from apps.billing.models import (
+    Invoice,
+    InvoiceStatus,
+    LineKind,
+    Payment,
+    PaymentKind,
+    PaymentMethod,
+    Shift,
+)
 from apps.billing.money import fmt_egp, parse_egp
 from apps.billing.services.common import advance_remaining_pt
 from apps.billing.services.completed import company_share_pt, patient_share_pt
@@ -265,12 +273,17 @@ def invoice_out(inv: Invoice, user) -> dict:
                 "discount": fmt_egp(ln.discount_pt),
                 "discount_reason": ln.discount_reason,
                 "total": fmt_egp(ln.total_pt),
+                # An undo is a reversal line beside the charge, never an edit (rule 37): the
+                # paper renders it negative, so the printed lines sum to the printed gross.
+                "kind": ln.kind,
+                "is_reversal": ln.kind == LineKind.REVERSAL,
             }
             for ln in lines
         ],
         "gross": fmt_egp(m["gross_pt"]),
         "discount": fmt_egp(m["discount_pt"]),
         "invoice_discount": fmt_egp(m["invoice_discount_pt"]),
+        "credit": fmt_egp(m["credit_pt"]),
         "payments": [payment_out(p) for p in pays],
         "installments": plan_out(inv),
         "patient_balance": fmt_egp(selectors.patient_balance_pt(user, inv.patient_id)),
@@ -362,6 +375,8 @@ def receipt_out(inv: Invoice, payment: Payment | None, user) -> dict:
                 "unit_price": fmt_egp(ln.unit_price_pt),
                 "discount": fmt_egp(ln.discount_pt),
                 "total": fmt_egp(ln.total_pt),
+                "kind": ln.kind,
+                "is_reversal": ln.kind == LineKind.REVERSAL,
             }
             for ln in inv.lines.order_by("position")
         ],
@@ -369,6 +384,7 @@ def receipt_out(inv: Invoice, payment: Payment | None, user) -> dict:
         "discount": fmt_egp(m["discount_pt"]),
         "total": fmt_egp(m["total_pt"]),
         "paid": fmt_egp(m["paid_pt"]),
+        "credit": fmt_egp(m["credit_pt"]),
         "remaining": fmt_egp(m["remaining_pt"]),
         "payment": None
         if payment is None

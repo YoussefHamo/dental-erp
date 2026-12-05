@@ -4,6 +4,7 @@ import { t, type MessageKey } from "../../i18n";
 const KNOWN: Record<string, MessageKey> = {
   no_open_shift: "bill.err.no_open_shift",
   overpayment: "bill.err.overpayment",
+  invoice_settled: "bill.err.invoice_settled",
   no_price: "bill.err.no_price",
   no_grade: "bill.err.no_grade",
   no_company_price: "bill.err.no_company_price",

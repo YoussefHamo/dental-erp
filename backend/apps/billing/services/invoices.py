@@ -172,9 +172,7 @@ def _write_lines(
     top = max([x.position for x in existing], default=0)
     # Entries billed into this draft point at its lines; the rewrite must not orphan them.
     linked = (
-        list(
-            ToothEntry.objects.select_for_update(of=("self",)).filter(invoice_line__in=existing)
-        )
+        list(ToothEntry.objects.select_for_update(of=("self",)).filter(invoice_line__in=existing))
         if existing
         else []
     )

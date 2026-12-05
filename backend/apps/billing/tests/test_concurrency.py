@@ -66,7 +66,10 @@ def test_11_many_parallel_payments_add_up_to_exactly_the_total(world):
     jobs = [pay_job(users[i % 3], inv["id"], 10_000) for i in range(10)]
     out = run_parallel(jobs)
     assert sum(1 for o in out if o[0]) == 6, out
-    assert {o[1] for o in out if not o[0]} == {"overpayment"}
+    # Once the invoice is exactly settled the refusal names that (invoice_settled); one that
+    # would overshoot a partially paid invoice is an overpayment.
+    assert {o[1] for o in out if not o[0]} <= {"overpayment", "invoice_settled"}
+    assert {o[1] for o in out if not o[0]} != set()
     assert net_paid(inv["id"]) == Invoice.objects.get(pk=inv["id"]).total_pt == 60_000
 
 

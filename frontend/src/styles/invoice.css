@@ -48,6 +48,8 @@
 
 /* ---- line items ------------------------------------------------------ */
 .lines { width: 100%; font-size: 12.5px; }
+/* An undo's line sits beside the charge and reads as a correction, not a second charge. */
+.lines__row--reversal td { color: var(--color-text-secondary); }
 .lines thead th {
   height: 30px;
   padding-block: 0;

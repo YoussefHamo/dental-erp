@@ -3,6 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import { code128Bars, code128Values } from "../features/billing/barcode";
 import { PATTERNS } from "../features/billing/code128Table";
 import { Receipt } from "../features/billing/components/Receipt";
+import { ar } from "../i18n/ar";
 import { formatEgp, fromPiasters, parseAmountInput, toPiasters } from "../features/billing/money";
 import { previewTotals } from "../features/billing/pages/InvoicePage";
 import { varianceLabel } from "../features/billing/pages/ShiftPage";
@@ -65,8 +66,8 @@ const data: ReceiptData = {
   clinic: { name_ar: "الجوهرة لطب الأسنان", name_en: "Aljawhara", branch_ar: "فرع ميامي", branch_code: "MI" },
   title: "إيصال تحصيل", number: "INV-MI-004218", barcode: "INV-MI-004218", status: "issued", printed_for: "2026-12-06T11:24:00Z",
   patient: { full_name: "نورهان سيد", file_number: "MI-000123" }, payer: null,
-  lines: [{ name_ar: "حشو كومبوزيت", tooth: "26", quantity: 1, unit_price: "850.00", discount: "0.00", total: "850.00" }, { name_ar: "كشف", tooth: "", quantity: 2, unit_price: "150.00", discount: "0.00", total: "300.00" }],
-  gross: "1150.00", discount: "50.00", total: "1100.00", paid: "600.00", remaining: "500.00",
+  lines: [{ name_ar: "حشو كومبوزيت", tooth: "26", quantity: 1, unit_price: "850.00", discount: "0.00", total: "850.00", kind: "charge", is_reversal: false }, { name_ar: "كشف", tooth: "", quantity: 2, unit_price: "150.00", discount: "0.00", total: "300.00", kind: "charge", is_reversal: false }],
+  gross: "1150.00", discount: "50.00", total: "1100.00", paid: "600.00", credit: "0.00", remaining: "500.00",
   payment: { kind: "payment", method: "instapay", amount: "600.00", reference: "IP-77", payer_name: "نورهان", late_collection: false, cashier: "منى عبد الله" },
 };
 
@@ -84,6 +85,25 @@ describe("receipt", () => {
     const r = screen.getByTestId("receipt");
     r.querySelectorAll("rect").forEach((b) => expect(b.getAttribute("fill")).toBe("#000"));
     expect(r.querySelector("[class*=pill], [class*=success], [class*=danger]")).toBeNull();
+  });
+  it("prints a reversal negative with its label, and the credit as its own row", () => {
+    const undone: ReceiptData = {
+      ...data, total: "300.00", paid: "1150.00", credit: "850.00", remaining: "0.00",
+      gross: "300.00",
+      lines: [
+        { name_ar: "حشو كومبوزيت", tooth: "26", quantity: 1, unit_price: "850.00", discount: "0.00", total: "850.00", kind: "charge", is_reversal: false },
+        { name_ar: "كشف", tooth: "", quantity: 2, unit_price: "150.00", discount: "0.00", total: "300.00", kind: "charge", is_reversal: false },
+        { name_ar: "حشو كومبوزيت", tooth: "26", quantity: 1, unit_price: "850.00", discount: "0.00", total: "850.00", kind: "reversal", is_reversal: true },
+      ],
+    };
+    render(<Receipt data={undone} />);
+    const r = screen.getByTestId("receipt");
+    // The printed lines add up: 850 + 300 - 850 = الإجمالي 300.00, and المتبقي never goes negative.
+    expect(r).toHaveTextContent("-850.00");
+    expect(r).toHaveTextContent(ar["bill.reversal"]);
+    expect(r).toHaveTextContent(ar["bill.credit"]);
+    expect(r).toHaveTextContent("850.00");
+    expect(r).toHaveTextContent("0.00");
   });
   it("flags a late collection and a refund", () => {
     render(<Receipt data={{ ...data, payment: { ...data.payment!, kind: "refund", late_collection: true } }} />);

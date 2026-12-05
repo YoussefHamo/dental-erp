@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import pytest
+from django.utils import timezone
 
 from apps.billing.models import Invoice, InvoiceLine, LineKind, PatientCredit, Shift
+from apps.billing.money import parse_egp
 from apps.billing.selectors import patient_balance_pt
 from apps.billing.tests.helpers import open_shift, pay
 from apps.chart.models import ToothEntry, UndoStatus
 from apps.chart.services import apply_undo, request_undo
 from apps.core.errors import InvariantViolation
 from apps.patients.tests.helpers import payload
-from django.utils import timezone
 
 pytestmark = pytest.mark.django_db
 
@@ -301,3 +302,37 @@ def test_a_stale_line_pointer_refuses_honestly_and_writes_nothing(world, patient
     completed.refresh_from_db()
     assert completed.status == "completed"
     assert not PatientCredit.objects.exists()
+
+
+def test_the_printed_lines_sum_to_the_gross_and_the_credit_is_its_own_row(
+    world, patient, completed
+):
+    """The reviewer's paper rule: the printed lines add up to الإجمالي, and المتبقي is never
+    negative - the excess is a credit row the patient can see."""
+    inv = invoiced(world, patient, completed)
+    assert pay(world, inv.pk, 300_000).status_code == 201
+    approve(world, completed)
+    body = world["c"]["reception"].get(f"/api/v1/invoices/{inv.pk}/").json()
+    charges = sum(parse_egp(ln["total"]) for ln in body["lines"] if not ln["is_reversal"])
+    reversals = sum(parse_egp(ln["total"]) for ln in body["lines"] if ln["is_reversal"])
+    assert charges - reversals == parse_egp(body["gross"])
+    assert any(ln["is_reversal"] and ln["kind"] == "reversal" for ln in body["lines"])
+    assert body["remaining"] == "0.00"
+    assert body["credit"] == "3000.00"
+    assert body["paid_state"] == "paid"
+    receipt = world["c"]["reception"].get(f"/api/v1/invoices/{inv.pk}/receipt/").json()
+    r_charges = sum(parse_egp(ln["total"]) for ln in receipt["lines"] if not ln["is_reversal"])
+    r_reversals = sum(parse_egp(ln["total"]) for ln in receipt["lines"] if ln["is_reversal"])
+    assert r_charges - r_reversals == parse_egp(receipt["gross"])
+    assert receipt["remaining"] == "0.00"
+    assert receipt["credit"] == "3000.00"
+
+
+def test_paying_a_settled_invoice_says_settled_not_too_much(world, patient, completed):
+    inv = invoiced(world, patient, completed)
+    assert pay(world, inv.pk, 300_000).status_code == 201
+    approve(world, completed)
+    r = pay(world, inv.pk, 100)
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "invoice_settled"
+    assert r.json()["error"]["details"]["credit_pt"] == 300_000

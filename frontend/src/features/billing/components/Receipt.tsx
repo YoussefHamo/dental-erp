@@ -51,8 +51,9 @@ export function Receipt({ data }: { data: ReceiptData }) {
               <b>{l.name_ar}</b>
               {l.quantity > 1 && <span className="muted"> × <span className="num">{l.quantity}</span></span>}
               {l.tooth && <span className="muted"> ({l.tooth})</span>}
+              {l.is_reversal && <span className="muted"> · {t("bill.reversal")}</span>}
             </span>
-            <span className="receipt__line-amt">{formatEgp(l.total)}</span>
+            <span className="receipt__line-amt">{l.is_reversal ? `-${formatEgp(l.total)}` : formatEgp(l.total)}</span>
           </div>
         ))}
       </div>
@@ -68,6 +69,7 @@ export function Receipt({ data }: { data: ReceiptData }) {
           </div>
         )}
         <div><span>{t("bill.paid")}</span><span className="v">{formatEgp(data.paid)}</span></div>
+        {Number(data.credit) > 0 && <div><span>{t("bill.credit")}</span><span className="v">{formatEgp(data.credit)}</span></div>}
         <div className="strong"><span>المتبقي</span><span className="v">{formatEgp(data.remaining)}</span></div>
       </div>
       <hr />

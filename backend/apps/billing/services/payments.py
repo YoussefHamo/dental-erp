@@ -16,6 +16,7 @@ from apps.billing.models import (
     PaymentKind,
     PaymentMethod,
 )
+from apps.billing.selectors import invoice_credit_pt
 from apps.billing.services.common import (
     lock_shifts,
     net_paid,
@@ -91,11 +92,21 @@ def take_payment(
             "Only an issued invoice takes payments.", code="invoice_not_payable"
         )
     paid = paid_toward(inv.pk)
-    if paid + amount_pt > inv.total_pt:
+    remaining = inv.total_pt - paid
+    if remaining <= 0:
+        # Nothing is due: an undo can leave the invoice settled by a credit the clinic holds
+        # for the patient (rule 37). Paying it would mean nothing, so say that, not "too much".
+        credit = invoice_credit_pt(inv.pk)
+        raise InvariantViolation(
+            "This invoice is settled; nothing is due on it.",
+            code="invoice_settled",
+            details={"remaining_pt": 0, "credit_pt": credit},
+        )
+    if amount_pt > remaining:
         raise InvariantViolation(
             "That is more than the invoice still needs.",
             code="overpayment",
-            details={"remaining_pt": inv.total_pt - paid},
+            details={"remaining_pt": remaining},
         )
     invoice_shift = locked[inv.shift_id]
     pay = Payment.objects.create(

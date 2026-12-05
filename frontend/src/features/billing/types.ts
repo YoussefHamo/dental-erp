@@ -6,6 +6,8 @@ export interface Line {
   id: number; procedure: number; name_ar: string; tooth: string;
   doctor: { id: number; full_name: string }; quantity: number;
   unit_price: Egp; discount: Egp; discount_reason: string; total: Egp;
+  /** `reversal` is an undo's negative line beside the charge, never an edit. */
+  kind: "charge" | "reversal"; is_reversal: boolean;
 }
 export interface PaymentRow {
   id: number; kind: "payment" | "refund"; method: Method; amount: Egp; reference: string;
@@ -30,6 +32,8 @@ export interface Invoice extends InvoiceRow {
   appointment: number | null; shift: number; notes: string; discount_reason: string; void_reason: string;
   issued_at: string | null; lines: Line[]; gross: Egp; discount: Egp; invoice_discount: Egp;
   payments: PaymentRow[]; installments: Plan | null; patient_balance: Egp;
+  /** What the clinic holds for the patient on this invoice after an undo (rule 37). */
+  credit: Egp;
   medical_card_number: string;
 }
 /** A completed procedure the patient still owes for (billed from the chart). */
@@ -62,13 +66,13 @@ export interface Receipt {
   title: string; number: string; barcode: string; status: InvoiceStatus; printed_for: string;
   patient: { full_name: string; file_number: string };
   payer: null | { company: string; medical_card_number: string };
-  lines: { name_ar: string; tooth: string; quantity: number; unit_price: Egp; discount: Egp; total: Egp }[];
-  gross: Egp; discount: Egp; total: Egp; paid: Egp; remaining: Egp;
+  lines: { name_ar: string; tooth: string; quantity: number; unit_price: Egp; discount: Egp; total: Egp; kind: "charge" | "reversal"; is_reversal: boolean }[];
+  gross: Egp; discount: Egp; total: Egp; paid: Egp; credit: Egp; remaining: Egp;
   payment: null | { kind: "payment" | "refund"; method: Method; amount: Egp; reference: string; payer_name: string; late_collection: boolean; cashier: string };
 }
 export interface LineDraft {
   key: number; procedure: number; name_ar: string; unit_price: Egp | null; quantity: number;
-  tooth: string; discount: Egp; discount_reason: string;
+  tooth: string; discount: Egp; discount_reason: string; is_reversal?: boolean;
 }
 export interface InvoiceBody {
   doctor: number; lines: { procedure: number; quantity: number; tooth: string; discount: Egp; discount_reason: string }[];
