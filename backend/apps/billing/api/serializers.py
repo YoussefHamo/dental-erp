@@ -20,8 +20,8 @@ class EgpField(serializers.CharField):
     """Takes '850.00', gives piasters. Anything else is a 400, a JSON number included."""
 
     def to_internal_value(self, data):
-        if not isinstance(data, str):
-            self.fail("invalid")
+        # parse_egp refuses a non-string too, with the same code as any other bad amount, so a
+        # JSON number is not a different kind of error from "8.5.0" (MONEY-RULES 1).
         return parse_egp(data, field=self.field_name or "amount")
 
 
@@ -136,10 +136,18 @@ class ProcedureCreateSerializer(StrictSerializer):
 
 class PriceCreateSerializer(StrictSerializer):
     procedure = serializers.IntegerField()
-    branch = serializers.IntegerField()
+    # Omitted or null writes the center row: the price a branch with no price of its own charges.
+    branch = serializers.IntegerField(required=False, allow_null=True, default=None)
     grade = serializers.CharField(max_length=20)
     amount = EgpField()
     effective_from = serializers.DateField()
+
+
+class PriceListQuerySerializer(StrictSerializer):
+    branch = serializers.IntegerField()
+    grade = serializers.CharField(max_length=20, required=False, allow_blank=True, default="")
+    q = serializers.CharField(max_length=80, required=False, allow_blank=True, default="")
+    include_inactive = serializers.BooleanField(required=False, default=False)
 
 
 class CatalogueQuerySerializer(StrictSerializer):

@@ -148,9 +148,52 @@ def test_audit_log_records_a_create(make_user):
     assert row.role_at_time == "owner"
     assert row.object_type == "branch" and row.object_id == str(response.json()["id"])
     assert row.before is None
-    assert row.after == {"code": "XX", "name_ar": "فرع جديد", "name_en": "New", "is_active": True}
+    assert row.after == {
+        "code": "XX",
+        "name_ar": "فرع جديد",
+        "name_en": "New",
+        "address": "",
+        "phone": "",
+        "is_active": True,
+    }
     assert row.branch.code == "XX"
     assert row.timestamp is not None
+
+
+def test_a_branch_carries_its_address_and_phone_and_every_edit_is_audited(make_user):
+    owner = make_user("owner")
+    client = logged_in_client(owner)
+    created = client.post(
+        "/api/v1/branches/",
+        {
+            "code": "XX",
+            "name_ar": "فرع جديد",
+            "address": "شارع 45، ميامي",
+            "phone": "03 555 0100",
+        },
+        format="json",
+    )
+    assert created.status_code == 201, created.json()
+    assert created.json()["address"] == "شارع 45، ميامي"
+    assert created.json()["phone"] == "03 555 0100"
+    bid = created.json()["id"]
+    patched = client.patch(f"/api/v1/branches/{bid}/", {"phone": "03 555 0199"}, format="json")
+    assert patched.status_code == 200, patched.json()
+    row = AuditLog.objects.get(action=AuditAction.UPDATE)
+    assert row.before["phone"] == "03 555 0100" and row.after["phone"] == "03 555 0199"
+    # a listed branch shows them, so the screen has something to edit
+    listed = next(b for b in client.get("/api/v1/branches/").json()["results"] if b["code"] == "XX")
+    assert listed["address"] == "شارع 45، ميامي" and listed["phone"] == "03 555 0199"
+
+
+def test_a_patch_with_only_an_address_is_a_real_change(make_user):
+    client = logged_in_client(make_user("owner"))
+    bid = branch_id("MI")
+    response = client.patch(
+        f"/api/v1/branches/{bid}/", {"address": "2 شارع الجامعة"}, format="json"
+    )
+    assert response.status_code == 200, response.json()
+    assert Branch.objects.get(pk=bid).address == "2 شارع الجامعة"
 
 
 def test_audit_log_records_an_update_with_before_and_after(make_user):

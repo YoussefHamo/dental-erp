@@ -4,7 +4,7 @@ import { setupServer } from "msw/node";
 import type { Me } from "../features/auth/types";
 
 export const BRANCH = (id: number, code: string, name_ar: string) => ({
-  id, code, name_ar, name_en: code, is_active: true,
+  id, code, name_ar, name_en: code, address: "", phone: "", is_active: true,
 });
 
 export const receptionMe: Me = {

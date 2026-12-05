@@ -36,6 +36,7 @@ def test_login_succeeds_and_returns_me_with_only_permitted_branches(make_user):
         "payments.take",
         "plans.accept",
         "plans.read",
+        "pricing.read",
         "shifts.manage",
     ]
     assert "password" not in body

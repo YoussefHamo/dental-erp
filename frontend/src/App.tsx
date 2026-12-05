@@ -17,6 +17,8 @@ import { ShiftReviewPage } from "./features/billing/pages/ShiftReviewPage";
 import { ShiftReviewDetailPage } from "./features/billing/pages/ShiftReviewDetailPage";
 import { HomePage } from "./pages/HomePage";
 import { PermissionsPage } from "./features/settings/pages/PermissionsPage";
+import { PricesPage } from "./features/settings/pages/PricesPage";
+import { BranchesPage } from "./features/settings/pages/BranchesPage";
 
 export const routes: RouteObject[] = [
   { path: "/login", element: <LoginPage /> },
@@ -35,6 +37,8 @@ export const routes: RouteObject[] = [
       { path: "claims", element: <ClaimsPage /> },
       { path: "settings/companies", element: <CompaniesPage /> },
       { path: "settings/permissions", element: <PermissionsPage /> },
+      { path: "settings/prices", element: <PricesPage /> },
+      { path: "settings/branches", element: <BranchesPage /> },
       { path: "patients/:id", element: <PatientFilePage /> },
     ],
   },

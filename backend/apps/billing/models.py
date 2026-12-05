@@ -8,7 +8,8 @@ from __future__ import annotations
 
 from django.conf import settings
 from django.db import models
-from django.db.models import F, Q
+from django.db.models import F, Q, Value
+from django.db.models.functions import Coalesce
 
 from apps.core.models import BaseModel, BranchScopedModel
 
@@ -37,10 +38,23 @@ class Procedure(BaseModel):
     is_active = models.BooleanField(default=True)
 
 
-class ProcedurePrice(BranchScopedModel):
-    """Effective-dated. Never updated: a change is a new row (MONEY-RULES 4)."""
+class ProcedurePrice(BaseModel):
+    """Effective-dated. Never updated: a change is a new row (MONEY-RULES 4).
+
+    Deliberately NOT a BranchScopedModel, and the exemption is stated here rather than worked
+    around: `branch` is nullable and NULL is the center row, the price a branch inherits when it
+    has no price of its own (MONEY-RULES 4). A center row belongs to no branch, so it cannot go
+    through the branch-scoped manager (which refuses an inactive branch on create) and must stay
+    visible to every branch that inherits it. Every read resolves this branch first, then the
+    center row (services/pricing.price_for), and the price list API labels which one it showed.
+    Writing a center row is the owner's alone; a branch-scoped grant never reaches it.
+    """
 
     procedure = models.ForeignKey(Procedure, on_delete=models.PROTECT, related_name="prices")
+    # NULL is the center price: what a branch with no price of its own charges (MONEY-RULES 4).
+    branch = models.ForeignKey(
+        "core.Branch", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
     grade = models.ForeignKey(DoctorGrade, on_delete=models.PROTECT, related_name="+")
     # NULL is the cash list; a company's own list is the rows that point at it (MONEY-RULES 23).
     company = models.ForeignKey(
@@ -51,13 +65,24 @@ class ProcedurePrice(BranchScopedModel):
 
     class Meta:
         constraints = [
+            # Postgres treats NULLs as distinct, so a plain unique on `branch` would let two
+            # center rows for one day and grade both insert and the read would pick one at
+            # random. Coalesce(branch, 0) gives the center case one identity; branch ids start
+            # at 1, so 0 cannot collide with a real branch (MONEY-RULES 4).
             models.UniqueConstraint(
-                fields=["procedure", "branch", "grade", "effective_from"],
+                F("procedure"),
+                F("grade"),
+                Coalesce(F("branch"), Value(0)),
+                F("effective_from"),
                 condition=Q(company__isnull=True),
                 name="uniq_price_day",
             ),
             models.UniqueConstraint(
-                fields=["procedure", "branch", "grade", "company", "effective_from"],
+                F("procedure"),
+                F("grade"),
+                Coalesce(F("branch"), Value(0)),
+                F("company"),
+                F("effective_from"),
                 condition=Q(company__isnull=False),
                 name="uniq_company_price_day",
             ),

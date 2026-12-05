@@ -47,6 +47,10 @@ class P:
     SHIFTS_MANAGE = "shifts.manage"  # open and close your own shift
     SHIFTS_REVIEW = "shifts.review"
     PRICING_MANAGE = "pricing.manage"
+    # Read the price book (slice: price list). Owner and accountant see it whole; reception and
+    # the doctor need a price to quote a patient; a branch manager sees their own branches only,
+    # which is what spec 03 protects (the consolidated book, not their own branch's prices).
+    PRICING_READ = "pricing.read"
     # Contracted companies (MONEY-RULES 23-26). Company price rows need COMPANY_PRICES_MANAGE
     # (owner and branch manager); the cash list stays PRICING_MANAGE (owner only, rule 21).
     COMPANIES_READ = "companies.read"  # full record: contact and contract terms
@@ -116,6 +120,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.COMPANIES_PICK,
             P.COMPANIES_MANAGE,
             P.COMPANY_PRICES_MANAGE,
+            P.PRICING_READ,
             P.CHART_READ,
             P.CHART_WRITE,
             P.PLANS_READ,
@@ -127,6 +132,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
     RoleCode.DOCTOR: frozenset(
         {
             P.BRANCHES_READ,
+            P.PRICING_READ,
             P.PATIENTS_READ,
             P.PATIENTS_WRITE,
             P.PATIENTS_MEDICAL,
@@ -152,6 +158,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.PAYMENTS_TAKE,
             P.INSTALLMENTS_MANAGE,
             P.SHIFTS_MANAGE,
+            P.PRICING_READ,
             P.COMPANIES_PICK,
             P.CHART_READ,
             P.PLANS_READ,
@@ -169,6 +176,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.INSTALLMENTS_MANAGE,
             P.SHIFTS_MANAGE,
             P.SHIFTS_REVIEW,
+            P.PRICING_READ,
             P.COMPANIES_READ,
             P.COMPANIES_PICK,
             P.APPROVALS_READ,
@@ -258,7 +266,10 @@ PERMISSION_CATALOGUE: tuple[tuple[str, str, tuple[tuple[str, str, str], ...]], .
     (
         "الأسعار",
         "Pricing",
-        ((P.PRICING_MANAGE, "إدارة قوائم الأسعار", "Manage the price lists"),),
+        (
+            (P.PRICING_READ, "عرض قوائم الأسعار", "See the price lists"),
+            (P.PRICING_MANAGE, "إدارة قوائم الأسعار", "Manage the price lists"),
+        ),
     ),
     (
         "الشركات والتأمين",

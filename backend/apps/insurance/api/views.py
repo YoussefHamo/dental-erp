@@ -80,7 +80,12 @@ class CompanyPricesView(GenericAPIView):
                 {
                     "id": r.pk,
                     "procedure": {"id": r.procedure_id, "name_ar": r.procedure.name_ar},
-                    "branch": {"id": r.branch_id, "code": r.branch.code},
+                    # A center row (branch NULL) is what a branch with no row of its own
+                    # charges (MONEY-RULES 4, 23): render it instead of dereferencing NULL.
+                    "branch": None
+                    if r.branch_id is None
+                    else {"id": r.branch_id, "code": r.branch.code},
+                    "source": "center" if r.branch_id is None else "branch",
                     "grade": r.grade.code,
                     "amount": fmt_egp(r.amount_pt),
                     "effective_from": r.effective_from.isoformat(),
