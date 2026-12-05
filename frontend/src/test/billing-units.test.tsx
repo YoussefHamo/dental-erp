@@ -92,6 +92,14 @@ describe("receipt", () => {
     expect(runs[1]?.textContent).toBe("1:24 PM");
     expect(when.textContent).toContain("6 ديسمبر 2026 · 1:24 PM");
   });
+  it("does not say المدفوع twice when the payment is the whole of it", () => {
+    // A first and only payment: what was taken now is the running total, so it prints once.
+    const { rerender } = render(<Receipt data={{ ...data, paid: "600.00" }} />);
+    expect(screen.queryByTestId("receipt-paid")).toBeNull();
+    // A later payment on a part-paid invoice: the running total says something new, so it prints.
+    rerender(<Receipt data={{ ...data, paid: "900.00" }} />);
+    expect(screen.getByTestId("receipt-paid")).toHaveTextContent("900.00");
+  });
   it("uses no colour to carry meaning: bars are black and nothing is colour-classed", () => {
     render(<Receipt data={data} />);
     const r = screen.getByTestId("receipt");

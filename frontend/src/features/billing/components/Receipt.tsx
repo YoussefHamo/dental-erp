@@ -78,7 +78,11 @@ export function Receipt({ data }: { data: ReceiptData }) {
             <span className="v">{formatEgp(p.amount)}</span>
           </div>
         )}
-        <div><span>{t("bill.paid")}</span><span className="v">{formatEgp(data.paid)}</span></div>
+        {/* The running total is only worth a line when it says more than the payment above it:
+            on a first and only payment the two are the same number. */}
+        {(!p || Number(data.paid) !== Number(p.amount)) && (
+          <div data-testid="receipt-paid"><span>{t("bill.paid")}</span><span className="v">{formatEgp(data.paid)}</span></div>
+        )}
         {Number(data.credit) > 0 && <div><span>{t("bill.credit")}</span><span className="v">{formatEgp(data.credit)}</span></div>}
         <div className="strong"><span>المتبقي</span><span className="v">{formatEgp(data.remaining)}</span></div>
       </div>
