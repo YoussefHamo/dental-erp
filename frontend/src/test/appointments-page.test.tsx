@@ -239,6 +239,34 @@ describe("booking page", () => {
     await waitFor(() => expect(body).toMatchObject({ start: "2026-12-10T07:00:00.000Z", end: "2026-12-10T07:30:00.000Z", doctor: 10 }));
   });
 
+  it("the visit dialog opens the chart for that visit, carrying its id", async () => {
+    server.use(http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...me, permissions: [...me.permissions, "chart.read"] })));
+    renderApp("/appointments");
+    await loaded();
+    const u = user();
+    const block = document.querySelector('.appt[data-id="1"]') as HTMLElement;
+    block.focus();
+    await u.keyboard("{Enter}");
+    const dlg = await screen.findByRole("dialog");
+    // Reception holds chart.read, so the action is there; it points at the patient file's chart
+    // tab with this visit, which is what makes the entry belong to the visit (Youssef, 5 Dec).
+    const link = within(dlg).getByTestId("open-chart");
+    expect(link).toHaveAttribute("href", "/patients/1?tab=chart&appointment=1");
+    expect(link).toHaveTextContent("افتح الشارت");
+  });
+
+  it("a role without chart.read sees no chart action on the visit", async () => {
+    server.use(http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...me, permissions: ["appointments.read", "appointments.write", "patients.read", "branches.read"] })));
+    renderApp("/appointments");
+    await loaded();
+    const u = user();
+    const block = document.querySelector('.appt[data-id="1"]') as HTMLElement;
+    block.focus();
+    await u.keyboard("{Enter}");
+    const dlg = await screen.findByRole("dialog");
+    expect(within(dlg).queryByTestId("open-chart")).toBeNull();
+  });
+
   it("a doctor sees the calendar but no booking controls and no waitlist add", async () => {
     server.use(http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...me, permissions: ["appointments.read", "appointments.complete"] })));
     renderApp("/appointments");

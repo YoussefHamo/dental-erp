@@ -18,7 +18,14 @@ export const fetchChart = (patient: number, dentition: Dentition) =>
 
 export const addEntry = (
   patient: number,
-  body: { dentition: Dentition; tooth: string; procedure_type: number; status?: string; plan?: number },
+  body: {
+    dentition: Dentition;
+    tooth: string;
+    procedure_type: number;
+    status?: string;
+    plan?: number;
+    appointment?: number;
+  },
 ) => http.post<ToothEntry>(`/patients/${patient}/chart/entries/`, body);
 
 export const setEntryStatus = (entry: number, status: string) =>

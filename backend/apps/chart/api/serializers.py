@@ -25,6 +25,8 @@ class EntryCreateSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=ProcedureStatus.choices, required=False)
     note = serializers.CharField(max_length=300, required=False, allow_blank=True)
     plan = serializers.IntegerField(required=False, allow_null=True)
+    # The visit the chart was opened from (Youssef, 5 Dec). Only a visit this user may see is
+    # accepted, under the calendar's own rule.
     appointment = serializers.IntegerField(required=False, allow_null=True)
 
 
@@ -68,6 +70,8 @@ def entry_out(e: ToothEntry, user=None) -> dict:
         "status": e.status,
         "doctor": {"id": e.doctor_id, "name": e.doctor.full_name} if e.doctor_id else None,
         "note": e.note,
+        # The visit this entry was charted in, when it came from the calendar (spec 04).
+        "appointment": e.appointment_id,
         # The claim colour next to the procedure (spec 04): none, requested, partial, approved,
         # rejected. Cash patients have none.
         "claim_status": claim_status_of(e),

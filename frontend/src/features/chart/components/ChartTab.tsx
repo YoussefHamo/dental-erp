@@ -1,10 +1,14 @@
 import { useMemo, useState } from "react";
 
 import { t } from "../../../i18n";
+import { clockFromIso } from "../../../lib/clock";
+import { shortDate } from "../../../lib/format";
 import { billError } from "../../billing/errors";
 import { useMe } from "../../auth/hooks";
 import type { Patient } from "../../patients/types";
 import { usePatientApprovals } from "../../insurance/hooks";
+import { usePatientAppointments } from "../../appointments/hooks";
+import { cairoDay } from "../../appointments/time";
 import { EntriesTable } from "./EntriesTable";
 import { useAddEntry, useChart, usePlans, useSetToothCondition } from "../hooks";
 import type { ChartView, Dentition, ProcedureType, ToothEntry } from "../types";
@@ -37,7 +41,7 @@ function latestByTooth(entries: ToothEntry[]): Map<string, ToothEntry> {
   return map;
 }
 
-export function ChartTab({ patient }: { patient: Patient }) {
+export function ChartTab({ patient, appointment }: { patient: Patient; appointment?: number }) {
   const me = useMe().data;
   const canRead = me?.permissions.includes("chart.read") ?? false;
   const canWrite = me?.permissions.includes("chart.write") ?? false;
@@ -56,6 +60,12 @@ export function ChartTab({ patient }: { patient: Patient }) {
   const approvalsQ = usePatientApprovals(patient.id, canRead);
   const plansQ = usePlans(patient.id, canReadPlans);
   const addEntry = useAddEntry(patient.id);
+  // Opened from a visit, the chart says which visit it is charting into (Youssef, 5 Dec). The
+  // list is the patient's own appointments, so a doctor who may not read them just gets the
+  // plain line and nothing breaks.
+  const canReadAppointments = me?.permissions.includes("appointments.read") ?? false;
+  const apptsQ = usePatientAppointments(patient.id, appointment !== undefined && canReadAppointments);
+  const visit = apptsQ.data?.results.find((a) => a.id === appointment);
   const saveCondition = useSetToothCondition(patient.id);
 
   const types = q.data?.procedure_types ?? [];
@@ -86,6 +96,9 @@ export function ChartTab({ patient }: { patient: Patient }) {
       procedure_type: selectedType.id,
       status,
       ...(planId ? { plan: planId } : {}),
+      // The visit the chart was opened from, so a later visit is told apart from a double-click
+      // (Youssef, 5 Dec). The patient-file path sends none and the Cairo day stands in.
+      ...(appointment ? { appointment } : {}),
     });
   }
 
@@ -168,6 +181,19 @@ export function ChartTab({ patient }: { patient: Patient }) {
           </div>
         </div>
 
+        {appointment !== undefined && (
+          <p className="lock-note" role="status" data-testid="visit-note">
+            {visit ? (
+              <>
+                {t("pt.chart.visit")}{" "}
+                <span className="date">{shortDate(cairoDay(visit.start))}</span>{" "}
+                <span className="num ltr">{clockFromIso(visit.start)}</span> · {visit.doctor.full_name}
+              </>
+            ) : (
+              t("pt.chart.visit_plain")
+            )}
+          </p>
+        )}
         {!canWrite && <p className="lock-note" role="status">{t("pt.chart.readonly")}</p>}
         {addEntry.isError && <p className="lock-note" role="alert">{billError(addEntry.error)}</p>}
 

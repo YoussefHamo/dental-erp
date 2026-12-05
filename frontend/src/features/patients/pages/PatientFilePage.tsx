@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { Icon } from "../../../design-system/Icon";
 import { t, type MessageKey } from "../../../i18n";
@@ -40,7 +40,11 @@ export function PatientFilePage() {
   const id = Number(useParams().id);
   const patient = usePatient(id);
   const me = useMe().data;
-  const [tab, setTab] = useState<TabId>("overview");
+  // The calendar opens the chart for one visit: ?tab=chart&appointment=<id>. The patient-file
+  // path keeps its own default and charts without a visit, which is the walk-in case.
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<TabId>((params.get("tab") as TabId) ?? "overview");
+  const visit = Number(params.get("appointment")) || undefined;
   const canWrite = me?.permissions.includes("patients.write") ?? false;
   // The clinical documents (x-rays, prescriptions, consents) are the medical file's writes.
   const canMedical = me?.permissions.includes("patients.medical") ?? false;
@@ -87,7 +91,7 @@ export function PatientFilePage() {
         <div id="pt-panel" role="tabpanel" aria-labelledby={`tab-${active.id}`} className="pt-panel">
           {tab === "overview" && <DemographicsTab patient={p} canWrite={canWrite} />}
           {tab === "medical" && <MedicalTab patient={p} canWrite={canWrite} />}
-          {tab === "chart" && <ChartTab patient={p} />}
+          {tab === "chart" && <ChartTab patient={p} appointment={visit} />}
           {tab === "plan" && <PlanTab patient={p} />}
           {tab === "notes" && <NotesTab patient={p} canWrite={canWrite} />}
           {tab === "appts" && <AppointmentsTab patient={p} />}

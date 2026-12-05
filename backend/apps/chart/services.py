@@ -123,9 +123,12 @@ def record_entry(
         raise ValidationFailed("Unknown procedure type.", code="bad_procedure_type")
     appointment = None
     if appointment_id is not None:
-        from apps.appointments.models import Appointment
+        # The visit must be one this user may see: the same rule the calendar applies, not a
+        # looser one, so a doctor cannot chart into another doctor's appointment or another
+        # branch's (Main, 5 Dec).
+        from apps.appointments.selectors import appointments_for_user
 
-        appointment = Appointment.objects.filter(pk=appointment_id, patient=patient).first()
+        appointment = appointments_for_user(user).filter(pk=appointment_id, patient=patient).first()
         if appointment is None:
             raise ValidationFailed("Unknown visit for this patient.", code="bad_appointment")
     if status == ProcedureStatus.COMPLETED:

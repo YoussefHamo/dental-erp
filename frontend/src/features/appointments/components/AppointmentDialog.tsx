@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { t, type MessageKey } from "../../../i18n";
+import { useMe } from "../../auth/hooks";
 import { clockFromIso, clockText } from "../../../lib/clock";
 import { rangeText } from "../../../lib/plural";
 import { Field } from "../../patients/components/Field";
@@ -25,6 +26,8 @@ const CLINICAL = new Set<Status>(["progress", "done"]);
 
 export function AppointmentDialog({ appt, doctors, canWrite, canComplete, window, onClose }: { appt: Appointment; doctors: DoctorColumn[]; canWrite: boolean; canComplete: boolean; window?: DayWindow; onClose: () => void }) {
   const status = useStatus();
+  // The chart opens for anyone who may read it; the chart tab itself refuses a role that may not.
+  const canChart = useMe().data?.permissions.includes("chart.read") ?? false;
   const postpone = usePostpone();
   const [error, setError] = useState("");
   const [postponing, setPostponing] = useState(false);
@@ -94,6 +97,17 @@ export function AppointmentDialog({ appt, doctors, canWrite, canComplete, window
             </button>
           ))}
           {canPostpone && <button type="button" className="btn btn--secondary btn--sm" onClick={() => setPostponing(true)}>{t("action.postponed")}</button>}
+          {canChart && (
+            // The chart for this visit, carrying the appointment so the entry knows which visit
+            // it belongs to (Youssef, 5 Dec).
+            <Link
+              className="btn btn--glass btn--sm"
+              to={`/patients/${appt.patient.id}?tab=chart&appointment=${appt.id}`}
+              data-testid="open-chart"
+            >
+              {t("booking.open_chart")}
+            </Link>
+          )}
           {allowed.length === 0 && !canPostpone && <span className="caption muted">{t("booking.no_actions")}</span>}
         </div>
       )}

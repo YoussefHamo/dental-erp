@@ -71,6 +71,36 @@ describe("dental chart", () => {
     expect(body).toEqual({ dentition: "permanent", tooth: "16", procedure_type: 1, status: "planned" });
   });
 
+  it("charts from a visit: the entry carries the appointment and the chart names it", async () => {
+    let body: Record<string, unknown> | null = null;
+    const visit = {
+      id: 55, status: "arrived", reason: "كشف", notes: "",
+      doctor: { id: 4, full_name: "د. أحمد سمير" }, branch: { id: 1, code: "MI" },
+      patient: { id: 7, full_name: patient.full_name, file_number: patient.file_number, phone: patient.phone },
+      start: "2026-12-05T14:30:00Z", end: "2026-12-05T15:00:00Z",
+    };
+    // A doctor who works the calendar holds appointments.read, so the chart can name the visit.
+    const calendarDoctorMe = { ...doctorMe, permissions: [...doctorMe.permissions, "appointments.read"] };
+    server.use(
+      ...base(calendarDoctorMe),
+      http.get("/api/v1/patients/7/chart/", () => HttpResponse.json(chart())),
+      http.get("/api/v1/patients/7/appointments/", () => HttpResponse.json({ count: 1, limit: 50, results: [visit] })),
+      http.post("/api/v1/patients/7/chart/entries/", async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ id: 1, dentition: "permanent", tooth: "16", procedure_type: types[0], surface: "whole", status: "planned", doctor: { id: 4, name: "د. أحمد سمير" }, note: "", created_at: "2026-12-05T14:31:00Z" }, { status: 201 });
+      }),
+    );
+    renderApp("/patients/7?tab=chart&appointment=55");
+    await userEvent.click(await screen.findByTestId("tooth-16"));
+    await waitFor(() => expect(body).not.toBeNull());
+    expect(body).toEqual({ dentition: "permanent", tooth: "16", procedure_type: 1, status: "planned", appointment: 55 });
+    const note = await screen.findByTestId("visit-note");
+    expect(note.textContent).toContain("د. أحمد سمير");
+    // The date reads as words in the day-first direction, the time as a clock with its own run.
+    expect(note.querySelector(".date")?.textContent).toBe("5 ديسمبر 2026");
+    expect(note.querySelector(".num")?.textContent).toBe("4:30 PM");
+  });
+
   it("mirrors the completed fill with the tooth on the left jaw", async () => {
     const completed = (tooth: string) => ({ id: Number(tooth), dentition: "permanent", tooth, procedure_type: types[0], surface: "whole", status: "completed", doctor: { id: 4, name: "د. أحمد سمير" }, note: "", created_at: "2026-12-04T10:00:00Z" });
     server.use(...base(doctorMe), http.get("/api/v1/patients/7/chart/", () => HttpResponse.json(chart([completed("16"), completed("26")]))));
