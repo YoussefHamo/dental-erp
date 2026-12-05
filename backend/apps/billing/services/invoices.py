@@ -15,6 +15,7 @@ from apps.billing.models import (
     InvoiceCounter,
     InvoiceLine,
     InvoiceStatus,
+    LineKind,
     Procedure,
 )
 from apps.billing.services.common import (
@@ -86,6 +87,37 @@ def compute_totals(lines: list[tuple[int, int, int]], invoice_discount_pt: int) 
         "discount_pt": line_discounts + invoice_discount_pt,
         "total_pt": gross - line_discounts - invoice_discount_pt,
     }
+
+
+def totals_from_lines(inv: Invoice) -> dict[str, int]:
+    """The invoice's money, read off its live lines. The one source of truth (rules 3, 8, 37).
+
+    A charge whose reversal exists no longer stands: the reversal's line total cancels it, and
+    its line discount goes with it, so الخصم only ever counts discounts on charges that still
+    stand. Gross is the standing charges' price before their discounts, discount is their
+    discounts plus the invoice discount, and total is what the patient owes on the invoice.
+    Every line write ends by calling this - nothing is decremented in place."""
+    lines = list(inv.lines.all())
+    reversed_ids = {
+        ln.reversal_of_id
+        for ln in lines
+        if ln.kind == LineKind.REVERSAL and ln.reversal_of_id is not None
+    }
+    gross = 0
+    line_discounts = 0
+    for ln in lines:
+        if ln.kind == LineKind.REVERSAL or ln.pk in reversed_ids:
+            continue
+        gross += ln.quantity * ln.unit_price_pt
+        line_discounts += ln.discount_pt
+    discount = line_discounts + inv.invoice_discount_pt
+    return {"gross_pt": gross, "discount_pt": discount, "total_pt": gross - discount}
+
+
+def apply_totals(inv: Invoice, totals: dict[str, int]) -> None:
+    inv.gross_pt = totals["gross_pt"]
+    inv.discount_pt = totals["discount_pt"]
+    inv.total_pt = totals["total_pt"]
 
 
 def _check_discount_rights(user: User, totals: dict[str, int]) -> None:
@@ -218,11 +250,9 @@ def _write_lines(
             entry.invoice_line = None
         entry.updated_by = user
         entry.save(update_fields=["invoice_line", "updated_by", "updated_at"])
-    inv.gross_pt = totals["gross_pt"]
-    inv.discount_pt = totals["discount_pt"]
-    inv.total_pt = totals["total_pt"]
     inv.invoice_discount_pt = invoice_discount_pt
     inv.discount_reason = reason.strip()
+    apply_totals(inv, totals_from_lines(inv))
     inv.save()
 
 

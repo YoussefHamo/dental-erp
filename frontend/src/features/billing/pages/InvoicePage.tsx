@@ -241,17 +241,20 @@ export function InvoicePage() {
                 <th className="cell-num">{t("bill.price")}</th><th className="cell-num">{t("bill.discount")}</th><th className="cell-num">{t("bill.line_total")}</th><th />
               </tr></thead>
               <tbody>
-                {(draft ? lines : (inv?.lines ?? []).map((l) => ({ key: l.id, procedure: l.procedure, name_ar: l.name_ar, unit_price: l.unit_price, quantity: l.quantity, tooth: l.tooth, discount: l.discount, discount_reason: l.discount_reason, is_reversal: l.is_reversal } as LineDraft))).map((l, i) => {
+                {(draft ? lines : (inv?.lines ?? []).map((l) => ({ key: l.id, procedure: l.procedure, name_ar: l.name_ar, unit_price: l.unit_price, quantity: l.quantity, tooth: l.tooth, discount: l.discount, discount_reason: l.discount_reason, is_reversal: l.is_reversal, total: l.total } as LineDraft))).map((l, i) => {
                   const gross = toPiasters(l.unit_price ?? "0") * l.quantity;
                   const dpt = toPiasters(parseAmountInput(l.discount) ?? "0");
-                  const lineTotal = Math.max(0, gross - dpt);
+                  // A saved line shows the server's own total, never arithmetic done here: a
+                  // reversal's discount lives on its charge, so unit x qty - discount would
+                  // over-reverse it. Only a draft, which has no server line yet, previews.
+                  const lineTotal = l.total !== undefined ? toPiasters(l.total) : Math.max(0, gross - dpt);
                   return (
                     <tr key={l.key} className={l.is_reversal ? "lines__row--reversal" : undefined}>
                       <td className="lines__idx num">{i + 1}</td>
                       <td><div className="lines__proc">{l.name_ar}{l.is_reversal && <span className="muted"> · {t("bill.reversal")}</span>}</div></td>
                       <td>{draft ? <input className="input" aria-label={t("bill.tooth")} size={3} value={l.tooth} onChange={(e) => patchLine(l.key, { tooth: e.target.value })} /> : (l.tooth ? <span className="tooth">{l.tooth}</span> : <span className="muted">—</span>)}</td>
                       <td className="cell-num">{draft ? <input className="input input--num" aria-label={t("bill.qty")} size={2} value={l.quantity} onChange={(e) => patchLine(l.key, { quantity: Math.max(1, Math.min(99, Number(e.target.value) || 1)) })} /> : l.quantity}</td>
-                      <td className="cell-num">{formatEgp(l.is_reversal ? `-${l.unit_price ?? "0"}` : (l.unit_price ?? "0"))}</td>
+                      <td className="cell-num">{formatEgp(l.unit_price ?? "0")}</td>
                       <td className="cell-num">{draft && canDiscount ? <input className="input input--num" aria-label={t("bill.discount")} size={6} value={l.discount} onChange={(e) => patchLine(l.key, { discount: e.target.value })} /> : formatEgp(parseAmountInput(l.discount) ?? "0.00")}</td>
                       <td className="cell-num">{formatEgp(fromPiasters(l.is_reversal ? -lineTotal : lineTotal))}</td>
                       <td className="cell-end">{draft && <button className="icon-btn icon-btn--sm lines__del" type="button" aria-label={t("bill.remove_line")} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}><Icon name="x" /></button>}</td>
@@ -315,7 +318,8 @@ export function InvoicePage() {
           <div className="card totals">
             <div className="card__head"><div className="card__title"><Icon name="wallet" /> {t("bill.summary")}</div><div className="spacer" /><span className="caption muted">EGP</span></div>
             <div className="totals__row"><span>{t("bill.gross")}</span><span className="v">{formatEgp(fromPiasters(server ? toPiasters(server.gross) : totals.gross))}</span></div>
-            <div className="totals__row totals__row--discount"><span>{t("bill.discount")}</span><span className="v">{formatEgp(fromPiasters(server ? toPiasters(server.discount) + toPiasters(server.invoice_discount) : totals.discount))}</span></div>
+            {/* The server's discount already counts the line discounts and the invoice discount. */}
+            <div className="totals__row totals__row--discount"><span>{t("bill.discount")}</span><span className="v">{formatEgp(fromPiasters(server ? toPiasters(server.discount) : totals.discount))}</span></div>
             <div className="totals__row"><span>{t("bill.due")}</span><span className="v">{formatEgp(fromPiasters(showTotal))}</span></div>
             <div className="totals__row totals__row--paid"><span>{t("bill.paid")}</span><span className="v">{formatEgp(fromPiasters(showPaid + amountPt))}</span></div>
             {creditPt > 0 && <div className="totals__row"><span>{t("bill.credit")}</span><span className="v">{formatEgp(fromPiasters(creditPt))}</span></div>}

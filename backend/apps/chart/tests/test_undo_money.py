@@ -68,6 +68,22 @@ def approve(world, entry, reason="السن الغلط", who="manager", with_shif
     return apply_undo(user=actor, undo=undo)
 
 
+def assert_paper(world, invoice_id):
+    """Every printed number agrees, on the invoice payload and on the receipt (rule 37).
+
+    The printed lines sum to الإجمالي, and الإجمالي - الخصم = المطلوب. Run after every operation
+    in this suite, so drift cannot come back through any one of them."""
+    for url in (f"/api/v1/invoices/{invoice_id}/", f"/api/v1/invoices/{invoice_id}/receipt/"):
+        doc = world["c"]["reception"].get(url).json()
+        charges = sum(parse_egp(ln["total"]) for ln in doc["lines"] if not ln["is_reversal"])
+        reversals = sum(parse_egp(ln["total"]) for ln in doc["lines"] if ln["is_reversal"])
+        assert charges - reversals == parse_egp(doc["gross"]), (url, doc)
+        assert parse_egp(doc["gross"]) - parse_egp(doc["discount"]) == parse_egp(doc["total"]), (
+            url,
+            doc,
+        )
+
+
 def test_an_unbilled_undo_needs_no_shift_and_writes_no_line_and_no_credit(world, completed):
     """A purely clinical correction: no invoice exists, so no money moves and no shift is asked
     for. The approval flow is the same, because the audit is the point."""
@@ -110,6 +126,7 @@ def test_an_issued_unpaid_invoice_gets_a_reversal_beside_the_charge(world, patie
     assert reversal.reversal_shift_id is not None
     assert not PatientCredit.objects.exists()
     assert patient_balance_pt(world["users"]["owner"], patient) == 0
+    assert_paper(world, inv.pk)
 
 
 def test_a_paid_invoice_leaves_a_credit_for_the_difference(world, patient, completed):
@@ -124,6 +141,7 @@ def test_a_paid_invoice_leaves_a_credit_for_the_difference(world, patient, compl
     assert credit.shift_id == undo.reversal_line.reversal_shift_id
     # Rule 11 at every instant: the excess was moved to the credit in the same transaction.
     assert patient_balance_pt(world["users"]["owner"], patient) == -300_000
+    assert_paper(world, inv.pk)
 
 
 def test_a_partly_paid_invoice_credits_only_what_was_overpaid(world, patient, completed):
@@ -135,6 +153,7 @@ def test_a_partly_paid_invoice_credits_only_what_was_overpaid(world, patient, co
     credit = PatientCredit.objects.get()
     assert credit.amount_pt == 100_000
     assert patient_balance_pt(world["users"]["owner"], patient) == -100_000
+    assert_paper(world, inv.pk)
 
 
 def test_a_draft_loses_the_line_and_is_recomputed(world, patient, completed):
@@ -287,6 +306,7 @@ def test_a_draft_edit_relinks_the_entry_and_the_undo_uses_the_live_line(world, p
     assert undo.reversal_line.total_pt == 299_800
     credit = PatientCredit.objects.get(undo_request=undo)
     assert credit.amount_pt == 650
+    assert_paper(world, inv.pk)
 
 
 def test_a_stale_line_pointer_refuses_honestly_and_writes_nothing(world, patient, completed):
@@ -326,6 +346,72 @@ def test_the_printed_lines_sum_to_the_gross_and_the_credit_is_its_own_row(
     assert r_charges - r_reversals == parse_egp(receipt["gross"])
     assert receipt["remaining"] == "0.00"
     assert receipt["credit"] == "3000.00"
+
+
+def test_a_reversed_charge_takes_its_line_discount_with_it(world, patient, completed):
+    """The reviewer's case: a 2.00 line discount on an 850 charge, issued 848, paid 6.50, undone.
+
+    The discount belonged to the charge; when the charge is reversed the discount goes too, so
+    the paper reads 848.00 and -848.00 under الإجمالي 0.00, الخصم 0.00, المطلوب 0.00 - never
+    two lines summing to zero under a gross of 2.00."""
+    inv = invoiced(world, patient, completed, issue=False)
+    proc = completed.procedure_type.billing_procedure_id
+    r = world["c"]["manager"].put(
+        f"/api/v1/invoices/{inv.pk}/",
+        {
+            "doctor": world["doctor"].pk,
+            "lines": [
+                {
+                    "procedure": proc,
+                    "quantity": 1,
+                    "tooth": "16",
+                    "discount": "2.00",
+                    "discount_reason": "تسوية بسيطة",
+                }
+            ],
+        },
+        format="json",
+    )
+    assert r.status_code == 200, r.json()
+    i = world["c"]["reception"].post(f"/api/v1/invoices/{inv.pk}/issue/")
+    assert i.status_code == 200, i.json()
+    assert pay(world, inv.pk, 650).status_code == 201
+    assert_paper(world, inv.pk)
+    undo = approve(world, completed)
+    inv.refresh_from_db()
+    assert inv.gross_pt == 0 and inv.discount_pt == 0 and inv.total_pt == 0
+    assert undo.reversal_line.total_pt == 299_800
+    body = world["c"]["reception"].get(f"/api/v1/invoices/{inv.pk}/").json()
+    assert body["gross"] == "0.00" and body["discount"] == "0.00" and body["total"] == "0.00"
+    assert body["remaining"] == "0.00" and body["credit"] == "6.50"
+    assert_paper(world, inv.pk)
+
+
+def test_a_deposit_settled_undo_prints_the_same_way(world, patient, completed):
+    """A deposit pays the invoice at issue; the undo then owes the patient a credit for it."""
+    open_shift(world, "reception")
+    adv = world["c"]["reception"].post(
+        "/api/v1/advances/",
+        {"patient": patient, "method": "cash", "amount": "3000.00"},
+        format="json",
+    )
+    assert adv.status_code == 201, adv.json()
+    r = world["c"]["reception"].post(
+        "/api/v1/invoices/from-completed/",
+        {"patient": patient, "entries": [completed.pk], "notes": ""},
+        format="json",
+    )
+    assert r.status_code == 201, r.json()
+    i = world["c"]["reception"].post(f"/api/v1/invoices/{r.json()['id']}/issue/")
+    assert i.status_code == 200, i.json()
+    inv = Invoice.objects.get(pk=r.json()["id"])
+    assert_paper(world, inv.pk)
+    undo = approve(world, completed)
+    inv.refresh_from_db()
+    assert inv.total_pt == 0
+    credit = PatientCredit.objects.get(undo_request=undo)
+    assert credit.amount_pt == 300_000
+    assert_paper(world, inv.pk)
 
 
 def test_paying_a_settled_invoice_says_settled_not_too_much(world, patient, completed):

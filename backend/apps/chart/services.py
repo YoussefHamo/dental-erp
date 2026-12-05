@@ -673,7 +673,7 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
         Shift,
     )
     from apps.billing.services.common import lock_shifts, open_shift_of, paid_toward
-    from apps.billing.services.invoices import compute_totals
+    from apps.billing.services.invoices import apply_totals, totals_from_lines
 
     if undo.status != UndoStatus.REQUESTED:
         raise InvariantViolation("طلب التراجع ده اتقفل خلاص.", code="undo_not_requested")
@@ -701,15 +701,10 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
         amount = line.total_pt
         if line.invoice.status == InvoiceStatus.DRAFT:
             inv = Invoice.objects.select_for_update(of=("self",)).get(pk=line.invoice_id)
-            # A draft is editable (rule 8): the line leaves it and the draft is recomputed.
+            # A draft is editable (rule 8): the line leaves it and the draft is recomputed
+            # from its live lines, like every other line write.
             line.delete()  # soft: the draft keeps its history
-            totals = compute_totals(
-                [(ln.quantity, ln.unit_price_pt, ln.discount_pt) for ln in inv.lines.all()],
-                inv.invoice_discount_pt,
-            )
-            inv.gross_pt = totals["gross_pt"]
-            inv.discount_pt = totals["discount_pt"]
-            inv.total_pt = totals["total_pt"]
+            apply_totals(inv, totals_from_lines(inv))
             inv.updated_by = user
             inv.save()
         else:
@@ -733,14 +728,6 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
             lock_shifts(user, {shift.pk, line.invoice.shift_id})
             inv = Invoice.objects.select_for_update(of=("self",)).get(pk=line.invoice_id)
             invoice_before = {"gross_pt": inv.gross_pt, "total_pt": inv.total_pt}
-            if inv.gross_pt - amount < inv.discount_pt:
-                # Rule 3 (the discount is at most what the lines leave) would break, and an
-                # issued invoice's discount is never recomputed. Rare: an invoice-level discount
-                # over procedures that are then undone.
-                raise InvariantViolation(
-                    "الفاتورة عليها خصم على الإجمالي، والتراجع هنا لازم يتعمل من الإدارة.",
-                    code="invoice_discount_blocks_undo",
-                )
             top = max([x.position for x in InvoiceLine.all_objects.filter(invoice=inv)] + [0])
             reversal = InvoiceLine.objects.create(
                 invoice=inv,
@@ -760,8 +747,19 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
                 reversal_shift=shift,
                 created_by=user,
             )
-            inv.gross_pt -= amount
-            inv.total_pt -= amount
+            # The invoice is re-read off its lines, never decremented: the reversal cancels the
+            # charge, the charge's line discount goes with it, and الخصم only counts discounts
+            # on charges that still stand. The reversal is already in the lines this reads.
+            totals = totals_from_lines(inv)
+            if totals["total_pt"] < 0:
+                # Rule 3 (the discount is at most what the lines leave) would break: an
+                # invoice-level discount over procedures that are then undone. The transaction
+                # rolls back, so nothing is written.
+                raise InvariantViolation(
+                    "الفاتورة عليها خصم على الإجمالي، والتراجع هنا لازم يتعمل من الإدارة.",
+                    code="invoice_discount_blocks_undo",
+                )
+            apply_totals(inv, totals)
             inv.updated_by = user
             inv.save()
             received = paid_toward(inv.pk)

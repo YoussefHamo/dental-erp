@@ -46,7 +46,11 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
 10. Methods: cash, card, Vodafone Cash, InstaPay, Orange Cash (spec; no installment company). Non-cash
     needs a reference. Amount is above zero. Only an issued invoice takes payments.
 11. Net paid (payments minus refunds) never exceeds the total, whatever the interleaving: the invoice
-    row is locked while checking. Excess is 409 `overpayment`.
+    row is locked while checking. Excess is 409 `overpayment`. The one exception is an undo that
+    drops the total below what was already received (rule 37): the difference is written as a
+    patient credit in the same transaction, so nothing is ever overpaid and nothing is refunded
+    behind the patient's back. A settled invoice takes no further payment - 409 `invoice_settled`,
+    naming the credit - because paying it would mean nothing.
 12. Every payment and refund is recorded in the collector's open shift. No open shift: 409 `no_open_shift`.
     Payment rows are immutable (a pre_save guard and a test).
 13. Late collection: a payment for an invoice whose shift is already closed goes to the collector's
@@ -78,9 +82,10 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
 18. The branch manager reviews a closed shift (`shifts.review`); review does not change numbers.
 
 ## Everything else
-19. Patient balance = sum(total of issued invoices) - sum(net paid), per patient, over branches the
-    caller can see. Derived on read, never stored. It does not include deposits or completed-procedure
-    pricing (spec 04, not built).
+19. Patient balance = what the chart says the patient still owes (rule 32): the patient share frozen
+    on every completed procedure no issued invoice carries, plus the unpaid remainder of each issued
+    invoice, minus unused deposits and minus patient credits (an undo's credit is the clinic holding
+    the patient's money, so a negative balance reads as "دائن للمريض"). Derived on read, never stored.
 20. Every money mutation writes an audit row in the same transaction. Out of branch: 404.
 21. Permissions: read invoices (owner, manager, reception, accountant); create, edit draft, issue
     (owner, manager, reception); discount (owner, manager); unlimited discount (owner); take payment
@@ -242,7 +247,8 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
     doctor is gone, the owner always; and the owner may grant `chart.undo_direct` so one named
     doctor undoes at once from Settings. The requester never decides their own request, whatever
     they hold. A reason is required on every path and stays on the undo row and in the audit, and
-    the owner and the admin get an in-app alert on every applied undo, direct or approved
+    the owner gets an in-app alert on every applied undo, direct or approved (there is no admin
+    role in this build, so the owner carries that alert)
     (spec 03). An undo that moves money - a reversal line or a credit on an issued invoice -
     belongs to a shift: the actor's own open shift when they have one, else the branch's
     currently open shift, most recently opened, and the reversal row names the shift that
@@ -255,7 +261,12 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
     written on the same issued invoice at the charge's own frozen price - the charge and the
     frozen price are never touched - and the invoice's totals drop by exactly that amount in the
     same transaction. A closed shift's snapshot never moves; the reversal names the open shift
-    that carried it. When the invoice had already received more than its new total, a patient
+    that carried it. A charge that carried a line discount takes the discount with it when it is
+    reversed: the invoice's gross, discount and total are recomputed from its live lines after
+    every line write, so الخصم only ever counts discounts on charges that still stand and the
+    printed lines always sum to الإجمالي (الإجمالي - الخصم = المطلوب). The printed line amount is
+    the charged price before its line discount, and a reversal prints its charge's price, so the
+    two cancel exactly; nothing is ever decremented in place. When the invoice had already received more than its new total, a patient
     credit row is written for the difference in the same transaction, so rule 11 holds at every
     instant; the credit is not a refund (rule 14), spends on nothing yet, and reduces the balance
     (rule 32). An entry that was never invoiced leaves no line and no credit, and one on a draft

@@ -272,7 +272,10 @@ def invoice_out(inv: Invoice, user) -> dict:
                 "unit_price": fmt_egp(ln.unit_price_pt),
                 "discount": fmt_egp(ln.discount_pt),
                 "discount_reason": ln.discount_reason,
-                "total": fmt_egp(ln.total_pt),
+                # The printed line is the charged price, before its line discount: the lines
+                # then sum to الإجمالي and الخصم carries every discount (rule 37). A reversal
+                # prints its charge's price, so the two cancel exactly.
+                "total": fmt_egp(ln.quantity * ln.unit_price_pt),
                 # An undo is a reversal line beside the charge, never an edit (rule 37): the
                 # paper renders it negative, so the printed lines sum to the printed gross.
                 "kind": ln.kind,
@@ -374,7 +377,8 @@ def receipt_out(inv: Invoice, payment: Payment | None, user) -> dict:
                 "quantity": ln.quantity,
                 "unit_price": fmt_egp(ln.unit_price_pt),
                 "discount": fmt_egp(ln.discount_pt),
-                "total": fmt_egp(ln.total_pt),
+                # Charged price before the line discount, so the lines sum to الإجمالي.
+                "total": fmt_egp(ln.quantity * ln.unit_price_pt),
                 "kind": ln.kind,
                 "is_reversal": ln.kind == LineKind.REVERSAL,
             }

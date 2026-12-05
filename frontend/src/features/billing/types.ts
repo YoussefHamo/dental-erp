@@ -73,6 +73,8 @@ export interface Receipt {
 export interface LineDraft {
   key: number; procedure: number; name_ar: string; unit_price: Egp | null; quantity: number;
   tooth: string; discount: Egp; discount_reason: string; is_reversal?: boolean;
+  /** The server's own line total on a saved invoice; a draft has none yet. */
+  total?: Egp;
 }
 export interface InvoiceBody {
   doctor: number; lines: { procedure: number; quantity: number; tooth: string; discount: Egp; discount_reason: string }[];
