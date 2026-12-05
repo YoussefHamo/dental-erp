@@ -113,6 +113,35 @@ describe("the shift review screen", () => {
     expect(link).toHaveAttribute("href", "/invoices?shift=9");
   });
 
+  it("makes the drawer column add up to the expected cash when a deposit is in the shift", async () => {
+    const withDeposit = shift({
+      cash_deposits: "500.00",
+      deposits: { count: 1, total: "500.00" },
+      expected_cash: "1350.00",
+      counted_cash: "1350.00",
+      variance: "0.00",
+      by_method: {
+        ...shift().by_method,
+        cash: { payments: "850.00", refunds: "0.00", net: "850.00", deposits: "500.00" },
+      },
+    });
+    server.use(
+      ...base,
+      http.get("/api/v1/shifts/9/", () => HttpResponse.json(withDeposit)),
+      http.get("/api/v1/shifts/", () => HttpResponse.json({ results: [withDeposit], unreviewed: 0, unreviewed_in_range: 0 })),
+    );
+    renderApp("/shift/review/9");
+    // the total line closes the page on the same figure the variance is read from
+    expect(await screen.findByTestId("drawer-total")).toHaveTextContent("1,350.00");
+    expect(screen.getByTestId("expected")).toHaveTextContent("1,350.00");
+    // and the cash row carries its deposit, so adding the column down gives the drawer
+    const cashRow = screen
+      .getAllByRole("row")
+      .find((r) => within(r).queryByText(ar["bill.method.cash"])) as HTMLElement;
+    const cells = within(cashRow).getAllByRole("cell");
+    expect(cells[cells.length - 1]?.textContent).toContain("1,350.00");
+  });
+
   it("refuses a review without a reason, then records it", async () => {
     let sent: unknown;
     let reviewed = false;

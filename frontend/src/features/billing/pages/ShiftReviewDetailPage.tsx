@@ -8,7 +8,7 @@ import { isoToDmy } from "../../patients/validation";
 import { billError } from "../errors";
 import { cairoStamp } from "../format";
 import { useReviewShift, useShift } from "../hooks";
-import { formatEgp, toPiasters } from "../money";
+import { formatEgp, fromPiasters, toPiasters } from "../money";
 import { METHODS } from "../types";
 import { varianceClass } from "./ShiftReviewPage";
 
@@ -99,7 +99,7 @@ export function ShiftReviewDetailPage() {
                   <th className="cell-num">{t("shift.review.payments")}</th>
                   <th className="cell-num">{t("shift.review.refunds")}</th>
                   <th className="cell-num">{t("shift.review.deposits")}</th>
-                  <th className="cell-num">{t("shift.review.net")}</th>
+                  <th className="cell-num">{t("shift.review.in_drawer")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -109,10 +109,16 @@ export function ShiftReviewDetailPage() {
                     <td className="cell-num">{formatEgp(s.by_method[m].payments)}</td>
                     <td className="cell-num">{formatEgp(s.by_method[m].refunds)}</td>
                     <td className="cell-num">{formatEgp(s.by_method[m].deposits ?? "0.00")}</td>
-                    <td className="cell-num">{formatEgp(s.by_method[m].net)}</td>
+                    <td className="cell-num">{formatEgp(fromPiasters(toPiasters(s.by_method[m].net) + toPiasters(s.by_method[m].deposits ?? "0.00")))}</td>
                   </tr>
                 ))}
               </tbody>
+              <tfoot>
+                <tr>
+                  <td colSpan={4}>{t("shift.review.drawer_total")}</td>
+                  <td className="cell-num" data-testid="drawer-total">{formatEgp(s.expected_cash)}</td>
+                </tr>
+              </tfoot>
             </table>
             <p className="caption muted">{t("shift.review.composition_hint")}</p>
           </div>
