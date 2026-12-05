@@ -1,11 +1,12 @@
 import { t, type MessageKey } from "../../../i18n";
+import { clockFromIso } from "../../../lib/clock";
 import logoUrl from "../../../img/logo.jpg";
 import { code128Bars } from "../barcode";
 import { formatEgp } from "../money";
 import type { Receipt as ReceiptData } from "../types";
 
-const timeFmt = new Intl.DateTimeFormat("ar-EG-u-nu-latn-ca-gregory", {
-  day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Africa/Cairo",
+const dateFmt = new Intl.DateTimeFormat("ar-EG-u-nu-latn-ca-gregory", {
+  day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Cairo",
 });
 
 /** One module is 0.25 mm: 5 dots at 203 dpi, so no bar is ever rounded to a different width. */
@@ -34,7 +35,7 @@ export function Receipt({ data }: { data: ReceiptData }) {
       <div className="receipt__title">{data.title}</div>
       <div className="receipt__meta">
         <div><span className="k">{t("bill.number")}</span><span className="v num ltr">{data.number ?? ""}</span></div>
-        <div><span className="k">التاريخ</span><span className="v num">{timeFmt.format(new Date(data.printed_for))}</span></div>
+        <div><span className="k">التاريخ</span><span className="v num">{dateFmt.format(new Date(data.printed_for))} · {clockFromIso(data.printed_for)}</span></div>
         <div><span className="k">المريض</span><span className="v">{data.patient.full_name} · <span className="num ltr">{data.patient.file_number}</span></span></div>
         {data.payer && (
           <>

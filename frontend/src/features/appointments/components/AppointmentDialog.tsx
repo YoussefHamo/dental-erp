@@ -2,11 +2,12 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { t, type MessageKey } from "../../../i18n";
+import { clockFromIso, clockText } from "../../../lib/clock";
 import { rangeText } from "../../../lib/plural";
 import { Field } from "../../patients/components/Field";
 import { dmyToIso, formatPhone, isoToDmy, maskDmy } from "../../patients/validation";
 import { usePostpone, useStatus } from "../hooks";
-import { addDays, cairoDay, cairoIso, cairoMinutes, hhmm } from "../time";
+import { addDays, cairoDay, cairoIso, cairoMinutes } from "../time";
 import type { Appointment, DoctorColumn, Status } from "../types";
 import { bookingError } from "./errors";
 import { Dialog } from "./Dialog";
@@ -64,7 +65,7 @@ export function AppointmentDialog({ appt, doctors, canWrite, canComplete, onClos
         <div className="dlg__kv"><dt>{t("patients.col.phone")}</dt><dd className="num ltr">{formatPhone(appt.patient.phone)}</dd></div>
         <div className="dlg__kv"><dt>{t("booking.doctor")}</dt><dd>{appt.doctor.full_name}</dd></div>
         <div className="dlg__kv"><dt>{t("booking.date")}</dt><dd className="num">{isoToDmy(day)}</dd></div>
-        <div className="dlg__kv"><dt>{t("booking.time")}</dt><dd className="num">{rangeText(hhmm(start), hhmm(cairoMinutes(appt.end)))}</dd></div>
+        <div className="dlg__kv"><dt>{t("booking.time")}</dt><dd className="num">{rangeText(clockText(start), clockFromIso(appt.end))}</dd></div>
         <div className="dlg__kv"><dt>{t("booking.reason")}</dt><dd>{appt.reason || "—"}</dd></div>
         <div className="dlg__kv"><dt>{t("booking.status")}</dt><dd><span className={`pill pill--${appt.status}`}><span className="pill__dot" />{t(`status.${appt.status}` as MessageKey)}</span></dd></div>
       </dl>

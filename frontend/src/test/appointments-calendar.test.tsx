@@ -66,7 +66,7 @@ describe("day calendar", () => {
     expect(block(1).style.getPropertyValue("--span")).toBe("2");
     expect(block(1)).toHaveClass("appt--booked");
     expect(block(2)).toHaveClass("appt--done");
-    expect(screen.getAllByText("10:00").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("10:00 AM").length).toBeGreaterThan(0); // the chip, and the 10 AM gutter hour is its own label
   });
 
   it("drag to another doctor and time snaps to 15 minutes and reports the move on release", () => {

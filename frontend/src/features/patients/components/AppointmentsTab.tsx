@@ -1,14 +1,10 @@
 import { t, type MessageKey } from "../../../i18n";
 import { usePatientAppointments } from "../../appointments/hooks";
-import { cairoDay, cairoMinutes } from "../../appointments/time";
+import { clockFromIso } from "../../../lib/clock";
+import { cairoDay } from "../../appointments/time";
 import { useMe } from "../../auth/hooks";
 import { isoToDmy } from "../validation";
 import type { Patient } from "../types";
-
-const hhmm = (iso: string) => {
-  const m = cairoMinutes(iso);
-  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-};
 
 /** Tab 7 of the file: this patient's visits, newest first. Read only; booking stays on the calendar. */
 export function AppointmentsTab({ patient }: { patient: Patient }) {
@@ -33,7 +29,7 @@ export function AppointmentsTab({ patient }: { patient: Patient }) {
             {rows.map((a) => (
               <tr key={a.id}>
                 <td><span className="num">{isoToDmy(cairoDay(a.start))}</span></td>
-                <td><span className="num ltr">{hhmm(a.start)} - {hhmm(a.end)}</span></td>
+                <td><span className="num ltr">{clockFromIso(a.start)} - {clockFromIso(a.end)}</span></td>
                 {showBranch && <td><span className="num ltr">{a.branch.code}</span></td>}
                 <td>{a.doctor.full_name}</td>
                 <td>{a.reason || "—"}</td>

@@ -221,6 +221,34 @@ describe("the medical file's clinical documents", () => {
     );
   });
 
+  it("shows the audit clock on the centre's clock in 12-hour text", async () => {
+    server.use(
+      ...base,
+      http.get("/api/v1/patients/7/audit/", () =>
+        HttpResponse.json(
+          page([
+            {
+              id: 21, timestamp: "2026-12-04T10:00:00Z", actor_employee_id: "EMP-1042",
+              actor_name: "د. أحمد سمير", role_at_time: "doctor", role_name: "دكتور",
+              branch_code: "MI", action: "update", object_type: "appointment", object_id: "3",
+              before: { start_time: "09:00" }, after: { start_time: "14:30" }, reason: "",
+            },
+          ]),
+        ),
+      ),
+    );
+    await openTab("patients.tab.audit");
+    const rows = await screen.findAllByRole("row");
+    // 10:00Z is noon in Cairo; the machine's ISO string never reaches the screen.
+    expect(within(rows[1] as HTMLElement).getAllByRole("cell")[0]?.textContent).toBe(
+      "04/12/2026 12:00 PM",
+    );
+    // A stored "HH:mm" in the change list reads as the same 12-hour time the screen it came from shows.
+    const changed = within(rows[1] as HTMLElement).getAllByRole("cell").at(-1) as HTMLElement;
+    expect(changed.textContent).toContain("2:30 PM");
+    expect(changed.textContent).not.toContain("14:30");
+  });
+
   it.each([
     ["dicom_compressed_unsupported", "patients.xray.err.dicom_compressed"],
     ["dicom_unreadable", "patients.xray.err.dicom_unreadable"],

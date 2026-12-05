@@ -7,7 +7,8 @@ import { Field } from "../../patients/components/Field";
 import type { PatientRow } from "../../patients/types";
 import { formatPhone } from "../../patients/validation";
 import { useAddWaiting, usePromote, useRemoveWaiting } from "../hooks";
-import { cairoIso, cairoMinutes, hhmm } from "../time";
+import { clockFromIso } from "../../../lib/clock";
+import { cairoIso } from "../time";
 import type { Appointment, DoctorColumn, WaitEntry } from "../types";
 import { bookingError } from "./errors";
 import { Dialog } from "./Dialog";
@@ -92,7 +93,7 @@ export function WaitlistPanel({ day, branchId, count, waiting, doctors, late, ca
             <div className="wl-section">{t("waitlist.expected_now")} <span className="num">{late.length}</span></div>
             {late.map((a) => (
               <div className="wl-row wl-row--late" key={`late-${a.id}`}>
-                <span className="wl-rank num">{hhmm(cairoMinutes(a.start))}</span>
+                <span className="wl-rank num">{clockFromIso(a.start)}</span>
                 <div className="u-min0">
                   <button type="button" className="wl-btn" onClick={() => onOpen(a)}>
                     <div className="wl-head"><span className="wl-name">{a.patient.full_name}</span></div>

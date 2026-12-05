@@ -202,7 +202,7 @@ describe("patient file: appointments and invoices tabs", () => {
     await userEvent.click(await screen.findByRole("tab", { name: ar["patients.tab.appts"] }));
     expect(await screen.findByText("07/12/2026")).toBeInTheDocument();
     expect(screen.getByText("01/11/2026")).toBeInTheDocument();
-    expect(screen.getAllByText("10:00 - 10:30")).toHaveLength(2);
+    expect(screen.getAllByText("10:00 AM - 10:30 AM")).toHaveLength(2);
     expect(screen.getByText(ar["status.done"])).toBeInTheDocument();
   });
 
