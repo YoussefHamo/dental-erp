@@ -42,6 +42,7 @@ def _money_row(row: dict) -> dict:
 
 def reports_out(data: dict) -> dict:
     money = data["money"]
+    bridge = data["bridge"]
     receivables = data["receivables"]
     attendance = data["attendance"]
     return {
@@ -54,6 +55,17 @@ def reports_out(data: dict) -> dict:
             "refunded": fmt_egp(money["refunded_pt"]),
             "outstanding": fmt_egp(money["outstanding_pt"]),
             "invoices_issued": money["invoices_issued"],
+        },
+        "bridge": {
+            "invoices": bridge["invoices"],
+            "invoiced": fmt_egp(bridge["invoiced_pt"]),
+            "paid": fmt_egp(bridge["paid_pt"]),
+            "advance": fmt_egp(bridge["advance_pt"]),
+            "outstanding": fmt_egp(bridge["outstanding_pt"]),
+            "backed": fmt_egp(bridge["backed_pt"]),
+            "unbacked": fmt_egp(bridge["unbacked_pt"]),
+            "completed_unbilled": fmt_egp(bridge["completed_unbilled_pt"]),
+            "completed_unbilled_count": bridge["completed_unbilled"],
         },
         "by_branch": [_money_row(row) for row in data["by_branch"]],
         "by_doctor": [_money_row(row) for row in data["by_doctor"]],

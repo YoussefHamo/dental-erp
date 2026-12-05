@@ -27,6 +27,21 @@ export interface ReportCompanyRow {
   due: string;
 }
 
+/** The line that walks a reader from the money card to the invoices it came from. */
+export interface ReportBridge {
+  invoices: number;
+  invoiced: string;
+  paid: string;
+  advance: string;
+  outstanding: string;
+  /** Billed work a completed procedure stands behind. */
+  backed: string;
+  /** Billed work with no completed procedure behind it: consultations, services, unbilled work. */
+  unbacked: string;
+  completed_unbilled: string;
+  completed_unbilled_count: number;
+}
+
 export interface ReportReceivables {
   claimed: string;
   paid: string;
@@ -47,6 +62,7 @@ export interface Report {
   end: string;
   scope: { all_branches: boolean; branches: { id: number; code: string; name_ar: string }[] };
   money: ReportMoney;
+  bridge: ReportBridge;
   by_branch: ReportMoneyRow[];
   by_doctor: ReportMoneyRow[];
   by_procedure: ReportMoneyRow[];

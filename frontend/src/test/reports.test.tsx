@@ -15,6 +15,10 @@ const month: Report = {
   start: "2026-12-01", end: "2026-12-05",
   scope: { all_branches: true, branches: [BRANCH(1, "MI", "ميامي"), BRANCH(2, "SM", "سموحة")] },
   money: { collected: "12450.00", cash: "8000.00", refunded: "150.00", outstanding: "3200.00", invoices_issued: 12 },
+  bridge: {
+    invoices: 6, invoiced: "8090.00", paid: "650.00", advance: "1000.00", outstanding: "6440.00",
+    backed: "4050.00", unbacked: "4040.00", completed_unbilled: "1600.00", completed_unbilled_count: 1,
+  },
   by_branch: [row(1, "MI", "ميامي", 30, "9000.00"), row(2, "SM", "سموحة", 12, "3450.00")],
   by_doctor: [row(5, "", "د. أحمد سمير", 20, "7000.00")],
   by_procedure: [row(3, "", "حشو", 15, "4500.00")],
@@ -54,6 +58,13 @@ describe("the reports screen", () => {
     expect(screen.getByText("5 ديسمبر 2026")).toBeInTheDocument();
     // What the database cannot answer is named in the owner's words, not left as a zero.
     expect(screen.getByText(ar["reports.gaps"])).toBeInTheDocument();
+    // The bridge names the advance on its own, so paid + advance + outstanding is the invoiced
+    // figure and a reader can walk from the revenue block to the invoices.
+    expect(screen.getByText(ar["reports.bridge.advance"])).toBeInTheDocument();
+    expect(screen.getByText("1,000.00")).toBeInTheDocument();
+    expect(screen.getByText("8,090.00")).toBeInTheDocument();
+    expect(screen.getByText("4,040.00")).toBeInTheDocument();
+    expect(screen.getByText("1,600.00")).toBeInTheDocument();
   });
 
   it("tells a manager the doctors' money is their own branches, and hides receivables", async () => {

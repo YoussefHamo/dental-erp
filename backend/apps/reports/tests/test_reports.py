@@ -24,6 +24,7 @@ def test_the_owner_gets_every_block(world):
         "end",
         "scope",
         "money",
+        "bridge",
         "by_branch",
         "by_doctor",
         "by_procedure",
@@ -61,3 +62,49 @@ def test_revenue_is_the_completed_procedures_own_frozen_money(world):
     )
     assert sum(r["gross_pt"] for r in rows) == sum(e.gross_pt or 0 for e in completed)
     assert sum(r["procedures"] for r in rows) == completed.count()
+
+
+def test_the_bridge_adds_up_and_names_the_advance_separately(world):
+    """What the period's invoices bill is what was paid on them, plus the advances used on them,
+    plus what is still owed - with an advance in the mix, not only payments."""
+
+    from django.utils import timezone
+
+    from apps.billing.models import Advance, AdvanceUse, PaymentMethod
+    from apps.billing.tests.helpers import issued, line, open_shift, pay
+
+    shift = open_shift(world)
+    invoice = issued(world, lines=[line(world, "FILL"), line(world, "RCT")])  # 850.00 + 1,600.00
+    assert pay(world, invoice["id"], 50_000).status_code < 300
+    deposit = Advance.objects.create(
+        patient_id=world["patient"],
+        branch=world["branch"],
+        shift_id=shift["id"],
+        method=PaymentMethod.CASH,
+        amount_pt=100_000,
+        received_at=timezone.now(),
+    )
+    AdvanceUse.objects.create(
+        advance=deposit,
+        invoice_id=invoice["id"],
+        amount_pt=100_000,
+        used_at=timezone.now(),
+    )
+
+    body = world["c"]["owner"].get("/api/v1/reports/", _period()).json()
+    bridge = body["bridge"]
+
+    def pt(text: str) -> int:
+        return round(float(text.replace(",", "")) * 100)
+
+    assert pt(bridge["invoiced"]) == 245_000
+    assert pt(bridge["paid"]) == 50_000
+    assert pt(bridge["advance"]) == 100_000
+    assert pt(bridge["outstanding"]) == 95_000
+    # The identity the reader is meant to be able to do in their head.
+    assert pt(bridge["paid"]) + pt(bridge["advance"]) + pt(bridge["outstanding"]) == pt(
+        bridge["invoiced"]
+    )
+    # Both lines came from invoicing directly, so no completed procedure stands behind either.
+    assert pt(bridge["backed"]) == 0
+    assert pt(bridge["unbacked"]) == pt(bridge["invoiced"])

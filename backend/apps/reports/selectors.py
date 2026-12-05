@@ -16,7 +16,15 @@ from django.db.models import Count, Q, Sum
 from apps.appointments.models import Status
 from apps.appointments.selectors import appointments_for_user
 from apps.appointments.services.schedule import day_bounds
-from apps.billing.models import InvoiceStatus, PaymentKind, PaymentMethod
+from apps.billing.models import (
+    AdvanceUse,
+    InvoiceLine,
+    InvoiceStatus,
+    LineKind,
+    Payment,
+    PaymentKind,
+    PaymentMethod,
+)
 from apps.billing.selectors import invoice_money, invoices_for_user, payments_for_user
 from apps.chart.models import ProcedureStatus, ToothEntry
 from apps.core.models import User
@@ -160,6 +168,57 @@ def money_in_period(user: User, start: date, end: date) -> dict:
     }
 
 
+def invoice_bridge(user: User, start: date, end: date) -> dict:
+    """The line that lets a reader walk from the revenue block to the invoices.
+
+    Four figures that add up by construction: what the period's issued invoices bill is what was
+    paid on them, plus the advances used on them, plus what is still owed. And the billed work
+    split into lines a completed procedure stands behind and lines it does not, with the
+    completed work nobody has billed yet beside it.
+    """
+    invoices = list(
+        invoices_for_user(user).filter(
+            status=InvoiceStatus.ISSUED, invoice_date__gte=start, invoice_date__lte=end
+        )
+    )
+    ids = [inv.pk for inv in invoices]
+    invoiced_pt = sum(inv.total_pt for inv in invoices)
+    outstanding_pt = sum(invoice_money(inv)["remaining_pt"] for inv in invoices)
+    money = Payment.objects.filter(invoice_id__in=ids).aggregate(
+        paid=Sum("amount_pt", filter=Q(kind=PaymentKind.PAYMENT)),
+        refunded=Sum("amount_pt", filter=Q(kind=PaymentKind.REFUND)),
+    )
+    paid_pt = (money["paid"] or 0) - (money["refunded"] or 0)
+    advance_pt = (
+        AdvanceUse.objects.filter(invoice_id__in=ids).aggregate(total=Sum("amount_pt"))["total"]
+        or 0
+    )
+    backed_lines = (
+        InvoiceLine.objects.filter(
+            invoice_id__in=ids,
+            kind=LineKind.CHARGE,
+            is_deleted=False,
+            chart_entries__status=ProcedureStatus.COMPLETED,
+            chart_entries__is_deleted=False,
+        )
+        .distinct()
+        .values_list("total_pt", flat=True)
+    )
+    backed_pt = sum(backed_lines)
+    unbilled = completed_in(user, start, end).filter(invoice_line__isnull=True)
+    return {
+        "invoices": len(invoices),
+        "invoiced_pt": invoiced_pt,
+        "paid_pt": paid_pt,
+        "advance_pt": advance_pt,
+        "outstanding_pt": outstanding_pt,
+        "backed_pt": backed_pt,
+        "unbacked_pt": invoiced_pt - backed_pt,
+        "completed_unbilled_pt": sum(entry.gross_pt or 0 for entry in unbilled),
+        "completed_unbilled": unbilled.count(),
+    }
+
+
 def receivables_in_period(user: User, start: date, end: date) -> dict | None:
     """What the companies owe for the period's months: claimed minus settled, per company.
 
@@ -220,6 +279,7 @@ def report_for(user: User, start: date, end: date) -> dict:
             ],
         },
         "money": money_in_period(user, start, end),
+        "bridge": invoice_bridge(user, start, end),
         "by_branch": revenue_by_branch(user, start, end),
         "by_doctor": revenue_by_doctor(user, start, end),
         "by_procedure": revenue_by_procedure(user, start, end),
