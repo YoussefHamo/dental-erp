@@ -18,7 +18,7 @@ from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from apps.core.api.base import StrictSerializer
 from apps.core.api.exception_handler import client_ip
 from apps.core.api.serializers import LoginInSerializer, MeOutSerializer
-from apps.core.errors import InvalidCredentials
+from apps.core.errors import InvalidCredentials, NotFoundInBranch
 from apps.core.models import Center
 from apps.core.services import auth as auth_service
 from apps.core.services import tokens as token_service
@@ -189,8 +189,11 @@ class NotificationReadView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
-        row = request.user.notifications.filter(pk=pk, read_at__isnull=True).first()
-        if row is not None:
+        row = request.user.notifications.filter(pk=pk).first()
+        if row is None:
+            # Someone else's notification is not found here, never acknowledged (404).
+            raise NotFoundInBranch("Not found.")
+        if row.read_at is None:
             row.read_at = timezone.now()
             row.save(update_fields=["read_at", "updated_at"])
         return Response({"ok": True})

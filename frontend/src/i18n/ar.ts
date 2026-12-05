@@ -810,6 +810,7 @@ export const ar = {
   "undos.cancel": "سحب الطلب",
   "undos.note": "سبب الرفض",
   "undos.cannot": "مش أنت اللي بيرد على الطلب ده",
+  "undos.waiting_on": "مستني رد",
   "undos.mine": "طلبك",
   "undos.patient": "المريض",
   "undos.requested_by": "مقدم الطلب",

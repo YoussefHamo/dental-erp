@@ -28,6 +28,7 @@ const row = (id: number, canDecide: boolean, requestedBy = { id: 9, name: "د. �
   tooth: "16",
   procedure: "كمبوزيت كلاس 1",
   can_decide: canDecide,
+  waiting_on: canDecide ? null : { id: 12, name: "د. سلمى فتحي" },
 });
 
 const signedIn = http.get("/api/v1/auth/me/", () => HttpResponse.json(manager));
@@ -54,7 +55,9 @@ test("the queue shows what the manager can answer and what he cannot", async () 
   expect(within(first).getByRole("button", { name: "اعتماد" })).toBeInTheDocument();
   expect(within(first).getByRole("button", { name: "رفض" })).toBeInTheDocument();
   expect(within(second).queryByRole("button", { name: "اعتماد" })).not.toBeInTheDocument();
-  expect(within(second).getByText("مش أنت اللي بيرد على الطلب ده")).toBeInTheDocument();
+  // The card names who the request waits on, not just that it is not this manager.
+  expect(within(second).getByText("مش أنت اللي بيرد على الطلب ده", { exact: false })).toBeInTheDocument();
+  expect(within(second).getByText("د. سلمى فتحي", { exact: false })).toBeInTheDocument();
   // The rail badge counts only what this caller can answer.
   expect(await screen.findByLabelText("طلبات تراجع بانتظار ردك")).toHaveTextContent("1");
 });
@@ -76,6 +79,23 @@ test("approving sends the decision and a refuse needs its note", async () => {
   await user.click(await screen.findByRole("button", { name: "رفض" }));
   await user.click(screen.getByRole("button", { name: "تأكيد الرفض" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("اكتب سبب الرفض.");
+});
+
+test("an approval carries the note the manager typed", async () => {
+  let decided: unknown = null;
+  server.use(
+    http.get("/api/v1/chart/undo-requests/", () => HttpResponse.json({ results: [row(1, true)] })),
+    http.post("/api/v1/chart/undo-requests/1/decide/", async ({ request }) => {
+      decided = await request.json();
+      return HttpResponse.json({ ...row(1, true), status: "approved" });
+    }),
+  );
+  renderApp("/undos");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "رفض" }));
+  await user.type(screen.getByLabelText("سبب الرفض"), "اتأكدت من الدكتور");
+  await user.click(await screen.findByRole("button", { name: "اعتماد" }));
+  await waitFor(() => expect(decided).toEqual({ decision: "approve", note: "اتأكدت من الدكتور" }));
 });
 
 test("the requester can take their own request back", async () => {

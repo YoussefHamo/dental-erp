@@ -58,7 +58,7 @@ export function UndoQueuePage() {
           onNote={setNote}
           onApprove={() =>
             decide.mutate(
-              { undo: row.id, decision: "approve" },
+              { undo: row.id, decision: "approve", ...(note.trim() ? { note } : {}) },
               { onError: (err) => setMsg(errText(err)) },
             )
           }
@@ -119,8 +119,10 @@ function Row(props: {
           {t("undos.requested_by")}: {row.requested_by.name} — {row.reason}
         </div>
         <div className="undos__actions">
-          {row.can_decide && !props.refusing && (
+          {row.can_decide && (
             <>
+              {/* The note box serves both answers: whatever the manager typed goes with an
+                  approval as its decision_note, not only with a refusal. */}
               <button
                 className="btn btn--primary btn--sm"
                 type="button"
@@ -129,14 +131,16 @@ function Row(props: {
               >
                 {t("undos.approve")}
               </button>
-              <button
-                className="btn btn--secondary btn--sm"
-                type="button"
-                disabled={props.busy}
-                onClick={props.onRefuseOpen}
-              >
-                {t("undos.refuse")}
-              </button>
+              {!props.refusing && (
+                <button
+                  className="btn btn--secondary btn--sm"
+                  type="button"
+                  disabled={props.busy}
+                  onClick={props.onRefuseOpen}
+                >
+                  {t("undos.refuse")}
+                </button>
+              )}
             </>
           )}
           {props.refusing && (
@@ -159,7 +163,10 @@ function Row(props: {
             </span>
           )}
           {!row.can_decide && !props.mine && (
-            <span className="muted">{t("undos.cannot")}</span>
+            <span className="muted">
+              {t("undos.cannot")}
+              {row.waiting_on ? ` · ${t("undos.waiting_on")} ${row.waiting_on.name}` : ""}
+            </span>
           )}
           {props.mine && (
             <button

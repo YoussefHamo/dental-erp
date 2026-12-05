@@ -232,3 +232,12 @@ def test_the_queue_card_carries_the_patient_and_branch_names(world, completed):
     assert row["patient_name"] == "كريم عادل"
     assert row["branch_name"]
     assert row["waiting_on"]["id"] == world["users"]["manager"].pk
+
+
+def test_an_approval_keeps_the_deciders_note(world, completed):
+    undo_id = ask(world["c"]["doctor"], completed).json()["id"]
+    d = decide(world["c"]["manager"], undo_id, "approve", "اتأكدت من الدكتور")
+    assert d.status_code == 200, d.json()
+    row = UndoRequest.objects.get(pk=undo_id)
+    assert row.status == "approved"
+    assert row.decision_note == "اتأكدت من الدكتور"
