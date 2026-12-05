@@ -25,6 +25,15 @@ class EntryCreateSerializer(serializers.Serializer):
     plan = serializers.IntegerField(required=False, allow_null=True)
 
 
+class UndoCreateSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=300, allow_blank=True, default="")
+
+
+class UndoDecisionSerializer(serializers.Serializer):
+    decision = serializers.ChoiceField(choices=["approve", "refuse"])
+    note = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
+
+
 class EntryStatusSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=ProcedureStatus.choices)
 
@@ -54,7 +63,32 @@ def entry_out(e: ToothEntry) -> dict:
         # The claim colour next to the procedure (spec 04): none, requested, partial, approved,
         # rejected. Cash patients have none.
         "claim_status": claim_status_of(e),
+        # The undo, right on the entry (spec 04): the next doctor who opens this tooth sees that
+        # a completion was undone and why, without opening the audit.
+        "undo": undo_out(e.latest_undo) if e.latest_undo else None,
         "created_at": e.created_at.isoformat(),
+    }
+
+
+def undo_out(u) -> dict:
+    return {
+        "id": u.pk,
+        "entry": u.entry_id,
+        "status": u.status,
+        "reason": u.reason,
+        "requested_by": {"id": u.requested_by_id, "name": u.requested_by.full_name},
+        "requested_at": u.requested_at.isoformat(),
+        "decided_by": {"id": u.decided_by_id, "name": u.decided_by.full_name}
+        if u.decided_by_id
+        else None,
+        "decided_at": u.decided_at.isoformat() if u.decided_at else None,
+        "decision_note": u.decision_note,
+        "direct": u.direct,
+        "applied_at": u.applied_at.isoformat() if u.applied_at else None,
+        "patient": u.entry.patient_id,
+        "branch": u.branch_id,
+        "tooth": u.entry.tooth,
+        "procedure": u.entry.procedure_type.name_ar,
     }
 
 

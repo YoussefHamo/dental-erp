@@ -187,6 +187,20 @@ class ToothEntry(BranchScopedModel):
         TreatmentPlan, null=True, blank=True, on_delete=models.PROTECT, related_name="entries"
     )
 
+    @property
+    def latest_undo(self):
+        """The newest undo request that was not taken back (MONEY-RULES 37): what the chart
+        shows on the entry, so the next doctor who opens this tooth sees that a completion was
+        undone and why."""
+        if not hasattr(self, "_latest_undo"):
+            self._latest_undo = (
+                self.undo_requests.exclude(status="cancelled")
+                .select_related("requested_by", "decided_by", "entry__procedure_type")
+                .order_by("-requested_at", "-pk")
+                .first()
+            )
+        return self._latest_undo
+
     class Meta:
         indexes = [models.Index(fields=["patient", "dentition"], name="tooth_patient_set")]
         constraints = [

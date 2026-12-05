@@ -25,7 +25,7 @@ from apps.chart.models import (
 )
 from apps.core.errors import InvariantViolation, PermissionDeniedForRole, ValidationFailed
 from apps.core.models import User
-from apps.core.permissions_registry import P
+from apps.core.permissions_registry import P, RoleCode
 from apps.core.services.audit import record_audit
 from apps.insurance.models import CompanyKind
 from apps.patients.models import Patient
@@ -454,11 +454,13 @@ def request_undo(
     _refuse_company_money(entry)
     if UndoRequest.objects.filter(entry=entry, status=UndoStatus.REQUESTED).exists():
         raise InvariantViolation("فيه طلب تراجع مفتوح للإجراء ده.", code="undo_open")
+    direct = user.has_permission_code(P.CHART_UNDO_DIRECT)
     row = UndoRequest.objects.create(
         branch=entry.branch,
         entry=entry,
         reason=text,
         requested_by=user,
+        direct=direct,
         created_by=user,
     )
     record_audit(
@@ -467,10 +469,101 @@ def request_undo(
         branch=entry.branch,
         object_type="chart.UndoRequest",
         object_id=row.pk,
-        after={"entry": entry.pk, "reason": text},
+        after={"entry": entry.pk, "reason": text, "direct": direct},
         ip=ip,
     )
+    if direct:
+        # chart.undo_direct: no request behind it, still a reason, still audited, still alerted.
+        apply_undo(user=user, undo=row, ip=ip)
     return row
+
+
+def _decider_error(user: User, undo: UndoRequest) -> str | None:
+    """None when this user may decide the request; an Arabic line naming who it goes to otherwise.
+
+    The requester never decides their own request. A clinician's request (the requester holds
+    chart.complete) is the money call: chart.undo_approve, the branch manager or the owner. A
+    reception request is the clinical fact (spec 03: the doctor accepts or rejects): the
+    completing doctor, and when that doctor is inactive or gone any doctor of the branch, and the
+    owner always - so a reception request can never deadlock.
+    """
+    if user.pk == undo.requested_by_id:
+        return "مينفعش ترد على طلبك بنفسك."
+    if undo.requested_by.has_permission_code(P.CHART_COMPLETE):
+        if not user.has_permission_code(P.CHART_UNDO_APPROVE):
+            return "طلب الدكتور بيعتمده مدير الفرع أو المالك."
+        return None
+    if user.role.code == RoleCode.OWNER.value:
+        return None
+    completer = undo.entry.completed_by or undo.entry.doctor
+    if completer is not None and completer.is_active:
+        if user.pk == completer.pk:
+            return None
+        return "الطلب ده بيأكده الدكتور اللي عمل الإجراء."
+    in_branch = user.role.all_branches or user.branches.filter(pk=undo.branch_id).exists()
+    if in_branch and user.has_permission_code(P.CHART_UNDO_CONFIRM):
+        return None
+    return "الدكتور اللي عمل الإجراء مش موجود؛ أي دكتور في الفرع يقدر يأكد."
+
+
+@transaction.atomic
+def decide_undo(
+    *, user: User, undo: UndoRequest, approve: bool, note: str | None, ip: str | None = None
+) -> UndoRequest:
+    """Answer an undo request. Approving applies it in the same transaction."""
+    if undo.status != UndoStatus.REQUESTED:
+        raise InvariantViolation("طلب التراجع ده اتقفل خلاص.", code="undo_not_requested")
+    message = _decider_error(user, undo)
+    if message is not None:
+        raise PermissionDeniedForRole(message)
+    text = (note or "").strip()
+    if not approve and not text:
+        raise ValidationFailed("اكتب سبب الرفض.", code="undo_decision_note_required")
+    if len(text) > 300:
+        raise ValidationFailed("سبب الرفض أطول من ٣٠٠ حرف.", code="undo_decision_note_too_long")
+    undo.decision_note = text
+    if approve:
+        apply_undo(user=user, undo=undo, ip=ip)
+        return undo
+    undo.status = UndoStatus.REFUSED
+    undo.decided_by = user
+    undo.decided_at = timezone.now()
+    undo.updated_by = user
+    undo.save()
+    record_audit(
+        action="chart.undo.decide",
+        actor=user,
+        branch=undo.branch,
+        object_type="chart.UndoRequest",
+        object_id=undo.pk,
+        before={"status": "requested"},
+        after={"status": "refused", "decision_note": text},
+        ip=ip,
+    )
+    return undo
+
+
+@transaction.atomic
+def cancel_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoRequest:
+    """The requester takes their own request back before anyone answers it."""
+    if undo.status != UndoStatus.REQUESTED:
+        raise InvariantViolation("طلب التراجع ده اتقفل خلاص.", code="undo_not_requested")
+    if undo.requested_by_id != user.pk:
+        raise PermissionDeniedForRole("اللي طلب التراجع بس هو اللي يقدر يلغيه.")
+    undo.status = UndoStatus.CANCELLED
+    undo.updated_by = user
+    undo.save()
+    record_audit(
+        action="chart.undo.cancel",
+        actor=user,
+        branch=undo.branch,
+        object_type="chart.UndoRequest",
+        object_id=undo.pk,
+        before={"status": "requested"},
+        after={"status": "cancelled"},
+        ip=ip,
+    )
+    return undo
 
 
 @transaction.atomic
