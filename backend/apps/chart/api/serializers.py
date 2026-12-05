@@ -25,6 +25,7 @@ class EntryCreateSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=ProcedureStatus.choices, required=False)
     note = serializers.CharField(max_length=300, required=False, allow_blank=True)
     plan = serializers.IntegerField(required=False, allow_null=True)
+    appointment = serializers.IntegerField(required=False, allow_null=True)
 
 
 class UndoCreateSerializer(serializers.Serializer):

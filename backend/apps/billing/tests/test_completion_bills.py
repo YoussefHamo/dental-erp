@@ -225,3 +225,133 @@ def test_the_draft_belongs_to_the_newest_open_drawer(world, patient_obj, type_fo
     )
     invoice = Invoice.objects.get(patient=patient_obj, status=InvoiceStatus.DRAFT, is_deleted=False)
     assert invoice.shift_id == newest["id"]
+
+
+def _visit(world, patient_obj, day_offset: int = 0):
+    from datetime import timedelta
+
+    from django.utils.timezone import now
+
+    from apps.appointments.models import Appointment
+
+    start = now() + timedelta(days=day_offset)
+    return Appointment.objects.create(
+        patient=patient_obj,
+        doctor=world["doctor"],
+        branch=world["branch"],
+        start=start,
+        end=start + timedelta(minutes=30),
+    )
+
+
+def test_the_same_tooth_may_be_completed_again_in_a_later_visit(world, patient_obj, type_for):
+    """A filling three months ago must not block a real one today (Youssef, 5 Dec)."""
+    from apps.billing.services.invoices import issue
+
+    open_shift(world)
+    kind = type_for("FILLINGV", "FILL")
+    first_visit = _visit(world, patient_obj, day_offset=-30)
+    second_visit = _visit(world, patient_obj, day_offset=0)
+
+    first = record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="16",
+        procedure_type_id=kind.pk,
+        status="completed",
+        appointment_id=first_visit.pk,
+    )
+    first_draft = Invoice.objects.get(patient=patient_obj, status=InvoiceStatus.DRAFT)
+    issue(user=world["users"]["reception"], invoice_id=first_draft.pk)
+
+    second = record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="16",
+        procedure_type_id=kind.pk,
+        status="completed",
+        appointment_id=second_visit.pk,
+    )
+    assert first.pk != second.pk
+    # Each visit keeps its own draft, and the later one carries only today's work.
+    second_draft = Invoice.objects.get(patient=patient_obj, status=InvoiceStatus.DRAFT)
+    assert second_draft.pk != first_draft.pk
+    assert second_draft.lines.filter(is_deleted=False).count() == 1
+    second.refresh_from_db()
+    assert second.invoice_line.invoice_id == second_draft.pk
+
+
+def test_the_same_tooth_twice_in_one_visit_is_refused(world, patient_obj, type_for):
+    from apps.core.errors import InvariantViolation
+
+    open_shift(world)
+    kind = type_for("FILLINGW", "FILL")
+    visit = _visit(world, patient_obj)
+    record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="16",
+        procedure_type_id=kind.pk,
+        status="completed",
+        appointment_id=visit.pk,
+    )
+    with pytest.raises(InvariantViolation) as exc:
+        record_entry(
+            user=world["doctor"],
+            patient=patient_obj,
+            dentition="permanent",
+            tooth="16",
+            procedure_type_id=kind.pk,
+            status="completed",
+            appointment_id=visit.pk,
+        )
+    assert exc.value.code == "entry_already_completed"
+
+
+def test_a_screen_with_no_appointment_still_refuses_a_double_click(
+    world, patient_obj, type_for, monkeypatch
+):
+    """The day stands in for the visit, so the fallback is a guard and not a hole."""
+    from apps.core.errors import InvariantViolation
+
+    open_shift(world)
+    kind = type_for("FILLINGX", "FILL")
+    record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="16",
+        procedure_type_id=kind.pk,
+        status="completed",
+    )
+    with pytest.raises(InvariantViolation) as exc:
+        record_entry(
+            user=world["doctor"],
+            patient=patient_obj,
+            dentition="permanent",
+            tooth="16",
+            procedure_type_id=kind.pk,
+            status="completed",
+        )
+    assert exc.value.code == "entry_already_completed"
+
+    # The same tooth on a later day, with no appointment on either: allowed again.
+    from datetime import timedelta
+
+    from django.utils.timezone import localdate
+
+    import apps.chart.services as chart_services
+
+    monkeypatch.setattr(chart_services, "today_cairo", lambda: localdate() + timedelta(days=1))
+    later = record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="16",
+        procedure_type_id=kind.pk,
+        status="completed",
+    )
+    assert later.pk is not None

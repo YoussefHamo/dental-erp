@@ -182,10 +182,23 @@ class ToothEntry(BranchScopedModel):
         on_delete=models.PROTECT,
         related_name="chart_entries",
     )
-    # The plan this procedure belongs to. The visit link comes with the slice that uses it.
+    # The plan this procedure belongs to.
     plan = models.ForeignKey(
         TreatmentPlan, null=True, blank=True, on_delete=models.PROTECT, related_name="entries"
     )
+    # The visit this procedure happened in, when the chart was opened from the calendar. The
+    # duplicate guard scopes to it; when it is empty the Cairo day stands in for the visit, so a
+    # screen that does not pass an appointment still refuses a double-click (Main, 5 Dec).
+    appointment = models.ForeignKey(
+        "appointments.Appointment",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="chart_entries",
+    )
+    # The day the procedure was completed, in the centre's timezone: the visit's stand-in when
+    # there is no appointment, and the thing the day-scoped guard indexes on.
+    completed_on = models.DateField(null=True, blank=True)
 
     @property
     def latest_undo(self):
@@ -212,10 +225,22 @@ class ToothEntry(BranchScopedModel):
             # arrive at once: a double submit is a second click, not a second filling, and the
             # database refuses it even if a future code path forgets the patient lock
             # (reviewer, 5 Dec). An undo moves the status away and frees the slot.
+            # One completion per visit, not per tooth for ever: a filling done three months ago
+            # must not block a real one today (Youssef, 5 Dec). The visit is the appointment when
+            # the chart was opened from the calendar, and the Cairo day when it was not.
             models.UniqueConstraint(
-                fields=["patient", "dentition", "tooth", "procedure_type"],
-                condition=models.Q(status="completed", is_deleted=False),
-                name="one_live_completion_per_tooth",
+                fields=["patient", "appointment", "dentition", "tooth", "procedure_type"],
+                condition=models.Q(
+                    status="completed", is_deleted=False, appointment__isnull=False
+                ),
+                name="one_live_completion_per_visit",
+            ),
+            models.UniqueConstraint(
+                fields=["patient", "completed_on", "dentition", "tooth", "procedure_type"],
+                condition=models.Q(
+                    status="completed", is_deleted=False, appointment__isnull=True
+                ),
+                name="one_live_completion_per_day",
             ),
         ]
 

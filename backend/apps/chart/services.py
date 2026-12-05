@@ -8,6 +8,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.billing.models import DoctorBilling
+from apps.billing.services.common import today_cairo
 from apps.billing.services.pricing import grade_of, price_for
 from apps.chart.models import (
     Dentition,
@@ -82,7 +83,7 @@ def _create_entry(**fields) -> ToothEntry:
         with db_transaction.atomic():
             return ToothEntry.objects.create(**fields)
     except IntegrityError as exc:
-        if "one_live_completion_per_tooth" in str(exc):
+        if "one_live_completion" in str(exc):
             raise _duplicate_completion() from exc
         raise
 
@@ -99,6 +100,7 @@ def record_entry(
     status: str = ProcedureStatus.PLANNED,
     note: str = "",
     plan_id: int | None = None,
+    appointment_id: int | None = None,
     ip: str | None = None,
 ) -> ToothEntry:
     check_tooth(dentition, tooth)
@@ -119,6 +121,13 @@ def record_entry(
     procedure_type = ProcedureType.objects.filter(pk=procedure_type_id, is_active=True).first()
     if procedure_type is None:
         raise ValidationFailed("Unknown procedure type.", code="bad_procedure_type")
+    appointment = None
+    if appointment_id is not None:
+        from apps.appointments.models import Appointment
+
+        appointment = Appointment.objects.filter(pk=appointment_id, patient=patient).first()
+        if appointment is None:
+            raise ValidationFailed("Unknown visit for this patient.", code="bad_appointment")
     if status == ProcedureStatus.COMPLETED:
         # The lock that serialises completions for one patient: the duplicate check runs inside
         # it, so two requests arriving together cannot both pass before either writes
@@ -136,6 +145,9 @@ def record_entry(
         # or manager planning a procedure does not become its doctor.
         doctor=_treating_doctor(user),
         plan=plan,
+        appointment=appointment,
+        # Known at creation, so the day-scoped guard is checked by the insert itself.
+        completed_on=today_cairo() if status == ProcedureStatus.COMPLETED else None,
         note=note[:300],
         created_by=user,
         updated_by=user,
@@ -211,9 +223,9 @@ def set_entry_status(
 
     try:
         with db_transaction.atomic():
-            entry.save(update_fields=["status", "updated_by", "updated_at"])
+            entry.save(update_fields=["status", "completed_on", "updated_by", "updated_at"])
     except IntegrityError as exc:
-        if "one_live_completion_per_tooth" in str(exc):
+        if "one_live_completion" in str(exc):
             raise _duplicate_completion() from exc
         raise
     if status == ProcedureStatus.COMPLETED:
@@ -302,6 +314,11 @@ def _refuse_double_completion(entry: ToothEntry) -> None:
     """
     from apps.billing.models import InvoiceStatus
 
+    # The visit, not the tooth for ever: the same appointment when the chart was opened from the
+    # calendar, the Cairo day when it was not (Youssef, 5 Dec).
+    same_visit = {"appointment_id": entry.appointment_id}
+    if entry.appointment_id is None:
+        same_visit = {"appointment__isnull": True, "completed_on": entry.completed_on}
     twice = (
         ToothEntry.objects.filter(
             patient_id=entry.patient_id,
@@ -310,6 +327,7 @@ def _refuse_double_completion(entry: ToothEntry) -> None:
             procedure_type_id=entry.procedure_type_id,
             status=ProcedureStatus.COMPLETED,
             is_deleted=False,
+            **same_visit,
         )
         .exclude(pk=entry.pk)
         .exclude(invoice_line__invoice__status=InvoiceStatus.VOID)

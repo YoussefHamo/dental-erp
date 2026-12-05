@@ -101,6 +101,7 @@ class ChartEntryCreateView(GenericAPIView):
             status=v.get("status", ProcedureStatus.PLANNED),
             note=v.get("note", ""),
             plan_id=v.get("plan"),
+            appointment_id=v.get("appointment"),
             ip=client_ip(request),
         )
         entry = ToothEntry.objects.select_related("procedure_type", "doctor").get(pk=entry.pk)

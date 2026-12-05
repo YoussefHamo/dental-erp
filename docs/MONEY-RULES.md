@@ -192,8 +192,13 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     entry (`completed_by`), not the one who recorded it, so the money follows the doctor whose grade
     priced it. An entry is billed at most once, only when Completed (`entry_not_completed`) and only
     when it has something left for the patient (`entry_nothing_to_pay`). The same tooth completed
-    twice for the same procedure type refuses the second charge (`entry_already_completed`, 409):
-    a double submit is a second click, not a second filling. Voiding or discarding the invoice
+    twice for the same procedure type IN THE SAME VISIT refuses the second charge
+    (`entry_already_completed`, 409): a double submit is a second click, not a second filling. A
+    later visit gets its own allowance (Youssef, 5 Dec). The visit is the entry's `appointment`
+    when the chart was opened from the calendar, and the Cairo day (`completed_on`) when it was
+    not, so a screen that passes no appointment still refuses a double-click. Two partial unique
+    indexes hold it at the database level as well (`one_live_completion_per_visit`,
+    `one_live_completion_per_day`). Voiding or discarding the invoice
     releases its entries, and the corrected invoice bills them again.
     While an ISSUED invoice carries a procedure the chart cannot take it out of Completed (409
     `entry_invoiced`): the invoice is voided first, so the money and the chart never disagree. On a
