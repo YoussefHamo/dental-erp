@@ -227,18 +227,19 @@ def set_entry_status(
                 code="approval_pending",
             )
     if status == ProcedureStatus.COMPLETED:
-        if entry.completed_at is None:
-            # Stamped once, when the status becomes completed. Taking a completion back leaves it,
-            # so the guard still knows the work was done that day.
-            entry.completed_at = timezone.now()
-        if entry.completed_on is None:
-            # The day the guard keys on: the visit's own day when there is one, so the calendar path
-            # and the patient-file path land on the same day for the same visit.
-            entry.completed_on = (
-                entry.appointment.start.astimezone(CAIRO).date()
-                if entry.appointment_id is not None and entry.appointment is not None
-                else today_cairo()
-            )
+        # Stamped every time the status becomes completed, not only the first time: a completion
+        # taken back and made again today is today's work, and a stamp left from two days ago
+        # would put it outside the guard's day and charge the tooth twice (reviewer, 5 Dec).
+        # Undoing a completion writes neither column, so the record of when the work was done
+        # survives a wrong-tooth undo until it is completed again.
+        entry.completed_at = timezone.now()
+        # The day the guard keys on: the visit's own day when there is one, so the calendar path
+        # and the patient-file path land on the same day for the same visit.
+        entry.completed_on = (
+            entry.appointment.start.astimezone(CAIRO).date()
+            if entry.appointment_id is not None and entry.appointment is not None
+            else today_cairo()
+        )
         # Same lock as a creation: the duplicate check and the write happen inside it.
         Patient.objects.select_for_update().get(pk=entry.patient_id)
         _refuse_double_completion(entry)

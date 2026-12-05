@@ -7,10 +7,10 @@ charge lands on the visit's draft, and the cashier issues at checkout. The docto
 from __future__ import annotations
 
 import pytest
-from django.utils.timezone import localdate
 
 from apps.billing.models import Invoice, InvoiceStatus
 from apps.billing.selectors import patient_balance_pt
+from apps.billing.services.common import today_cairo
 from apps.billing.services.invoices import delete_draft
 from apps.billing.tests import conftest as billing_world
 from apps.billing.tests.helpers import open_shift
@@ -99,7 +99,9 @@ def test_discarding_the_draft_leaves_the_work_owing(world, patient_obj, type_for
         status="completed",
     )
     owner = world["users"]["owner"]
-    day = localdate()
+    # The clinic's day, not the server's: they differ for the two hours after midnight in Cairo,
+    # and a period asked for on the wrong day answers zero (found 6 Dec).
+    day = today_cairo()
     balance_before = patient_balance_pt(owner, patient_obj.pk)
     unissued_before = invoice_bridge(owner, day, day)["completed_unissued_pt"]
     assert unissued_before > 0  # the draft is counted while it holds the work
@@ -352,11 +354,9 @@ def test_a_screen_with_no_appointment_still_refuses_a_double_click(
     # The same tooth on a later day, with no appointment on either: allowed again.
     from datetime import timedelta
 
-    from django.utils.timezone import localdate
-
     import apps.chart.services as chart_services
 
-    monkeypatch.setattr(chart_services, "today_cairo", lambda: localdate() + timedelta(days=1))
+    monkeypatch.setattr(chart_services, "today_cairo", lambda: today_cairo() + timedelta(days=1))
     later = record_entry(
         user=world["doctor"],
         patient=patient_obj,
@@ -414,6 +414,7 @@ def test_voiding_an_old_invoice_does_not_block_todays_filling(world, patient_obj
     from datetime import datetime, time, timedelta
 
     from apps.appointments.services.schedule import CAIRO
+
     open_shift(world)
     kind = type_for("FILLVOID", "FILL")
     old = record_entry(
@@ -441,3 +442,100 @@ def test_voiding_an_old_invoice_does_not_block_todays_filling(world, patient_obj
         status="completed",
     )
     assert today.pk != old.pk
+
+
+def test_completing_again_after_an_undo_stamps_today(world, patient_obj, type_for):
+    """A completion taken back and made again is today's work, and the guard must see it.
+
+    A stamp left over from the first completion would sit outside the guard's day, and the tooth
+    could then be charged twice (reviewer, 5 Dec). An undo on its own still changes neither
+    column."""
+    from datetime import datetime, time, timedelta
+
+    from apps.appointments.services.schedule import CAIRO
+    from apps.core.errors import InvariantViolation
+
+    open_shift(world)
+    kind = type_for("FILLBACK", "FILL")
+    entry = record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="22",
+        procedure_type_id=kind.pk,
+        status="completed",
+    )
+    old_day = datetime.now(CAIRO).date() - timedelta(days=2)
+    ToothEntry.objects.filter(pk=entry.pk).update(
+        completed_on=old_day,
+        completed_at=datetime.combine(old_day, time(11, 0), tzinfo=CAIRO),
+    )
+    entry.refresh_from_db()
+
+    set_entry_status(user=world["doctor"], entry=entry, status="planned")
+    entry.refresh_from_db()
+    # Taking it back leaves the record of when the work was done alone.
+    assert entry.completed_on == old_day
+    assert entry.completed_at.astimezone(CAIRO).date() == old_day
+
+    set_entry_status(user=world["doctor"], entry=entry, status="completed")
+    entry.refresh_from_db()
+    today = datetime.now(CAIRO).date()
+    assert entry.completed_on == today
+    assert entry.completed_at.astimezone(CAIRO).date() == today
+
+    # And the guard reads it: the same tooth cannot be charged again today.
+    with pytest.raises(InvariantViolation):
+        record_entry(
+            user=world["doctor"],
+            patient=patient_obj,
+            dentition="permanent",
+            tooth="22",
+            procedure_type_id=kind.pk,
+            status="completed",
+        )
+
+
+def test_the_migration_dates_an_old_completion_to_its_own_day(world, patient_obj, type_for):
+    """The back-fill reads the day the work happened, not the day the row was last touched.
+
+    A completion touched today for any other reason would otherwise come out stamped today and
+    block that tooth (reviewer, 5 Dec)."""
+    import importlib
+    from datetime import datetime, time, timedelta
+
+    from django.apps import apps as django_apps
+
+    from apps.appointments.services.schedule import CAIRO
+
+    open_shift(world)
+    kind = type_for("FILLMIG", "FILL")
+    entry = record_entry(
+        user=world["doctor"],
+        patient=patient_obj,
+        dentition="permanent",
+        tooth="23",
+        procedure_type_id=kind.pk,
+        status="completed",
+    )
+    worked = datetime.now(CAIRO).date() - timedelta(days=3)
+    ToothEntry.objects.filter(pk=entry.pk).update(
+        completed_at=None,
+        completed_on=worked,
+        created_at=datetime.combine(worked, time(9, 0), tzinfo=CAIRO),
+        updated_at=datetime.now(CAIRO),  # the trap: the row is touched today
+    )
+    migration = importlib.import_module("apps.chart.migrations.0012_completed_at")
+    migration.stamp_existing_completions(django_apps, None)
+    entry.refresh_from_db()
+    assert entry.completed_at.astimezone(CAIRO).date() == worked
+
+    # With no day on the row, the moment it was created is the next best record.
+    ToothEntry.objects.filter(pk=entry.pk).update(
+        completed_at=None,
+        completed_on=None,
+        created_at=datetime.combine(worked, time(9, 0), tzinfo=CAIRO),
+    )
+    migration.stamp_existing_completions(django_apps, None)
+    entry.refresh_from_db()
+    assert entry.completed_at.astimezone(CAIRO).date() == worked
