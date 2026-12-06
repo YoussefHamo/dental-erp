@@ -108,6 +108,11 @@ def test_a_voided_invoice_hands_the_deposit_back(world, type_with_fill):
     )
     a_completed_entry(world, type_with_fill)
     inv = the_bill(patient)
+    # The deposit really did move onto this bill: without this, the two assertions below hold
+    # whether it was applied or never touched, and removing apply_advances would not go red
+    # (reviewer, 7 Dec).
+    assert advance_remaining_pt(Advance.objects.get(patient=patient)) == 0
+    assert AdvanceUse.objects.filter(invoice_id=inv.pk).exists()
     void(user=world["users"]["owner"], invoice_id=inv.pk, reason="wrong tooth")
     advance = Advance.objects.get(patient=patient)
     assert advance_remaining_pt(advance) == 100_000
