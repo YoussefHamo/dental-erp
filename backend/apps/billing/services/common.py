@@ -95,7 +95,9 @@ def lock_invoice_in_order(user: User, invoice_id: int) -> tuple[Invoice, Shift |
     probe = for_user(Invoice.objects, user).filter(pk=invoice_id).first()
     if probe is None:
         raise not_found()
-    shifts = lock_shifts(user, {probe.shift_id})
+    # A bill with no drawer yet has no shift row to lock: there is nothing to serialise on
+    # until someone takes money on it, and that path locks the invoice row itself.
+    shifts = lock_shifts(user, {s for s in (probe.shift_id,) if s is not None})
     inv = (
         for_user(Invoice.objects.select_for_update(of=("self",)), user)
         .filter(pk=invoice_id)

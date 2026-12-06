@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Sum
+from django.db.models import Count, F, Sum
 from django.utils import timezone
 
 from apps.billing.models import (
@@ -142,10 +142,30 @@ def close_shift(
         raise ValidationFailed("Counted cash cannot be negative.")
     # Payments take this same row lock, so every payment that committed is in the totals and any
     # that arrives later is refused (MONEY-RULES 17).
-    if Invoice.objects.filter(shift=shift, status=InvoiceStatus.DRAFT).exists():
-        raise InvariantViolation(
-            "Finish or void the draft invoices in this shift first.", code="shift_has_drafts"
-        )
+    # An unissued draft holds no cash, so it never blocks a close: a doctor's completion must not
+    # be able to stop a cashier closing a drawer they never touched (Youssef, 6 Dec). A bill that
+    # still owes money is different - closing with it unpaid is the manager's call, on the record.
+    from apps.billing import selectors
+    from apps.core.permissions_registry import RoleCode
+
+    owing = (
+        Invoice.objects.filter(shift=shift, status=InvoiceStatus.ISSUED)
+        .annotate(received_pt=selectors._received_pt())
+        .filter(total_pt__gt=F("received_pt"))
+        .count()
+    )
+    if owing:
+        closing_as_manager = user.role.code in {
+            RoleCode.OWNER.value,
+            RoleCode.BRANCH_MANAGER.value,
+        }
+        if not (closing_as_manager and note.strip()):
+            raise InvariantViolation(
+                f"فيه {owing} فاتورة لسه عليها فلوس. القفل ده محتاج مدير أو صاحب العيادة "
+                "ومكتوب السبب.",
+                code="shift_has_debt",
+                details={"invoices_owing": owing},
+            )
     totals = shift_totals(shift)
     shift.expected_cash_pt = totals["expected_cash_pt"]
     shift.counted_cash_pt = counted_cash_pt

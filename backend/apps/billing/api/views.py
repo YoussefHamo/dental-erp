@@ -234,7 +234,9 @@ class InvoiceListCreateView(GenericAPIView):
                     # keeps the scope it always had.
                     return Response([])
         if counter_id is not None:
-            qs = qs.filter(shift__counter_id=counter_id)
+            # A bill with no drawer yet belongs to the branch, so the drawer that has to
+            # collect it must still see it here (Youssef, 6 Dec).
+            qs = qs.filter(Q(shift__counter_id=counter_id) | Q(shift__isnull=True))
         return Response([s.invoice_row(i) for i in qs[: v["limit"]]])
 
     def post(self, request):
