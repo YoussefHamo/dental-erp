@@ -4,7 +4,8 @@ import type { DaySchedule } from "../types";
 
 interface Props {
   data: DaySchedule;
-  onPick: (counterId: number) => void;
+  /** The counter that holds the clinic, and the clinic itself so the grid can scroll to it. */
+  onPick: (counterId: number, clinicId: number | null) => void;
 }
 
 /** Clinics read in their own order, not the alphabet's: عيادة 2 comes before عيادة 10, and the
@@ -29,7 +30,10 @@ export function ClinicSummary({ data, onPick }: Props) {
     row.doctors += 1;
     rows.set(name, row);
   }
+  // Count what the grid draws. A cancelled appointment is not a chip in the column, so it is not a
+  // row in the summary either - otherwise the row promises 35 and the column it opens says 34.
   for (const appointment of data.appointments) {
+    if (appointment.status === "cancelled") continue;
     const doctor = data.doctors.find((d) => d.id === appointment.doctor.id);
     const name = doctor?.hours?.clinic_name ?? t("sched.no_clinic");
     const row = rows.get(name);
@@ -56,7 +60,7 @@ export function ClinicSummary({ data, onPick }: Props) {
                 className="clinics__row"
                 type="button"
                 disabled={!counter}
-                onClick={() => counter && onPick(counter.id)}
+                onClick={() => counter && onPick(counter.id, row.clinicId)}
               >
                 <span className="clinics__name">{row.name}</span>
                 <span className="clinics__count num">{row.count}</span>

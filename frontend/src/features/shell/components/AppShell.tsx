@@ -37,7 +37,7 @@ export function AppShell() {
     );
   }
   return (
-    <BranchProvider branches={me.data.branches}>
+    <BranchProvider branches={me.data.branches} defaultBranchId={me.data.default_branch_id ?? null}>
       <div className="app">
         <Rail />
         <div className="app__main">

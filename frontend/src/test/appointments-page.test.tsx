@@ -112,6 +112,38 @@ describe("the day as a list, and كل العيادات as a summary", () => {
     expect(names).toEqual(["عيادة 2 بيدو", "عيادة 2 كبار", "عيادة 10 كبار"]);
   });
 
+  it("a cancelled visit is in neither the summary row nor the column it opens", async () => {
+    two();
+    schedule = {
+      ...schedule,
+      appointments: [
+        ...(schedule.appointments as unknown[]),
+        appt(3, "cancelled", "2026-12-07T10:00:00Z", "2026-12-07T10:15:00Z"),
+      ],
+    };
+    renderApp("/appointments?counter=all");
+    await loaded();
+    const summary = await screen.findByRole("region", { name: "كل العيادات" });
+    const rows = within(summary).getAllByRole("button");
+    // The grid draws no chip for a cancelled visit, so the row that opens it must not count it:
+    // the row said 35 and the column said 34 in the demo (Main, 6 Dec).
+    expect(rows[0]?.querySelector(".clinics__count")?.textContent).toBe("2");
+  });
+
+  it("pressing a clinic row brings that clinic's column into view", async () => {
+    two();
+    const spy = vi.fn();
+    Element.prototype.scrollIntoView = spy;
+    renderApp("/appointments?counter=all");
+    await loaded();
+    const summary = await screen.findByRole("region", { name: "كل العيادات" });
+    const rows = within(summary).getAllByRole("button");
+    await user().click(rows[1] as HTMLElement);
+    // The row promised عيادة 2 كبار; the grid opens on its counter, so that column is put in view
+    // rather than leaving the person to hunt for it across the scroller.
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+  });
+
   it("the list names its columns and says the status in words", async () => {
     two();
     renderApp("/appointments");

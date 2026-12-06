@@ -22,6 +22,8 @@ export interface Me {
   role: Role;
   permissions: string[];
   branches: Branch[];
+  /** The branch the day opens on when none is chosen: the last shift's branch (selectors.py). */
+  default_branch_id?: number | null;
   /** True when the money screens answer for this person's own shifts only (MONEY-RULES 38). */
   money_own_shift: boolean;
   /** Set when the password was handed out by someone else and must be replaced first. */

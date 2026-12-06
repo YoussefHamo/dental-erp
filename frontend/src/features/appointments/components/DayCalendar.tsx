@@ -14,6 +14,9 @@ interface Props {
   now: Date;
   isToday: boolean;
   canEdit: boolean;
+  /** The clinic a summary row promised: its column is scrolled into view, so the row and the grid
+   *  it opens agree about what was pressed. */
+  focusClinic?: number | null;
   /** The lengths this branch books; a drag snaps to one of them. */
   durations?: number[];
   /** The hours this day is drawn between: the branch's own week, so a clinic open 7 to midnight
@@ -54,7 +57,7 @@ function clinicLabel(hours: DoctorHours): string {
   return t("sched.no_clinic");
 }
 
-export function DayCalendar({ doctors, appointments, filter, now, isToday, canEdit, durations, window: win = WHOLE_DAY, onMove, onRefuse, onBook, onOpen }: Props) {
+export function DayCalendar({ doctors, appointments, filter, now, isToday, canEdit, durations, window: win = WHOLE_DAY, onMove, onRefuse, onBook, onOpen, focusClinic }: Props) {
   const cols = useRef<(HTMLDivElement | null)[]>([]);
   const drag = useRef<Drag | null>(null);
   const suppressClick = useRef(false);
@@ -66,6 +69,16 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
   });
 
   useEffect(() => () => void (drag.current = null), []);
+
+  // A press on a summary row names a clinic, not a counter: bring that clinic's column into view.
+  // "nearest" keeps the page where it is, so only the horizontal scroller moves.
+  useEffect(() => {
+    if (focusClinic == null) return;
+    const i = doctors.findIndex((d) => d.hours?.clinic === focusClinic);
+    const el = i >= 0 ? cols.current[i] : null;
+    // jsdom has no scrollIntoView; a browser always does.
+    if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [focusClinic, doctors]);
 
   const colAt = (x: number): number => {
     const rects = cols.current.map((c) => c?.getBoundingClientRect());

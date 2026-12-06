@@ -24,6 +24,28 @@ def branches_for_user(user: User) -> QuerySet[Branch]:
     return for_user(Branch.objects.all(), user, branch_field="pk").order_by("code")
 
 
+def default_branch_for(user: User) -> Branch | None:
+    """The branch the day opens on, when nothing names one.
+
+    It comes from the shift the person was last on, open or closed - the same reasoning as the
+    counter, which comes from the shift they are on. Someone who has never opened a shift gets
+    their first assigned branch. A branch named in the URL still wins; this only fills the silence.
+    """
+    if user is None or not getattr(user, "is_authenticated", False) or not user.is_active:
+        return None
+    from apps.billing.models import Shift
+
+    last = (
+        Shift.objects.filter(user=user, branch_id__in=allowed_branch_ids(user))
+        .select_related("branch")
+        .order_by("-opened_at")
+        .first()
+    )
+    if last is not None:
+        return last.branch
+    return branches_for_user(user).first()
+
+
 def audit_logs_for_user(user: User) -> QuerySet[AuditLog]:
     """Branch rows only for the user's branches. Rows with no branch (logins, role changes)
     are visible to all-branch roles only."""

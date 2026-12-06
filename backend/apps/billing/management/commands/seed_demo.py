@@ -83,6 +83,9 @@ class Command(BaseCommand):
                 payer_name=patient.full_name,
             )
         self._corporate(reception, branch)
+        # The owner works in every branch: their screens and the switcher cover the whole center.
+        # Set here rather than by hand, or a rebuild is not reproducible.
+        User.objects.get(employee_id="EMP-9001").branches.set(Branch.objects.filter(is_deleted=False))
         self.stdout.write(
             "demo ready: EMP-1042 reception, EMP-2001 manager, EMP-3001 accountant, "
             "EMP-4001 doctor, EMP-9001 owner (password: DEMO_USER_PASSWORD)"

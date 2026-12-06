@@ -56,6 +56,9 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
     else next.set("counter", value);
     setParams(next, { replace: true });
   };
+  // The clinic a summary row promised, so the grid can put that column in view instead of opening
+  // at whatever sorts first (Main, 6 Dec).
+  const [focusClinic, setFocusClinic] = useState<number | null>(null);
   const [booking, setBooking] = useState<SlotValue | null>(null);
   const [open, setOpen] = useState<number | null>(null);
   const [moveError, setMoveError] = useState("");
@@ -176,7 +179,10 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
               className="filter-chip"
               type="button"
               aria-pressed={data.counter?.id === row.id}
-              onClick={() => setCounter(String(row.id))}
+              onClick={() => {
+              setFocusClinic(null);
+              setCounter(String(row.id));
+            }}
             >
               {row.name}
             </button>
@@ -202,7 +208,13 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
         ) : data && counter === "all" ? (
           // كل العيادات is a summary now, not eighteen columns: one row per clinic with its count,
           // and a press opens that clinic's counter.
-          <ClinicSummary data={data} onPick={(counterId) => setCounter(String(counterId))} />
+          <ClinicSummary
+            data={data}
+            onPick={(counterId, clinicId) => {
+              setFocusClinic(clinicId);
+              setCounter(String(counterId));
+            }}
+          />
         ) : data ? (
           <DayCalendar
             day={day} doctors={data.doctors} appointments={data.appointments} filter={filter} now={tick}
@@ -211,6 +223,7 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
             onRefuse={() => setMoveError(t("booking.err.outside_hours"))}
             onBook={(doctor, start) => setBooking({ doctor, start, dur: defaultDur })}
             onOpen={(a) => setOpen(a.id)}
+            focusClinic={focusClinic}
           />
         ) : (
           <section className="cal" role="status"><div className="cal__empty">{t("common.loading")}</div></section>
