@@ -1,6 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+import { reportsKey } from "../features/reports/api";
 import { ar } from "../i18n/ar";
 import { formatLongDate, formatShortDate } from "../lib/format";
 import type { Report } from "../features/reports/types";
@@ -34,6 +35,44 @@ const ownerMe = () =>
   http.get("/api/v1/auth/me/", () =>
     HttpResponse.json({ ...receptionMe, permissions: ["branches.read", "invoices.read", "claims.read", "reports.read"] }),
   );
+
+describe("the branch the report is about", () => {
+  it("asks for the branch the shell is showing, and refetches when it changes", async () => {
+    const asked: string[] = [];
+    server.use(
+      ownerMe(),
+      http.get("/api/v1/reports/", ({ request }) => {
+        asked.push(new URL(request.url).search);
+        return HttpResponse.json(month);
+      }),
+    );
+    window.sessionStorage.setItem("dental.branch", "1");
+    renderApp("/reports");
+    await screen.findByText(ar["reports.kpi.collected"]);
+    expect(asked[0]).toContain("branch=1");
+    // The centre is a different statement, so it must not be served from the branch's cache.
+    expect(reportsKey("2026-12-01", "2026-12-06", 1)).not.toEqual(
+      reportsKey("2026-12-01", "2026-12-06", null),
+    );
+  });
+
+  it("a refusal says the reports are not theirs, and offers no retry", async () => {
+    server.use(
+      ownerMe(),
+      http.get("/api/v1/reports/", () =>
+        HttpResponse.json(
+          { error: { code: "permission_denied", message: "Not allowed.", field_errors: {}, trace_id: "t" } },
+          { status: 403 },
+        ),
+      ),
+    );
+    renderApp("/reports");
+    expect(await screen.findByText(ar["reports.err.forbidden"])).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: ar["common.retry"] })).toBeNull();
+    // And it does not claim the numbers could not be fetched, which is a different thing.
+    expect(screen.queryByText(ar["reports.load_error"])).toBeNull();
+  });
+});
 
 describe("the reports screen", () => {
   it("shows the period, the money, the three revenue tables and what companies owe", async () => {

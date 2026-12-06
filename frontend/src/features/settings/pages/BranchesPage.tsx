@@ -7,6 +7,7 @@ import { useMe } from "../../auth/hooks";
 import { formatPhone } from "../../patients/validation";
 import { useBranches, useSaveBranch } from "../hooks";
 import type { BranchRow } from "../types";
+import { LoadError } from "../../../design-system/LoadError";
 
 /** code, name, address, phone: what a branch is (BRANCHES in the spec names no working hours). */
 function BranchForm({ branch, onDone }: { branch?: BranchRow; onDone: () => void }) {
@@ -260,16 +261,12 @@ export function BranchesPage() {
       <div className="card">
         {list.isError && (
           <div className="card__body">
-            <p className="field__error" role="alert">
-              {t("br.error")}
-            </p>
-            <button
-              className="btn btn--secondary btn--sm"
-              type="button"
-              onClick={() => void list.refetch()}
-            >
-              {t("common.retry")}
-            </button>
+            <LoadError
+              error={list.error}
+              message={t("br.error")}
+              onRetry={() => void list.refetch()}
+              small
+            />
           </div>
         )}
         {list.isPending && <p className="card__body caption muted">{t("common.loading")}</p>}

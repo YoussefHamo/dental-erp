@@ -17,6 +17,7 @@ import { StaffEditor } from "../components/StaffEditor";
 import { NewStaffForm } from "../components/NewStaffForm";
 import { peopleCount, permissionsCount, overridesCount } from "../../../lib/plural";
 import type { RoleRow } from "../types";
+import { LoadError } from "../../../design-system/LoadError";
 
 function Loading({ rows = 3 }: { rows?: number }) {
   return (
@@ -28,13 +29,10 @@ function Loading({ rows = 3 }: { rows?: number }) {
   );
 }
 
-function LoadError({ onRetry }: { onRetry: () => void }) {
+function RolesLoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   return (
     <div className="card__body" role="alert">
-      <p className="muted">{t("perm.load_error")}</p>
-      <button className="btn btn--secondary btn--sm" type="button" onClick={onRetry}>
-        {t("common.retry")}
-      </button>
+      <LoadError error={error} message={t("perm.load_error")} onRetry={onRetry} small />
     </div>
   );
 }
@@ -116,7 +114,7 @@ export function PermissionsPage() {
         {roles.isPending ? (
           <Loading />
         ) : roles.isError ? (
-          <LoadError onRetry={() => void roles.refetch()} />
+          <RolesLoadError error={roles.error} onRetry={() => void roles.refetch()} />
         ) : roleRows.length === 0 ? (
           <div className="card__body muted">{t("perm.empty_roles")}</div>
         ) : (
@@ -192,7 +190,7 @@ export function PermissionsPage() {
         {staff.isPending ? (
           <Loading rows={4} />
         ) : staff.isError ? (
-          <LoadError onRetry={() => void staff.refetch()} />
+          <RolesLoadError error={staff.error} onRetry={() => void staff.refetch()} />
         ) : staffRows.length === 0 ? (
           <div className="card__body muted">{t("perm.empty_staff")}</div>
         ) : (

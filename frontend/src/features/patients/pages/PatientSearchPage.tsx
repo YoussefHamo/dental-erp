@@ -6,6 +6,7 @@ import { t } from "../../../i18n";
 import { useMe } from "../../auth/hooks";
 import { usePatientSearch } from "../hooks";
 import { formatPhone } from "../validation";
+import { LoadError } from "../../../design-system/LoadError";
 
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
@@ -71,10 +72,13 @@ export function PatientSearchPage() {
         {query.isPending && <p className="caption muted pt-pad" role="status">{t("common.loading")}</p>}
         {query.isError && (
           <div className="pt-pad" role="alert">
-            <p>{t("patients.error")}</p>
-            <button className="btn btn--secondary btn--sm" type="button" onClick={() => void query.refetch()}>
-              {t("common.retry")}
-            </button>
+            <LoadError
+              error={query.error}
+              message={t("patients.error")}
+              onRetry={() => void query.refetch()}
+              small
+              muted={false}
+            />
           </div>
         )}
         {query.isSuccess && rows.length === 0 && (

@@ -12,6 +12,7 @@ import { t, type MessageKey } from "../i18n";
 import { clockFromIso } from "../lib/clock";
 import { formatLongDate } from "../lib/format";
 import { appointmentsCount, invoicesCount } from "../lib/plural";
+import { LoadError } from "../design-system/LoadError";
 
 /** The day on the centre's clock, as a date the long formatter can print. Noon keeps a day from
  *  sliding backwards through a timezone conversion. */
@@ -412,10 +413,11 @@ export function HomePage() {
         </div>
       ) : !data ? (
         <div className="card home-empty" role="alert">
-          <p className="muted">{t("home.load_error")}</p>
-          <button className="btn btn--secondary" type="button" onClick={() => void q.refetch()}>
-            {t("common.retry")}
-          </button>
+          <LoadError
+            error={q.error}
+            message={t("home.load_error")}
+            onRetry={() => void q.refetch()}
+          />
         </div>
       ) : data.view === "own" ? (
         <DoctorHome data={data} now={now} />
