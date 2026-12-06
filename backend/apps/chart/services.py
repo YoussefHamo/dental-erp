@@ -897,7 +897,9 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
                 raise InvariantViolation(
                     "مفيش شفت مفتوح في الفرع عشان التراجع يتسجل.", code="no_open_shift"
                 )
-            lock_shifts(user, {shift.pk, line.invoice.shift_id})
+            lock_shifts(
+                user, {s for s in (shift.pk, line.invoice.shift_id) if s is not None}
+            )
             inv = Invoice.objects.select_for_update(of=("self",)).get(pk=line.invoice_id)
             invoice_before = {"gross_pt": inv.gross_pt, "total_pt": inv.total_pt}
             top = max([x.position for x in InvoiceLine.all_objects.filter(invoice=inv)] + [0])

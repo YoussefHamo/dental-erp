@@ -135,6 +135,10 @@ class ShiftOpenSerializer(StrictSerializer):
 class ShiftCloseSerializer(StrictSerializer):
     counted_cash = EgpField()
     note = serializers.CharField(required=False, allow_blank=True, default="", max_length=500)
+    # Required only when the drawer still owes money and the owner or manager closes it anyway.
+    override_reason = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=500
+    )
 
 
 class ShiftReviewSerializer(StrictSerializer):
@@ -187,7 +191,10 @@ class ListQuerySerializer(StrictSerializer):
     # The unpaid-only list and the counter switcher (Youssef, 6 Dec).
     unpaid = serializers.BooleanField(required=False)
     counter = serializers.IntegerField(required=False)
-    limit = serializers.IntegerField(required=False, min_value=1, max_value=200, default=50)
+    # 201 is one row more than a page: the list asks for it so a full page and a branch that
+    # holds exactly a page can be told apart (Youssef, 6 Dec). Anything larger is refused, not
+    # clamped, so a caller never believes it saw more than the server sent.
+    limit = serializers.IntegerField(required=False, min_value=1, max_value=201, default=50)
 
 
 def _iso(dt):
@@ -409,8 +416,8 @@ def invoice_out(inv: Invoice, user) -> dict:
 
 
 
-def shift_out(shift: Shift, totals: dict | None = None) -> dict:
-    from apps.billing.services.shifts import shift_totals
+def shift_out(shift: Shift, totals: dict | None = None, user=None) -> dict:
+    from apps.billing.services.shifts import can_override_close, shift_totals
 
     t = shift.totals or totals or shift_totals(shift)
     # Written key by key, with defaults: a shift closed before deposits were counted still renders
@@ -449,6 +456,8 @@ def shift_out(shift: Shift, totals: dict | None = None) -> dict:
         # Deposits taken in this shift: their cash is in this drawer (MONEY-RULES 16, 31). Read with
         # a default so a shift closed before they were counted still renders its own snapshot.
         "cash_deposits": fmt_egp(t.get("cash_deposits_pt", 0)),
+        # Whether this reader may close it while it still owes money (Youssef, 6 Dec).
+        "can_override_close": can_override_close(user) if user is not None else None,
         # Who opened the drawer and who touched it last, with the times (MONEY-RULES 40).
         **stamp(shift),
         "deposits": {

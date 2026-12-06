@@ -6,6 +6,7 @@ import { t, type MessageKey } from "../../../i18n";
 import { Dialog } from "../../appointments/components/Dialog";
 import { useMe } from "../../auth/hooks";
 import { billError } from "../errors";
+import { CloseDrawer } from "../components/CloseDrawer";
 import { cairoStamp } from "../format";
 import { useReviewShift, useShift } from "../hooks";
 import { formatEgp, fromPiasters, toPiasters } from "../money";
@@ -16,9 +17,12 @@ export function ShiftReviewDetailPage() {
   const { id } = useParams();
   const shiftId = Number(id);
   const q = useShift(shiftId);
-  const perms = useMe().data?.permissions ?? [];
+  const me = useMe().data;
+  const perms = me?.permissions ?? [];
   const review = useReviewShift();
   const [open, setOpen] = useState(false);
+  // Closing this drawer for the cashier it belongs to, from the shift's own page.
+  const [closing, setClosing] = useState(false);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const s = q.data;
@@ -35,6 +39,8 @@ export function ShiftReviewDetailPage() {
   const variancePt = s.variance ? toPiasters(s.variance) : 0;
   const needsNote = variancePt !== 0;
   const canReview = perms.includes("shifts.review") && s.review_state === "pending";
+  // From the shift's payload first, /auth/me/ second: the server decides, never a role code.
+  const canOverride = Boolean(s.can_override_close ?? me?.can_override_close);
   const shown = variancePt > 0 ? `+${formatEgp(s.variance as string)}` : formatEgp(s.variance ?? "0.00");
   // The table answers what each method collected. Its footer is the column's own total, and the
   // drawer is the summary line beside it: float plus the cash row.
@@ -150,7 +156,14 @@ export function ShiftReviewDetailPage() {
               {s.review_note ? ` · ${s.review_note}` : ""}
             </p>
           ) : s.review_state === "open" ? (
-            <p className="caption muted">{t("shift.review.open_shift")}</p>
+            <>
+              <p className="caption muted">{t("shift.review.open_shift")}</p>
+              {canOverride && (
+                <button className="btn btn--glass" type="button" data-testid="close-other-shift" onClick={() => setClosing(true)}>
+                  {t("shift.close_other")}
+                </button>
+              )}
+            </>
           ) : canReview ? (
             <button className="btn btn--glass" type="button" onClick={() => { setNote(""); setError(""); setOpen(true); }}>
               {t("shift.review.review_action")}
@@ -196,6 +209,20 @@ export function ShiftReviewDetailPage() {
             />
           </label>
           {needsNote && <p className="caption muted">{t("shift.review.note_required_hint")}</p>}
+        </Dialog>
+      )}
+
+      {closing && (
+        <Dialog
+          title={t(s.cashier.id === me?.id ? "shift.close_own_title" : "shift.close_other_title")}
+          onClose={() => setClosing(false)}
+        >
+          <p className="caption muted">
+            {s.cashier.full_name}
+            {s.counter ? ` · ${s.counter.name}` : ""} ·{" "}
+            {t(s.cashier.id === me?.id ? "shift.close_own_hint" : "shift.close_other_hint")}
+          </p>
+          <CloseDrawer shift={s} onClosed={() => setClosing(false)} />
         </Dialog>
       )}
     </main>

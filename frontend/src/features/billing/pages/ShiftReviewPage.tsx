@@ -5,9 +5,13 @@ import { Link } from "react-router-dom";
 import { t } from "../../../i18n";
 import { clockFromIso } from "../../../lib/clock";
 import { shortDate } from "../../../lib/format";
+import { Dialog } from "../../appointments/components/Dialog";
+import { useMe } from "../../auth/hooks";
 import { useBranch } from "../../shell/branchContext";
+import { CloseDrawer } from "../components/CloseDrawer";
 import { useShifts } from "../hooks";
 import { formatEgp, toPiasters } from "../money";
+import type { Shift } from "../types";
 
 export type ShiftState = "open" | "pending" | "reviewed";
 
@@ -46,6 +50,13 @@ export function ShiftReviewPage() {
   const [from, setFrom] = useState(isoDay(-6));
   const [to, setTo] = useState(isoDay(0));
   const [state, setState] = useState<"" | "pending" | "reviewed">("");
+  // The drawer a manager is closing for someone else, if any. The same CloseDrawer the cashier
+  // uses, in a dialog on the row that was clicked (Main, 6 Dec).
+  const [closing, setClosing] = useState<Shift | null>(null);
+  const me = useMe().data;
+  // The server says who may close a drawer that still has unpaid patients. Read from the shift's
+  // payload first, /auth/me/ second, never from a role code.
+  const mayClose = (row: Shift) => Boolean(row.can_override_close ?? me?.can_override_close);
   const { branches } = useBranch();
   const chosen = branch ?? current?.id;
   const q = useShifts({ branch: chosen, date_from: from, date_to: to, state: state || undefined });
@@ -135,11 +146,12 @@ export function ShiftReviewPage() {
                 <th className="cell-num">{t("shift.counted")}</th>
                 <th className="cell-num">{t("shift.variance")}</th>
                 <th>{t("shift.review.state")}</th>
+                <th>{t("shift.review.action")}</th>
               </tr>
             </thead>
             <tbody>
               {rows.length === 0 && !q.isPending && (
-                <tr><td colSpan={8} className="muted">{t("shift.review.empty")}</td></tr>
+                <tr><td colSpan={9} className="muted">{t("shift.review.empty")}</td></tr>
               )}
               {rows.map((s) => (
                 <tr key={s.id}>
@@ -160,6 +172,16 @@ export function ShiftReviewPage() {
                   <td>
                     <span className={STATE_PILL[s.review_state]}>{t(`shift.review.state.${s.review_state}`)}</span>
                   </td>
+                  <td>
+                    {s.is_open && mayClose(s) && (
+                      <button
+                        className="btn btn--secondary btn--sm"
+                        type="button"
+                        data-testid={`close-row-${s.id}`}
+                        onClick={() => setClosing(s)}
+                      >{t("shift.close_other")}</button>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -167,6 +189,20 @@ export function ShiftReviewPage() {
 
         </div>
       </div>
+
+      {closing && (
+        <Dialog
+          title={t(closing.cashier.id === me?.id ? "shift.close_own_title" : "shift.close_other_title")}
+          onClose={() => setClosing(null)}
+        >
+          <p className="caption muted">
+            {closing.cashier.full_name}
+            {closing.counter ? ` · ${closing.counter.name}` : ""} ·{" "}
+            {t(closing.cashier.id === me?.id ? "shift.close_own_hint" : "shift.close_other_hint")}
+          </p>
+          <CloseDrawer shift={closing} onClosed={() => setClosing(null)} />
+        </Dialog>
+      )}
     </main>
   );
 }

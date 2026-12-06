@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { ar } from "../i18n/ar";
@@ -70,6 +70,57 @@ describe("shift close screen", () => {
   });
 });
 
+const unpaidRefusal = (patients: { id: number; name: string; invoice_id: number; invoice_number: string; owed: string }[]) =>
+  HttpResponse.json(
+    { error: { code: "shift_unpaid_patients", message: "x", field_errors: {}, trace_id: "t", details: { patients } } },
+    { status: 409 },
+  );
+const owing = [{ id: 3, name: "نورهان سيد", invoice_id: 9, invoice_number: "INV-MI-000009", owed: "850.00" }];
+
+it("names the patients who still owe when the close is refused, and offers reception no override", async () => {
+  server.use(
+    http.get("/api/v1/shifts/current/", () => HttpResponse.json(shift)),
+    http.get("/api/v1/counters/", () => HttpResponse.json([])),
+    http.post("/api/v1/shifts/5/close/", () => unpaidRefusal(owing)),
+  );
+  renderApp("/shift");
+  await userEvent.type(await screen.findByLabelText(ar["shift.counted"]), "3000");
+  await userEvent.click(screen.getByRole("button", { name: ar["shift.close"] }));
+  const card = await screen.findByTestId("shift-unpaid");
+  expect(within(card).getByText("نورهان سيد")).toBeInTheDocument();
+  expect(within(card).getByText("850.00")).toBeInTheDocument();
+  expect(within(card).getByRole("link", { name: "INV-MI-000009" })).toHaveAttribute("href", "/invoices/9");
+  expect(within(card).getByText(ar["shift.unpaid_ask_manager"])).toBeInTheDocument();
+  expect(within(card).queryByLabelText(new RegExp(ar["shift.override_reason"]))).toBeNull();
+  expect(await screen.findByRole("alert")).toHaveTextContent(ar["shift.err.unpaid_patients"]);
+});
+
+it("lets a manager close it on the cashier's behalf, and never without a written reason", async () => {
+  server.use(http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...me, can_override_close: true })));
+  let sent: Record<string, unknown> | null = null;
+  let refused = false;
+  server.use(
+    http.get("/api/v1/shifts/current/", () => HttpResponse.json(shift)),
+    http.get("/api/v1/counters/", () => HttpResponse.json([])),
+    http.post("/api/v1/shifts/5/close/", async ({ request }) => {
+      const body = (await request.json()) as Record<string, unknown>;
+      if (!refused) { refused = true; return unpaidRefusal(owing); }
+      sent = body;
+      return HttpResponse.json({ ...shift, is_open: false, counted_cash: "3000.00", variance: "0.00" });
+    }),
+  );
+  renderApp("/shift");
+  await userEvent.type(await screen.findByLabelText(ar["shift.counted"]), "3000");
+  await userEvent.click(screen.getByRole("button", { name: ar["shift.close"] }));
+  const card = await screen.findByTestId("shift-unpaid");
+  const override = within(card).getByRole("button", { name: ar["shift.override_close"] });
+  expect(override).toBeDisabled();
+  await userEvent.type(within(card).getByLabelText(new RegExp(ar["shift.override_reason"])), "المريض مشي");
+  expect(override).toBeEnabled();
+  await userEvent.click(override);
+  await waitFor(() => expect(sent).toMatchObject({ override_reason: "المريض مشي", counted_cash: "3000.00" }));
+});
+
 describe("invoice list", () => {
   it("lists invoices with server totals", async () => {
     server.use(http.get("/api/v1/shifts/current/", () => HttpResponse.json(shift)));
@@ -122,7 +173,7 @@ it("asks the server for the bills that still owe money, and for everything one c
   const limits = asked.map((u) => new URLSearchParams(u).get("limit"));
   expect(limits.length).toBeGreaterThan(1);
   expect(new Set(limits).size).toBe(1);
-  expect(limits[0]).toBe("200");
+  expect(limits[0]).toBe("201"); // a page of 200 plus the one row that proves there is more
 });
 
 it("narrows the list to one counter, and says who is sitting at it", async () => {
@@ -387,15 +438,36 @@ it("says the list could not be loaded instead of pretending nothing owes money",
   expect(screen.queryByText(ar["bill.empty_owed"])).toBeNull();
 });
 
-it("says older bills exist when the page comes back full, and stays quiet when it does not", async () => {
-  const many = Array.from({ length: 200 }, (_, i) => owedRow(1000 + i, `INV-MI-00${1000 + i}`));
-  server.use(http.get("/api/v1/invoices/", () => HttpResponse.json(many)));
-  const first = renderApp("/invoices");
-  expect(await screen.findByTestId("list-more")).toHaveTextContent(ar["bill.list_more"]);
-  first.unmount();
+it("says older bills exist only when the server sent more than a page", async () => {
+  const page = (n: number) => Array.from({ length: n }, (_, i) => owedRow(1000 + i, `INV-MI-00${1000 + i}`));
+  const asked = { limit: "" };
+  const answer = (n: number) =>
+    http.get("/api/v1/invoices/", ({ request }) => {
+      asked.limit = new URL(request.url).searchParams.get("limit") ?? "";
+      return HttpResponse.json(page(n));
+    });
 
-  server.use(http.get("/api/v1/invoices/", () => HttpResponse.json([owedRow(10, "INV-MI-000010")])));
-  renderApp("/invoices");
-  expect(await screen.findByText("INV-MI-000010")).toBeInTheDocument();
+  // Exactly a page: nothing is hidden, so the line must stay quiet. This is the case that made
+  // the line lie, and it is why the list asks for one row more than a page (Youssef, 6 Dec).
+  server.use(answer(200));
+  const exact = renderApp("/invoices");
+  expect(await screen.findByText("INV-MI-001000")).toBeInTheDocument();
   expect(screen.queryByTestId("list-more")).toBeNull();
+  expect(asked.limit).toBe("201");
+  exact.unmount();
+
+  // A page and one more: the server had an older bill, so the line speaks, and the extra row is
+  // only the tell - it is not shown as a bill.
+  server.use(answer(201));
+  const full = renderApp("/invoices");
+  expect(await screen.findByTestId("list-more")).toHaveTextContent(ar["bill.list_more"]);
+  expect(screen.queryByText("INV-MI-001200")).toBeNull();
+  full.unmount();
+
+  // A short list says nothing either.
+  server.use(answer(3));
+  const short = renderApp("/invoices");
+  expect(await screen.findByText("INV-MI-001000")).toBeInTheDocument();
+  expect(screen.queryByTestId("list-more")).toBeNull();
+  short.unmount();
 });

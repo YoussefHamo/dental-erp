@@ -91,6 +91,9 @@ export interface Shift {
   variance: Egp | null; by_method: Record<Method, MethodTotals>;
   late_collections: { count: number; total: Egp }; late_refunds: { count: number; total: Egp }; invoices_issued: number; invoices_void: number;
   drafts: number; note: string; business_date: string;
+  /** Whether this person may close a shift that still has unpaid patients, on the cashier's
+   *  behalf and with a written reason. Read from the payload, never inferred from a role code. */
+  can_override_close?: boolean;
   review_state: "open" | "pending" | "reviewed";
   reviewed_by: string | null; reviewed_at: string | null; review_note: string;
 }

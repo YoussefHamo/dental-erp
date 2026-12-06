@@ -84,7 +84,9 @@ def take_payment(
         )
     probe = _invoice_unlocked(user, invoice_id)
     mine = require_open_shift(user, probe.branch_id)
-    locked = lock_shifts(user, {mine.pk, probe.shift_id})
+    # A bill with no drawer yet has no shift row to lock; the invoice row below is what makes
+    # two collectors queue, and the first of them stamps their drawer on it.
+    locked = lock_shifts(user, {s for s in (mine.pk, probe.shift_id) if s is not None})
     my_shift = locked.get(mine.pk)
     if my_shift is None or my_shift.closed_at is not None:
         raise InvariantViolation("Open your shift before taking money.", code="no_open_shift")
@@ -110,7 +112,14 @@ def take_payment(
             code="overpayment",
             details={"remaining_pt": remaining},
         )
-    invoice_shift = locked[inv.shift_id]
+    if inv.shift_id is None:
+        # The bill belonged to the branch, not to a drawer: there was nothing to lock, and the
+        # drawer taking the first money on it is the drawer it belongs to from here (Youssef,
+        # 6 Dec). This is deliberate, not a missing lock.
+        inv.shift = my_shift
+        inv.updated_by = user
+        inv.save(update_fields=["shift", "updated_by", "updated_at"])
+    invoice_shift = locked.get(inv.shift_id) or inv.shift
     pay = Payment.objects.create(
         invoice=inv,
         branch=inv.branch,
@@ -159,7 +168,9 @@ def refund(*, user: User, approval: RefundRequest, ip: str | None = None) -> Pay
         raise not_found()
     amount_pt = approval.amount_pt
     mine = require_open_shift(user, orig.branch_id)
-    locked = lock_shifts(user, {mine.pk, orig.invoice.shift_id})
+    locked = lock_shifts(
+        user, {s for s in (mine.pk, orig.invoice.shift_id) if s is not None}
+    )
     my_shift = locked.get(mine.pk)
     if my_shift is None or my_shift.closed_at is not None:
         raise InvariantViolation("Open your shift before taking money.", code="no_open_shift")

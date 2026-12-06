@@ -234,7 +234,9 @@ class InvoiceListCreateView(GenericAPIView):
                     # keeps the scope it always had.
                     return Response([])
         if counter_id is not None:
-            qs = qs.filter(shift__counter_id=counter_id)
+            # A bill with no drawer yet belongs to the branch, so the drawer that has to
+            # collect it must still see it here (Youssef, 6 Dec).
+            qs = qs.filter(Q(shift__counter_id=counter_id) | Q(shift__isnull=True))
         return Response([s.invoice_row(i) for i in qs[: v["limit"]]])
 
     def post(self, request):
@@ -545,7 +547,7 @@ class ShiftListCreateView(GenericAPIView):
         in_range = qs.filter(closed_at__isnull=False, reviewed_at__isnull=True).count()
         return Response(
             {
-                "results": [s.shift_out(x) for x in qs[: v["limit"]]],
+                "results": [s.shift_out(x, user=request.user) for x in qs[: v["limit"]]],
                 "unreviewed": pending_all,
                 "unreviewed_in_range": in_range,
             }
@@ -562,7 +564,7 @@ class ShiftListCreateView(GenericAPIView):
             ip=client_ip(request),
         )
         return Response(
-            s.shift_out(selectors.shifts_for_user(request.user).get(pk=shift.pk)), status=201
+            s.shift_out(selectors.shifts_for_user(request.user).get(pk=shift.pk), user=request.user), status=201
         )
 
 
@@ -579,7 +581,7 @@ class ShiftCurrentView(GenericAPIView):
         if branch and branch.isdigit():
             qs = qs.filter(branch_id=int(branch))
         shift = qs.first()
-        return Response(s.shift_out(shift) if shift else None)
+        return Response(s.shift_out(shift, user=request.user) if shift else None)
 
 
 class ShiftDetailView(GenericAPIView):
@@ -592,7 +594,7 @@ class ShiftDetailView(GenericAPIView):
         shift = selectors.shifts_for_user(request.user).filter(pk=pk).first()
         if shift is None:
             raise NotFoundInBranch("Not found.")
-        return Response(s.shift_out(shift))
+        return Response(s.shift_out(shift, user=request.user))
 
 
 class ShiftCloseView(GenericAPIView):
@@ -608,9 +610,10 @@ class ShiftCloseView(GenericAPIView):
             shift_id=pk,
             counted_cash_pt=d.validated_data["counted_cash"],
             note=d.validated_data["note"],
+            override_reason=d.validated_data["override_reason"],
             ip=client_ip(request),
         )
-        return Response(s.shift_out(selectors.shifts_for_user(request.user).get(pk=pk)))
+        return Response(s.shift_out(selectors.shifts_for_user(request.user).get(pk=pk), user=request.user))
 
 
 class ShiftReviewView(GenericAPIView):
@@ -627,7 +630,7 @@ class ShiftReviewView(GenericAPIView):
             note=d.validated_data["note"],
             ip=client_ip(request),
         )
-        return Response(s.shift_out(selectors.shifts_for_user(request.user).get(pk=pk)))
+        return Response(s.shift_out(selectors.shifts_for_user(request.user).get(pk=pk), user=request.user))
 
 
 class PatientBillableView(GenericAPIView):

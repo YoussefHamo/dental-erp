@@ -78,7 +78,7 @@ describe("the shift review screen", () => {
     await screen.findByText("4 ديسمبر 2026");
     const rows = screen
       .getAllByRole("row")
-      .filter((r) => within(r).queryAllByRole("cell").length === 8);
+      .filter((r) => within(r).queryAllByRole("cell").length === 9);
     expect(rows).toHaveLength(3);
     // the shortfall shows its sign and its colour
     const varianceCell = within(rows[0] as HTMLElement).getAllByRole("cell")[6] as HTMLElement;
@@ -188,5 +188,88 @@ describe("the shift review screen", () => {
     const done = await screen.findByTestId("reviewed-by");
     expect(done.textContent).toContain("كريم حسن");
     expect(done.textContent).toContain("نقص 50 جنيه في الدرج");
+  });
+  it("offers the close action only on an open drawer the server says this person may close", async () => {
+    server.use(
+      ...base,
+      http.get("/api/v1/shifts/", () =>
+        HttpResponse.json({
+          results: [
+            shift({ id: 9, is_open: true, closed_at: null, counted_cash: null, variance: null, review_state: "open", can_override_close: true }),
+            shift({ id: 11, is_open: true, closed_at: null, counted_cash: null, variance: null, review_state: "open", can_override_close: false }),
+            shift({ id: 12 }),
+          ],
+          unreviewed: 1,
+          unreviewed_in_range: 1,
+        }),
+      ),
+    );
+    renderApp("/shift/review");
+    expect(await screen.findByTestId("close-row-9")).toBeInTheDocument();
+    // the server said no for this drawer, and a closed one has nothing to close
+    expect(screen.queryByTestId("close-row-11")).toBeNull();
+    expect(screen.queryByTestId("close-row-12")).toBeNull();
+  });
+
+  it("sends the reason on the first attempt when the drawer belongs to another cashier", async () => {
+    let sent: Record<string, unknown> | null = null;
+    server.use(
+      ...base,
+      http.get("/api/v1/shifts/9/", () =>
+        HttpResponse.json(shift({ is_open: true, closed_at: null, counted_cash: null, variance: null, review_state: "open", can_override_close: true })),
+      ),
+      http.get("/api/v1/shifts/", () => HttpResponse.json({ results: [], unreviewed: 0, unreviewed_in_range: 0 })),
+      http.post("/api/v1/shifts/9/close/", async ({ request }) => {
+        sent = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(shift({ is_open: false, review_state: "pending", counted_cash: "850.00", variance: "0.00" }));
+      }),
+    );
+    renderApp("/shift/review/9");
+    await userEvent.click(await screen.findByTestId("close-other-shift"));
+    const dialog = await screen.findByRole("dialog");
+    // The drawer is not theirs, so the server refuses that close until it carries a reason. The
+    // reason is asked for before the first attempt, not after a 409 that never comes (reviewer, 6 Dec).
+    expect(within(dialog).getByTestId("shift-override-block")).toBeInTheDocument();
+    expect(within(dialog).getByText(ar["shift.other_reason_first"])).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByLabelText(ar["shift.counted"]), "850");
+    const close = within(dialog).getByRole("button", { name: ar["shift.close"] });
+    expect(close).toBeDisabled();
+    await userEvent.type(
+      within(dialog).getByLabelText(new RegExp(ar["shift.override_reason"])),
+      "الكاشير قفل الدرج وانا مش موجود",
+    );
+    expect(close).toBeEnabled();
+    await userEvent.click(close);
+    await waitFor(() =>
+      expect(sent).toMatchObject({ counted_cash: "850.00", override_reason: "الكاشير قفل الدرج وانا مش موجود" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("answers a close refused as another cashier's drawer with the reason box, not a generic line", async () => {
+    server.use(
+      ...base,
+      // The drawer is this manager's own row, so the reason is not asked for up front; the server
+      // refuses it as someone else's anyway, and that refusal has to land in front of the box.
+      http.get("/api/v1/shifts/9/", () =>
+        HttpResponse.json(
+          shift({
+            is_open: true, closed_at: null, counted_cash: null, variance: null, review_state: "open",
+            can_override_close: true, cashier: { id: 2, full_name: "كريم حسن" },
+          }),
+        ),
+      ),
+      http.get("/api/v1/shifts/", () => HttpResponse.json({ results: [], unreviewed: 0, unreviewed_in_range: 0 })),
+      http.post("/api/v1/shifts/9/close/", () =>
+        HttpResponse.json({ error: { code: "shift_other_cashier", message: "x", field_errors: {}, trace_id: "t" } }, { status: 403 }),
+      ),
+    );
+    renderApp("/shift/review/9");
+    await userEvent.click(await screen.findByTestId("close-other-shift"));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText(ar["shift.counted"]), "850");
+    await userEvent.click(within(dialog).getByRole("button", { name: ar["shift.close"] }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(ar["shift.err.shift_other_cashier"]);
+    expect(within(dialog).getByTestId("shift-override-block")).toBeInTheDocument();
   });
 });

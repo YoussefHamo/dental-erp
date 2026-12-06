@@ -26,6 +26,9 @@ export interface Me {
   default_branch_id?: number | null;
   /** True when the money screens answer for this person's own shifts only (MONEY-RULES 38). */
   money_own_shift: boolean;
+  /** Whether this person may close a shift that still has unpaid patients, on the cashier's
+   *  behalf and with a written reason. The screen reads this flag, never a role code. */
+  can_override_close?: boolean;
   /** Set when the password was handed out by someone else and must be replaced first. */
   must_change_password?: boolean;
 }

@@ -63,7 +63,7 @@ export const openShift = (b: { branch: number; opening_float: string; counter?: 
 /** The branch's counters, for the shift picker and the invoice list's switcher. Each one says
  * whether a drawer is open on it and who stands there, so the switcher can read "كاونتر 1 · منى". */
 export const branchCounters = (branch: number) => http.get<Counter[]>(`/counters/?branch=${branch}`);
-export const closeShift = (id: number, b: { counted_cash: string; note: string }) =>
+export const closeShift = (id: number, b: { counted_cash: string; note: string; override_reason?: string }) =>
   http.post<Shift>(`/shifts/${id}/close/`, b);
 export interface ShiftQuery { branch?: number; date_from?: string; date_to?: string; state?: "open" | "pending" | "reviewed"; limit?: number }
 export const listShifts = (p: ShiftQuery) => {

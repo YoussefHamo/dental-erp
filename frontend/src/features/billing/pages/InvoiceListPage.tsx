@@ -46,9 +46,12 @@ export function InvoiceListPage() {
   // One page size for every view of this list. The owed view and عرض كل الفواتير ask the same
   // question of the same endpoint, so a smaller page on one of them would silently hide bills that
   // the other showed (reviewer, 6 Dec: 138 owing, then 50 on the all view).
-  const q = useInvoices(current?.id, { shift, status, unpaid: !askEverything, counter, limit: LIST_PAGE });
-  const rows = q.data ?? [];
-  const pageFull = rows.length >= LIST_PAGE;
+  // One row more than a page is asked for, so a full page and a branch that holds exactly a page
+  // are told apart: at exactly a page there are no older bills to warn about (Youssef, 6 Dec).
+  const q = useInvoices(current?.id, { shift, status, unpaid: !askEverything, counter, limit: LIST_PAGE + 1 });
+  const loadedRows = q.data ?? [];
+  const rows = loadedRows.slice(0, LIST_PAGE);
+  const pageFull = loadedRows.length > LIST_PAGE;
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);

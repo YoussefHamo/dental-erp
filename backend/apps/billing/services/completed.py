@@ -286,12 +286,12 @@ def _add_line(invoice: Invoice, entry: ToothEntry, actor: User) -> InvoiceLine:
 def attach_completed_entry(
     entry: ToothEntry, *, actor: User, ip: str | None = None
 ) -> Invoice | None:
-    """Put a completed procedure's charge on the patient's open draft, opening one if needed.
+    """Bill a completed procedure the moment its price is frozen.
 
-    This is the system's act when a price is frozen, not a billing right: the doctor who completed
-    the procedure gains nothing here (MONEY-RULES 21), the draft belongs to the branch and the
-    shift that is open at the desk, and the audit row names the completion that caused it. It never
-    issues: issuing stays the cashier's act (rule 8).
+    This is the system's act, not a billing right: the doctor who completed the procedure gains
+    nothing here (MONEY-RULES 21) and the audit row names the completion that caused it. With no
+    draft open for the patient the completion issues a numbered bill for this procedure alone, with
+    no drawer on it; a draft someone is already building by hand takes the line and stays a draft.
 
     Returns None - and the money stays in the patient's balance (rule 32) - when there is nothing
     to bill or nowhere to put it: no price, nothing left for the patient, or no drawer open in the
@@ -314,42 +314,57 @@ def attach_completed_entry(
     # It raises, the savepoint rolls back, and the completion stands with its money in the balance.
     _check_payer(patient)
     invoice = open_draft_for(patient)
-    if invoice is None:
-        # The most recently opened drawer, not the oldest: the oldest is often a stale morning one.
-        shift = (
-            Shift.objects.filter(branch_id=patient.branch_id, closed_at__isnull=True)
-            .order_by("-opened_at", "-pk")
-            .first()
-        )
-        if shift is None:
-            return None
-        invoice = Invoice.objects.create(
-            patient=patient,
-            payer_type=patient.payer_type,
-            company_id=patient.company_id,
-            medical_card_number=patient.medical_card_number,
-            branch_id=patient.branch_id,
-            doctor_id=entry.completed_by_id or entry.doctor_id,
-            shift=shift,
-            invoice_date=today_cairo(),
-            created_by=actor,
-        )
-    # One visit, one draft, every unbilled completed procedure of the patient inside it: an entry
-    # that lost its line to an undo or a discard is swept in here rather than left behind.
-    added = [(entry, _add_line(invoice, entry, actor))]
-    for other in billable_entries(patient):
-        if other.pk == entry.pk:
-            continue
-        added.append((other, _add_line(invoice, other, actor)))
-    _recount(invoice, actor)
-    for done, line in added:
+    if invoice is not None:
+        # Someone is already assembling a bill for this patient by hand. The completion joins that
+        # draft and never issues a second bill for the same visit: two bills for one visit is a
+        # double charge waiting to happen, and the person building it decides when it issues
+        # (Youssef, 6 Dec).
+        line = _add_line(invoice, entry, actor)
+        _recount(invoice, actor)
         record_audit(
             action="invoice.draft_from_completion",
             actor=actor,
             branch=invoice.branch,
             object_type="invoice",
             object_id=invoice.pk,
-            after={"entry": done.pk, "line": line.pk, "total": invoice.total_pt},
+            after={"entry": entry.pk, "line": line.pk, "total": invoice.total_pt},
             ip=ip,
         )
+        return invoice
+    # No draft open: the completion issues its own numbered bill, for this procedure alone and
+    # with no drawer on it. The bill belongs to the branch until someone takes money on it, so a
+    # doctor finishing a procedure can never lock a cashier's drawer or choose one for them, and no
+    # older unbilled procedure is swept in: a total bigger than the procedure the doctor just
+    # finished is how a patient stops trusting the number (Youssef, 6 Dec).
+    from apps.billing.services import invoices as invoice_service
+
+    invoice = Invoice.objects.create(
+        patient=patient,
+        payer_type=patient.payer_type,
+        company_id=patient.company_id,
+        medical_card_number=patient.medical_card_number,
+        branch_id=patient.branch_id,
+        doctor_id=entry.completed_by_id or entry.doctor_id,
+        shift=None,
+        invoice_date=today_cairo(),
+        created_by=actor,
+        updated_by=actor,
+    )
+    line = _add_line(invoice, entry, actor)
+    _recount(invoice, actor)
+    invoice = invoice_service.issue(user=actor, invoice_id=invoice.pk, ip=ip)
+    record_audit(
+        action="invoice.issued_from_completion",
+        actor=actor,
+        branch=invoice.branch,
+        object_type="invoice",
+        object_id=invoice.pk,
+        after={
+            "entry": entry.pk,
+            "line": line.pk,
+            "total": invoice.total_pt,
+            "number": invoice.number,
+        },
+        ip=ip,
+    )
     return invoice
