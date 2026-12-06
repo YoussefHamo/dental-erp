@@ -4,8 +4,14 @@ from datetime import date
 
 from django.db.models import QuerySet
 
-from apps.appointments.models import Appointment, BranchHours, WaitlistEntry, WaitlistStatus
-from apps.appointments.services.schedule import day_bounds, hours_on
+from apps.appointments.models import (
+    Appointment,
+    AppointmentSlot,
+    BranchHours,
+    WaitlistEntry,
+    WaitlistStatus,
+)
+from apps.appointments.services.schedule import CAIRO, day_bounds, hours_on
 from apps.appointments.services.settings import branch_window, enabled_durations
 from apps.core.models import Branch, User
 from apps.core.permissions_registry import P
@@ -80,6 +86,21 @@ def day_schedule(user: User, branch: Branch, day: date, counter=None) -> dict:
         pairs = [(d, h) for d, h in pairs if h is not None and h.get("clinic") in wanted]
         visible = {d.pk for d, _ in pairs}
         appts = [a for a in appts if a.doctor_id in visible]
+    # Real occupancy for doctor + day, from the same rows the unique (doctor, slot_start) key
+    # guards, and across every branch: a doctor cannot be in two places at once, so a time taken
+    # in one branch must not be offered in another (reviewer, 6 Dec: booking in Miami offered a
+    # time the doctor already had in Samouha). Times only - never a patient, a reason or money.
+    busy: dict[int, list[str]] = {d.pk: [] for d, _ in pairs}
+    if busy:
+        rows = (
+            AppointmentSlot.objects.filter(
+                doctor_id__in=list(busy), slot_start__gte=start, slot_start__lt=end
+            )
+            .order_by("slot_start")
+            .values_list("doctor_id", "slot_start")
+        )
+        for doctor_id, slot_start in rows:
+            busy.setdefault(doctor_id, []).append(slot_start.astimezone(CAIRO).strftime("%H:%M"))
     can_see_list = user.has_permission_code(P.APPOINTMENTS_WRITE)
     return {
         # The hours the branch itself trades on that weekday: the calendar draws the day from
@@ -92,6 +113,7 @@ def day_schedule(user: User, branch: Branch, day: date, counter=None) -> dict:
         "doctors": pairs,
         "counter": counter,
         "appointments": appts,
+        "busy": busy,
         "waiting_count": waiting.count(),
         "waiting": list(waiting) if can_see_list else [],
     }

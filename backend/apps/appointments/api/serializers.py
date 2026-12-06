@@ -129,6 +129,10 @@ def schedule_out(branch, day, data: dict, counters=None, my_counter_id=None) -> 
                     "clinic": h.get("clinic"),
                     "clinic_name": h.get("clinic_name"),
                 },
+                # The times this doctor already has an appointment at that day, in ANY branch:
+                # the booking form must not offer them, and the POST would refuse them anyway.
+                # Times only, no patient and no money.
+                "busy": (data.get("busy") or {}).get(d.pk, []),
             }
             for d, h in data["doctors"]
         ],

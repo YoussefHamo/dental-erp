@@ -191,3 +191,17 @@ def test_search_has_its_own_throttle_scope_and_nothing_else_moved():
     assert [type(t) for t in view.get_throttles()] == [SearchThrottle]
     view.request = _Req({})
     assert [type(t) for t in view.get_throttles()] == [AnonThrottle, UserThrottle]
+
+
+def test_a_long_file_number_is_found_by_the_desk(mi):
+    """The live file numbers run past six digits (MI-120030032) and the desk types them
+    (Youssef, 6 Dec). A partial code stays exact, so it finds nothing instead of guessing."""
+    from apps.patients.models import Patient
+
+    # The signal holds a file number to its first value, so the row is written as it would have
+    # been at creation rather than edited.
+    Patient.objects.filter(file_number="MI-000003").update(file_number="MI-120030032")
+    assert names(mi, "MI-120030032") == ["فاطمة الزهراء عادل"]
+    assert names(mi, "mi 120030032") == ["فاطمة الزهراء عادل"]
+    assert names(mi, "MI-12003") == []
+    assert names(mi, "MI-1200300321") == []
