@@ -21,7 +21,7 @@ from apps.billing.services import (
     refunds,
     shifts,
 )
-from apps.billing.services.common import today_cairo
+from apps.billing.services.common import branch_has_counters, today_cairo
 from apps.core.api.exception_handler import client_ip
 from apps.core.errors import InvariantViolation, NotFoundInBranch
 from apps.core.models import Branch
@@ -216,8 +216,14 @@ class InvoiceListCreateView(GenericAPIView):
                 .order_by("-opened_at", "-pk")
                 .first()
             )
-            counter_id = own.counter_id if own is not None else None
-            if counter_id is None:
+            if own is None:
+                return Response([])
+            counter_id = own.counter_id
+            if counter_id is None and branch_has_counters(own.branch_id):
+                # A drawer with no counter in a branch that keeps counters: close it and reopen
+                # with one (the shift says needs_counter). Until then it answers nothing, because
+                # the bills of another drawer are not theirs to see (MONEY-RULES 38). A branch
+                # that keeps no counters has a single drawer and keeps the scope it always had.
                 return Response([])
         if counter_id is not None:
             qs = qs.filter(shift__counter_id=counter_id)

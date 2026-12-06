@@ -18,7 +18,7 @@ from apps.billing.models import (
     Shift,
 )
 from apps.billing.money import fmt_egp, parse_egp
-from apps.billing.services.common import advance_remaining_pt
+from apps.billing.services.common import advance_remaining_pt, branch_has_counters
 from apps.billing.services.completed import company_share_pt, patient_share_pt
 from apps.billing.services.installments import plan_status
 from apps.billing.services.invoices import LineIn
@@ -390,10 +390,6 @@ def invoice_out(inv: Invoice, user) -> dict:
     }
 
 
-def _branch_has_counters(branch_id: int) -> bool:
-    from apps.appointments.models import Counter
-
-    return Counter.objects.filter(branch_id=branch_id).exists()
 
 
 def shift_out(shift: Shift, totals: dict | None = None) -> dict:
@@ -427,7 +423,7 @@ def shift_out(shift: Shift, totals: dict | None = None) -> dict:
         # A drawer with no counter in a branch that runs counters is why a cashier's money list
         # answers nothing: the screen says that instead of "the branch owes nothing"
         # (reviewer, 6 Dec). It is the state anyone mid-shift at deploy lands in.
-        "needs_counter": shift.counter_id is None and _branch_has_counters(shift.branch_id),
+        "needs_counter": shift.counter_id is None and branch_has_counters(shift.branch_id),
         "counter": (
             {"id": shift.counter_id, "name": shift.counter.name_ar} if shift.counter_id else None
         ),
