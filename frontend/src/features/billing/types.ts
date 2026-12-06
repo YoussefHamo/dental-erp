@@ -71,6 +71,13 @@ export interface Advance {
 }
 export interface CatalogueItem { id: number; code: string; name_ar: string; category: string; unit_price: Egp | null }
 export interface MethodTotals { payments: Egp; refunds: Egp; net: Egp; deposits: Egp }
+/** A drawer in the branch, and who is sitting at it right now (Youssef, 6 Dec). */
+export interface Counter {
+  id: number;
+  name: string;
+  open_shift: { id: number; user: { id: number; full_name: string } } | null;
+}
+
 export interface Shift {
   id: number; branch: { id: number; code: string }; cashier: { id: number; full_name: string }; closed_by?: { id: number; full_name: string } | null;
   opened_at: string; closed_at: string | null; is_open: boolean; opening_float: Egp;

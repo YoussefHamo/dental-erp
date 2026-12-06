@@ -1,14 +1,28 @@
 import { http } from "../../lib/http";
-import type { Advance, BillableEntry, CatalogueItem, Invoice, InvoiceBody, InvoiceRow, Method, Receipt, RefundRequestRow, Shift, ShiftList } from "./types";
+import type { Advance, BillableEntry, CatalogueItem, Counter, Invoice, InvoiceBody, InvoiceRow, Method, Receipt, RefundRequestRow, Shift, ShiftList } from "./types";
 
 export const catalogue = (branch: number, doctor: number, patient?: number) =>
   http.get<CatalogueItem[]>(`/billing/procedures/?branch=${branch}&doctor=${doctor}${patient ? `&patient=${patient}` : ""}`);
 /** Every procedure with no price: for pickers (the owner adding a company price). */
 export const catalogueAll = (branch: number) => http.get<CatalogueItem[]>(`/billing/procedures/?branch=${branch}`);
-export const listInvoices = (branch: number, shift?: number, status?: string) =>
-  http.get<InvoiceRow[]>(
-    `/invoices/?branch=${branch}${shift ? `&shift=${shift}` : ""}${status ? `&status=${status}` : ""}`,
-  );
+/** What the list is asking for. The money question is the server's: it knows which bills still
+ * owe money and which counter a bill was rung up at (Youssef, 6 Dec). */
+export interface InvoiceListQuery {
+  shift?: number;
+  status?: string;
+  unpaid?: boolean;
+  counter?: number;
+  limit?: number;
+}
+
+export const listInvoices = (branch: number, q: InvoiceListQuery = {}) => {
+  const p = new URLSearchParams({ branch: String(branch), limit: String(q.limit ?? 50) });
+  if (q.shift) p.set("shift", String(q.shift));
+  if (q.status) p.set("status", q.status);
+  if (q.unpaid) p.set("unpaid", "1");
+  if (q.counter) p.set("counter", String(q.counter));
+  return http.get<InvoiceRow[]>(`/invoices/?${p.toString()}`);
+};
 export const listPatientInvoices = (patient: number) => http.get<InvoiceRow[]>(`/invoices/?patient=${patient}&limit=200`);
 export const getInvoice = (id: number) => http.get<Invoice>(`/invoices/${id}/`);
 export const createInvoice = (b: InvoiceBody & { patient: number }) => http.post<Invoice>("/invoices/", b);
@@ -46,9 +60,9 @@ export const getShift = (id: number) => http.get<Shift>(`/shifts/${id}/`);
 export const openShift = (b: { branch: number; opening_float: string; counter?: number | null }) =>
   http.post<Shift>("/shifts/", b);
 
-/** The branch's counters, for the "where are you sitting" picker when a shift is opened. */
-export const branchCounters = (branch: number) =>
-  http.get<{ id: number; name: string }[]>(`/counters/?branch=${branch}`);
+/** The branch's counters, for the shift picker and the invoice list's switcher. Each one says
+ * whether a drawer is open on it and who stands there, so the switcher can read "كاونتر 1 · منى". */
+export const branchCounters = (branch: number) => http.get<Counter[]>(`/counters/?branch=${branch}`);
 export const closeShift = (id: number, b: { counted_cash: string; note: string }) =>
   http.post<Shift>(`/shifts/${id}/close/`, b);
 export interface ShiftQuery { branch?: number; date_from?: string; date_to?: string; state?: "open" | "pending" | "reviewed"; limit?: number }
