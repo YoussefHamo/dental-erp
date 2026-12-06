@@ -394,7 +394,9 @@
 .refund-row__facts > div { display: flex; flex-direction: column; gap: 1px; min-width: 96px; }
 .refund-row__reason { padding: 0 14px 8px; font-size: 12.5px; }
 .refund-row__links { display: flex; gap: 16px; padding: 0 14px 8px; font-size: 12px; }
-.refund-row__actions { display: flex; gap: 8px; align-items: center; padding: 0 14px 12px; }
+.refund-row__actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 0 14px 12px; }
+/* A reprint is its own line: it names a person and a day, not a footnote to the payout (reviewer, 6 Dec). */
+.refund-row__prints { flex-basis: 100%; }
 .refund-row__note { display: flex; gap: 8px; align-items: center; padding: 0 14px 12px; }
 .refund-promise { margin-top: 2px; font-size: 11.5px; color: var(--color-warn-700, #8a5a00); }
 .section-title { font-size: 13px; font-weight: 600; margin: 18px 2px 8px; color: var(--color-text-secondary); }

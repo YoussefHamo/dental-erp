@@ -108,7 +108,7 @@ function Row({
           </span>
         )}
         {row.status === "paid" && row.voucher_print_count > 0 && (
-          <span className="caption muted" data-testid="voucher-prints">
+          <span className="caption muted refund-row__prints" data-testid="voucher-prints">
             {row.voucher_print_count === 1 ? (
               <>{t("refund.voucher_printed")} · <span className="date">{day(row.voucher_printed_at)}</span></>
             ) : (
