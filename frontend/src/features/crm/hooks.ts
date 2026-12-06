@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { createPatient, fetchPatients } from "../patients/api";
-import { complaintsOf, contactsOf, logContact } from "./api";
+import { complaintsOf, contactsOf, handleComplaint, logContact, openComplaint } from "./api";
 import type { CrmContactPage } from "./types";
 
 export const crmKeys = {
@@ -52,4 +52,18 @@ export function useCreatePatient() {
       qc.invalidateQueries({ queryKey: ["patients"] });
     },
   });
+}
+
+export function useComplaintActions() {
+  const qc = useQueryClient();
+  const done = () => {
+    qc.invalidateQueries({ queryKey: ["crm"] });
+  };
+  const open = useMutation({ mutationFn: openComplaint, onSettled: done });
+  const handle = useMutation({
+    mutationFn: ({ id, resolution }: { id: number; resolution: string }) =>
+      handleComplaint(id, resolution),
+    onSettled: done,
+  });
+  return { open, handle };
 }

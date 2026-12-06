@@ -64,6 +64,7 @@ describe("the CRM log", () => {
         outcome: "inquiry",
         note: "اتصلت تتأكد من الميعاد",
         branch: 1,
+        complaint: null,
       }),
     );
   });
@@ -97,5 +98,89 @@ describe("the CRM log", () => {
 
     await userEvent.click(screen.getByRole("button", { name: ar["crm.save"] }));
     expect(await screen.findByRole("alert")).toHaveTextContent(ar["crm.err.channel"]);
+  });
+
+  const complaint = {
+    id: 5,
+    branch: { id: 1, code: "MI" },
+    patient: { id: 3, full_name: "نورهان سيد", file_number: "MI-000123", phone: "+201002748815" },
+    channel: "call",
+    subject: "استنى كتير",
+    status: "open",
+    opened_by: { id: 1, full_name: "منى عبد الله" },
+    handled_by: null,
+    resolution: "",
+    created_at: "2026-12-06T08:00:00Z",
+    handled_at: null,
+    closed_at: null,
+  };
+  const withComplaints = {
+    ...me,
+    permissions: [...me.permissions, "crm.complaint_manage"],
+  };
+
+  it("shows the branch's open complaints and takes a resolution", async () => {
+    let handled: unknown;
+    server.use(
+      http.get("/api/v1/auth/me/", () => HttpResponse.json(withComplaints)),
+      http.get("/api/v1/crm/contacts/", () => HttpResponse.json({
+        date: "2026-12-06", branch: { id: 1, code: "MI" }, results: [],
+      })),
+      http.get("/api/v1/crm/complaints/", () => HttpResponse.json({
+        branch: { id: 1, code: "MI" }, results: [complaint],
+      })),
+      http.post("/api/v1/crm/complaints/5/handle/", async ({ request }) => {
+        handled = await request.json();
+        return HttpResponse.json({ ...complaint, status: "handled", resolution: "اتصلنا بيها" });
+      }),
+    );
+    renderApp("/crm");
+    expect(await screen.findByText(ar["crm.complaints"])).toBeInTheDocument();
+    expect(await screen.findByText("استنى كتير")).toBeInTheDocument();
+    expect(screen.getByText(ar["crm.opened_by"])).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: ar["crm.resolve"] }));
+    await userEvent.type(screen.getByLabelText(ar["crm.resolve_hint"]), "اتصلنا بيها");
+    await userEvent.click(screen.getByRole("button", { name: ar["crm.save"] }));
+    await waitFor(() => expect(handled).toEqual({ resolution: "اتصلنا بيها" }));
+  });
+
+  it("raises the complaint first and then logs the call that raised it", async () => {
+    const order: string[] = [];
+    let logged: Record<string, unknown> = {};
+    server.use(
+      http.get("/api/v1/auth/me/", () => HttpResponse.json(withComplaints)),
+      http.get("/api/v1/crm/contacts/", () => HttpResponse.json({
+        date: "2026-12-06", branch: { id: 1, code: "MI" }, results: [],
+      })),
+      http.get("/api/v1/crm/complaints/", () => HttpResponse.json({
+        branch: { id: 1, code: "MI" }, results: [],
+      })),
+      http.get("/api/v1/patients/", () => HttpResponse.json({
+        results: [{ id: 3, full_name: "نورهان سيد", file_number: "MI-000123", phone: "+201002748815" }],
+        next: null, previous: null, other_branches: [],
+      })),
+      http.post("/api/v1/crm/complaints/", async ({ request }) => {
+        order.push("complaint");
+        const body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ ...complaint, subject: body.subject as string }, { status: 201 });
+      }),
+      http.post("/api/v1/crm/contacts/", async ({ request }) => {
+        order.push("contact");
+        logged = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ ...contact, id: 7, outcome: "complaint" }, { status: 201 });
+      }),
+    );
+    renderApp("/crm");
+    await userEvent.click(await screen.findByRole("button", { name: ar["crm.log"] }));
+    await userEvent.type(screen.getByLabelText(ar["crm.find_patient"]), "نورهان");
+    await userEvent.click(await within(screen.getByRole("dialog")).findByText("MI-000123"));
+    await userEvent.selectOptions(screen.getByLabelText(ar["crm.outcome"]), "complaint");
+    await userEvent.type(screen.getByLabelText(ar["crm.subject"]), "الانتظار طويل");
+    await userEvent.click(screen.getByRole("button", { name: ar["crm.save"] }));
+
+    await waitFor(() => expect(order).toEqual(["complaint", "contact"]));
+    expect(logged.outcome).toBe("complaint");
+    expect(logged.complaint).toBe(5);
   });
 });

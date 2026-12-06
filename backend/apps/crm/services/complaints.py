@@ -14,11 +14,7 @@ from apps.core.models import AuditAction, User
 from apps.core.services.audit import record_audit
 from apps.crm.models import Complaint, ComplaintStatus
 from apps.crm.selectors import branch_for_crm, complaints_for_user
-from apps.crm.services.contacts import (
-    patient_or_404,
-    require_channel,
-    require_complaint_right,
-)
+from apps.crm.services.contacts import patient_or_404, require_complaint_right
 
 
 def complaint_for_user(user: User, pk: int) -> Complaint:
@@ -49,12 +45,13 @@ def open_complaint(
     branch_id: int | None = None,
     ip: str | None = None,
 ) -> Complaint:
-    """Anyone who may log a channel may raise a complaint on it, and the manager and owner too."""
+    """A complaint is not gated on the channel: the call centre raises one from a phone call and
+    moderation raises one from a WhatsApp, so the right to raise it is `crm.complaint_manage` and
+    nothing else (Main, 6 Dec)."""
     branch = branch_for_crm(user, branch_id)
     if branch is None:
         raise NotFoundInBranch("Not found.")
     require_complaint_right(user)
-    require_channel(user, channel)
     if len(subject.strip()) < 3:
         raise ValidationFailed(
             "الشكوى محتاجة موضوع.", field_errors={"subject": ["required"]}, code="crm_subject"

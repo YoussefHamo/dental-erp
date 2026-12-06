@@ -98,3 +98,25 @@ def test_a_complaint_belongs_to_its_branch_and_nothing_else(world):
     handled = handle_complaint(user=complained, complaint_id=row.pk, resolution="اتصلنا بيها")
     assert handled.status == "handled" and handled.handled_by_id == complained.pk
     assert list(open_complaints_for_user(complained)) == []
+
+
+def test_a_complaint_is_not_gated_on_the_channel(world, make_user):
+    """The call centre raises a complaint from a phone call, moderation from a WhatsApp (Main)."""
+    callcentre = _grant(make_user("reception", ["MI"]), P.CRM_CALL_CENTRE, P.CRM_COMPLAINT_MANAGE)
+    raised = open_complaint(
+        user=callcentre,
+        patient_id=world["patient"],
+        channel="call",
+        subject="الشكوى في المكالمة",
+        branch_id=world["MI"],
+    )
+    assert raised.channel == "call"
+    # The same person raises one on a written channel: the right is the complaint, not the channel.
+    other = open_complaint(
+        user=callcentre,
+        patient_id=world["patient"],
+        channel="whatsapp",
+        subject="شكوى على الواتساب",
+        branch_id=world["MI"],
+    )
+    assert other.channel == "whatsapp"

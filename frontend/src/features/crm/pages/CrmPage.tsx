@@ -7,7 +7,14 @@ import { clockFromIso } from "../../../lib/clock";
 import { shortDate } from "../../../lib/format";
 import { useMe } from "../../auth/hooks";
 import { useBranch } from "../../shell/branchContext";
-import { useContacts, useCreatePatient, useLogContact, usePatientSearch } from "../hooks";
+import {
+  useComplaintActions,
+  useComplaints,
+  useContacts,
+  useCreatePatient,
+  useLogContact,
+  usePatientSearch,
+} from "../hooks";
 import type { CrmChannel, CrmOutcome, CrmPerson } from "../types";
 
 const errText = (err: unknown): string => {
@@ -42,6 +49,10 @@ export function CrmPage() {
   const day = today();
   const contacts = useContacts(current?.id, day);
   const log = useLogContact();
+  const canComplain = permissions.includes("crm.complaint_manage");
+  const complaints = useComplaints(current?.id, canComplain);
+  const complaintActions = useComplaintActions();
+  const [resolving, setResolving] = useState<{ id: number; text: string } | null>(null);
   const [open, setOpen] = useState(false);
   const [msg, setMsg] = useState("");
 
@@ -140,15 +151,101 @@ export function CrmPage() {
         </div>
       ))}
 
+      {canComplain && (
+        <>
+          <h2 className="section-title">
+            {t("crm.complaints")}
+            {complaints.data && complaints.data.results.length > 0 && (
+              <span className="muted"> {complaints.data.results.length}</span>
+            )}
+          </h2>
+          {complaints.data && complaints.data.results.length === 0 && (
+            <div className="card"><div className="card__body muted">{t("crm.complaints_empty")}</div></div>
+          )}
+          {(complaints.data?.results ?? []).map((row) => (
+            <div className="card crm-complaint" key={row.id}>
+              <div className="card__head">
+                <div className="card__title">
+                  {row.patient.full_name}{" "}
+                  <span className="ltr num muted">{row.patient.file_number}</span>
+                </div>
+                <div className="spacer" />
+                <span className="pill pill--neutral">
+                  <span className="pill__dot" />
+                  {t(`crm.channel.${row.channel}` as MessageKey)}
+                </span>
+              </div>
+              <p className="crm-row__note">{row.subject}</p>
+              <div className="crm-row__facts">
+                <div>
+                  <span className="inv-fact__k">{t("crm.opened_by")}</span>
+                  <span>{row.opened_by?.full_name ?? "—"}</span>
+                </div>
+                <div>
+                  <span className="inv-fact__k">{t("crm.time")}</span>
+                  <span className="num">{timeOf(row.created_at)}</span>
+                </div>
+              </div>
+              <div className="refund-row__actions">
+                {resolving?.id === row.id ? (
+                  <>
+                    <input
+                      className="input"
+                      aria-label={t("crm.resolve_hint")}
+                      placeholder={t("crm.resolve_hint")}
+                      value={resolving.text}
+                      onChange={(e) => setResolving({ id: row.id, text: e.target.value })}
+                    />
+                    <button
+                      className="btn btn--glass btn--sm"
+                      type="button"
+                      disabled={complaintActions.handle.isPending}
+                      onClick={async () => {
+                        try {
+                          await complaintActions.handle.mutateAsync({ id: row.id, resolution: resolving.text });
+                          setResolving(null);
+                        } catch (err) {
+                          setMsg(errText(err));
+                        }
+                      }}
+                    >
+                      {t("crm.save")}
+                    </button>
+                    <button className="btn btn--secondary btn--sm" type="button" onClick={() => setResolving(null)}>
+                      {t("bill.cancel")}
+                    </button>
+                  </>
+                ) : (
+                  <button className="btn btn--secondary btn--sm" type="button" onClick={() => setResolving({ id: row.id, text: "" })}>
+                    {t("crm.resolve")}
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </>
+      )}
+
       {open && current && (
         <LogDialog
           branch={current.id}
           channels={channels}
+          canComplain={canComplain}
           busy={log.isPending}
           onClose={() => setOpen(false)}
-          onSave={async (body) => {
+          onSave={async (body, complaintSubject) => {
             try {
-              await log.mutateAsync(body);
+              let complaint: number | null = null;
+              if (complaintSubject !== null) {
+                const raised = await complaintActions.open.mutateAsync({
+                  patient: body.patient,
+                  channel: body.channel,
+                  subject: complaintSubject,
+                  branch: body.branch,
+                });
+                complaint = raised.id;
+              }
+              await log.mutateAsync({ ...body, outcome: complaint ? "complaint" : body.outcome, complaint });
               setOpen(false);
             } catch (err) {
               setMsg(errText(err));
@@ -164,22 +261,27 @@ export function CrmPage() {
 function LogDialog({
   branch,
   channels,
+  canComplain,
   busy,
   onClose,
   onSave,
 }: {
   branch: number;
   channels: CrmChannel[];
+  canComplain: boolean;
   busy: boolean;
   onClose: () => void;
-  onSave: (body: {
-    patient: number;
-    channel: CrmChannel;
-    direction: "in" | "out";
-    outcome: CrmOutcome;
-    note: string;
-    branch: number;
-  }) => Promise<void>;
+  onSave: (
+    body: {
+      patient: number;
+      channel: CrmChannel;
+      direction: "in" | "out";
+      outcome: CrmOutcome;
+      note: string;
+      branch: number;
+    },
+    complaintSubject: string | null,
+  ) => Promise<void>;
 }) {
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<{ id: number; full_name: string; file_number: string } | null>(null);
@@ -187,6 +289,7 @@ function LogDialog({
   const [direction, setDirection] = useState<"in" | "out">("in");
   const [outcome, setOutcome] = useState<CrmOutcome>("inquiry");
   const [note, setNote] = useState("");
+  const [subject, setSubject] = useState("");
   const [newName, setNewName] = useState("");
   const [newPhone, setNewPhone] = useState("");
   const [newGender, setNewGender] = useState<"female" | "male">("female");
@@ -220,10 +323,13 @@ function LogDialog({
           <button
             className="btn btn--glass"
             type="button"
-            disabled={!picked || busy}
+            disabled={!picked || busy || (outcome === "complaint" && subject.trim().length < 3)}
             onClick={() => {
               if (!picked) return;
-              void onSave({ patient: picked.id, channel, direction, outcome, note, branch });
+              void onSave(
+                { patient: picked.id, channel, direction, outcome, note, branch },
+                outcome === "complaint" ? subject.trim() : null,
+              );
             }}
           >
             {t("crm.save")}
@@ -300,8 +406,16 @@ function LogDialog({
         <select id="crm-out" className="input" value={outcome} onChange={(e) => setOutcome(e.target.value as CrmOutcome)}>
           <option value="inquiry">{t("crm.outcome.inquiry")}</option>
           <option value="follow_up">{t("crm.outcome.follow_up")}</option>
+          {canComplain && <option value="complaint">{t("crm.outcome.complaint")}</option>}
         </select>
       </div>
+
+      {outcome === "complaint" && (
+        <div className="field">
+          <label className="field__label" htmlFor="crm-subject">{t("crm.subject")}</label>
+          <input id="crm-subject" className="input" value={subject} onChange={(e) => setSubject(e.target.value)} />
+        </div>
+      )}
 
       <div className="field">
         <label className="field__label" htmlFor="crm-note">{t("crm.note")}</label>
