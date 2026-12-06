@@ -124,7 +124,9 @@ def test_a_cashier_whose_open_shift_has_no_counter_gets_no_rows(world):
         branch=world["branch"], user=world["users"]["reception"], opened_at="2026-12-06T09:00:00Z"
     )
     issued(world)
-    rows = world["c"]["reception"].get("/api/v1/invoices/?branch=1&unpaid=1&counter=1")
+    rows = world["c"]["reception"].get(
+        f"/api/v1/invoices/?branch={world['branch'].pk}&unpaid=1&counter=1"
+    )
     assert rows.status_code == 200 and rows.json() == []
 
 

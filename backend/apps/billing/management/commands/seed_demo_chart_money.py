@@ -12,7 +12,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from apps.billing.services.advances import take_advance
-from apps.billing.services.common import open_shift_of
+from apps.billing.services.common import first_counter_id, open_shift_of
 from apps.billing.services.completed import open_draft_for
 from apps.billing.services.invoices import issue
 from apps.billing.services.shifts import open_shift
@@ -53,7 +53,14 @@ class Command(BaseCommand):
         # The drawer is open before the work is completed: completing a procedure bills it, so the
         # shift has to exist first (Youssef, 5 Dec).
         if open_shift_of(reception, branch.pk) is None:
-            open_shift(user=reception, branch_id=branch.pk, opening_float_pt=50_000)
+            # The branch's counters exist by now (ensure_demo_clinics ran first), so the drawer
+            # needs one (MONEY-RULES 38).
+            open_shift(
+                user=reception,
+                branch_id=branch.pk,
+                opening_float_pt=50_000,
+                counter_id=first_counter_id(branch),
+            )
 
         types = {t.code: t for t in ProcedureType.objects.all()}
         completed = []
