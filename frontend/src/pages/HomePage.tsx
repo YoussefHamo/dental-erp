@@ -363,9 +363,10 @@ export function HomePage() {
   const me = useMe();
   const seesAll = me.data?.role.all_branches ?? false;
   const canChoose = seesAll || branches.length > 1;
-  const [wide, setWide] = useState(false);
-  useEffect(() => setWide(false), [current?.id]);
-  const showWide = canChoose && wide;
+  // The wider view belongs to the branch it was picked in, so picking another branch in the top
+  // bar ends it - derived from the branch rather than reset by an effect that renders twice.
+  const [wideFor, setWideFor] = useState<number | null>(null);
+  const showWide = canChoose && wideFor !== null && wideFor === current?.id;
   const q = useHome(day, showWide ? null : (current?.id ?? null));
   const data = q.data;
   const today = data?.today ?? cairoToday();
@@ -395,7 +396,7 @@ export function HomePage() {
           <div className="page-head__sub">{scope}</div>
         </div>
         <div className="page-head__actions">
-          {canChoose && <ScopeChoice wide={showWide} onChange={setWide} current={current} seesAll={seesAll} />}
+          {canChoose && <ScopeChoice wide={showWide} onChange={(w) => setWideFor(w ? (current?.id ?? null) : null)} current={current} seesAll={seesAll} />}
           <div className="segmented" role="group" aria-label={t("booking.nav_days")}>
             <button
               className="segmented__item"

@@ -579,12 +579,14 @@ it("keeps the keyboard inside the dialog, and the foot off the last field", asyn
   // Focus starts inside the dialog, not on the page behind the scrim.
   expect(dlg.contains(document.activeElement)).toBe(true);
   const items = Array.from(dlg.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'));
+  const first = items[0];
   const last = items[items.length - 1];
+  if (!first || !last) throw new Error("the dialog has no focusable control to cycle");
   last.focus();
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
-  expect(document.activeElement).toBe(items[0]);
+  expect(document.activeElement).toBe(first);
   // And backwards from the first lands on the last.
-  items[0].focus();
+  first.focus();
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true }));
   expect(document.activeElement).toBe(last);
 });

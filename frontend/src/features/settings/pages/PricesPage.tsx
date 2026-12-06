@@ -117,9 +117,10 @@ export function PricesPage() {
   const canRead = perms.includes("pricing.read");
   const canManage = perms.includes("pricing.manage");
   const { branches, current } = useBranch();
-  const [chosen, setChosen] = useState<number | null>(null);
-  // A pick here is a look at another branch; changing the shell's branch starts over from it.
-  useEffect(() => setChosen(null), [current?.id]);
+  // A pick here is a look at another branch, remembered with the branch it was made in: changing
+  // the shell's branch starts over from it, derived rather than reset by an effect.
+  const [pick, setPick] = useState<{ branch: number; forBranch: number | undefined } | null>(null);
+  const chosen = pick && pick.forBranch === current?.id ? pick.branch : null;
   const branch = chosen ?? current?.id ?? null;
   const [grade, setGrade] = useState("");
   const [typed, setTyped] = useState("");
@@ -161,7 +162,7 @@ export function PricesPage() {
               value={branch ?? ""}
               onChange={(e) => {
                 setEditing(null);
-                setChosen(Number(e.target.value));
+                setPick({ branch: Number(e.target.value), forBranch: current?.id });
               }}
             >
               {branches.map((b) => (
