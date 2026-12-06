@@ -256,23 +256,28 @@ export function ReportsPage() {
   const [start, setStart] = useState(() => monthStart(today));
   const [end, setEnd] = useState(() => today);
   const me = useMe();
-  const { current } = useBranch();
+  const { current, branches } = useBranch();
   // This screen's own scope, because the shell's switcher always names exactly one branch: the
-  // header above a screen must be true for every screen under it (reviewer, 6 Dec). Only a role
-  // that sees every branch gets the choice; a single-branch account is always its branch.
+  // header above a screen must be true for every screen under it (reviewer, 6 Dec).
+  //
+  // It opens on the shell's branch, so the header and the screen agree from the first paint. The
+  // wider scope is one press away, and it is offered to anyone whose report can legitimately span
+  // more than one branch - the owner's every branch, a manager's own three - because a manager
+  // reading MI+NS+SM together is a report they had before this control existed (reviewer, 6 Dec).
   const seesAll = me.data?.role.all_branches ?? false;
-  const [wholeCentre, setWholeCentre] = useState(true);
-  const branchId = seesAll && wholeCentre ? null : (current?.id ?? null);
+  const canChoose = seesAll || branches.length > 1;
+  const [wholeCentre, setWholeCentre] = useState(false);
+  const branchId = canChoose && wholeCentre ? null : (current?.id ?? null);
   const q = useReports(start, end, branchId);
   const data = q.data;
-  const scopeChoice = seesAll ? (
+  const scopeChoice = canChoose ? (
     <div className="segmented" role="group" aria-label={t("reports.scope")}>
       <button
         className={`segmented__item${wholeCentre ? " is-active" : ""}`}
         type="button"
         onClick={() => setWholeCentre(true)}
       >
-        {t("home.scope.all")}
+        {seesAll ? t("home.scope.all") : t("home.scope.mine")}
       </button>
       <button
         className={`segmented__item${!wholeCentre ? " is-active" : ""}`}
