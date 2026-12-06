@@ -208,9 +208,9 @@ class InvoiceListCreateView(GenericAPIView):
         counter_id = v.get("counter")
         if selectors.scoped_to_own_shifts(request.user):
             # A cashier's list is their own counter: whatever counter the screen asked for, the
-            # answer is the one their open shift sits at (MONEY-RULES 38). No open shift - or an
-            # open shift with no counter - answers no rows: the bills of another drawer are not
-            # theirs to see, and neither is the branch's.
+            # answer is the one their open shift sits at (MONEY-RULES 38) - for that shift's own
+            # branch. No open shift answers nothing, and so does a drawer with no counter in a
+            # branch that keeps counters: the bills of another drawer are not theirs to see.
             own = (
                 Shift.objects.filter(user=request.user, closed_at__isnull=True)
                 .order_by("-opened_at", "-pk")
@@ -218,13 +218,21 @@ class InvoiceListCreateView(GenericAPIView):
             )
             if own is None:
                 return Response([])
-            counter_id = own.counter_id
-            if counter_id is None and branch_has_counters(own.branch_id):
-                # A drawer with no counter in a branch that keeps counters: close it and reopen
-                # with one (the shift says needs_counter). Until then it answers nothing, because
-                # the bills of another drawer are not theirs to see (MONEY-RULES 38). A branch
-                # that keeps no counters has a single drawer and keeps the scope it always had.
-                return Response([])
+            if "branch" in v and v["branch"] != own.branch_id:
+                # Asking for another branch's bills is not asking about this drawer. The pin is
+                # this person's own counter and it never reaches across branches: a cashier who
+                # also works another branch was getting an empty answer for it (reviewer, 6 Dec).
+                counter_id = v.get("counter")
+            else:
+                counter_id = own.counter_id
+            if counter_id is None and "branch" in v and v["branch"] == own.branch_id:
+                if branch_has_counters(own.branch_id):
+                    # A drawer with no counter in a branch that keeps counters: close it and
+                    # reopen with one (the shift says needs_counter). Until then it answers
+                    # nothing, because the bills of another drawer are not theirs to see
+                    # (MONEY-RULES 38). A branch that keeps no counters has a single drawer and
+                    # keeps the scope it always had.
+                    return Response([])
         if counter_id is not None:
             qs = qs.filter(shift__counter_id=counter_id)
         return Response([s.invoice_row(i) for i in qs[: v["limit"]]])
