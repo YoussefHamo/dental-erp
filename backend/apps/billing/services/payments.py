@@ -119,13 +119,6 @@ def take_payment(
         inv.shift = my_shift
         inv.updated_by = user
         inv.save(update_fields=["shift", "updated_by", "updated_at"])
-    elif inv.shift_id != my_shift.pk and inv.shift.closed_at is None:
-        # Two open drawers collecting on one bill would make the close of both lie.
-        raise InvariantViolation(
-            "الفاتورة دي على درج تاني مفتوح. تتحصل من الدرج اللي هي عليه، أو بعد ما يتقفل.",
-            code="invoice_other_shift",
-            details={"invoice_shift": inv.shift_id},
-        )
     invoice_shift = locked.get(inv.shift_id) or inv.shift
     pay = Payment.objects.create(
         invoice=inv,

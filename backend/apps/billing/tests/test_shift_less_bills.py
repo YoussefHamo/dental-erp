@@ -1,15 +1,15 @@
 """A bill a completion issued belongs to the branch until a cashier takes money on it (Youssef,
-6 Dec). No drawer picks it for them, the drawer that collects stamps itself on it, and a second
-open drawer cannot collect on the same bill."""
+6 Dec). No drawer picks it for them: the drawer that collects stamps itself on it, and any other
+cashier who collects keeps the money in their own drawer (MONEY-RULES 13)."""
 
 from __future__ import annotations
 
 import pytest
 
-from apps.billing.models import Invoice, InvoiceStatus, Shift
+from apps.billing.models import Invoice, InvoiceStatus, Payment, Shift
 from apps.billing.services.shifts import shift_totals
 from apps.billing.tests.conftest import world as billing_world  # noqa: F401  (reused fixture)
-from apps.billing.tests.helpers import code_of, pay
+from apps.billing.tests.helpers import pay
 from apps.chart.models import ProcedureType
 from apps.chart.services import record_entry
 from apps.patients.models import Patient
@@ -59,17 +59,28 @@ def test_a_drawer_less_bill_shows_in_the_unpaid_list_of_a_cashier_in_the_branch(
     assert rows[0]["counter"] is None
 
 
-def test_the_first_payment_stamps_the_drawer_and_a_second_drawer_is_refused(world):
+def test_the_first_payment_stamps_the_drawer_and_a_second_drawer_keeps_its_own(world):
+    """The stamp names the drawer the bill belongs to; the money lands in whoever took it.
+
+    Rule 13 says a payment goes to the collector's own open shift, so a second cashier may
+    collect on the same bill. What must not happen is the second payment landing in the first
+    cashier's drawer, or the bill moving off it.
+    """
     first = _open(world, "reception")
-    _open(world, "reception2")
+    second_shift = _open(world, "reception2")
     bill = _completion_bill(world)
     took = pay(world, bill.pk, 100_00, who="reception")
     assert took.status_code == 201, took.json()
     bill.refresh_from_db()
     assert bill.shift_id == first["id"]
-    # Two open drawers collecting on one bill would make both closes lie.
-    second = pay(world, bill.pk, 100_00, who="reception2")
-    assert second.status_code == 409 and code_of(second) == "invoice_other_shift"
+    other = pay(world, bill.pk, 100_00, who="reception2")
+    assert other.status_code == 201, other.json()
+    bill.refresh_from_db()
+    assert bill.shift_id == first["id"], "the bill stays on the drawer it was stamped to"
+    rows = {p.created_by_id: p for p in Payment.objects.filter(invoice=bill)}
+    assert rows[world["users"]["reception"].pk].shift_id == first["id"]
+    assert rows[world["users"]["reception2"].pk].shift_id == second_shift["id"]
+    assert rows[world["users"]["reception2"].pk].late_collection is False
 
 
 def test_a_drawer_less_bill_can_be_voided(world):

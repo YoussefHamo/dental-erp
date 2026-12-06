@@ -108,11 +108,15 @@ def test_12_a_payment_lands_in_the_collectors_shift_and_is_audited(world):
 def test_13_a_late_payment_goes_to_the_current_shift_flagged_never_the_closed_one(world):
     s1 = open_shift(world, "reception")
     inv = issued(world)
-    pay(world, inv["id"], 30_000)
-    closed = world["c"]["reception"].post(
-        f"/api/v1/shifts/{s1['id']}/close/", {"counted_cash": "300.00"}, format="json"
+    assert pay(world, inv["id"], 30_000).status_code == 201
+    # 550.00 of the bill is still owed, so the drawer cannot close on its own word: the branch
+    # manager closes it on the record with a written reason, and the debt outlives the drawer.
+    closed = world["c"]["manager"].post(
+        f"/api/v1/shifts/{s1['id']}/close/",
+        {"counted_cash": "300.00", "override_reason": "المريض هييجي يكمّل بكرة، والمدير موافق"},
+        format="json",
     )
-    assert closed.status_code == 200
+    assert closed.status_code == 200, closed.json()
     s2 = open_shift(world, "reception2")
     late = pay(world, inv["id"], 55_000, who="reception2", method="card", reference="A1")
     assert late.status_code == 201
