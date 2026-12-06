@@ -91,6 +91,7 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
   // What the columns draw: a cancelled visit is not a chip, so it is not part of the number the
   // day reports either - otherwise كونتر 1 said 143 over columns that add up to 139 (Main, 6 Dec).
   const drawn = (data?.appointments ?? []).filter((a) => a.status !== "cancelled").length;
+  const cancelled = (data?.appointments ?? []).length - drawn;
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: data?.appointments.length ?? 0 };
     STATUSES.forEach((s) => (c[s] = 0));
@@ -128,7 +129,9 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
             <span className="pill pill--neutral"><Icon name="calendar" /> {weekday(day)} <span className="date">{shortDate(day)}</span></span>
           </h1>
           <div className="page-head__sub">
-            {t("shell.branch_label")} {current.name_ar} · {doctorsCount(data?.doctors.length ?? 0)} · {appointmentsCount(drawn)} · <span className="num">{data?.waiting_count ?? 0}</span> {t("booking.in_waitlist")}
+            {t("shell.branch_label")} {current.name_ar} · {doctorsCount(data?.doctors.length ?? 0)} · {appointmentsCount(drawn)}
+            {cancelled > 0 && <> · <span className="num">{cancelled}</span> {t("status.cancelled")}</>}
+            {" · "}<span className="num">{data?.waiting_count ?? 0}</span> {t("booking.in_waitlist")}
           </div>
         </div>
         <div className="page-head__actions">
