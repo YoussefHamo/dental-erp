@@ -227,6 +227,7 @@ def create_staff(
     password: str,
     email: str = "",
     grade_code: str = "",
+    username: str = "",
     ip: str | None = None,
 ) -> User:
     """Add one person (spec 05: الموظفين). The password is temporary: the first sign-in must
@@ -241,14 +242,32 @@ def create_staff(
             code="employee_incomplete",
             field_errors={"employee_id": ["required"], "full_name": ["required"]},
         )
-    if User.objects.filter(employee_id__iexact=code).exists():
+    # An identifier has to name one person. An employee id that is somebody's username, or a
+    # username that is somebody's employee id, would make signing in with it ambiguous.
+    if User.objects.filter(
+        Q(employee_id__iexact=code) | Q(username__iexact=code) | Q(email__iexact=code)
+    ).exists():
         raise ValidationFailed(
             "That employee id is taken.",
             code="employee_id_taken",
             field_errors={"employee_id": ["taken"]},
         )
+    sign_in = (username or "").strip() or code
+    if User.objects.filter(
+        Q(username__iexact=sign_in) | Q(employee_id__iexact=sign_in) | Q(email__iexact=sign_in)
+    ).exists():
+        raise ValidationFailed(
+            "That username is taken.",
+            code="username_taken",
+            field_errors={"username": ["taken"]},
+        )
     mail = (email or "").strip()
-    if mail and User.objects.filter(email__iexact=mail).exists():
+    if (
+        mail
+        and User.objects.filter(
+            Q(email__iexact=mail) | Q(username__iexact=mail) | Q(employee_id__iexact=mail)
+        ).exists()
+    ):
         raise ValidationFailed(
             "That email is on another account.",
             code="email_taken",
@@ -291,6 +310,7 @@ def create_staff(
     _valid_password(password)
     person = User(
         employee_id=code,
+        username=sign_in,
         full_name=name,
         email=mail,
         role=role,
@@ -309,6 +329,7 @@ def create_staff(
         object_id=person.pk,
         after={
             "employee_id": code,
+            "username": sign_in,
             "role": role.code,
             "branches": sorted(b.code for b in branches),
             "grade": grade.code if grade else "",

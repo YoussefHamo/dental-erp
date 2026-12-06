@@ -171,6 +171,8 @@ class StaffCreateSerializer(serializers.Serializer):
     """A new person. The password is temporary and must be replaced at the first sign-in."""
 
     employee_id = serializers.CharField(max_length=32)
+    # The sign-in name. Left out, the person signs in with their employee id.
+    username = serializers.CharField(max_length=64, required=False, allow_blank=True)
     full_name = serializers.CharField(max_length=160)
     email = serializers.EmailField(required=False, allow_blank=True)
     role_id = serializers.IntegerField()

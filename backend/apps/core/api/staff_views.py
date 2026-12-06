@@ -90,6 +90,7 @@ class StaffListView(GenericAPIView):
         person = service.create_staff(
             user=request.user,
             employee_id=data.validated_data["employee_id"],
+            username=data.validated_data.get("username", ""),
             full_name=data.validated_data["full_name"],
             role_id=data.validated_data["role_id"],
             branch_ids=data.validated_data.get("branch_ids") or [],

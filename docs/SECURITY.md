@@ -37,6 +37,20 @@ checklist.
 - MFA: out of scope for phase 1 unless the spec adds it. The user model keeps the
   field slot free so it can be added without migration pain.
 
+### 2a. Username sign-in and first owner bootstrap (6 Dec 2026)
+
+Usernames accept Arabic and internal spaces. Only surrounding whitespace is trimmed; stored case
+and script are preserved. Employee ids and work emails remain accepted for existing staff.
+Existing usernames are backfilled from employee ids. A cross-identifier match to two different
+accounts is refused rather than silently choosing one. Staff creation rejects such collisions.
+
+The deployment-only `seed_owner` command reads `OWNER_PASSWORD` from the environment and validates
+normally. The owner explicitly chose a numeric password for his own initial account (Telegram
+66801507, confirmed 66804680). Its `--allow-owner-password-exception` flag applies only to that
+single-owner bootstrap, records an audit marker and does not change reset or password-change
+validation. Never put the password in source code or command-line arguments. The owner can sign
+in with that initial password, but a later numeric replacement is refused by normal validators.
+
 ## 3. Rate limiting and lockout
 
 - Login: 5 failed attempts per account -> 15-minute lock; 20 failed attempts per IP
