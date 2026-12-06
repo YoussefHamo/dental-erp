@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { NavLink } from "react-router-dom";
 
 import { Icon } from "../../../design-system/Icon";
@@ -5,6 +7,9 @@ import { t, type MessageKey } from "../../../i18n";
 import { useMe } from "../../auth/hooks";
 import { useRefundQueue, useShifts } from "../../billing/hooks";
 import { useUndoQueue } from "../../chart/hooks";
+import { notificationKeys } from "../../notifications/api";
+import { useNotifications } from "../../notifications/hooks";
+import { useLiveSignal } from "../../../lib/live";
 import { useBranch } from "../branchContext";
 import logoUrl from "../../../img/logo.jpg";
 
@@ -21,6 +26,7 @@ const GROUPS: { label: MessageKey; items: Item[] }[] = [
     { label: "nav.home", icon: "grid", to: "/" },
     { label: "nav.appointments", icon: "calendar", to: "/appointments", needs: "appointments.read" },
     { label: "nav.patients", icon: "users", to: "/patients", needs: "patients.read" },
+    { label: "nav.notifications", icon: "bell", to: "/notifications" },
   ] },
   { label: "nav.group.accounts", items: [
     { label: "nav.invoices", icon: "receipt", to: "/invoices", needs: "invoices.read" },
@@ -56,6 +62,15 @@ export function Rail() {
   // Undo requests waiting on this caller, visible from anywhere (spec 04).
   const undos = useUndoQueue(permissions.includes("chart.read"));
   const undoCount = (undos.data?.results ?? []).filter((r) => r.can_decide).length;
+  // The bell: the caller's own notices, and the count the rail shows. The live signal is what
+  // makes a new one land without a refresh; the sixty-second poll inside the hook is the net.
+  const notices = useNotifications();
+  const unread = notices.data?.unread ?? 0;
+  const live = useLiveSignal(current?.id);
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (live.notifications > 0) void qc.invalidateQueries({ queryKey: notificationKeys.all });
+  }, [live.notifications, qc]);
   // Refund asks waiting on this caller, visible from anywhere (MONEY-RULES 39).
   const refunds = useRefundQueue(permissions.includes("payments.refund_approve"));
   const refundCount = (refunds.data?.results ?? []).filter((r) => r.can_decide).length;
@@ -82,6 +97,11 @@ export function Rail() {
                   {i.to === "/shift/review" && unreviewed > 0 && (
                     <span className="nav-item__badge" aria-label={t("nav.shift_review_pending")}>
                       {unreviewed}
+                    </span>
+                  )}
+                  {i.to === "/notifications" && unread > 0 && (
+                    <span className="nav-item__badge" aria-label={t("nav.notifications_unread")}>
+                      {unread}
                     </span>
                   )}
                   {i.to === "/refunds" && refundCount > 0 && (

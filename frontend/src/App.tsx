@@ -2,6 +2,7 @@ import { RefundQueuePage } from "./features/billing/pages/RefundQueuePage";
 import { CrmPage } from "./features/crm/pages/CrmPage";
 import { ApprovalsPage } from "./features/insurance/pages/ApprovalsPage";
 import { UndoQueuePage } from "./features/chart/pages/UndoQueuePage";
+import { NotificationsPage } from "./features/notifications/pages/NotificationsPage";
 import { ClaimsPage } from "./features/insurance/pages/ClaimsPage";
 import { CompaniesPage } from "./features/insurance/pages/CompaniesPage";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -45,6 +46,7 @@ export const routes: RouteObject[] = [
       { path: "crm", element: <CrmPage /> },
       { path: "undos", element: <UndoQueuePage /> },
       { path: "claims", element: <ClaimsPage /> },
+      { path: "notifications", element: <NotificationsPage /> },
       { path: "settings/companies", element: <CompaniesPage /> },
       { path: "settings/permissions", element: <PermissionsPage /> },
       { path: "settings/prices", element: <PricesPage /> },

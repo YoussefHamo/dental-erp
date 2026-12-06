@@ -36,6 +36,8 @@ export const server = setupServer(
   http.get("/api/v1/claims/", () => HttpResponse.json([])),
   // The rail badge asks for the undo queue on every signed-in screen; empty by default.
   http.get("/api/v1/chart/undo-requests/", () => HttpResponse.json({ results: [] })),
+  // The bell in the rail asks for the caller's notices on every signed-in screen.
+  http.get("/api/v1/notifications/", () => HttpResponse.json({ unread: 0, results: [] })),
   // Every open screen asks the branch whether anything moved; by default nothing has.
   http.get("/api/v1/live/", () =>
     HttpResponse.json({ now: "", branch: 1, appointments: null, chart: null, notifications: null }),
