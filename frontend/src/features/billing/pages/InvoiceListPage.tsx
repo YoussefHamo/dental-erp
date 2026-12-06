@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { t, type MessageKey } from "../../../i18n";
 import { useMe } from "../../auth/hooks";
 import { useBranch } from "../../shell/branchContext";
-import { useInvoices } from "../hooks";
+import { useCurrentShift, useInvoices } from "../hooks";
 import { formatEgp } from "../money";
 import { shortDate } from "../../../lib/format";
 
@@ -18,6 +18,11 @@ export function InvoiceListPage() {
   const status = params.get("status") || undefined;
   const q = useInvoices(current?.id, shift, status);
   const rows = q.data ?? [];
+  const own = useCurrentShift(current?.id);
+  // An empty list is two different facts: nothing is owed, or this drawer has no counter to see
+  // its bills from. The second one is not the cashier's fault and must not read as the first
+  // (reviewer, 6 Dec).
+  const needsCounter = Boolean(me?.money_own_shift && !shift && own.data?.needs_counter);
   return (
     <main className="page">
       <div className="card">
@@ -42,7 +47,11 @@ export function InvoiceListPage() {
           <table className="lines">
             <thead><tr><th>{t("bill.number")}</th><th>{t("booking.patient")}</th><th>{t("bill.doctor")}</th><th>{t("bill.date")}</th><th className="cell-num">{t("bill.due")}</th><th className="cell-num">{t("bill.paid")}</th><th>{t("bill.status")}</th></tr></thead>
             <tbody>
-              {rows.length === 0 && !q.isPending && <tr><td colSpan={7} className="muted">{t("bill.empty")}</td></tr>}
+              {rows.length === 0 && !q.isPending && (
+                <tr><td colSpan={7} className="muted" data-testid={needsCounter ? "bill-empty-needs-counter" : "bill-empty"}>
+                  {needsCounter ? t("bill.empty_needs_counter") : t("bill.empty")}
+                </td></tr>
+              )}
               {rows.map((r) => (
                 <tr key={r.id}>
                   <td><Link className="ltr num" to={`/invoices/${r.id}`}>{r.number ?? t("bill.no_number")}</Link></td>
