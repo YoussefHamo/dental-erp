@@ -296,11 +296,12 @@ export function InvoicePage() {
           {canPay && inv?.status !== "void" && (inv?.status === "issued" && remainingPt <= 0 ? (
             <div className="card pay">
               <div className="pay__head"><div className="card__title"><Icon name="check" /> {t("bill.settled")}</div></div>
-              <div className="pay__body">
-                {creditPt > 0 && (
+              {/* Nothing to say means no body: an empty strip under the title reads as a broken card. */}
+              {creditPt > 0 && (
+                <div className="pay__body">
                   <p className="lock-note"><Icon name="wallet" /><span>{`${t("bill.settled_credit")} ${formatEgp(fromPiasters(creditPt))}`}</span></p>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           ) : (
             <PaymentPanel value={pay} onChange={setPay} remainingPt={remainingPt}>
