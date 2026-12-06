@@ -479,3 +479,5 @@ it("never offers to open a shift when it could not find out whether one is open"
   expect(screen.queryByLabelText(ar["shift.counted"])).toBeNull();
   expect(screen.getByRole("button", { name: ar["common.retry"] })).toBeInTheDocument();
 });
+
+

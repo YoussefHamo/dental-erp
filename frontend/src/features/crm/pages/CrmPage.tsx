@@ -24,6 +24,7 @@ import {
   useToday,
 } from "../hooks";
 import type { CrmChannel, CrmOutcome, CrmPerson } from "../types";
+import { LoadFailed, EmptyState } from "../../shell/components/LoadFailed";
 
 const errText = (err: unknown): string => {
   if (err instanceof ApiError) {
@@ -156,9 +157,12 @@ export function CrmPage() {
       )}
 
       {contacts.isPending && <p className="muted" role="status">{t("common.loading")}</p>}
-      {!contacts.isPending && rows.length === 0 && (
-        <div className="card"><div className="card__body muted">{t("crm.empty")}</div></div>
-      )}
+      <LoadFailed failed={contacts.isError} onRetry={() => contacts.refetch()} message={t("crm.load_error")} />
+      <EmptyState failed={contacts.isError}>
+        {!contacts.isPending && rows.length === 0 && (
+          <div className="card"><div className="card__body muted">{t("crm.empty")}</div></div>
+        )}
+      </EmptyState>
       {rows.map((row) => (
         <div className="card crm-row" key={row.id}>
           <div className="card__head">

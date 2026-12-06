@@ -8,6 +8,7 @@ import { useMe } from "../../auth/hooks";
 import { useRefundActions, useRefundQueue } from "../hooks";
 import { formatEgp } from "../money";
 import type { RefundRequestRow } from "../types";
+import { LoadFailed, EmptyState } from "../../shell/components/LoadFailed";
 
 const errText = (err: unknown): string => {
   if (err instanceof ApiError) {
@@ -208,9 +209,12 @@ export function RefundQueuePage() {
       <h1 className="page__title">{t("refund.title")}</h1>
       {msg && <p className="field__error" role="alert">{msg}</p>}
       {queue.isPending && <p className="muted" role="status">{t("common.loading")}</p>}
-      {!queue.isPending && rows.length === 0 && (
-        <div className="card"><div className="card__body muted">{t("refund.empty")}</div></div>
-      )}
+      <LoadFailed failed={queue.isError} onRetry={() => queue.refetch()} message={t("refund.load_error")} />
+      <EmptyState failed={queue.isError}>
+        {!queue.isPending && rows.length === 0 && (
+            <div className="card"><div className="card__body muted">{t("refund.empty")}</div></div>
+        )}
+      </EmptyState>
       {waiting.length > 0 && (
         <>
           <h2 className="section-title">{t("refund.waiting")} <span className="muted">{waiting.length}</span></h2>

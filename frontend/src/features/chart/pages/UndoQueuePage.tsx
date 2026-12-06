@@ -6,6 +6,7 @@ import { ApiError } from "../../../lib/http";
 import { useMe } from "../../auth/hooks";
 import { useUndoQueue, useUndoQueueActions } from "../hooks";
 import type { UndoQueueRow } from "../types";
+import { LoadFailed, EmptyState } from "../../shell/components/LoadFailed";
 
 const errText = (err: unknown): string => {
   if (err instanceof ApiError) {
@@ -37,11 +38,14 @@ export function UndoQueuePage() {
   return (
     <main className="page">
       <h1 className="page__title">{t("undos.title")}</h1>
-      {rows.length === 0 && !queue.isLoading && (
-        <div className="card">
-          <div className="card__body muted">{t("undos.empty")}</div>
-        </div>
-      )}
+      <LoadFailed failed={queue.isError} onRetry={() => queue.refetch()} message={t("undos.load_error")} />
+      <EmptyState failed={queue.isError}>
+        {rows.length === 0 && !queue.isLoading && (
+          <div className="card">
+            <div className="card__body muted">{t("undos.empty")}</div>
+          </div>
+        )}
+      </EmptyState>
       {rows.map((row) => (
         <Row
           key={row.id}
