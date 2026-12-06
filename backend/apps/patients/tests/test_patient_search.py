@@ -53,8 +53,8 @@ def test_file_number_search_full_and_loose(mi):
     assert names(mi, "mi000003") == ["فاطمة الزهراء عادل"]
     assert names(mi, "000003") == ["فاطمة الزهراء عادل"]
     assert names(mi, "03") == ["فاطمة الزهراء عادل"]
-    # One character is below the search floor: it answers nothing instead of most of the branch.
-    assert names(mi, "3") == []
+    # One character searches too: reception types one or two digits at least (Main, 6 Dec).
+    assert names(mi, "3") == ["فاطمة الزهراء عادل"]
 
 
 def test_national_id_search(make_user):
@@ -139,11 +139,17 @@ def test_a_whole_number_is_answered_from_the_prefix_index(mi):
     assert "'%1114445556%'" not in sql, sql
 
 
-def test_one_letter_is_an_empty_page_and_no_query(mi):
+def test_one_character_searches_and_answers_one_page(mi):
+    """Reception types one or two digits at least, so a single character is a real search. It
+    costs one patient query and comes back as one page of at most twenty rows."""
     with CaptureQueriesContext(connection) as caught:
         body = mi.get(URL, {"q": "ا"}).json()
-    assert body["results"] == [] and body["other_branches"] == [] and body["next"] is None
-    assert [q for q in caught.captured_queries if "patients_patient" in q["sql"]] == []
+    assert {r["full_name"] for r in body["results"]} == {
+        "أحمد إبراهيم محمود",
+        "احمد ابراهيم السيد",
+        "فاطمة الزهراء عادل",
+    }
+    assert len([q for q in caught.captured_queries if "patients_patient" in q["sql"]]) <= 2
 
 
 def test_a_search_page_is_twenty_rows_and_carries_no_count(mi):

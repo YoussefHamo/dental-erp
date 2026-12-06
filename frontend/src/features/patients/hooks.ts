@@ -40,8 +40,6 @@ export function usePatientSearch(q: string) {
       searchInFlight = controller;
       return fetchPatients(term, pageParam, controller.signal);
     },
-    // One letter matches most of the branch: the search waits for the second character.
-    enabled: term.length !== 1,
     initialPageParam: undefined,
     getNextPageParam: (last) => cursorOf(last.next),
     staleTime: 10_000,

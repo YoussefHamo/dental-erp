@@ -32,7 +32,6 @@ export function PatientSearchPage() {
 
   const rows = query.data?.pages.flatMap((p) => p.results) ?? [];
   const other = query.data?.pages[0]?.other_branches ?? [];
-  const tooShort = q.length === 1;
 
   return (
     <>
@@ -69,8 +68,7 @@ export function PatientSearchPage() {
             </p>
           )}
         </div>
-        {query.isPending && !tooShort && <p className="caption muted pt-pad" role="status">{t("common.loading")}</p>}
-        {tooShort && <p className="caption muted pt-pad" role="status">{t("patients.too_short")}</p>}
+        {query.isPending && <p className="caption muted pt-pad" role="status">{t("common.loading")}</p>}
         {query.isError && (
           <div className="pt-pad" role="alert">
             <p>{t("patients.error")}</p>
@@ -79,7 +77,7 @@ export function PatientSearchPage() {
             </button>
           </div>
         )}
-        {query.isSuccess && rows.length === 0 && !tooShort && (
+        {query.isSuccess && rows.length === 0 && (
           <p className="caption muted pt-pad" role="status">
             {q ? t("patients.empty_search") : t("patients.empty_list")}
           </p>
