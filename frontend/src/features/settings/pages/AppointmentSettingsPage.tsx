@@ -24,6 +24,7 @@ import { TimeSelect } from "../components/TimeSelect";
 import { parseHhmm } from "../../appointments/time";
 import type { DoctorDay, HoursBody, ScheduleDay } from "../types";
 import { LoadError } from "../../../design-system/LoadError";
+import { useLoadFailure } from "../../../design-system/useLoadFailure";
 
 const WEEKDAYS = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"];
 
@@ -172,6 +173,7 @@ export function AppointmentSettingsPage() {
   const branchId = pickedBranch ?? branchRows[0]?.id ?? null;
 
   const schedule = useBranchSchedule(branchId, allowed);
+  const fail = useLoadFailure(schedule);
   const saveHours = useSaveBranchHours(branchId ?? 0);
   const saveSettings = useSaveBranchSettings(branchId ?? 0);
   const doctors = useBranchDoctors(branchId, allowed);
@@ -395,11 +397,11 @@ export function AppointmentSettingsPage() {
             <div className="card__sub">{t("sched.hours_hint")}</div>
           </div>
         </div>
-        {schedule.isPending ? (
+        {schedule.isPending && !fail.failed ? (
           <div className="card__body muted">{t("common.loading")}</div>
-        ) : schedule.isError ? (
+        ) : fail.failed ? (
           <div className="card__body">
-            <LoadError error={schedule.error} message={t("sched.load_error")} onRetry={() => void schedule.refetch()} small />
+            <LoadError error={fail.error} message={t("sched.load_error")} onRetry={() => void schedule.refetch()} small />
           </div>
         ) : (
           <div className="card__body">

@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 
 import { Icon } from "../../../design-system/Icon";
+import { useLoadFailure } from "../../../design-system/useLoadFailure";
 import { t, type MessageKey } from "../../../i18n";
 import { appointmentsCount, doctorsCount } from "../../../lib/plural";
 import { shortDate } from "../../../lib/format";
@@ -63,6 +64,8 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
   const [open, setOpen] = useState<number | null>(null);
   const [moveError, setMoveError] = useState("");
   const q = useSchedule(current?.id, day, counter);
+  // The grid polls; a failed poll must not blink this banner off and back every minute (audit, 6 Dec).
+  const fail = useLoadFailure(q);
   // The day opens on the counter the person is working, not on the whole branch (Youssef, 6 Dec:
   // eighteen columns is unreadable at volume). No counter on their shift means the branch's first
   // counter - never the whole-branch grid. One-shot: the first response arrives with no counter in
@@ -206,7 +209,7 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
       </div>
 
       {moveError && <div className="err-banner" role="alert" style={{ marginBlockEnd: 8 }}>{moveError}</div>}
-      {q.isError && <div className="err-banner" role="alert">{t("session.loading_error")}</div>}
+      {fail.failed && <div className="err-banner" role="alert">{t("session.loading_error")}</div>}
 
       <div className="booking">
         {data && view === "list" ? (

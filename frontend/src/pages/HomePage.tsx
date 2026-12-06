@@ -15,6 +15,7 @@ import { clockFromIso } from "../lib/clock";
 import { formatLongDate } from "../lib/format";
 import { appointmentsCount, invoicesCount } from "../lib/plural";
 import { LoadError } from "../design-system/LoadError";
+import { useLoadFailure } from "../design-system/useLoadFailure";
 
 /** The day on the centre's clock, as a date the long formatter can print. Noon keeps a day from
  *  sliding backwards through a timezone conversion. */
@@ -368,6 +369,7 @@ export function HomePage() {
   const [wideFor, setWideFor] = useState<number | null>(null);
   const showWide = canChoose && wideFor !== null && wideFor === current?.id;
   const q = useHome(day, showWide ? null : (current?.id ?? null));
+  const fail = useLoadFailure(q);
   const data = q.data;
   const today = data?.today ?? cairoToday();
   // Named from what the server answered; while it loads, from what was asked.
@@ -425,14 +427,14 @@ export function HomePage() {
         </div>
       </div>
 
-      {q.isPending ? (
+      {q.isPending && !fail.failed ? (
         <div className="card home-empty" role="status">
           <p className="muted">{t("common.loading")}</p>
         </div>
       ) : !data ? (
         <div className="card home-empty">
           <LoadError
-            error={q.error}
+            error={fail.error}
             message={t("home.load_error")}
             onRetry={() => void q.refetch()}
           />

@@ -13,6 +13,7 @@ import { dmyToIso, isoToDmy, maskDmy } from "../../patients/validation";
 import { useAddCompanyPrice, useCompanies, useCompanyPrices, useSaveCompany } from "../hooks";
 import type { Company, CompanyKind } from "../types";
 import { LoadError } from "../../../design-system/LoadError";
+import { useLoadFailure } from "../../../design-system/useLoadFailure";
 
 const GRADES = ["specialist", "consultant"] as const;
 
@@ -195,6 +196,7 @@ export function CompaniesPage() {
   const me = useMe().data;
   const perms = me?.permissions ?? [];
   const list = useCompanies(perms.includes("companies.read"));
+  const fail = useLoadFailure(list);
   const [selected, setSelected] = useState<number | "new" | null>(null);
   const companies = useMemo(() => list.data ?? [], [list.data]);
   const company = typeof selected === "number" ? companies.find((c) => c.id === selected) : undefined;
@@ -212,16 +214,16 @@ export function CompaniesPage() {
         {canManage && <button className="btn btn--glass btn--sm" type="button" onClick={() => setSelected("new")}>{t("co.add")}</button>}
       </div>
       <div className="card">
-        {list.isError && (
+        {fail.failed && (
           <div className="card__body">
-            <LoadError error={list.error} message={t("co.load_error")} onRetry={() => void list.refetch()} small />
+            <LoadError error={fail.error} message={t("co.load_error")} onRetry={() => void list.refetch()} small />
           </div>
         )}
         <div className="lines-scroll">
           <table className="lines">
             <thead><tr><th>{t("co.name")}</th><th>{t("co.contract")}</th><th>{t("co.contact")}</th><th>{t("co.status")}</th><th /></tr></thead>
             <tbody>
-              {companies.length === 0 && !list.isPending && !list.isError && <tr><td colSpan={5} className="muted">{t("co.empty")}</td></tr>}
+              {companies.length === 0 && !list.isPending && !fail.failed && <tr><td colSpan={5} className="muted">{t("co.empty")}</td></tr>}
               {companies.map((c) => (
                 <tr key={c.id} aria-selected={selected === c.id}>
                   <td><b>{c.name}</b></td>

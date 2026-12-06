@@ -8,6 +8,7 @@ import { useUndoQueue, useUndoQueueActions } from "../hooks";
 import type { UndoQueueRow } from "../types";
 import { EmptyState } from "../../../design-system/EmptyState";
 import { LoadError } from "../../../design-system/LoadError";
+import { useLoadFailure } from "../../../design-system/useLoadFailure";
 
 const errText = (err: unknown): string => {
   if (err instanceof ApiError) {
@@ -35,16 +36,17 @@ export function UndoQueuePage() {
   const [note, setNote] = useState("");
   const [msg, setMsg] = useState("");
 
+  const fail = useLoadFailure(queue);
   const rows = queue.data?.results ?? [];
   return (
     <main className="page">
       <h1 className="page__title">{t("undos.title")}</h1>
-      {queue.isError && (
+      {fail.failed && (
         <div className="card__body">
-          <LoadError error={queue.error} message={t("undos.load_error")} onRetry={() => void queue.refetch()} small />
+          <LoadError error={fail.error} message={t("undos.load_error")} onRetry={() => void queue.refetch()} small />
         </div>
       )}
-      <EmptyState failed={queue.isError}>
+      <EmptyState failed={fail.failed}>
         {rows.length === 0 && !queue.isLoading && (
           <div className="card">
             <div className="card__body muted">{t("undos.empty")}</div>

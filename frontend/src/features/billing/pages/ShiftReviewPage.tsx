@@ -12,6 +12,7 @@ import { CloseDrawer } from "../components/CloseDrawer";
 import { useShifts } from "../hooks";
 import { formatEgp, toPiasters } from "../money";
 import { LoadError } from "../../../design-system/LoadError";
+import { useLoadFailure } from "../../../design-system/useLoadFailure";
 import type { Shift } from "../types";
 
 export type ShiftState = "open" | "pending" | "reviewed";
@@ -61,6 +62,7 @@ export function ShiftReviewPage() {
   const { branches } = useBranch();
   const chosen = branch ?? current?.id;
   const q = useShifts({ branch: chosen, date_from: from, date_to: to, state: state || undefined });
+  const fail = useLoadFailure(q);
   const rows = q.data?.results ?? [];
   const unreviewed = q.data?.unreviewed_in_range ?? 0;
   const older = (q.data?.unreviewed ?? 0) - unreviewed;
@@ -151,13 +153,13 @@ export function ShiftReviewPage() {
               </tr>
             </thead>
             <tbody>
-              {q.isError && (
+              {fail.failed && (
                 <tr><td colSpan={9}>
-                  <LoadError error={q.error} message={t("shift.review.load_error")} onRetry={() => void q.refetch()} small />
+                  <LoadError error={fail.error} message={t("shift.review.load_error")} onRetry={() => void q.refetch()} small />
                 </td></tr>
               )}
               {/* "nothing waiting for review" must not stand in for "we could not load" (Main, 6 Dec). */}
-              {rows.length === 0 && !q.isPending && !q.isError && (
+              {rows.length === 0 && !q.isPending && !fail.failed && (
                 <tr><td colSpan={9} className="muted">{t("shift.review.empty")}</td></tr>
               )}
               {rows.map((s) => (
