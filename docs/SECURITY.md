@@ -240,6 +240,13 @@ are Cairo's, because that is what a branch manager needs to know.
   `GET /api/v1/patients/?q=<name or phone>`, so gunicorn's format is `%(m)s %(U)s` and nginx's
   log_format uses `$uri` (`backend/gunicorn.conf.py`, `frontend/nginx/default.conf`). No request
   body, password, token or patient identifier is logged anywhere.
+- The access logs also leave out the Referer: the search screen keeps what was typed in the page
+  URL, so every API call from that page sends it back as the Referer. They keep the client address
+  (`X-Forwarded-For`) and the trace id (`X-Trace-Id`) instead. `Referrer-Policy` is unchanged,
+  because Django's CSRF check on HTTPS needs the referrer.
+- Residual, accepted: nginx's ERROR log prints the request line and the referrer when an upstream
+  fails, and `log_format` cannot reach it. We accept that rather than lower the error level and
+  lose the errors.
 - Every `/api/` answer carries `Cache-Control: no-store`: a reception PC is shared, and the next
   person at that desk must not find the previous patient in the browser's cache.
 

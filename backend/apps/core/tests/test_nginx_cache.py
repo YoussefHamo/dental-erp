@@ -35,6 +35,9 @@ def test_the_access_log_keeps_the_path_and_drops_the_patient_search_query():
     conf = _conf()
     log_format = conf.split("log_format noquery", 1)[1].split(";", 1)[0]
     assert "$uri" in log_format
+    assert "referer" not in log_format.lower()  # the page URL holds the search; the Referer repeats it
+    assert "$http_x_forwarded_for" in log_format  # the client address, for an incident review
+    assert "$upstream_http_x_trace_id" in log_format  # ties a line to a log record
     assert "$request " not in log_format and '"$request"' not in log_format
     assert "access_log /var/log/nginx/access.log noquery;" in conf
 

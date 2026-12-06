@@ -122,10 +122,16 @@ def test_the_api_logs_the_path_and_not_the_query_string():
     SECURITY.md s9 and BACKEND_STANDARDS.md s10: no PII in logs. Gunicorn's default line is the raw
     request line (`%(r)s`), query string included, so the format is stated instead.
     """
-    conf = (ROOT / "backend" / "gunicorn.conf.py").read_text()
-    fmt = next(line for line in conf.splitlines() if line.startswith("access_log_format"))
+    import runpy
+
+    conf_path = ROOT / "backend" / "gunicorn.conf.py"
+    conf = conf_path.read_text()
+    fmt = runpy.run_path(str(conf_path))["access_log_format"]
     assert "%(U)s" in fmt  # PATH_INFO: no query string
     assert "%(r)s" not in fmt  # the raw URI: the query string
+    assert "%(f)s" not in fmt and "referer" not in fmt.lower()  # the Referer repeats the page URL
+    assert "%({x-forwarded-for}i)s" in fmt  # the client address, for an incident review
+    assert "%({x-trace-id}o)s" in fmt  # ties a line to a log record
     assert "accesslog" in conf
 
 
