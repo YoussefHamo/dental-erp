@@ -6,18 +6,24 @@ the other kind of day: a branch that simply had a day. It creates nothing outsid
 pointed at, and every patient it makes is named as a demo patient, so nothing here can be mistaken
 for a real person.
 
-It is idempotent: run it twice and the day is the same day.
+The day's size is a knob: 600 patients is the peak day the demo runs on, 2000 is the stress run
+that exists to find the ceiling. The bookings spread over the branch's 17 clinics and the working
+day, with the mix a real day has - most bookings never complete, a share arrives and is charted, a
+smaller share is charted and invoiced, and a few never come. The named story patients at the end of
+the day are the ones the bell and the undo queue carry, so those screens open on something specific.
 
-    DEMO_USERS_ENABLED=1 manage.py seed_demo_day --branch SM --date 2026-12-06 --cashier EMP-9001
+It is idempotent: run it twice and the day is the same day, and a second date builds a second day.
 
-The doctor it uses (EMP-4002) is given the branch and a week of hours; the cashier opens a drawer.
-Three of the finished visits are charted by the doctor and then billed from those completed
-procedures - the way the clinic actually works - and one payment is taken. So the revenue block and
-the invoice block on the reports screen describe the same work instead of two different things.
+    DEMO_USERS_ENABLED=1 manage.py seed_demo_day --branch SM --date 2026-12-07 --patients 600
+
+Each day has its own drawer: if the cashier's open shift belongs to another date it is closed at
+its expected cash first, and the day opens a fresh one with a counter. So a day's payments, its
+drawer and its close all sit on the same date.
 """
 
 from __future__ import annotations
 
+import os
 from datetime import date, datetime, time, timedelta
 
 from django.core.management.base import BaseCommand, CommandError
@@ -28,40 +34,96 @@ from apps.billing.models import Shift
 from apps.billing.services import completed as completed_service
 from apps.billing.services import invoices as invoice_service
 from apps.billing.services import payments as payment_service
+from apps.billing.services import shifts as shift_service
 from apps.billing.services.common import CAIRO, paid_toward
+from apps.core.errors import DomainError
 from apps.core.management.commands._demo_chart_links import ensure_chart_links
-from apps.core.management.commands._demo_clinics import ensure_demo_clinics
+from apps.core.management.commands._demo_clinics import (
+    ADULT_NUMBERS,
+    PEDO_NUMBERS,
+    ensure_demo_clinics,
+)
 from apps.core.management.commands.seed_demo_users import check_demo_allowed
 from apps.core.models import Branch, User
 from apps.patients.models import Patient
 
 DOCTOR = "EMP-4002"  # د. سلمى حسن, a specialist with a billing row
-# The day: hour, minute, status. Three finished visits, one that never came, one in the chair,
-# two more booked, and one more at the end of the evening.
-VISITS = [
-    (9, 0, Status.DONE),
-    (10, 0, Status.DONE),
-    (11, 30, Status.DONE),
-    (12, 30, Status.NOSHOW),
-    (13, 30, Status.ARRIVED),
-    (15, 0, Status.CONFIRMED),
-    (16, 30, Status.BOOKED),
-    (18, 0, Status.BOOKED),
+PATIENTS_PER_DAY = 600  # the peak day; --patients changes it (2000 is the stress run)
+RETURNING_SHARE = 0.25  # the rest are faces the branch already knows
+RETURNING_POOL = 240  # established patients, split between dates so two days stay distinct
+SLOTS_PER_DOCTOR = 48  # 15-minute bookings, 9:00 to 21:00
+# How the day divides up. A dental day is mostly bookings; not every patient walks the full path
+# from arrival to invoice, and pretending otherwise makes the screens look like a test.
+DONE_SHARE = 0.55
+ARRIVED_SHARE = 0.08
+CONFIRMED_SHARE = 0.15
+NOSHOW_SHARE = 0.03
+CANCELLED_SHARE = 0.02  # the rest are BOOKED
+CHARTED_SHARE = 0.35  # of the finished visits: charted and invoiced
+PAID_SHARE = 0.4  # of the invoices: cash at the desk
+INVOICED = [("CONS", 1), ("COMP", 1), ("RCT", 1)]  # the story visits, in order
+REASONS = ["كشف", "حشو", "تنظيف جير", "متابعة", "علاج عصب", "كشف", "خلع", "تاج"]
+FIRST_NAMES = [
+    ("نورهان", "female"),
+    ("محمود", "male"),
+    ("سلمى", "female"),
+    ("أحمد", "male"),
+    ("مريم", "female"),
+    ("كريم", "male"),
+    ("هبة", "female"),
+    ("يوسف", "male"),
+    ("دينا", "female"),
+    ("عمر", "male"),
+    ("رانيا", "female"),
+    ("طارق", "male"),
+    ("مي", "female"),
+    ("حسام", "male"),
+    ("أمنية", "female"),
+    ("شريف", "male"),
+    ("فاطمة", "female"),
+    ("مصطفى", "male"),
+    ("ياسمين", "female"),
+    ("إبراهيم", "male"),
 ]
-REASONS = ["كشف", "حشو", "تنظيف جير", "متابعة", "كشف", "علاج عصب", "كشف", "خلع"]
-DEMO_PATIENTS = [
-    ("مريض تجريبي 1", "female"),
-    ("مريض تجريبي 2", "male"),
-    ("مريض تجريبي 3", "female"),
-    ("مريض تجريبي 4", "male"),
-    ("مريض تجريبي 5", "female"),
-    ("مريض تجريبي 6", "male"),
-    ("مريض تجريبي 7", "female"),
-    ("مريض تجريبي 8", "male"),
+FAMILY_NAMES = [
+    "عبد الله",
+    "سيد",
+    "حسن",
+    "فؤاد",
+    "محمود",
+    "الشريف",
+    "عبد الرحمن",
+    "صابر",
+    "كامل",
+    "منصور",
+    "النجار",
+    "خليل",
+    "عبد العزيز",
+    "شعبان",
+    "الحلواني",
+    "رمضان",
 ]
-# The first three visits are invoiced: (procedure code, quantity).
-INVOICED = [("CONS", 1), ("COMP", 1), ("RCT", 1)]
-PAYMENT_PT = 50_000  # 500.00 EGP, cash, on the first of those invoices
+
+
+def _count(value: str) -> int:
+    """argparse hook: a patient count, as an int."""
+    return int(value)
+
+
+def _status_for(index: int, total: int) -> str:
+    """The day's mix, by position, so the same date always builds the same day."""
+    share = index / total
+    if share < DONE_SHARE:
+        return Status.DONE
+    if share < DONE_SHARE + ARRIVED_SHARE:
+        return Status.ARRIVED
+    if share < DONE_SHARE + ARRIVED_SHARE + CONFIRMED_SHARE:
+        return Status.CONFIRMED
+    if share < DONE_SHARE + ARRIVED_SHARE + CONFIRMED_SHARE + NOSHOW_SHARE:
+        return Status.NOSHOW
+    if share < DONE_SHARE + ARRIVED_SHARE + CONFIRMED_SHARE + NOSHOW_SHARE + CANCELLED_SHARE:
+        return Status.CANCELLED
+    return Status.BOOKED
 
 
 class Command(BaseCommand):
@@ -71,97 +133,223 @@ class Command(BaseCommand):
         parser.add_argument("--branch", default="SM")
         parser.add_argument("--date", required=True, help="YYYY-MM-DD")
         parser.add_argument("--cashier", default="EMP-9001")
+        parser.add_argument(
+            "--patients",
+            type=_count,
+            default=PATIENTS_PER_DAY,
+            help="how many patients the day holds (600 is the peak day, 2000 the stress run)",
+        )
 
-    @transaction.atomic
     def handle(self, *args, **options):
         check_demo_allowed()
         day = date.fromisoformat(options["date"])
-        branch = Branch.objects.filter(code=options["branch"]).first()
+        try:
+            with transaction.atomic():
+                self._build(day, options["branch"], options["cashier"], options["patients"])
+        except DomainError as exc:
+            # A domain refusal is a clean stop, not a traceback: say what it was and what to do.
+            raise CommandError(
+                f"{day} {options['branch']}: the day could not be built - {exc} "
+                f"(code {getattr(exc, 'code', 'unknown')}). Nothing was written: the whole day is "
+                f"one transaction. Re-run the same date after fixing that, or use another date."
+            ) from exc
+
+    # ------------------------------------------------------------------ the day
+    def _build(self, day: date, branch_code: str, cashier_id: str, count: int) -> None:
+        if count < 1:
+            raise CommandError("--patients must be at least 1.")
+        branch = Branch.objects.filter(code=branch_code).first()
         if branch is None:
-            raise CommandError(f"No branch {options['branch']}.")
+            raise CommandError(f"No branch {branch_code}.")
         doctor = User.objects.filter(employee_id=DOCTOR).first()
-        cashier = User.objects.filter(employee_id=options["cashier"]).first()
+        cashier = User.objects.filter(employee_id=cashier_id).first()
         if doctor is None or cashier is None:
             raise CommandError("The demo doctor or cashier is missing. Run seed_demo_users first.")
 
-        # The branch's clinics and counters, and this doctor in the first adult clinic, so a fresh
-        # demo day opens on a doctor inside a counter rather than on an empty day view.
         clinics = ensure_demo_clinics(branch)
+        self._clinic_doctors(branch, clinics, count)
         doctor.branches.add(branch)
-        for weekday in range(7):
-            DoctorHours.objects.get_or_create(
-                doctor=doctor,
-                branch=branch,
-                weekday=weekday,
-                defaults={
-                    "start_time": time(9, 0),
-                    "end_time": time(21, 0),
-                    "clinic_number": 1,
-                    "clinic": clinics[("adult", 1)],
-                },
+
+        # A day with a deleted appointment cannot be rebuilt: the row still holds its slot, so a
+        # re-run would either collide with it or quietly leave the day short.
+        deleted = Appointment.all_objects.filter(
+            branch=branch, start__date=day, is_deleted=True
+        ).first()
+        if deleted is not None:
+            raise CommandError(
+                f"{day} {branch.code}: appointment {deleted.pk} on this date is deleted, so the "
+                f"day cannot be rebuilt around it. Restore it, or seed a different date."
             )
 
-        patients = [
-            self._patient(branch, i, name, gender)
-            for i, (name, gender) in enumerate(DEMO_PATIENTS, 1)
-        ]
-        visits = [self._visit(branch, doctor, day, i, patients[i]) for i in range(len(VISITS))]
+        shift = self._drawer(branch, cashier, day)
+        patients = self._patients(branch, day, count)
+        visits = self._visits(branch, day, patients)
 
-        shift = Shift.objects.filter(user=cashier, branch=branch, closed_at__isnull=True).first()
-        if shift is None:
-            shift = Shift.objects.create(
-                branch=branch, user=cashier, opened_at=self._at(day, 9, 0), opening_float_pt=0
-            )
-
-        # The chart's types come from a migration and the prices from seed_demo, so nothing links
-        # them unless this runs: without it every completion raises "No chart procedure type for
-        # CONS" (the reviewer hit that on six fresh databases).
         ensure_chart_links()
-
-        charted = self._chart(doctor, patients)
+        charted = self._chart(doctor, patients[:2])
 
         from apps.billing.models import Invoice
 
-        invoices = []
         before = Invoice.objects.count()
-        for n, (visit, (code, _quantity)) in enumerate(
-            zip(visits[: len(INVOICED)], INVOICED, strict=True), start=1
-        ):
-            invoice = self._invoice(cashier, doctor, visit, code, n)
+        finished = [v for v in visits if v.status == Status.DONE]
+        invoiced = finished[: int(len(visits) * DONE_SHARE * CHARTED_SHARE)]
+        invoices = []
+        for n, visit in enumerate(invoiced):
+            code = INVOICED[n][0] if n < len(INVOICED) else "CONS"
+            invoice = self._invoice(cashier, visit.doctor, visit, code, n + 1)
             if invoice is not None:
                 invoices.append(invoice)
+        made = Invoice.objects.count() - before
 
-        taken = self._payment(cashier, invoices)
-        waiting = self._undo(branch, doctor, day, visits)
+        taken = self._payments(cashier, invoices)
+        waiting = self._undo(branch, doctor, day, invoiced)
+        self._summary(day, branch, shift, patients, charted, made, taken, waiting)
 
-        # The line at the end is the day as the database holds it, not what this run happened to
-        # add: a second run of the same date adds nothing and must still show the same day.
-        from apps.chart.models import ToothEntry, UndoRequest
-        from apps.core.models import Notification
+    # ------------------------------------------------------------------ pieces
+    def _clinic_doctors(self, branch: Branch, clinics, count: int) -> list[User]:
+        """Enough demo doctors for the day, one per clinic in turn.
 
-        made_invoices = Invoice.objects.count() - before
-        day_visits = Appointment.objects.filter(branch=branch, start__date=day).count()
-        day_invoices = Invoice.objects.filter(
-            branch=branch, invoice_date=day, status="issued"
-        ).count()
-        day_entries = ToothEntry.objects.filter(patient__in=patients, is_deleted=False).count()
-        # A request is what waits for a decision; the bell's rows are one per person who must
-        # answer it, so counting notifications here would overstate the day's open questions.
-        in_bell = UndoRequest.objects.filter(status="requested").count()
-        unread = Notification.objects.filter(kind="undo_requested", read_at__isnull=True).count()
-        self.stdout.write(
-            self.style.SUCCESS(
-                f"{day} {branch.code}: {len(patients)} demo patients, {day_visits} appointments "
-                f"on the day, {day_entries} chart entries, {day_invoices} issued invoices, "
-                f"{in_bell} undo requests waiting ({unread} unread bell rows), "
-                f"{taken // 100}.{taken % 100:02d} collected in one cash payment "
-                f"(this run added {charted} chart entries, {made_invoices} invoices, "
-                f"{waiting} undo requests)."
+        A booking carries a doctor and a doctor's week carries one clinic per weekday, so the
+        clinics a day can hold is the number of doctors in session. One doctor takes 48
+        fifteen-minute bookings between nine and nine, so 2000 patients needs 42 of them.
+        """
+        from apps.billing.services.pricing import ensure_billing_row
+
+        keys = [("pedo", n) for n in PEDO_NUMBERS] + [("adult", n) for n in ADULT_NUMBERS]
+        wanted = max(len(keys), -(-count // SLOTS_PER_DOCTOR))
+        role_id = User.objects.get(employee_id=DOCTOR).role_id
+        made: list[User] = []
+        for index in range(wanted):
+            key = keys[index % len(keys)]
+            employee_id = f"EMP-41{index + 1:02d}"
+            user = User.objects.filter(employee_id=employee_id).first()
+            if user is None:
+                # These doctors are demo accounts like the rest, so they take the demo password.
+                user = User.objects.create_user(
+                    employee_id=employee_id,
+                    password=os.environ["DEMO_USER_PASSWORD"],
+                    full_name=f"د. عيادة {key[1]} {'بيدو' if key[0] == 'pedo' else 'كبار'}",
+                    role_id=role_id,
+                )
+            user.branches.add(branch)
+            ensure_billing_row(user)
+            for weekday in range(7):
+                DoctorHours.objects.get_or_create(
+                    doctor=user,
+                    branch=branch,
+                    weekday=weekday,
+                    defaults={
+                        "start_time": time(9, 0),
+                        "end_time": time(21, 0),
+                        "clinic_number": key[1],
+                        "clinic": clinics[key],
+                    },
+                )
+            made.append(user)
+        return made
+
+    def _drawer(self, branch: Branch, cashier: User, day: date) -> Shift:
+        """The day's own drawer.
+
+        The old code reused any open shift, so every later date dropped its cash into the drawer
+        the first date opened (reviewer, 6 Dec). Now a drawer from another date is closed at its
+        expected cash and the day opens its own, with a counter, so the day's payments, its drawer
+        and its close all belong to the same date.
+        """
+        from apps.appointments.models import Counter
+
+        current = (
+            Shift.objects.filter(user=cashier, branch=branch, closed_at__isnull=True)
+            .order_by("-opened_at")
+            .first()
+        )
+        if current is not None and current.opened_at.date() != day:
+            shift_service.close_shift(
+                user=cashier,
+                shift_id=current.pk,
+                counted_cash_pt=shift_service.shift_totals(current)["expected_cash_pt"],
+                note="أُقفل لما بدأ يوم تالٍ في بيانات العرض",
+            )
+            current = None
+        if current is not None:
+            return current
+        counter = Counter.objects.filter(branch=branch).order_by("sort_order", "pk").first()
+        shift = shift_service.open_shift(
+            user=cashier,
+            branch_id=branch.pk,
+            opening_float_pt=0,
+            counter_id=counter.pk if counter else None,
+        )
+        Shift.objects.filter(pk=shift.pk).update(opened_at=self._at(day, 9, 0))
+        shift.refresh_from_db()
+        return shift
+
+    def _patients(self, branch: Branch, day: date, count: int) -> list[Patient]:
+        """The day's faces: a quarter the branch already knows, the rest new file numbers.
+
+        File numbers come from the date, so the same date always names the same people and a second
+        date builds a second set. The established pool is split between dates, so two days still add
+        up to more distinct people than either day holds.
+        """
+        day_index = (day - date(2026, 1, 1)).days
+        returning = int(count * RETURNING_SHARE)
+        people: list[Patient] = []
+        for n in range(count - returning):
+            first, gender = FIRST_NAMES[(day_index + n) % len(FIRST_NAMES)]
+            family = FAMILY_NAMES[(day_index * 3 + n) % len(FAMILY_NAMES)]
+            people.append(
+                self._patient(
+                    branch, f"{branch.code}-{day:%m%d}{n + 1:04d}", f"{first} {family}", gender
+                )
+            )
+        start = (day_index % 2) * (RETURNING_POOL // 2)
+        for n in range(returning):
+            pool = (start + n) % RETURNING_POOL
+            first, gender = FIRST_NAMES[pool % len(FIRST_NAMES)]
+            family = FAMILY_NAMES[pool % len(FAMILY_NAMES)]
+            people.append(
+                self._patient(branch, f"{branch.code}-R{pool + 1:03d}", f"{first} {family}", gender)
+            )
+        return people
+
+    def _visits(self, branch: Branch, day: date, patients: list[Patient]) -> list[Appointment]:
+        """The day's bookings, spread over the doctors and the whole working day."""
+        doctors = list(
+            User.objects.filter(employee_id__startswith="EMP-41", is_active=True).order_by(
+                "employee_id"
             )
         )
+        if not doctors:
+            doctors = [User.objects.get(employee_id=DOCTOR)]
+        open_hour, close_hour = 9, 21
+        per_doctor = (close_hour - open_hour) * 4  # 15-minute bookings
+        made: list[Appointment] = []
+        for index, patient in enumerate(patients):
+            status = _status_for(index, len(patients))
+            doctor = doctors[index % len(doctors)]
+            slot = index // len(doctors)
+            start = self._at(day, open_hour + (slot % per_doctor) // 4, 15 * (slot % 4))
+            appointment = Appointment.all_objects.filter(
+                branch=branch, doctor=doctor, start=start
+            ).first()
+            if appointment is not None:
+                made.append(appointment)
+                continue
+            appointment = Appointment.objects.create(
+                branch=branch,
+                patient=patient,
+                doctor=doctor,
+                start=start,
+                end=start + timedelta(minutes=15),
+                status=status,
+                reason=REASONS[index % len(REASONS)],
+            )
+            AppointmentSlot.objects.create(appointment=appointment, doctor=doctor, slot_start=start)
+            made.append(appointment)
+        return made
 
     def _chart(self, doctor: User, patients: list[Patient]) -> int:
-        """Two demo patients start the day with something on their chart.
+        """Two demo patients start the day with something planned on their chart.
 
         Main, 6 Dec: the live signal's chart stamp had no rows behind it in a review database, so
         the claim that it moves was untested there. These are planned entries, which need no price
@@ -189,97 +377,31 @@ class Command(BaseCommand):
             made += 1
         return made
 
-    def _undo(self, branch: Branch, doctor: User, day: date, visits: list[Appointment]) -> int:
-        """Two of the day's billed procedures wait for an undo decision, so the bell has real rows.
-
-        Main, 6 Dec: every database the reviewer built had zero notification rows, so the bell and
-        its unread badge were the one part of the day nothing could show. These go through the
-        chart's own request path, which is what fills the bell, and their stamp is moved onto the
-        demo day the way the invoices' and the payments' are.
-
-        The requests sit on work that is already on an issued invoice - a doctor saying the
-        procedure was not right, and the manager passing on the patient's objection to the bill -
-        so the day gains a decision to answer and no charge that was never billed.
-        """
-        from apps.chart.models import ToothEntry, UndoRequest
-        from apps.chart.services import request_undo
-        from apps.core.models import Notification
-
-        manager = (
-            User.objects.filter(role__code="branch_manager", branches=branch).order_by("pk").first()
-        )
-        asks = [
-            (doctor, visits[0], "المريض رجع بيشتكي من الكشف، محتاج نراجع الإجراء."),
-            (manager, visits[1], "المريض اعترض على الفاتورة، عايزين نراجع الإجراء."),
-        ]
-        waiting = 0
-        for asker, visit, reason in asks:
-            if asker is None:
-                continue
-            entry = ToothEntry.objects.filter(
-                patient=visit.patient, appointment=visit, status="completed"
-            ).first()
-            if entry is None or UndoRequest.objects.filter(entry=entry).exists():
-                continue
-            row = request_undo(user=asker, entry=entry, reason=reason)
-            waiting += 1
-            # The bell orders and stamps by updated_at; a seeded day has to sit on its own date.
-            stamp = self._at(day, 14, 20)
-            Notification.objects.filter(
-                object_type="chart.UndoRequest", object_id=str(row.pk)
-            ).update(created_at=stamp, updated_at=stamp)
-        return waiting
-
-    # ------------------------------------------------------------------ pieces
     def _at(self, day: date, hour: int, minute: int) -> datetime:
         return datetime.combine(day, time(hour, minute), tzinfo=CAIRO)
 
-    def _patient(self, branch: Branch, n: int, name: str, gender: str) -> Patient:
+    def _patient(self, branch: Branch, file_number: str, name: str, gender: str) -> Patient:
+        digits = "".join(ch for ch in file_number if ch.isdigit())[-6:]
         patient, _ = Patient.all_objects.get_or_create(
             branch=branch,
-            file_number=f"{branch.code}-D{n:03d}",
+            file_number=file_number,
             defaults={
                 "full_name": name,
                 "name_search": name,
-                "phone_raw": f"0100 000 00{n:02d}",
-                "phone": f"+2010000000{n:02d}",
+                "phone_raw": f"0100 {digits[:3]} {digits[3:]}",
+                "phone": f"+2010{digits}",
                 "gender": gender,
             },
         )
         return patient
 
-    def _visit(
-        self, branch: Branch, doctor: User, day: date, i: int, patient: Patient
-    ) -> Appointment:
-        hour, minute, status = VISITS[i]
-        start = self._at(day, hour, minute)
-        appointment = Appointment.objects.filter(branch=branch, doctor=doctor, start=start).first()
-        if appointment is None:
-            appointment = Appointment.objects.create(
-                branch=branch,
-                patient=patient,
-                doctor=doctor,
-                start=start,
-                end=start + timedelta(minutes=30),
-                status=status,
-                reason=REASONS[i],
-            )
-            # The slot rows are what stops a second booking landing on this one.
-            for step in range(0, 30, 15):
-                AppointmentSlot.objects.get_or_create(
-                    doctor=doctor,
-                    slot_start=start + timedelta(minutes=step),
-                    defaults={"appointment": appointment},
-                )
-        return appointment
-
     def _invoice(self, cashier: User, doctor: User, visit: Appointment, code: str, n: int):
-        """Complete the procedure in the chart, then bill the completed entry.
+        """Complete the procedure in the chart, then issue the charge the completion created.
 
-        This is the real order (spec 04: a completed procedure is the only source of the numbers),
-        and it is what makes the reports screen's revenue and invoice blocks describe one day's
-        work. The earlier version wrote invoice lines directly, which left the two blocks
-        describing different things.
+        Since 5 Dec a completion puts its own charge on the patient's open draft (MONEY-RULES 21
+        and 32), so there is no draft to build here: the cashier issues the one the completion
+        made. Building one with create_draft_from_entries refused the entry the completion had
+        already billed - "That procedure is already on an invoice".
         """
         from apps.billing.models import Invoice, Procedure
         from apps.chart.models import ProcedureType, ToothEntry
@@ -292,34 +414,28 @@ class Command(BaseCommand):
             return existing
         procedure = Procedure.objects.filter(code=code).first()
         if procedure is None:
-            raise CommandError(f"No procedure {code}.")
-        # Scoped to this visit: an entry left over from another date is not this day's work.
+            raise CommandError(f"No procedure {code}. Run seed_demo first.")
         entry = ToothEntry.objects.filter(
             patient=visit.patient, appointment=visit, status="completed"
         ).first()
         if entry is None:
             procedure_type = ProcedureType.objects.filter(billing_procedure=procedure).first()
             if procedure_type is None:
-                raise CommandError(f"No chart procedure type for {code}.")
+                raise CommandError(f"No chart procedure type for {code}. Run seed_demo first.")
             entry = record_entry(
                 user=doctor,
                 patient=visit.patient,
                 dentition="permanent",
-                tooth=f"{11 + n:02d}",
+                tooth=f"{11 + (n % 8):02d}",
                 procedure_type_id=procedure_type.pk,
                 status="completed",
                 appointment_id=visit.pk,
             )
-            # The service stamps completion with "now"; a seeded day has to sit on its own date.
             completed_at = self._at(visit.start.date(), visit.start.hour, visit.start.minute)
             ToothEntry.objects.filter(pk=entry.pk).update(
                 priced_at=completed_at, completed_at=completed_at
             )
             entry.refresh_from_db()
-        # Since 5 Dec a completion puts its own charge on the patient's open draft (MONEY-RULES 21
-        # and 32), so there is no draft to build here: the cashier issues the one the completion
-        # made. Building one with create_draft_from_entries refused the entry the completion had
-        # already billed - "That procedure is already on an invoice", the reviewer's second failure.
         if entry.invoice_line_id is not None:
             invoice_id = entry.invoice_line.invoice_id
         else:
@@ -328,8 +444,6 @@ class Command(BaseCommand):
             )
             invoice_id = draft.pk
         invoice = invoice_service.issue(user=cashier, invoice_id=invoice_id)
-        # The services stamp "now"; a seeded day has to sit on its own date or the money would land
-        # on the day the command ran instead of the day it is demonstrating.
         Invoice.objects.filter(pk=invoice.pk).update(
             invoice_date=visit.start.date(),
             appointment=visit,
@@ -338,21 +452,109 @@ class Command(BaseCommand):
         invoice.refresh_from_db()
         return invoice
 
-    def _payment(self, cashier: User, invoices: list) -> int:
-        if not invoices:
-            return 0
-        invoice = invoices[0]
-        if paid_toward(invoice.pk) > 0:
-            return 0
-        amount = min(PAYMENT_PT, invoice.total_pt)
-        if amount <= 0:
-            return 0
-        payment = payment_service.take_payment(
-            user=cashier, invoice_id=invoice.pk, method="cash", amount_pt=amount
-        )
+    def _payments(self, cashier: User, invoices: list) -> int:
+        """Cash at the desk on a share of the day's invoices, stamped on the day."""
         from apps.billing.models import Payment
 
-        Payment.objects.filter(pk=payment.pk).update(
-            received_at=self._at(invoice.invoice_date, 13, 0)
+        if not invoices:
+            return 0
+        take = max(1, int(len(invoices) * PAID_SHARE))
+        total = 0
+        for invoice in invoices[:take]:
+            if paid_toward(invoice.pk) > 0:
+                continue
+            amount = invoice.total_pt
+            if amount <= 0:
+                continue
+            payment = payment_service.take_payment(
+                user=cashier, invoice_id=invoice.pk, method="cash", amount_pt=amount
+            )
+            Payment.objects.filter(pk=payment.pk).update(
+                received_at=self._at(invoice.invoice_date, 13, 0)
+            )
+            total += amount
+        return total
+
+    def _undo(self, branch: Branch, doctor: User, day: date, visits: list[Appointment]) -> int:
+        """Two of the day's billed procedures wait for an undo decision, so the bell has real rows.
+
+        Main, 6 Dec: every database the reviewer built had zero notification rows, so the bell and
+        its unread badge were the one part of the day nothing could show. These go through the
+        chart's own request path, which is what fills the bell. The request row and its notices are
+        both stamped on the demo day: the bell reads right either way, but the undo queue screen is
+        in the demo run and would otherwise show the day the command ran.
+        """
+        from apps.chart.models import ToothEntry, UndoRequest
+        from apps.chart.services import request_undo
+        from apps.core.models import Notification
+
+        manager = (
+            User.objects.filter(role__code="branch_manager", branches=branch).order_by("pk").first()
         )
-        return amount
+        asks = [
+            (
+                doctor,
+                visits[0] if visits else None,
+                "المريض رجع بيشتكي من الكشف، محتاج نراجع الإجراء.",
+            ),
+            (
+                manager,
+                visits[1] if len(visits) > 1 else None,
+                "المريض اعترض على الفاتورة، عايزين نراجع الإجراء.",
+            ),
+        ]
+        waiting = 0
+        stamp = self._at(day, 14, 20)
+        for asker, visit, reason in asks:
+            if asker is None or visit is None:
+                continue
+            entry = ToothEntry.objects.filter(
+                patient=visit.patient, appointment=visit, status="completed"
+            ).first()
+            if entry is None or UndoRequest.objects.filter(entry=entry).exists():
+                continue
+            row = request_undo(user=asker, entry=entry, reason=reason)
+            waiting += 1
+            UndoRequest.objects.filter(pk=row.pk).update(created_at=stamp, updated_at=stamp)
+            Notification.objects.filter(
+                object_type="chart.UndoRequest", object_id=str(row.pk)
+            ).update(created_at=stamp, updated_at=stamp)
+        return waiting
+
+    def _summary(self, day, branch, shift, patients, charted, made, taken, waiting) -> None:
+        """One line, and every number on it true of the thing it names.
+
+        The date's totals and this run's additions are different things: a second run of the same
+        date adds nothing while the day still holds its work, so they are labelled separately.
+        """
+        from apps.billing.models import Invoice
+        from apps.chart.models import ToothEntry, UndoRequest
+        from apps.core.models import Notification
+
+        day_visits = Appointment.objects.filter(branch=branch, start__date=day).count()
+        day_invoices = Invoice.objects.filter(
+            branch=branch, invoice_date=day, status="issued"
+        ).count()
+        day_paid = sum(
+            paid_toward(i.pk)
+            for i in Invoice.objects.filter(branch=branch, invoice_date=day, status="issued")
+        )
+        day_entries = ToothEntry.objects.filter(
+            appointment__branch=branch, appointment__start__date=day, is_deleted=False
+        ).count()
+        day_undone = UndoRequest.objects.filter(
+            branch=branch, created_at__date=day, status="requested"
+        ).count()
+        day_unread = Notification.objects.filter(
+            branch=branch, kind="undo_requested", read_at__isnull=True, created_at__date=day
+        ).count()
+        self.stdout.write(
+            self.style.SUCCESS(
+                f"{day} {branch.code}: the day holds {len(patients)} patients, {day_visits} "
+                f"appointments, {day_entries} chart entries, {day_invoices} issued invoices, "
+                f"{day_paid // 100}.{day_paid % 100:02d} collected, {day_undone} undo requests "
+                f"waiting ({day_unread} unread bell rows), drawer {shift.pk} opened "
+                f"{shift.opened_at:%Y-%m-%d}. This run added {charted} chart entries, {made} "
+                f"invoices, {waiting} undo requests and {taken // 100}.{taken % 100:02d} collected."
+            )
+        )
