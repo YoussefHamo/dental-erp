@@ -22,6 +22,7 @@ from apps.billing.tests.helpers import open_shift, pay
 from apps.chart.models import ToothEntry, UndoStatus
 from apps.chart.services import apply_undo, request_undo
 from apps.core.errors import InvariantViolation
+from apps.patients.models import Patient
 from apps.patients.tests.helpers import payload
 
 pytestmark = pytest.mark.django_db
@@ -54,20 +55,20 @@ def completed(world, patient, priced_type):
 
 
 def invoiced(world, patient, entry, issue=True):
-    """A draft (or issued) invoice carrying the entry, 3000.00, made by reception."""
+    """The bill the entry is on, 3000.00.
+
+    A completion no longer waits for someone to bill it: it joins the patient's open draft, or
+    issues its own numbered bill when there is no draft. So the bill is found through the entry,
+    and reception issues the draft when the test wants an issued one."""
+    entry.refresh_from_db()
+    inv = entry.invoice_line.invoice
+    # The desk is open for the rest of the test: paying, issuing and undoing all need a drawer.
     open_shift(world, "reception")
-    r = world["c"]["reception"].post(
-        "/api/v1/invoices/from-completed/",
-        {"patient": patient, "entries": [entry.pk], "notes": ""},
-        format="json",
-    )
-    assert r.status_code == 201, r.json()
-    inv_id = r.json()["id"]
-    entry.refresh_from_db()  # the draft has just taken the entry's line
-    if issue:
-        i = world["c"]["reception"].post(f"/api/v1/invoices/{inv_id}/issue/")
+    if issue and inv.status == InvoiceStatus.DRAFT:
+        i = world["c"]["reception"].post(f"/api/v1/invoices/{inv.pk}/issue/")
         assert i.status_code == 200, i.json()
-    return Invoice.objects.get(pk=inv_id)
+        inv.refresh_from_db()
+    return inv
 
 
 def complete(world, patient, priced_type, tooth="17"):
@@ -95,6 +96,28 @@ def deposit(world, patient, amount_pt):
     )
     assert r.status_code == 201, r.json()
     return Advance.objects.get(pk=r.json()["id"])
+
+
+def draft_before_completion(world, patient):
+    """The draft the desk was already building by hand when the doctor finished.
+
+    Made through the ORM on purpose: the API has no way to open an empty draft, and this is a
+    real state, not a shortcut around one. A completion joins the draft a person is assembling
+    instead of issuing its own bill, and that person decides when it issues (rule 30, Youssef
+    6 Dec). The premise of the draft tests below is exactly that."""
+    p = Patient.objects.get(pk=patient)
+    return Invoice.objects.create(
+        patient=p,
+        payer_type=p.payer_type,
+        company_id=p.company_id,
+        medical_card_number=p.medical_card_number,
+        branch_id=p.branch_id,
+        doctor_id=world["doctor"].pk,
+        shift=None,
+        invoice_date=timezone.localdate(),
+        created_by=world["users"]["reception"],
+        updated_by=world["users"]["reception"],
+    )
 
 
 def approve(world, entry, reason="السن الغلط", who="manager", with_shift=True):
@@ -132,11 +155,23 @@ def assert_paper(world, invoice_id):
             assert nets == parse_egp(doc["total"]), doc
 
 
-def test_an_unbilled_undo_needs_no_shift_and_writes_no_line_and_no_credit(world, completed):
-    """A purely clinical correction: no invoice exists, so no money moves and no shift is asked
-    for. The approval flow is the same, because the audit is the point."""
+def test_an_undo_after_the_bill_was_voided_needs_no_shift_and_writes_no_line(world, completed):
+    """A purely clinical correction on a bill that no longer exists.
+
+    A completion always leaves the entry on a bill now, so "never billed" cannot happen; what a
+    desk does hit is the bill being voided before the doctor asks to undo. The bill is gone, the
+    money is back in the patient's balance, so no money moves and no shift is asked for. The
+    approval flow is the same, because the audit is the point."""
+    bill = completed.invoice_line.invoice
+    open_shift(world, "reception")
+    v = world["c"]["manager"].post(
+        f"/api/v1/invoices/{bill.pk}/void/", {"reason": "اتعملت بالغلط"}, format="json"
+    )
+    assert v.status_code == 200, v.json()
+    completed.refresh_from_db()
+    assert completed.invoice_line_id is None
     before = patient_balance_pt(world["users"]["owner"], completed.patient_id)
-    assert before == 300_000  # the unbilled patient share
+    assert before == 300_000  # back in the balance, unbilled again
     undo = approve(world, completed, with_shift=False)
     assert undo.status == UndoStatus.APPROVED
     assert undo.reversal_line is None
@@ -204,7 +239,10 @@ def test_a_partly_paid_invoice_credits_only_what_was_overpaid(world, patient, co
     assert_paper(world, inv.pk)
 
 
-def test_a_draft_loses_the_line_and_is_recomputed(world, patient, completed):
+def test_a_draft_loses_the_line_and_is_recomputed(world, patient, priced_type):
+    # The desk was building this bill by hand, so the completion joined it instead of issuing.
+    draft_before_completion(world, patient)
+    completed = complete(world, patient, priced_type)
     inv = invoiced(world, patient, completed, issue=False)
     charge_id = completed.invoice_line_id
     undo = approve(world, completed, with_shift=False)  # a draft moves no money: no shift
@@ -423,8 +461,12 @@ def test_a_later_completion_freezes_anew(world, patient, completed, priced_type)
     assert completed.patient_share_pt == 300_000
 
 
-def test_a_draft_edit_relinks_the_entry_and_the_undo_uses_the_live_line(world, patient, completed):
+def test_a_draft_edit_relinks_the_entry_and_the_undo_uses_the_live_line(world, patient, priced_type):
     """The reviewer's sequence: edit the draft, issue, pay, undo - the live line rules."""
+    # The desk was already drafting by hand, so the completion joined that draft; the edit below
+    # is the desk rewriting the line it just got, on the same tooth.
+    draft_before_completion(world, patient)
+    completed = complete(world, patient, priced_type, tooth="16")
     inv = invoiced(world, patient, completed, issue=False)
     proc = completed.procedure_type.billing_procedure_id
     r = world["c"]["manager"].put(
@@ -499,12 +541,16 @@ def test_the_printed_lines_sum_to_the_gross_and_the_credit_is_its_own_row(
     assert receipt["credit"] == "3000.00"
 
 
-def test_a_reversed_charge_takes_its_line_discount_with_it(world, patient, completed):
+def test_a_reversed_charge_takes_its_line_discount_with_it(world, patient, priced_type):
     """The reviewer's case: a 2.00 line discount on an 850 charge, issued 848, paid 6.50, undone.
 
     The discount belonged to the charge; when the charge is reversed the discount goes too, so
     the paper reads 848.00 and -848.00 under الإجمالي 0.00, الخصم 0.00, المطلوب 0.00 - never
     two lines summing to zero under a gross of 2.00."""
+    # The desk was already drafting by hand, so the completion joined that draft; the edit below
+    # is the desk rewriting the line it just got, on the same tooth.
+    draft_before_completion(world, patient)
+    completed = complete(world, patient, priced_type, tooth="16")
     inv = invoiced(world, patient, completed, issue=False)
     proc = completed.procedure_type.billing_procedure_id
     r = world["c"]["manager"].put(
@@ -538,30 +584,27 @@ def test_a_reversed_charge_takes_its_line_discount_with_it(world, patient, compl
     assert_paper(world, inv.pk)
 
 
-def test_a_deposit_settled_undo_prints_the_same_way(world, patient, completed):
-    """A deposit pays the invoice at issue; the undo then owes the patient a credit for it."""
+def test_a_deposit_settled_undo_prints_the_same_way(world, patient, priced_type):
+    """A deposit taken before the completion pays the bill the completion issues.
+
+    The old version of this test took the deposit after the completion and then made a second
+    bill through from-completed to be the one the deposit landed on. A completion issues its own
+    bill now, and a deposit applies to the first bill issued after it (rule 31), so the deposit
+    is taken first and lands on the completion's bill. The undo then returns it to the deposit
+    rather than parking it as a credit (rule 37 as narrowed), and the printed paper is what this
+    test has always been about: the same way, before and after."""
     open_shift(world, "reception")
-    adv = world["c"]["reception"].post(
-        "/api/v1/advances/",
-        {"patient": patient, "method": "cash", "amount": "3000.00"},
-        format="json",
-    )
-    assert adv.status_code == 201, adv.json()
-    r = world["c"]["reception"].post(
-        "/api/v1/invoices/from-completed/",
-        {"patient": patient, "entries": [completed.pk], "notes": ""},
-        format="json",
-    )
-    assert r.status_code == 201, r.json()
-    i = world["c"]["reception"].post(f"/api/v1/invoices/{r.json()['id']}/issue/")
-    assert i.status_code == 200, i.json()
-    inv = Invoice.objects.get(pk=r.json()["id"])
+    advance = deposit(world, patient, 300_000)
+    completed = complete(world, patient, priced_type)
+    inv = completed.invoice_line.invoice
+    assert inv.status == InvoiceStatus.ISSUED
+    assert paid_toward(inv.pk) == 300_000
     assert_paper(world, inv.pk)
     undo = approve(world, completed)
     inv.refresh_from_db()
     assert inv.total_pt == 0
-    credit = PatientCredit.objects.get(undo_request=undo)
-    assert credit.amount_pt == 300_000
+    assert not PatientCredit.objects.exists()
+    assert advance_remaining_pt(advance) == 300_000
     assert_paper(world, inv.pk)
 
 
