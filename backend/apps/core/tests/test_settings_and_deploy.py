@@ -129,3 +129,11 @@ def test_every_api_answer_is_marked_no_store_in_every_environment():
     from config.settings import base
 
     assert "apps.core.middleware.ApiNoStoreMiddleware" in base.MIDDLEWARE
+
+
+def test_gunicorn_workers_are_settable_for_small_instances():
+    dockerfile = (ROOT / "backend" / "Dockerfile").read_text()
+    conf = (ROOT / "backend" / "gunicorn.conf.py").read_text()
+    assert "ENV GUNICORN_WORKERS=3" in dockerfile
+    assert 'os.environ.get("GUNICORN_WORKERS", "3")' in conf  # the conf file reads the env var
+    assert "--workers" not in dockerfile  # one place for the worker count, not two
