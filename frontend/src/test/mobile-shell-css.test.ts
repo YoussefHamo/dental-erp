@@ -37,6 +37,14 @@ describe("the shell at phone widths", () => {
     expect(phone).toMatch(/\.rail-scrim\s*\{[^}]*position:\s*fixed/);
   });
 
+  it("gives the phone a magnifier instead of a field too narrow to hold its own placeholder", () => {
+    // "ابحث باسم المر" at 390 and "ابـ" at 320 read as a broken screen, not a small one.
+    expect(desk).toMatch(/\.topbar__search-btn,\s*\n?\.topbar__search-close\s*\{\s*display:\s*none/);
+    expect(phone).toMatch(/\.topbar__search\s*\{\s*display:\s*none/);
+    expect(phone).toMatch(/\.topbar\.is-searching \.topbar__search\s*\{[^}]*display:\s*flex/);
+    expect(phone).toMatch(/\.topbar\.is-searching \.topbar__search-close\s*\{[^}]*display:\s*inline-flex/);
+  });
+
   it("has no menu button on a desk, where the rail is already there", () => {
     expect(desk).toMatch(/\.topbar__menu\s*\{\s*display:\s*none/);
     expect(phone).toMatch(/\.topbar__menu\s*\{\s*display:\s*inline-flex/);
