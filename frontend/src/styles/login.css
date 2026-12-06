@@ -145,3 +145,17 @@
   line-height: 1.6;
   padding-block-start: var(--space-4);
 }
+
+/* ---- narrow screens: the form alone ---------------------------------
+   The desktop grid is a fixed 424px form column beside the brand panel. Below
+   that width the form column no longer fits the card, and since the card clips
+   its overflow the fields ran off the edge with their text cut. One column,
+   the form at its own padding, and the brand panel (poster only) drops out
+   instead of being clipped. */
+@media (max-width: 720px) {
+  .login {
+    grid-template-columns: minmax(0, 1fr);
+    width: min(440px, 100%);
+  }
+  .login__brand { display: none; }
+}
