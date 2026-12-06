@@ -34,6 +34,28 @@ class TraceIdMiddleware:
         return response
 
 
+class ApiNoStoreMiddleware:
+    """No API answer is kept by the browser.
+
+    A reception PC is shared and changes hands between shifts, and every screen in this app is
+    somebody's medical or money record. Django and DRF set no caching header, so a browser is free
+    to keep a patient's page in its disk cache and hand it to the next person who presses Back.
+    `no-store` costs one more request per screen and keeps the record on the server, where the
+    session is checked.
+
+    Static files are not touched: nginx owns them and their long cache (SECURITY.md s11).
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        if request.path.startswith("/api/"):
+            response["Cache-Control"] = "no-store"
+        return response
+
+
 class AbsoluteSessionTimeoutMiddleware:
     """A session dies 7 days after login even if it is used every day (SECURITY.md s2)."""
 
