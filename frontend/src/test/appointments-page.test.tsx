@@ -1,4 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
+
+import { scrollColumnIntoView } from "../features/appointments/components/DayCalendar";
 import userEvent from "@testing-library/user-event";
 
 import { authError, http, HttpResponse, receptionMe, server } from "./server";
@@ -135,18 +137,20 @@ describe("the day as a list, and كل العيادات as a summary", () => {
     // the column it opens can never disagree again.
   });
 
-  it("pressing a clinic row brings that clinic's column into view", async () => {
+  it("pressing a clinic row brings that clinic's column into view, and only the grid moves", async () => {
     two();
-    const spy = vi.fn();
-    Element.prototype.scrollIntoView = spy;
+    // scrollIntoView scrolls the page as well as the grid, which on a phone took the day's own
+    // head off the screen; the grid's own scroller is what moves now, so the page must not.
+    const pageJump = vi.fn();
+    Element.prototype.scrollIntoView = pageJump;
     renderApp("/appointments?counter=all");
     await loaded();
     const summary = await screen.findByRole("region", { name: "كل العيادات" });
     const rows = within(summary).getAllByRole("button");
     await user().click(rows[1] as HTMLElement);
-    // The row promised عيادة 2 كبار; the grid opens on its counter, so that column is put in view
-    // rather than leaving the person to hunt for it across the scroller.
-    await waitFor(() => expect(spy).toHaveBeenCalled());
+    // The row promised عيادة 2 كبار; the grid opens on its counter with that clinic's column.
+    await waitFor(() => expect(document.querySelector(".cal__col")).not.toBeNull());
+    expect(pageJump).not.toHaveBeenCalled();
   });
 
   it("the list names its columns and says the status in words", async () => {
@@ -479,5 +483,77 @@ describe("booking page", () => {
     await loaded();
     expect(screen.queryByRole("button", { name: "حجز موعد" })).toBeNull();
     expect(screen.queryByRole("button", { name: "إضافة لقائمة الانتظار" })).toBeNull();
+  });
+});
+
+describe("bringing a clinic's column into view", () => {
+  // Measured in a browser at 390: the grid's scrollport, the 52px time column pinned over its
+  // inline start, and a 156px clinic column. The arithmetic is what was wrong - centring the
+  // column left it half under the pinned time column - so the arithmetic is what is tested.
+  const geometry = () => {
+    const scroller = document.createElement("div");
+    scroller.className = "cal__scroll";
+    const gutter = document.createElement("div");
+    gutter.className = "cal__gutter";
+    const col = document.createElement("div");
+    scroller.append(gutter, col);
+    const rect = (left: number, right: number) =>
+      ({ left, right, width: right - left, top: 0, bottom: 0, height: 0, x: left, y: 0, toJSON: () => ({}) }) as DOMRect;
+    scroller.getBoundingClientRect = () => rect(13, 377);
+    gutter.getBoundingClientRect = () => rect(325, 377);
+    let left = 0;
+    Object.defineProperty(scroller, "scrollLeft", {
+      get: () => left,
+      set: (v: number) => {
+        left = v;
+      },
+      configurable: true,
+    });
+    return {
+      scroller,
+      col,
+      place: (l: number, r: number) => {
+        col.getBoundingClientRect = () => rect(l, r);
+      },
+      scrolled: () => left,
+    };
+  };
+  const direction = (d: "rtl" | "ltr") =>
+    vi.spyOn(window, "getComputedStyle").mockReturnValue({ direction: d } as CSSStyleDeclaration);
+  afterEach(() => vi.restoreAllMocks());
+
+  it("pulls a column that runs past the pinned time column back to it", () => {
+    direction("rtl");
+    const g = geometry();
+    g.place(250, 406);
+    scrollColumnIntoView(g.scroller, g.col);
+    // 406 - (377 - 52 - 4) = 85
+    expect(g.scrolled()).toBe(85);
+  });
+
+  it("leaves a column that is already readable where it is", () => {
+    direction("rtl");
+    const g = geometry();
+    g.place(94, 250);
+    scrollColumnIntoView(g.scroller, g.col);
+    expect(g.scrolled()).toBe(0);
+  });
+
+  it("brings a column that sits past the far end back into the grid", () => {
+    direction("rtl");
+    const g = geometry();
+    g.place(5, 161);
+    scrollColumnIntoView(g.scroller, g.col);
+    // 5 - (13 + 4) = -12
+    expect(g.scrolled()).toBe(-12);
+  });
+
+  it("does the same in a left-to-right scroller", () => {
+    direction("ltr");
+    const g = geometry();
+    g.place(400, 556);
+    scrollColumnIntoView(g.scroller, g.col);
+    // 400 - (13 + 52 + 4) = 331
+    expect(g.scrolled()).toBe(331);
   });
 });

@@ -13,6 +13,7 @@ class UserFactory(factory.django.DjangoModelFactory):
         skip_postgeneration_save = True
 
     employee_id = factory.Sequence(lambda n: f"EMP-{1000 + n}")
+    username = factory.LazyAttribute(lambda o: o.employee_id)
     full_name = factory.Sequence(lambda n: f"Staff {n}")
     role = factory.LazyFunction(lambda: Role.objects.get(code="reception"))
     password = factory.PostGenerationMethodCall("set_password", TEST_PASSWORD)

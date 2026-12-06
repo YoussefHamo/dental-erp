@@ -57,6 +57,25 @@ function clinicLabel(hours: DoctorHours): string {
   return t("sched.no_clinic");
 }
 
+/** Scroll one column of the day grid to the inline start of the part a reader can actually see:
+ *  the scrollport, less the time column pinned over it. Only the grid moves - scrollIntoView also
+ *  scrolls the page, which on a phone took the day's own head off the screen and left the column
+ *  it had just opened half under the pinned time column. Moving a column back by k pixels is a
+ *  scrollLeft of +k, whichever way the scroller runs, so one expression covers both directions. */
+export function scrollColumnIntoView(scroller: HTMLElement, col: HTMLElement): void {
+  const box = scroller.getBoundingClientRect();
+  const here = col.getBoundingClientRect();
+  const gutter = scroller.querySelector(".cal__gutter")?.getBoundingClientRect().width ?? 0;
+  const air = 4;
+  const rtl = getComputedStyle(scroller).direction === "rtl";
+  const start = rtl ? box.right - gutter - air : box.left + gutter + air;
+  const end = rtl ? box.left + air : box.right - air;
+  const edge = rtl ? here.right : here.left;
+  const far = rtl ? here.left : here.right;
+  const overshoot = edge > start ? edge - start : far < end ? far - end : 0;
+  if (overshoot !== 0) scroller.scrollLeft += overshoot;
+}
+
 export function DayCalendar({ doctors, appointments, filter, now, isToday, canEdit, durations, window: win = WHOLE_DAY, onMove, onRefuse, onBook, onOpen, focusClinic }: Props) {
   const cols = useRef<(HTMLDivElement | null)[]>([]);
   const drag = useRef<Drag | null>(null);
@@ -71,13 +90,12 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
   useEffect(() => () => void (drag.current = null), []);
 
   // A press on a summary row names a clinic, not a counter: bring that clinic's column into view.
-  // "nearest" keeps the page where it is, so only the horizontal scroller moves.
   useEffect(() => {
     if (focusClinic == null) return;
     const i = doctors.findIndex((d) => d.hours?.clinic === focusClinic);
     const el = i >= 0 ? cols.current[i] : null;
-    // jsdom has no scrollIntoView; a browser always does.
-    if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest", inline: "center" });
+    const scroller = el?.closest(".cal__scroll") as HTMLElement | null;
+    if (el && scroller) scrollColumnIntoView(scroller, el);
   }, [focusClinic, doctors]);
 
   const colAt = (x: number): number => {

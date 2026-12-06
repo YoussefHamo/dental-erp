@@ -417,3 +417,81 @@
   .topbar__user > span:last-child br { display: none; }
   .topbar__user > span:last-child { display: inline-flex; gap: 6px; align-items: baseline; }
 }
+
+/* ---------- Phone shell (900) ------------------------------------------- */
+/* Under 900px the rail is not a column of the page. At 390 it was 216 of the 390 pixels and left
+   the screen 174, which is not a screen: the day view was clipped and nothing could be scrolled.
+   The rail becomes a drawer over the page, opened from the top bar and closed by the scrim, by
+   Escape, or by the link that navigates. Nothing above 900 changes: every rule below is inside
+   this media query and the menu button is display:none outside it. */
+.topbar__menu { display: none; }
+/* The magnifier that opens the field on a phone, and the way back out of it. Neither is drawn on
+   a desk, where the field is always on the bar. */
+.topbar__search-btn,
+.topbar__search-close { display: none; }
+
+@media (max-width: 900px) {
+  .app { grid-template-columns: minmax(0, 1fr); height: 100dvh; }
+  .app__main { grid-column: 1; }
+
+  /* The drawer keeps its own scroller, so a long nav list still scrolls inside the panel. */
+  .rail {
+    position: fixed;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: min(288px, 86vw);
+    z-index: 70;
+    visibility: hidden;
+    transform: translateX(100%);
+    box-shadow: var(--shadow-overlay);
+    transition: transform var(--dur-overlay) var(--ease-out),
+      visibility 0s linear var(--dur-overlay);
+  }
+  .rail.is-open {
+    visibility: visible;
+    transform: none;
+    transition: transform var(--dur-overlay) var(--ease-out);
+  }
+  .rail-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 65;
+    border: 0;
+    padding: 0;
+    background: rgb(1 51 52 / 0.45);
+  }
+
+  /* One line of items: the menu button, the branch, the search, the person, the way out. The
+     date the top bar carried is in the page head of every screen, so it goes. */
+  .topbar { gap: var(--space-2); padding-inline: var(--space-2); }
+  .topbar__menu { display: inline-flex; flex: none; }
+  /* A phone bar has no width to give the field, and a placeholder cut mid-word reads as broken.
+     The bar keeps the magnifier; pressing it lays the field over the whole bar, with its own way
+     out, and nothing behind it is left half-drawn. */
+  .topbar__search { display: none; }
+  .topbar__search-btn { display: inline-flex; flex: none; }
+  .topbar.is-searching .topbar__search {
+    display: flex;
+    position: absolute;
+    inset-block: 8px;
+    inset-inline: var(--space-2);
+    /* the 1024 block pins this to 170px; the whole bar is the point of opening it */
+    width: auto;
+    z-index: 25;
+    background: var(--color-surface-1);
+  }
+  .topbar.is-searching .topbar__search .input { flex: 1 1 auto; width: auto; min-width: 0; }
+  .topbar.is-searching .topbar__search-close { display: inline-flex; flex: none; }
+  .topbar > .caption,
+  .topbar > .divider-v { display: none; }
+  .topbar__user { flex: none; padding-inline: 0; }
+  .topbar__user > span:last-child { display: none; }
+  .branch-switch { flex: 0 1 auto; min-width: 0; max-width: 152px; }
+  .branch-switch br { display: none; }
+  .branch-switch__meta { display: none; }
+  .branch-switch__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* The day view asks for a scrolling page: its head, counters and chips are taller than the
+     room left for the calendar. Every other screen keeps the fixed frame it was drawn for. */
+  .page--scroll { overflow-y: auto; overflow-x: hidden; padding: var(--space-3); }
+}
