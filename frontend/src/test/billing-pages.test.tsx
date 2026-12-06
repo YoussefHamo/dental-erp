@@ -144,6 +144,21 @@ describe("invoice list", () => {
     expect(await screen.findByTestId("bill-empty-needs-counter")).toHaveTextContent(ar["bill.empty_needs_counter"]);
     expect(screen.queryByText(ar["bill.empty"])).toBeNull();
   });
+
+  it("never claims the list is empty when the drawer behind it did not load", async () => {
+    server.use(
+      http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...me, money_own_shift: true })),
+      http.get("/api/v1/shifts/current/", () => HttpResponse.json({ error: { code: "server_error", message: "x", field_errors: {}, trace_id: "t" } }, { status: 500 })),
+      http.get("/api/v1/invoices/", () => HttpResponse.json([])),
+    );
+    renderApp("/invoices");
+    // Neither empty row is drawn while the drawer's own read stands failed: a failed read of the
+    // drawer is not the same claim as "nothing is owed". Asserted before the alert, so this is the
+    // claim the test fails on.
+    await waitFor(() => expect(screen.queryByTestId("bill-empty")).toBeNull());
+    expect(screen.queryByTestId("bill-empty-needs-counter")).toBeNull();
+    expect(await screen.findByRole("alert")).toHaveTextContent(ar["bill.shift_load_error"]);
+  });
 });
 
 const owedRow = (id: number, number: string) => ({

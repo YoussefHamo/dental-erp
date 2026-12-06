@@ -10,11 +10,12 @@ import { useState } from "react";
  *  So the failure is latched: it stays until a load actually succeeds, and the last error stays with
  *  it so a refusal is still drawn as a refusal rather than as a retry-able failure.
  */
-export function useLoadFailure(q: { isError: boolean; isSuccess: boolean; error: unknown }): {
+export function useLoadFailure(q?: { isError: boolean; isSuccess: boolean; error: unknown }): {
   failed: boolean;
   error: unknown;
 } {
   const [held, setHeld] = useState<{ error: unknown } | null>(null);
+  if (!q) return { failed: false, error: null };
   if (q.isSuccess) {
     if (held) setHeld(null);
   } else if (q.isError && (!held || held.error !== q.error)) {

@@ -3,6 +3,8 @@ import { Link, useSearchParams } from "react-router-dom";
 import { t, type MessageKey } from "../../../i18n";
 import { useMe } from "../../auth/hooks";
 import { useBranch } from "../../shell/branchContext";
+import { LoadError } from "../../../design-system/LoadError";
+import { useLoadFailure } from "../../../design-system/useLoadFailure";
 import { useBranchCounters, useCurrentShift, useInvoices } from "../hooks";
 import { formatEgp } from "../money";
 import { shortDate } from "../../../lib/format";
@@ -35,6 +37,8 @@ export function InvoiceListPage() {
   // can be open on one counter, and the list only keeps the first of them.
   const myShift = useCurrentShift(ownShift ? current?.id : undefined);
   const mine = ownShift ? (myShift.data?.counter ?? null) : null;
+  // A failed read of the drawer is not "nothing owed": the empty row waits for it (reviewer, 6 Dec).
+  const ownLoad = useLoadFailure(myShift);
   // An empty list is two different facts: nothing is owed, or this drawer has no counter to see its
   // bills from. The second one is not the cashier's fault and must not read as the first. This is
   // needs-counter's rule, kept through the rebase rather than dropped for the newer file
@@ -120,11 +124,18 @@ export function InvoiceListPage() {
           // from reading as a settled branch (reviewer, 6 Dec).
           <p className="caption muted" data-testid="list-more">{t("bill.list_more")}</p>
         )}
+        {ownLoad.failed && (
+          // Not knowing the drawer is not the same as the drawer being empty, and it is the reason
+          // this screen cannot answer: say it here, where the list would start (reviewer, 6 Dec).
+          <div className="card__body">
+            <LoadError error={ownLoad.error} message={t("bill.shift_load_error")} onRetry={() => void myShift.refetch()} small />
+          </div>
+        )}
         <div className="lines-scroll">
           <table className="lines">
             <thead><tr><th>{t("bill.number")}</th><th>{t("booking.patient")}</th><th>{t("bill.doctor")}</th><th>{t("bill.date")}</th><th className="cell-num">{t("bill.due")}</th><th className="cell-num">{t("bill.paid")}</th><th className="cell-num">{t("bill.remaining_short")}</th><th>{t("bill.status")}</th></tr></thead>
             <tbody>
-              {rows.length === 0 && !q.isPending && !q.isError && (
+              {rows.length === 0 && !q.isPending && !q.isError && !ownLoad.failed && (
                 <tr><td colSpan={8} className="muted" data-testid={needsCounter ? "bill-empty-needs-counter" : "bill-empty"}>
                   {needsCounter ? t("bill.empty_needs_counter") : askEverything ? t("bill.empty") : t("bill.empty_owed")}
                 </td></tr>
