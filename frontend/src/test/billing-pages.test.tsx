@@ -118,6 +118,11 @@ it("asks the server for the bills that still owe money, and for everything one c
   await waitFor(() => expect(asked[0]).toContain("unpaid=1"));
   await userEvent.click(screen.getByRole("link", { name: ar["bill.show_all"] }));
   await waitFor(() => expect(asked.some((u) => !u.includes("unpaid=1"))).toBe(true));
+  // Same page size in both views: a smaller page on one of them hides bills the other showed.
+  const limits = asked.map((u) => new URLSearchParams(u).get("limit"));
+  expect(limits.length).toBeGreaterThan(1);
+  expect(new Set(limits).size).toBe(1);
+  expect(limits[0]).toBe("200");
 });
 
 it("narrows the list to one counter, and says who is sitting at it", async () => {

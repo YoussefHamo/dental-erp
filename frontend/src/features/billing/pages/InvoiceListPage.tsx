@@ -35,7 +35,10 @@ export function InvoiceListPage() {
   const counters = useBranchCounters(ownShift ? undefined : current?.id);
   // The server does the money filter and the counter filter: it is the one that knows which bills
   // still owe and which counter rang them up.
-  const q = useInvoices(current?.id, { shift, status, unpaid: !askEverything, counter, limit: askEverything ? 50 : 200 });
+  // One page size for every view of this list. The owed view and عرض كل الفواتير ask the same
+  // question of the same endpoint, so a smaller page on one of them would silently hide bills that
+  // the other showed (reviewer, 6 Dec: 138 owing, then 50 on the all view).
+  const q = useInvoices(current?.id, { shift, status, unpaid: !askEverything, counter, limit: 200 });
   const rows = q.data ?? [];
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
