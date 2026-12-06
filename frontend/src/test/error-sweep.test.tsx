@@ -2,6 +2,7 @@ import { waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { routes } from "../App";
+import type { MessageKey } from "../i18n";
 import { ar } from "../i18n/ar";
 import { BRANCH, HttpResponse, authError, http, server } from "./server";
 import { renderApp } from "./render";
@@ -47,12 +48,45 @@ walk(routes);
 /** Screens that read nothing, so a failed read cannot leave them claiming to be empty. */
 const NO_LOAD = new Set(["/login", "/password", "/patients/new"]);
 
-/** What a screen may never say while it does not know. Taken from the catalogue, not typed out, so
- *  a new empty state is covered the day its words are added. */
-const EMPTY_WORDS = Object.entries(ar)
-  .filter(([key]) => key.includes("empty"))
-  .filter(([key]) => !key.startsWith("patients.audit.empty_value") && !key.includes(".err."))
-  .map(([, words]) => words);
+/** What a screen may never say while it does not know: one line per empty state, listed by key.
+ *
+ *  This used to be every key with "empty" in its name, which is not the same thing: none_pending,
+ *  no_doctors, none_next, no_times, none_today and common.none are empty states too, and /shift/review
+ *  and /settings/appointments both said their line with every read failed while this net passed them
+ *  (Main, 6 Dec). Adding an empty state is one line here.
+ *
+ *  Left out on purpose: keys that are a cell's placeholder rather than a claim about a list
+ *  (bill.no_number, sched.no_break, perm.no_grade, shift.no_counter, pt.chart.plan_none), error
+ *  messages, and common.none, whose "لا يوجد" is a word a table puts in one cell and not a screen
+ *  saying the list is empty. */
+const EMPTY_KEYS: MessageKey[] = [
+  // the day, the branch, the waiting list
+  "home.none_next", "home.doctor.none", "branch.none", "waitlist.empty",
+  // booking
+  "booking.no_times", "booking.no_doctors", "booking.none_today", "booking.patient_none", "booking.no_actions",
+  // patients
+  "patients.empty_list", "patients.empty_search", "patients.xray.empty", "patients.rx.empty",
+  "patients.consent.empty", "patients.audit.empty", "patients.medical.empty", "patients.medical.no_allergies",
+  "patients.payer.no_companies", "pt.appts.empty", "pt.money.empty", "pt.money.billable_empty",
+  "pt.money.deposit_empty", "pt.plan.empty", "pt.chart.entries_empty",
+  // money
+  "bill.empty", "bill.empty_needs_counter", "refund.empty", "claims.empty", "approvals.empty",
+  "co.empty", "co.prices_empty", "pr.empty", "undos.empty",
+  // the desk and the review screens
+  "shift.none", "shift.review.none_pending", "shift.review.empty",
+  "crm.empty", "crm.complaints_empty", "crm.report.no_contacts", "notifications.empty", "notifications.none_unread",
+  // reports, staff, settings
+  "reports.empty", "reports.receivables.empty", "reports.receivables.none", "reports.attendance.none",
+  "perm.empty_roles", "perm.empty_staff", "br.empty",
+  "sched.no_doctors", "sched.no_clinics_yet", "sched.counters_none",
+];
+const EMPTY_WORDS = EMPTY_KEYS.map((key) => ar[key]);
+
+/** The innermost <main>: the screen itself, with the shell's <main> outside it. */
+const pageRegion = (): HTMLElement | null => {
+  const mains = document.querySelectorAll<HTMLElement>("main");
+  return mains[mains.length - 1] ?? null;
+};
 
 const shellOk = () =>
   server.use(
@@ -73,15 +107,16 @@ describe("every screen with every read failing", () => {
       shellOk();
       renderApp(path);
       // The page's own region, not the shell around it: an alert in the rail says nothing about
-      // whether this screen knows why it is empty.
+      // whether this screen knows why it is empty. The shell wraps the page in its own <main>, so
+      // the page is the innermost one - the old querySelector("main") took the shell's.
       await waitFor(() => {
-        const main = document.querySelector("main");
-        expect(main).not.toBeNull();
-        expect(main?.querySelector('[role="alert"]')).not.toBeNull();
+        const page = pageRegion();
+        expect(page).not.toBeNull();
+        expect(page?.querySelector('[role="alert"]')).not.toBeNull();
       }, { timeout: 5000 });
-      const text = document.querySelector("main")?.textContent ?? "";
+      const text = pageRegion()?.textContent ?? "";
       for (const words of EMPTY_WORDS) {
-        expect(text).not.toContain(words);
+        expect(text, `${path} says "${words}" while it does not know`).not.toContain(words);
       }
     });
   }

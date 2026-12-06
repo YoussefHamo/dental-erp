@@ -115,9 +115,12 @@ export function ShiftReviewPage() {
         </div>
 
         <p className="caption" role="status" data-testid="unreviewed">
-          {unreviewed > 0
-            ? `${unreviewed} ${t("shift.review.pending_count")}`
-            : t("shift.review.none_pending")}
+          {/* "nothing waiting for review" is a claim about the list, and a failed read cannot make it. */}
+          {fail.failed
+            ? t("shift.review.load_error")
+            : unreviewed > 0
+              ? `${unreviewed} ${t("shift.review.pending_count")}`
+              : t("shift.review.none_pending")}
           {older > 0 && (
             <>
               {" "}

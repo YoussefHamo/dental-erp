@@ -42,7 +42,12 @@ export function NotificationsPage() {
         <div className="grow">
           <h1 className="page-head__title">{t("notifications.title")}</h1>
           <p className="page-head__sub">
-            {unread > 0 ? t("notifications.unread").replace("%s", String(unread)) : t("notifications.none_unread")}
+            {/* "لا شيء جديد" is a claim about the list. With the read failed we do not know. */}
+            {fail.failed
+              ? t("notifications.error")
+              : unread > 0
+                ? t("notifications.unread").replace("%s", String(unread))
+                : t("notifications.none_unread")}
           </p>
         </div>
         {unread > 0 && (

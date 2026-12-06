@@ -566,7 +566,7 @@ export function AppointmentSettingsPage() {
                   setReview(null);
                 }}
               >
-                {doctorRows.length === 0 && <option value="">{t("sched.no_doctors")}</option>}
+                {doctorRows.length === 0 && !blocked.failed && <option value="">{t("sched.no_doctors")}</option>}
                 {doctorRows.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.full_name}
@@ -577,7 +577,9 @@ export function AppointmentSettingsPage() {
           </div>
         </div>
         {doctorId === null ? (
-          <div className="card__body muted">{t("sched.no_doctors")}</div>
+          // "no doctors on this branch" is a claim about the list; a failed read cannot make it,
+          // and the hours card above already carries the failure.
+          blocked.failed ? null : <div className="card__body muted">{t("sched.no_doctors")}</div>
         ) : week.isPending ? (
           <div className="card__body muted">{t("common.loading")}</div>
         ) : (

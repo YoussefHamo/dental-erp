@@ -485,6 +485,8 @@ it("says older bills exist only when the server sent more than a page", async ()
   expect(await screen.findByText("INV-MI-001000")).toBeInTheDocument();
   expect(screen.queryByTestId("list-more")).toBeNull();
   short.unmount();
+});
+
 it("never offers to open a shift when it could not find out whether one is open", async () => {
   server.use(http.get("/api/v1/shifts/current/", () => err("server_error", 500)));
   renderApp("/shift");
