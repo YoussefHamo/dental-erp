@@ -40,7 +40,11 @@ export function useReviewShift() {
 
 export function useShiftActions(branch: number) {
   const qc = useQueryClient();
-  const done = () => qc.invalidateQueries({ queryKey: ["shift"] });
+  const done = () => {
+    qc.invalidateQueries({ queryKey: ["shift"] });
+    // The review list shows the same drawers, so a close has to reach it too.
+    qc.invalidateQueries({ queryKey: ["shifts"] });
+  };
   const open = useMutation<Shift, ApiError, { opening_float: string; counter?: number | null }>({
     mutationFn: (b) => api.openShift({ branch, ...b }), onSettled: done,
   });

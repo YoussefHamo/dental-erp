@@ -78,7 +78,7 @@ describe("the shift review screen", () => {
     await screen.findByText("4 ديسمبر 2026");
     const rows = screen
       .getAllByRole("row")
-      .filter((r) => within(r).queryAllByRole("cell").length === 8);
+      .filter((r) => within(r).queryAllByRole("cell").length === 9);
     expect(rows).toHaveLength(3);
     // the shortfall shows its sign and its colour
     const varianceCell = within(rows[0] as HTMLElement).getAllByRole("cell")[6] as HTMLElement;
@@ -188,5 +188,67 @@ describe("the shift review screen", () => {
     const done = await screen.findByTestId("reviewed-by");
     expect(done.textContent).toContain("كريم حسن");
     expect(done.textContent).toContain("نقص 50 جنيه في الدرج");
+  });
+  it("offers the close action only on an open drawer the server says this person may close", async () => {
+    server.use(
+      ...base,
+      http.get("/api/v1/shifts/", () =>
+        HttpResponse.json({
+          results: [
+            shift({ id: 9, is_open: true, closed_at: null, counted_cash: null, variance: null, review_state: "open", can_override_close: true }),
+            shift({ id: 11, is_open: true, closed_at: null, counted_cash: null, variance: null, review_state: "open", can_override_close: false }),
+            shift({ id: 12 }),
+          ],
+          unreviewed: 1,
+          unreviewed_in_range: 1,
+        }),
+      ),
+    );
+    renderApp("/shift/review");
+    expect(await screen.findByTestId("close-row-9")).toBeInTheDocument();
+    // the server said no for this drawer, and a closed one has nothing to close
+    expect(screen.queryByTestId("close-row-11")).toBeNull();
+    expect(screen.queryByTestId("close-row-12")).toBeNull();
+  });
+
+  it("closes another cashier's drawer from its own page, with the patients named and a written reason", async () => {
+    let sent: Record<string, unknown> | null = null;
+    let refused = false;
+    const owing = [{ id: 3, name: "نورهان سيد", invoice_id: 9, invoice_number: "INV-SM-000009", owed: "850.00" }];
+    server.use(
+      ...base,
+      http.get("/api/v1/shifts/9/", () =>
+        HttpResponse.json(shift({ is_open: true, closed_at: null, counted_cash: null, variance: null, review_state: "open", can_override_close: true })),
+      ),
+      http.get("/api/v1/shifts/", () => HttpResponse.json({ results: [], unreviewed: 0, unreviewed_in_range: 0 })),
+      http.post("/api/v1/shifts/9/close/", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        if (!refused) {
+          refused = true;
+          return HttpResponse.json(
+            { error: { code: "shift_unpaid_patients", message: "x", field_errors: {}, trace_id: "t", details: { patients: owing } } },
+            { status: 409 },
+          );
+        }
+        sent = body;
+        return HttpResponse.json(shift({ is_open: false, review_state: "pending", counted_cash: "850.00", variance: "0.00" }));
+      }),
+    );
+    renderApp("/shift/review/9");
+    await userEvent.click(await screen.findByTestId("close-other-shift"));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText(ar["shift.counted"]), "850");
+    await userEvent.click(within(dialog).getByRole("button", { name: ar["shift.close"] }));
+    // the refusal names the patient and the bill, in the dialog, next to the button that was pressed
+    const unpaid = await within(dialog).findByTestId("shift-unpaid");
+    expect(within(unpaid).getByText("نورهان سيد")).toBeInTheDocument();
+    expect(within(unpaid).getByRole("link", { name: "INV-SM-000009" })).toHaveAttribute("href", "/invoices/9");
+    const override = within(unpaid).getByRole("button", { name: ar["shift.override_close"] });
+    expect(override).toBeDisabled();
+    await userEvent.type(within(unpaid).getByLabelText(new RegExp(ar["shift.override_reason"])), "الكاشير قفل الدرج وانا مش موجود");
+    await userEvent.click(override);
+    await waitFor(() =>
+      expect(sent).toMatchObject({ counted_cash: "850.00", override_reason: "الكاشير قفل الدرج وانا مش موجود" }),
+    );
   });
 });
