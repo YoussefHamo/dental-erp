@@ -23,7 +23,11 @@ export function BookingDialog({ day, branchId, doctors, durations, initial, init
   // the window the person is actually using (Youssef's own 1280x720 hid it inside the scrolled
   // body, 6 Dec). Scrolling it into view is the belt to that brace.
   useEffect(() => {
-    if (error) errRef.current?.scrollIntoView({ block: "nearest" });
+    if (!error) return;
+    errRef.current?.scrollIntoView({ block: "nearest" });
+    // A screen reader user is told the save failed; the focus goes with the words, or they keep
+    // reading a form that looks like it is still waiting to be filled (Main, 6 Dec).
+    errRef.current?.focus();
   }, [error]);
   const book = useBook();
   const submit = () => {
@@ -55,7 +59,7 @@ export function BookingDialog({ day, branchId, doctors, durations, initial, init
       onClose={onClose}
       footer={
         <div className="dlg-foot-stack">
-          {error && <div className="err-banner" role="alert" ref={errRef}>{error}</div>}
+          {error && <div className="err-banner" role="alert" tabIndex={-1} ref={errRef}>{error}</div>}
           <div className="dlg-foot-stack__actions">
             <button className="btn btn--glass" type="button" disabled={book.isPending || slot.start === null} onClick={submit}>{t("booking.save")}</button>
             <button className="btn btn--secondary" type="button" onClick={onClose}>{t("common.cancel")}</button>
