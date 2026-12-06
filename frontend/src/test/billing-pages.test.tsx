@@ -470,4 +470,12 @@ it("says older bills exist only when the server sent more than a page", async ()
   expect(await screen.findByText("INV-MI-001000")).toBeInTheDocument();
   expect(screen.queryByTestId("list-more")).toBeNull();
   short.unmount();
+it("never offers to open a shift when it could not find out whether one is open", async () => {
+  server.use(http.get("/api/v1/shifts/current/", () => err("server_error", 500)));
+  renderApp("/shift");
+  expect(await screen.findByTestId("shift-load-error")).toHaveTextContent(ar["shift.load_error"]);
+  // The money door stays shut: no float box, no open button.
+  expect(screen.queryByRole("button", { name: ar["shift.open"] })).toBeNull();
+  expect(screen.queryByLabelText(ar["shift.counted"])).toBeNull();
+  expect(screen.getByRole("button", { name: ar["common.retry"] })).toBeInTheDocument();
 });
