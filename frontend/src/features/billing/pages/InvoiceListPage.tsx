@@ -75,7 +75,7 @@ export function InvoiceListPage() {
           </p>
         )}
         {!shift && !status && !ownShift && (counters.data?.length ?? 0) > 0 && (
-          <div className="field field--inline">
+          <div className="field field--inline inv-counter">
             <label className="field__label" htmlFor="inv-counter">{t("bill.counter")}</label>
             <select
               id="inv-counter"

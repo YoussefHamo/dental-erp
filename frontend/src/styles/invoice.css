@@ -419,3 +419,7 @@
 .crm-found__row { display: flex; justify-content: space-between; gap: 10px; padding: 8px 10px; background: none; border: 0; font: inherit; text-align: start; cursor: pointer; }
 .crm-found__row:hover { background: var(--color-surface-2, #f4f6f8); }
 .crm-new { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+
+/* The invoice list's counter switcher: a control, not a banner, so it stays narrow and its
+   label sits inside the card instead of against the edge (Youssef, 6 Dec). */
+.inv-counter { max-width: 22rem; }
