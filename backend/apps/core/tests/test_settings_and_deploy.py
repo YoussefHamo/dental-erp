@@ -108,11 +108,12 @@ def test_nginx_honours_the_incoming_forwarded_proto_and_appends_forwarded_for():
 def test_nginx_upstream_is_the_env_var_so_a_paas_can_point_it_at_its_private_hostname():
     template = (ROOT / "frontend" / "nginx" / "default.conf.template").read_text()
     dockerfile = (ROOT / "frontend" / "Dockerfile").read_text()
-    assert "proxy_pass ${API_PROXY_TARGET};" in template
+    assert "default ${API_PROXY_TARGET};" in template  # the proxy_pass variable carries it
     # The image default is the compose service name, so `docker compose up` is unchanged.
     assert "ENV API_PROXY_TARGET=http://api:8000" in dockerfile
     # Unfiltered envsubst would blank nginx's own $variables; only our one variable may render.
-    assert "NGINX_ENVSUBST_FILTER=^API_PROXY_TARGET$" in dockerfile
+    assert "NGINX_ENVSUBST_FILTER=^(API_PROXY_TARGET|NGINX_LOCAL_RESOLVERS)$" in dockerfile
+    assert "resolver ${NGINX_LOCAL_RESOLVERS} valid=5s;" in template
 
 
 def test_gunicorn_workers_are_settable_for_small_instances():

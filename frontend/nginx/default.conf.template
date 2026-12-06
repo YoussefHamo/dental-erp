@@ -5,6 +5,18 @@ map $http_x_forwarded_proto $fwd_proto {
   ""      $scheme;
 }
 
+# Where /api goes. The resolver is the container's own (the image entrypoint reads it from
+# /etc/resolv.conf into NGINX_LOCAL_RESOLVERS: Docker's 127.0.0.11 under compose, the platform's
+# private DNS on Railway); `valid=5s` re-asks it every five seconds whatever TTL it returns, so a
+# redeployed api is found without restarting this nginx. The upstream is named once, here: envsubst
+# renders API_PROXY_TARGET (an `http://host:port` with no path), and the variable below carries it
+# to proxy_pass so it is resolved per request instead of once at boot.
+resolver ${NGINX_LOCAL_RESOLVERS} valid=5s;
+resolver_timeout 3s;
+map $host $api_upstream {
+  default ${API_PROXY_TARGET};
+}
+
 server {
   listen 8080;
   root /usr/share/nginx/html;
@@ -20,7 +32,13 @@ server {
   # private hostname on a PaaS. The image entrypoint renders this template with envsubst, filtered
   # to API_PROXY_TARGET only (NGINX_ENVSUBST_FILTER), so the nginx variables below are left alone.
   location /api/ {
-    proxy_pass ${API_PROXY_TARGET};
+    # A variable, so nginx resolves the name per request (cached for `valid` above) instead of
+    # pinning the address it saw at boot. With a literal, an api that redeploys on a new address
+    # leaves this nginx talking to the old one until it is restarted too. No URI part, so the
+    # request path reaches the api unchanged, exactly as with the literal.
+    proxy_pass $api_upstream;
+    # A dead or moving upstream answers 502/504 within seconds, not after the default minute.
+    proxy_connect_timeout 3s;
     proxy_set_header Host $host;
     # Append, never overwrite: DRF picks the client address by counting NUM_PROXIES from the right.
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
