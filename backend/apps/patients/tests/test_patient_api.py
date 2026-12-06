@@ -213,6 +213,31 @@ def test_scoped_user_is_blocked_by_other_branch_duplicate_without_learning_the_b
     assert "SM" not in str(search)
 
 
+def test_scoped_user_gets_one_entry_however_many_other_branch_matches_exist(make_user):
+    sm_client = client_for(make_user, "reception", ("SM",))
+    create(sm_client)
+    create(
+        sm_client,
+        full_name="كريم سيد عبد الحميد",
+        phone_raw="01002748815",
+        shared_phone_confirmed=True,
+    )
+    ns_client = client_for(make_user, "reception", ("NS",))
+    create(
+        ns_client,
+        full_name="منى سيد عبد الحميد",
+        phone_raw="01002748815",
+        shared_phone_confirmed=True,
+    )
+    assert Patient.objects.filter(phone="+201002748815").count() == 3
+    mi_client = client_for(make_user, "reception", ("MI",))
+    created = create(mi_client, full_name="شخص آخر تماما", phone_raw="01002748815")
+    assert created.status_code == 409
+    hidden = created.json()["error"]["details"]["found_in_other_branches"]
+    assert hidden == [{"branch": "", "matched_on": ["phone"]}]
+    assert mi_client.get(URL, {"q": "01002748815"}).json()["other_branches"] == [""]
+
+
 def test_all_branch_user_still_sees_the_branch_of_a_duplicate(make_user):
     sm_client = client_for(make_user, "reception", ("SM",))
     create(sm_client)
