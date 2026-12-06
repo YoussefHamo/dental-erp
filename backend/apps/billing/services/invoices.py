@@ -429,7 +429,10 @@ def delete_draft(*, user: User, invoice_id: int, ip: str | None = None) -> None:
         raise InvariantViolation(
             "Only a draft is deleted. Void or refund an issued invoice.", code="invoice_not_draft"
         )
-    if shift is None or shift.closed_at is not None:
+    # A draft with no drawer has no closed shift behind it, so it can always be discarded: "no
+    # shift" is not "a closed shift", the same way issue() and void() already read it. Reading it
+    # the other way told a desk its drawer was closed when the draft had never had one.
+    if shift is not None and shift.closed_at is not None:
         raise InvariantViolation("This invoice's shift is closed.", code="shift_closed")
     before = _snapshot(inv)
     for ln in InvoiceLine.objects.filter(invoice=inv):
