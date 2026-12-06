@@ -1,0 +1,212 @@
+/* الإشعارات: one card per notice. The page is a content list, so the glass here is a restrained
+   surface (mostly opaque fill, a rim light, a soft blur) over an ambient ground, and the only
+   glass-primary control on the screen is the mark-all button in the page head - never glass
+   inside glass. Layout is logical properties only. */
+
+.notif-page {
+  position: relative;
+  isolation: isolate;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-block: var(--space-4) var(--space-8);
+}
+/* The ground the glass refracts: without something behind it a blur is flat grey. */
+.notif-page::before {
+  content: "";
+  position: absolute;
+  inset: calc(var(--space-4) * -1) calc(var(--space-6) * -1) 0;
+  z-index: -1;
+  border-radius: var(--radius-lg);
+  background:
+    radial-gradient(60% 40% at 15% 0%, var(--glass-ground-a) 0%, transparent 100%),
+    radial-gradient(50% 35% at 90% 30%, var(--glass-ground-a) 0%, transparent 100%),
+    linear-gradient(180deg, var(--glass-ground-b) 0%, var(--color-surface-app) 100%);
+}
+
+.notif-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 56rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notif-card {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--glass-card-edge);
+  border-radius: var(--radius-lg);
+  background: var(--glass-card-fill);
+  box-shadow: inset 0 1px 0 var(--glass-card-edge), var(--glass-card-shadow);
+  -webkit-backdrop-filter: blur(var(--glass-card-blur)) saturate(1.15);
+  backdrop-filter: blur(var(--glass-card-blur)) saturate(1.15);
+  transition: background-color var(--dur-micro) var(--ease-out), box-shadow var(--dur-micro) var(--ease-out);
+}
+.notif-card--unread {
+  background: var(--glass-card-fill-unread);
+  border-color: var(--color-border-strong);
+}
+/* Unread is more than colour: a bar on the inline-start edge, a dot, a heavier title. */
+.notif-card--unread::before {
+  content: "";
+  position: absolute;
+  inset-block: var(--space-3);
+  inset-inline-start: 0;
+  width: var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+}
+
+.notif-card__main {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+.notif-card__main:hover { background: var(--color-accent-soft); }
+.notif-card__main:focus-visible,
+.notif-card__mark:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: -2px; }
+
+.notif-card__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--space-8);
+  height: var(--space-8);
+  border-radius: var(--radius-md);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+}
+.notif-card__icon .ico { width: var(--space-5); height: var(--space-5); }
+.notif-card--read .notif-card__icon { background: var(--color-surface-2); color: var(--color-text-muted); }
+
+.notif-card__text { display: flex; flex-direction: column; flex: 1 1 auto; gap: var(--space-1); min-width: 0; }
+.notif-card__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-body);
+  font-weight: var(--weight-medium);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+.notif-card--unread .notif-card__title { font-weight: var(--weight-bold); color: var(--color-text-primary); }
+.notif-card__dot {
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+}
+.notif-card__reason {
+  font-size: var(--text-small);
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.notif-card--unread .notif-card__reason { color: var(--color-text-primary); }
+.notif-card__meta {
+  margin-block-start: var(--space-1);
+  font-size: var(--text-caption);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.notif-card__mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  align-self: flex-start;
+  gap: var(--space-1);
+  margin: var(--space-3);
+  margin-inline-start: 0;
+  min-height: var(--control-height);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-1);
+  font: inherit;
+  font-size: var(--text-caption);
+  color: var(--color-accent-strong);
+  cursor: pointer;
+}
+.notif-card__mark:hover { background: var(--color-accent-soft); }
+.notif-card__mark:disabled { opacity: 0.6; cursor: default; }
+.notif-card__mark .ico { width: var(--space-4); height: var(--space-4); }
+
+/* Empty: one tile, one sentence, one hint. */
+.notif-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 28rem;
+  margin: var(--space-10) auto 0;
+  padding: var(--space-8) var(--space-6);
+  border: 1px solid var(--glass-card-edge);
+  border-radius: var(--radius-lg);
+  background: var(--glass-card-fill-unread);
+  box-shadow: inset 0 1px 0 var(--glass-card-edge), var(--glass-card-shadow);
+  -webkit-backdrop-filter: blur(var(--glass-card-blur));
+  backdrop-filter: blur(var(--glass-card-blur));
+  text-align: center;
+}
+.notif-empty__icon {
+  display: grid;
+  place-items: center;
+  width: var(--space-10);
+  height: var(--space-10);
+  border-radius: var(--radius-lg);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+}
+.notif-empty__icon .ico { width: var(--space-7); height: var(--space-7); }
+.notif-empty__title { margin: 0; font-size: var(--text-subtitle); font-weight: var(--weight-bold); color: var(--color-text-primary); }
+.notif-empty__hint { margin: 0; font-size: var(--text-small); line-height: 1.6; color: var(--color-text-secondary); }
+
+.notif-state { padding: var(--space-4); }
+.notif-more { display: flex; justify-content: center; padding-block: var(--space-4); max-width: 56rem; }
+
+/* No backdrop blur (older engines) or the person asked for less transparency: the same cards,
+   solid. The text pairs are lighter still than the worst case measured in tokens.css. */
+@supports not (backdrop-filter: blur(1px)) {
+  .notif-card, .notif-empty { background: var(--color-surface-1); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .notif-card--unread, .notif-empty { background: var(--color-surface-paper); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .notif-card, .notif-empty { background: var(--color-surface-1); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .notif-card--unread, .notif-empty { background: var(--color-surface-paper); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .notif-card { transition: none; }
+}
+@media (forced-colors: active) {
+  /* A forced-colors theme supplies its own Canvas, often dark: a translucent white fill under
+     white CanvasText is the risk, so the cards take Canvas and the border takes CanvasText. */
+  .notif-card, .notif-empty { background: Canvas; border-color: CanvasText; }
+  .notif-card--unread::before, .notif-card__dot { background: Highlight; }
+}
+
+@media (max-width: 900px) {
+  .notif-page { padding-block-start: var(--space-3); }
+  .notif-page::before { inset-inline: calc(var(--space-3) * -1); }
+  .notif-card__main { padding: var(--space-3); gap: var(--space-2); }
+  .notif-card__icon { width: var(--space-7); height: var(--space-7); }
+  .notif-card__icon .ico { width: var(--space-4); height: var(--space-4); }
+  /* The mark control sits under the text on a phone, so the text keeps the whole row. */
+  .notif-card { flex-direction: column; }
+  .notif-card__mark { align-self: flex-start; margin: 0 var(--space-3) var(--space-3); min-height: var(--space-8); }
+}
