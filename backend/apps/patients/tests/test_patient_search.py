@@ -174,7 +174,9 @@ def test_search_has_its_own_throttle_scope_and_nothing_else_moved():
     ordinary = int(rates["user"].split("/")[0])
     assert ordinary == 100  # the rest of the app did not move
     assert rates["anon"].split("/")[0] == "100"
-    assert rates["auth"].split("/")[0] == "10"
+    # 120/min, not the 10 this asserted before: base.py raised the sign-in rate in 9dae176 ("a
+    # branch can sign in at nine") and this line was left behind (Main, 6 Dec).
+    assert rates["auth"].split("/")[0] == "120"
     search = int(rates["search"].split("/")[0])
     assert search >= 400 and search > ordinary * 3
     assert SearchThrottle.scope == "search"
