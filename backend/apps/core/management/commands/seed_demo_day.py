@@ -270,6 +270,12 @@ class Command(BaseCommand):
                 counted_cash_pt=shift_service.shift_totals(current)["expected_cash_pt"],
                 note="أُقفل لما بدأ يوم تالٍ في بيانات العرض",
             )
+            # The service stamps "now", and in a seed "now" is the day the command ran - which can
+            # be before the drawer opened, so the shift screen showed a drawer closed before it
+            # opened. Close it at the end of its own day instead (reviewer, 6 Dec).
+            Shift.objects.filter(pk=current.pk).update(
+                closed_at=self._at(current.opened_at.date(), 21, 0)
+            )
             current = None
         if current is not None:
             return current
