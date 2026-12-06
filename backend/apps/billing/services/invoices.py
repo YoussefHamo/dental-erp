@@ -384,11 +384,12 @@ def update_draft(
 #                   no drawer to be counted in. The override close (MONEY-RULES 17) makes this
 #                   more reachable, not less: a closed drawer can now hold bills that still owe.
 #
-#   void()          LOAD-BEARING. Keep it. An issued bill in a closed drawer is corrected with a
-#                   refund, never by voiding it (rule 14): the drawer's counted cash and variance
-#                   are already on the record, and a void would pull the bill out from under them.
-#                   The `net_paid(inv.pk) != 0` refusal above it is not a substitute - an unpaid
-#                   bill in a closed drawer is exactly the shape the override close creates.
+#   void()          LOAD-BEARING. Keep it. The drawer's counted cash and variance are already on
+#                   the record, and a void would pull the bill out from under them, so a bill in a
+#                   closed drawer is corrected with a refund. The order in void() is: the status
+#                   checks, then this refusal, then `net_paid(inv.pk) != 0`. That last refusal is
+#                   not a substitute for this one - an unpaid bill in a closed drawer is exactly
+#                   the shape the override close creates.
 #
 #   delete_draft()  NOT load-bearing in money terms, but deliberate. A draft holds no cash and a
 #                   close does not count it (rule 17), so no piaster turns on this refusal; it
@@ -396,8 +397,10 @@ def update_draft(
 #                   could be dropped without moving money, and the one out of step with the rest
 #                   of the file: update_draft() rewrites the lines and the discount of the same
 #                   draft in the same closed shift with no such guard. Either both draft paths
-#                   refuse or neither should; until that is decided, do not read this guard as
-#                   proof that a closed drawer's drafts are frozen.
+#                   refuse or neither should, and that is a lock-order call as much as a policy
+#                   one: update_draft() takes _lock_invoice, not lock_invoice_in_order(), so it
+#                   skips the shift-row lock along with the guard. Until that is decided, do not
+#                   read this guard as proof that a closed drawer's drafts are frozen.
 #
 # All three read `shift.closed_at` on the row that lock_invoice_in_order() locked, so each sees
 # the shift under the lock rather than a stale read taken before it.
