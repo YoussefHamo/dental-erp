@@ -711,6 +711,7 @@ export const ar = {
   "refund.voucher_reprinted": "القسيمة اتطبعت",
   "refund.voucher_times": "مرات",
   "refund.voucher_last": "آخر طبعة",
+  "refund.voucher_first": "أول طبعة",
   "refund.canceled_note": "سبب الإلغاء",
   "refund.open_file": "افتح ملف المريض",
   "refund.open_approvals": "موافقات الشركات",

@@ -171,7 +171,8 @@ describe("invoice page collect", () => {
       company: null, payment: { id: 4, method: "cash", amount: "300.00", reference: "", received_at: "2026-12-04T09:00:00Z", late_collection: false },
       requested_by: { id: 3, full_name: "منى عبد الله" }, requested_at: "2026-12-05T09:00:00Z",
       decided_by: { id: 8, full_name: "هبة محمود" }, decided_at: "2026-12-05T10:00:00Z", decision_note: "",
-      paid_payment: null, paid_by: null, paid_at: null, voucher_printed_at: null, voucher_print_count: 0, voucher_printed_by: null,
+      paid_payment: null, paid_by: null, paid_at: null, voucher_print_count: 0,
+      voucher_first_printed_at: null, voucher_first_printed_by: null, voucher_last_printed_at: null, voucher_last_printed_by: null,
       canceled_by: null, canceled_at: null, cancel_note: "",
     };
     server.use(
@@ -226,7 +227,10 @@ describe("the refund queue", () => {
     requested_by: { id: 3, full_name: "منى عبد الله" }, requested_at: "2026-12-05T09:00:00Z",
     decided_by: { id: 8, full_name: "هبة محمود" }, decided_at: "2026-12-05T10:00:00Z", decision_note: "",
     paid_payment: 12, paid_by: { id: 3, full_name: "منى عبد الله" }, paid_at: "2026-12-05T11:00:00Z",
-    voucher_printed_at: "2026-12-05T11:00:00Z", voucher_print_count: 2, voucher_printed_by: { id: 3, full_name: "منى عبد الله" },
+    // Reception printed it, the manager reprinted it: the last line names the manager, the first the receptionist.
+    voucher_print_count: 2,
+    voucher_first_printed_at: "2026-12-05T11:00:00Z", voucher_first_printed_by: { id: 3, full_name: "منى عبد الله" },
+    voucher_last_printed_at: "2026-12-06T10:00:00Z", voucher_last_printed_by: { id: 8, full_name: "كريم سامي" },
     canceled_by: null, canceled_at: null, cancel_note: "",
   };
 
@@ -240,7 +244,9 @@ describe("the refund queue", () => {
     expect(await screen.findByText(ar["refund.paid"])).toBeInTheDocument();
     const line = await screen.findByTestId("voucher-prints");
     expect(line).toHaveTextContent(ar["refund.voucher_last"]);
-    expect(line).toHaveTextContent("منى عبد الله");
+    expect(line).toHaveTextContent("كريم سامي");   // the last copy
+    expect(line).toHaveTextContent(ar["refund.voucher_first"]);
+    expect(line).toHaveTextContent("منى عبد الله"); // the original
     expect(line).toHaveTextContent("2");
   });
 });

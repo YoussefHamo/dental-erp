@@ -110,12 +110,17 @@ function Row({
         {row.status === "paid" && row.voucher_print_count > 0 && (
           <span className="caption muted refund-row__prints" data-testid="voucher-prints">
             {row.voucher_print_count === 1 ? (
-              <>{t("refund.voucher_printed")} · <span className="date">{day(row.voucher_printed_at)}</span></>
+              <>{t("refund.voucher_printed")} · <span className="date">{day(row.voucher_last_printed_at)}</span></>
             ) : (
               <>
                 {t("refund.voucher_reprinted")} <span className="num">{row.voucher_print_count}</span> {t("refund.voucher_times")}
-                {" · "}{t("refund.voucher_last")} {row.voucher_printed_by?.full_name ?? "—"}
-                {" · "}<span className="date">{day(row.voucher_printed_at)}</span>
+                {" · "}{t("refund.voucher_last")} {row.voucher_last_printed_by?.full_name ?? "—"}
+                {" · "}<span className="date">{day(row.voucher_last_printed_at)}</span>
+                {/* The original stays visible, on its own line, never mixed with the last copy. */}
+                <span className="refund-row__prints-first">
+                  {t("refund.voucher_first")} {row.voucher_first_printed_by?.full_name ?? "—"}
+                  {" · "}<span className="date">{day(row.voucher_first_printed_at)}</span>
+                </span>
               </>
             )}
           </span>

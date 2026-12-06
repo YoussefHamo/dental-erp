@@ -38,6 +38,8 @@ def _snapshot(row: RefundRequest) -> dict:
         "requested_by": row.requested_by_id,
         "decided_by": row.decided_by_id,
         "paid_payment": row.paid_payment_id,
+        "voucher_print_count": row.voucher_print_count,
+        "voucher_last_printed_by": row.voucher_last_printed_by_id,
     }
 
 
@@ -316,10 +318,14 @@ def mark_voucher_printed(
         raise InvariantViolation(
             "القسيمة بتتطبع بعد ما الاسترداد يتصرف.", code="refund_not_paid"
         )
-    before = _snapshot(row) | {"voucher_print_count": row.voucher_print_count}
-    if row.voucher_printed_at is None:
-        row.voucher_printed_at = timezone.now()
-        row.voucher_printed_by = user
+    before = _snapshot(row)
+    now = timezone.now()
+    if row.voucher_first_printed_at is None:
+        row.voucher_first_printed_at = now
+        row.voucher_first_printed_by = user
+    # Every print overwrites the last one: whoever pulls a copy is the name that copy carries.
+    row.voucher_last_printed_at = now
+    row.voucher_last_printed_by = user
     row.voucher_print_count += 1
     row.updated_by = user
     row.save()
@@ -330,7 +336,7 @@ def mark_voucher_printed(
         object_type="refund_request",
         object_id=row.pk,
         before=before,
-        after=_snapshot(row) | {"voucher_print_count": row.voucher_print_count},
+        after=_snapshot(row),
         ip=ip,
     )
     return row

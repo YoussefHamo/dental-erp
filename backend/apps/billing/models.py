@@ -432,8 +432,14 @@ class RefundRequest(BranchScopedModel):
     )
     paid_at = models.DateTimeField(null=True, blank=True)
     # The signed voucher is the record; this says the paper came out of the printer, and how often.
-    voucher_printed_at = models.DateTimeField(null=True, blank=True)
-    voucher_printed_by = models.ForeignKey(
+    # The first print and the last print are kept apart: a reprint names the person who pulled that
+    # copy, and that is not the person who printed the original (reviewer, 6 Dec).
+    voucher_first_printed_at = models.DateTimeField(null=True, blank=True)
+    voucher_first_printed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    voucher_last_printed_at = models.DateTimeField(null=True, blank=True)
+    voucher_last_printed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
     voucher_print_count = models.PositiveSmallIntegerField(default=0)

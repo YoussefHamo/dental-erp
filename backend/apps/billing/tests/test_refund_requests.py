@@ -150,18 +150,22 @@ def test_39_the_voucher_is_the_record_and_the_print_is_recorded(world):
     )
     assert early.status_code == 409 and code_of(early) == "refund_not_paid"
     paid = pay_refund(world, rid).json()
-    assert paid["voucher_print_count"] == 0 and paid["voucher_printed_at"] is None
+    assert paid["voucher_print_count"] == 0 and paid["voucher_last_printed_at"] is None
+    assert paid["voucher_first_printed_at"] is None
     first = world["c"]["reception"].post(
         f"/api/v1/refund-requests/{rid}/voucher/", {}, format="json"
     )
     assert first.status_code == 200
-    assert first.json()["voucher_print_count"] == 1 and first.json()["voucher_printed_at"]
-    # A reprint is visible with who printed it, not only as a count.
-    assert first.json()["voucher_printed_by"]["full_name"]
-    again = world["c"]["reception"].post(
+    assert first.json()["voucher_print_count"] == 1 and first.json()["voucher_last_printed_at"]
+    assert first.json()["voucher_first_printed_by"]["full_name"]
+    # A reprint names the person who pulled that copy, not the one who printed the original.
+    again = world["c"]["manager"].post(
         f"/api/v1/refund-requests/{rid}/voucher/", {}, format="json"
     )
+    assert again.status_code == 200, again.json()
     assert again.json()["voucher_print_count"] == 2
+    assert again.json()["voucher_last_printed_by"]["id"] == world["users"]["manager"].pk
+    assert again.json()["voucher_first_printed_by"]["id"] == world["users"]["reception"].pk
     # The paper itself: a refund voucher names who approved it, and it is its own document.
     refund_row = Payment.objects.filter(kind="refund").get()
     receipt = world["c"]["reception"].get(

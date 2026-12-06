@@ -374,9 +374,10 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
     which the reviewer sees on his list. Paying it out prints the voucher the patient signs for
     receiving the money - patient, file number, invoice, amount, who approved it and when, the date
     and a signature line - and the print is recorded on the request, so a signed voucher in a drawer
-    always has a row behind it. That row keeps who printed it, when, and how many times, and the
-    queue names the last printer on a reprint: a second copy of a signed paper is a thing someone
-    asked for, and the paper does not say who pulled it. One open ask per payment is a database
+    always has a row behind it. That row keeps the first print and the last print apart - who pulled
+    the copy and when - and how many times, because a second copy of a signed paper is a thing
+    someone asked for and the paper does not say who pulled it. The queue names the last printer on
+    a reprint and the first on its own line: the original is the record, the reprint is the copy. One open ask per payment is a database
     constraint, so two desks asking at the same instant get the same answer as two asking one after
     the other - «already asked» - and never an error screen. The reviewer's screen is his own: one queue of asks carrying the
     patient, the invoice, the payment being reversed, the amount, who asked and why, with the
