@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { t, type MessageKey } from "../../../i18n";
 import { useMe } from "../../auth/hooks";
 import { useBranch } from "../../shell/branchContext";
-import { useBranchCounters, useInvoices } from "../hooks";
+import { useBranchCounters, useCurrentShift, useInvoices } from "../hooks";
 import { formatEgp } from "../money";
 import { shortDate } from "../../../lib/format";
 import type { Counter } from "../types";
@@ -28,8 +28,11 @@ export function InvoiceListPage() {
   // A cashier's list is their own drawer whatever this screen asks for (MONEY-RULES 38), so the
   // switcher is not theirs to use: they get the counter's name and who is sitting there.
   const ownShift = Boolean(me?.money_own_shift);
-  const counters = useBranchCounters(current?.id);
-  const mine = ownShift ? (counters.data ?? []).find((c) => c.open_shift?.user.id === me?.id) : undefined;
+  // The cashier's own drawer comes from their open shift, not from the counter list: two people
+  // can be open on one counter, and the list only keeps the first of them.
+  const myShift = useCurrentShift(ownShift ? current?.id : undefined);
+  const mine = ownShift ? (myShift.data?.counter ?? null) : null;
+  const counters = useBranchCounters(ownShift ? undefined : current?.id);
   // The server does the money filter and the counter filter: it is the one that knows which bills
   // still owe and which counter rang them up.
   const q = useInvoices(current?.id, { shift, status, unpaid: !askEverything, counter, limit: askEverything ? 50 : 200 });
@@ -68,7 +71,7 @@ export function InvoiceListPage() {
           // The list is narrowed to what this shift can act on (MONEY-RULES 38); say which drawer,
           // or the cashier reads an empty row as a missing invoice.
           <p className="caption muted" data-testid="money-scope">
-            {mine ? t("bill.scope_counter").replace("%s", counterName(mine)) : t("bill.scope_own_shift")}
+            {mine ? t("bill.scope_counter").replace("%s", mine.name) : t("bill.scope_own_shift")}
           </p>
         )}
         {!shift && !status && !ownShift && (counters.data?.length ?? 0) > 0 && (
@@ -87,7 +90,12 @@ export function InvoiceListPage() {
             </select>
           </div>
         )}
-        {!askEverything && !q.isPending && rows.length > 0 && (
+        {q.isError && (
+          // A refused list is not an empty branch: saying "nothing owes money" here would be a lie
+          // the cashier could act on (found while screenshotting against the new API, 6 Dec).
+          <p className="caption" role="alert" data-testid="list-error">{t("bill.err.list_failed")}</p>
+        )}
+        {!askEverything && !q.isPending && !q.isError && rows.length > 0 && (
           <p className="caption muted" data-testid="owed-count">
             {t("bill.owed_total").replace("%s", String(rows.length))}
           </p>
@@ -96,7 +104,7 @@ export function InvoiceListPage() {
           <table className="lines">
             <thead><tr><th>{t("bill.number")}</th><th>{t("booking.patient")}</th><th>{t("bill.doctor")}</th><th>{t("bill.date")}</th><th className="cell-num">{t("bill.due")}</th><th className="cell-num">{t("bill.paid")}</th><th className="cell-num">{t("bill.remaining_short")}</th><th>{t("bill.status")}</th></tr></thead>
             <tbody>
-              {rows.length === 0 && !q.isPending && (
+              {rows.length === 0 && !q.isPending && !q.isError && (
                 <tr><td colSpan={8} className="muted">{askEverything ? t("bill.empty") : t("bill.empty_owed")}</td></tr>
               )}
               {rows.map((r) => (

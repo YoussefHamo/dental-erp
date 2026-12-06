@@ -143,13 +143,11 @@ it("narrows the list to one counter, and says who is sitting at it", async () =>
 it("pins a cashier to their own counter instead of offering a choice", async () => {
   server.use(
     http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...me, id: 4, money_own_shift: true })),
-    http.get("/api/v1/counters/", () => HttpResponse.json([
-      { id: 1, name: "كاونتر 1", open_shift: { id: 5, user: { id: 4, full_name: "منى عبد الله" } } },
-    ])),
+    http.get("/api/v1/shifts/current/", () => HttpResponse.json({ ...shift, counter: { id: 1, name: "كونتر 1" } })),
     http.get("/api/v1/invoices/", () => HttpResponse.json([])),
   );
   renderApp("/invoices");
-  await waitFor(() => expect(screen.getByTestId("money-scope")).toHaveTextContent("كاونتر 1 · منى عبد الله"));
+  await waitFor(() => expect(screen.getByTestId("money-scope")).toHaveTextContent("كونتر 1"));
   expect(screen.queryByLabelText(ar["bill.counter"])).toBeNull();
 });
 
@@ -375,4 +373,11 @@ it("says nothing about owing when the branch has no invoices at all", async () =
   renderApp("/invoices");
   expect(await screen.findByText(ar["bill.empty_owed"])).toBeInTheDocument();
   expect(screen.queryByTestId("owed-count")).toBeNull();
+});
+
+it("says the list could not be loaded instead of pretending nothing owes money", async () => {
+  server.use(http.get("/api/v1/invoices/", () => HttpResponse.json({ error: { code: "boom", message: "x", field_errors: {}, trace_id: "t" } }, { status: 500 })));
+  renderApp("/invoices");
+  expect(await screen.findByTestId("list-error")).toHaveTextContent(ar["bill.err.list_failed"]);
+  expect(screen.queryByText(ar["bill.empty_owed"])).toBeNull();
 });

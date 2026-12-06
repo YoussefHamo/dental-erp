@@ -956,6 +956,7 @@ export const ar = {
   "bill.nav_shift": "الوردية",
   "bill.empty": "مفيش فواتير لسه.",
   "bill.empty_owed": "مفيش فواتير عليها باقي.",
+  "bill.err.list_failed": "مش قادرين نجيب الفواتير دلوقتي. جرّب تحديث الصفحة.",
   "bill.owed_only": "اللي عليه باقي بس",
   "bill.show_all": "عرض كل الفواتير",
   "bill.owed_total": "%s فاتورة عليها فلوس لسه.",
