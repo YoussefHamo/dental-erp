@@ -88,6 +88,39 @@ describe("money from the chart", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(ar["bill.err.no_open_shift"]);
   });
 
+  it("puts the cashier on the invoice that already carries the procedure", async () => {
+    // The 409 is only reachable from a stale list - the screen was open while a doctor completed the
+    // procedure - which is exactly when the cashier is least sure what happened. The link to that
+    // invoice is the one thing that answers it, and nothing pinned it (Main, 7 Dec).
+    server.use(
+      ...base,
+      http.get("/api/v1/patients/7/billable/", () => HttpResponse.json([entry(1, "16", "كمبوزيت كلاس 1", "850.00")])),
+      http.get("/api/v1/advances/", () => HttpResponse.json([])),
+      http.post("/api/v1/invoices/from-completed/", () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: "entry_already_invoiced",
+              message: "x",
+              field_errors: {},
+              trace_id: "t",
+              details: { invoice: 12 },
+            },
+          },
+          { status: 409 },
+        ),
+      ),
+    );
+    await openMoney();
+    await userEvent.click(await screen.findByLabelText("كمبوزيت كلاس 1 16"));
+    await userEvent.click(screen.getByRole("button", { name: ar["pt.money.billable_action"] }));
+    const link = await screen.findByTestId("blocked-invoice");
+    expect(link).toHaveTextContent(ar["bill.open_invoice"]);
+    expect(link).toHaveAttribute("href", "/invoices/12");
+    // The sentence and the way out sit together in the one alert the cashier reads.
+    expect(link.closest("[role=alert]")).toHaveTextContent(ar["bill.err.entry_already_invoiced"]);
+  });
+
   it("takes a deposit and shows what is left of it", async () => {
     let sent: unknown;
     server.use(
