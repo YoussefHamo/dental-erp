@@ -546,10 +546,30 @@
   .card__head > .spacer { display: none; }
   .chart__chips { flex-wrap: wrap; }
 
+  /* Sideways only. `clip` on the other axis keeps this from becoming a second vertical scroller
+     inside the page, which is what makes iOS jump between the list and the page under a finger. */
   .lines-scroll {
     display: block;
     min-width: 0;
     overflow-x: auto;
+    overflow-y: clip;
     overscroll-behavior-x: contain;
   }
+
+  /* iOS Safari zooms the whole page when a focused field's text is under 16px, and the zoom does
+     not come back out. Nothing on a phone is smaller than 16px, and the viewport meta is untouched
+     so pinch zoom still works. */
+  input,
+  select,
+  textarea,
+  .input,
+  .select {
+    font-size: 16px;
+  }
+
+  /* A date and a figure are one token. Given a narrow column they break onto a second line and the
+     column then slices the half that did not fit ("يناير 2026" read as "ين 26"). They do not wrap;
+     the table takes the width it needs and the card scrolls. */
+  .lines-scroll .num,
+  .lines-scroll .date { white-space: nowrap; }
 }
