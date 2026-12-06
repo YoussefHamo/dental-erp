@@ -427,6 +427,10 @@
 .tab[aria-selected="true"] .tab__count { background: var(--color-accent-soft); color: var(--color-accent-strong); }
 
 /* ---------- Data table ------------------------------------------------- */
+/* A table with more columns than a phone has width scrolls sideways inside its own box instead of
+   being cut off at the card's edge. On a desk the wrapper is not there at all: `display: contents`
+   leaves the table the card's own child, so the desk pixels do not move. */
+.lines-scroll { display: contents; }
 .table { font-size: var(--text-small); }
 .table thead th {
   position: sticky;
@@ -527,4 +531,45 @@
   height: 1px;
   opacity: 0;
   pointer-events: none;
+}
+
+/* ---------- A phone -----------------------------------------------------
+   A card head is a title, a filter row and a field on one line. At 390 they do not fit, so they
+   take as many lines as they need instead of running off the card; the spacers that push the two
+   ends apart on a desk only force an empty line here, so they go. */
+@media (max-width: 900px) {
+  .card__head {
+    flex-wrap: wrap;
+    row-gap: var(--space-2);
+    padding-block: var(--space-2);
+  }
+  .card__head > .spacer { display: none; }
+  .chart__chips { flex-wrap: wrap; }
+
+  /* Sideways only. `clip` on the other axis keeps this from becoming a second vertical scroller
+     inside the page, which is what makes iOS jump between the list and the page under a finger. */
+  .lines-scroll {
+    display: block;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: clip;
+    overscroll-behavior-x: contain;
+  }
+
+  /* iOS Safari zooms the whole page when a focused field's text is under 16px, and the zoom does
+     not come back out. Nothing on a phone is smaller than 16px, and the viewport meta is untouched
+     so pinch zoom still works. */
+  input,
+  select,
+  textarea,
+  .input,
+  .select {
+    font-size: 16px;
+  }
+
+  /* A date and a figure are one token. Given a narrow column they break onto a second line and the
+     column then slices the half that did not fit ("يناير 2026" read as "ين 26"). They do not wrap;
+     the table takes the width it needs and the card scrolls. */
+  .lines-scroll .num,
+  .lines-scroll .date { white-space: nowrap; }
 }

@@ -230,89 +230,91 @@ export function PricesPage() {
         {book.isPending && <p className="card__body caption muted">{t("common.loading")}</p>}
 
         {!book.isPending && !book.isError && (
-          <table className="lines">
-            <thead>
-              <tr>
-                <th>{t("pr.procedure")}</th>
-                <th>{t("pr.grade")}</th>
-                <th className="cell-num">{t("pr.amount")}</th>
-                <th>{t("pr.source")}</th>
-                <th>{t("pr.from")}</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.length === 0 && (
+          <div className="lines-scroll">
+            <table className="lines">
+              <thead>
                 <tr>
-                  <td colSpan={6} className="muted">
-                    {needle ? t("pr.no_match") : t("pr.empty")}
-                  </td>
+                  <th>{t("pr.procedure")}</th>
+                  <th>{t("pr.grade")}</th>
+                  <th className="cell-num">{t("pr.amount")}</th>
+                  <th>{t("pr.source")}</th>
+                  <th>{t("pr.from")}</th>
+                  <th />
                 </tr>
-              )}
-              {rows.map((r) => {
-                const key = `${r.procedure}-${r.grade}`;
-                return (
-                  <Fragment key={key}>
-                    <tr>
-                      <td>
-                        <b>{r.name_ar}</b>
-                        <div className="caption muted">
-                          {r.code} · {r.category}
-                          {r.is_active ? "" : ` · ${t("pr.inactive")}`}
-                        </div>
-                      </td>
-                      <td>{gradeName(r.grade)}</td>
-                      <td className="cell-num">
-                        {r.amount === null ? (
-                          <span className="muted">{t("pr.no_price")}</span>
-                        ) : (
-                          <span className="num">{formatEgp(r.amount)}</span>
-                        )}
-                        {r.pending && (
-                          <div className="caption">
-                            {t("pr.pending_from")} <span className="date">{shortDate(r.pending.effective_from)}</span>:{" "}
-                            <span className="num">{formatEgp(r.pending.amount)}</span>
-                            {" · "}
-                            {r.pending.source === "branch"
-                              ? t("pr.src.branch")
-                              : t("pr.src.center")}
+              </thead>
+              <tbody>
+                {rows.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="muted">
+                      {needle ? t("pr.no_match") : t("pr.empty")}
+                    </td>
+                  </tr>
+                )}
+                {rows.map((r) => {
+                  const key = `${r.procedure}-${r.grade}`;
+                  return (
+                    <Fragment key={key}>
+                      <tr>
+                        <td>
+                          <b>{r.name_ar}</b>
+                          <div className="caption muted">
+                            {r.code} · {r.category}
+                            {r.is_active ? "" : ` · ${t("pr.inactive")}`}
                           </div>
-                        )}
-                      </td>
-                      <td>{r.source ? <SourceLabel source={r.source} /> : "—"}</td>
-                      <td>
-                        <span className="num">
-                          {r.effective_from ? shortDate(r.effective_from) : "—"}
-                        </span>
-                      </td>
-                      <td>
-                        {canManage && editing !== key && (
-                          <button
-                            className="btn btn--secondary btn--sm"
-                            type="button"
-                            onClick={() => setEditing(key)}
-                          >
-                            {r.amount === null ? t("pr.set_price") : t("pr.change")}
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                    {editing === key && branch !== null && (
-                      <tr className="row-edit">
-                        <td colSpan={6}>
-                          <ChangePriceForm
-                            row={r}
-                            branch={branch}
-                            onDone={() => setEditing(null)}
-                          />
+                        </td>
+                        <td>{gradeName(r.grade)}</td>
+                        <td className="cell-num">
+                          {r.amount === null ? (
+                            <span className="muted">{t("pr.no_price")}</span>
+                          ) : (
+                            <span className="num">{formatEgp(r.amount)}</span>
+                          )}
+                          {r.pending && (
+                            <div className="caption">
+                              {t("pr.pending_from")} <span className="date">{shortDate(r.pending.effective_from)}</span>:{" "}
+                              <span className="num">{formatEgp(r.pending.amount)}</span>
+                              {" · "}
+                              {r.pending.source === "branch"
+                                ? t("pr.src.branch")
+                                : t("pr.src.center")}
+                            </div>
+                          )}
+                        </td>
+                        <td>{r.source ? <SourceLabel source={r.source} /> : "—"}</td>
+                        <td>
+                          <span className="num">
+                            {r.effective_from ? shortDate(r.effective_from) : "—"}
+                          </span>
+                        </td>
+                        <td>
+                          {canManage && editing !== key && (
+                            <button
+                              className="btn btn--secondary btn--sm"
+                              type="button"
+                              onClick={() => setEditing(key)}
+                            >
+                              {r.amount === null ? t("pr.set_price") : t("pr.change")}
+                            </button>
+                          )}
                         </td>
                       </tr>
-                    )}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </table>
+                      {editing === key && branch !== null && (
+                        <tr className="row-edit">
+                          <td colSpan={6}>
+                            <ChangePriceForm
+                              row={r}
+                              branch={branch}
+                              onDone={() => setEditing(null)}
+                            />
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </main>

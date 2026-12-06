@@ -31,14 +31,18 @@ def _burn_hash_time(password: str) -> None:
 
 
 def _find_user(identifier: str) -> User | None:
+    """Match free-text usernames and legacy identifiers, refusing any ambiguous match."""
     identifier = identifier.strip()
     if not identifier:
         return None
-    return (
-        User.objects.select_related("role")
-        .filter(Q(employee_id__iexact=identifier) | Q(email__iexact=identifier) & ~Q(email=""))
-        .first()
+    matches = list(
+        User.objects.select_related("role").filter(
+            Q(username__iexact=identifier)
+            | Q(employee_id__iexact=identifier)
+            | (Q(email__iexact=identifier) & ~Q(email=""))
+        )[:2]
     )
+    return matches[0] if len(matches) == 1 else None
 
 
 WINDOW = timedelta(hours=1)

@@ -144,21 +144,23 @@ function PriceRows({ company, canAdd }: { company: Company; canAdd: boolean }) {
       <div className="card__head">
         <div><div className="card__title">{t("co.prices")} · {company.name}</div><div className="caption muted">{t("co.prices_sub")}</div></div>
       </div>
-      <table className="lines">
-        <thead><tr><th>{t("co.price.procedure")}</th><th>{t("co.price.branch")}</th><th>{t("co.price.grade")}</th><th className="cell-num">{t("co.price.amount")}</th><th>{t("co.price.from")}</th></tr></thead>
-        <tbody>
-          {rows.length === 0 && !prices.isPending && <tr><td colSpan={5} className="muted">{t("co.prices_empty")}</td></tr>}
-          {rows.map((r) => (
-            <tr key={r.id}>
-              <td>{r.procedure.name_ar}</td>
-              <td><span className="num ltr">{r.branch.code}</span></td>
-              <td>{t(`co.price.grade.${r.grade}` as never)}</td>
-              <td className="cell-num">{formatEgp(r.amount)}</td>
-              <td><span className="date">{shortDate(r.effective_from)}</span></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div className="lines-scroll">
+        <table className="lines">
+          <thead><tr><th>{t("co.price.procedure")}</th><th>{t("co.price.branch")}</th><th>{t("co.price.grade")}</th><th className="cell-num">{t("co.price.amount")}</th><th>{t("co.price.from")}</th></tr></thead>
+          <tbody>
+            {rows.length === 0 && !prices.isPending && <tr><td colSpan={5} className="muted">{t("co.prices_empty")}</td></tr>}
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <td>{r.procedure.name_ar}</td>
+                <td><span className="num ltr">{r.branch.code}</span></td>
+                <td>{t(`co.price.grade.${r.grade}` as never)}</td>
+                <td className="cell-num">{formatEgp(r.amount)}</td>
+                <td><span className="date">{shortDate(r.effective_from)}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {canAdd ? (
         <form className="card__body pt-form" onSubmit={(ev) => { ev.preventDefault(); submit(); }} noValidate>
           <div className="pt-form__grid">
@@ -209,21 +211,23 @@ export function CompaniesPage() {
         {canManage && <button className="btn btn--glass btn--sm" type="button" onClick={() => setSelected("new")}>{t("co.add")}</button>}
       </div>
       <div className="card">
-        <table className="lines">
-          <thead><tr><th>{t("co.name")}</th><th>{t("co.contract")}</th><th>{t("co.contact")}</th><th>{t("co.status")}</th><th /></tr></thead>
-          <tbody>
-            {companies.length === 0 && !list.isPending && <tr><td colSpan={5} className="muted">{t("co.empty")}</td></tr>}
-            {companies.map((c) => (
-              <tr key={c.id} aria-selected={selected === c.id}>
-                <td><b>{c.name}</b></td>
-                <td><span className="date">{c.contract_start || c.contract_end ? `${shortDate(c.contract_start) || "…"} - ${shortDate(c.contract_end) || "…"}` : t("co.open_ended")}</span></td>
-                <td>{c.contact || "—"}</td>
-                <td><span className={`pill ${c.is_active ? "pill--success" : "pill--neutral"}`}><span className="pill__dot" />{c.is_active ? t("co.active") : t("co.inactive")}</span></td>
-                <td><button className="btn btn--secondary btn--sm" type="button" onClick={() => setSelected(c.id)}>{canManage ? t("co.edit") : t("co.prices")}</button></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="lines-scroll">
+          <table className="lines">
+            <thead><tr><th>{t("co.name")}</th><th>{t("co.contract")}</th><th>{t("co.contact")}</th><th>{t("co.status")}</th><th /></tr></thead>
+            <tbody>
+              {companies.length === 0 && !list.isPending && <tr><td colSpan={5} className="muted">{t("co.empty")}</td></tr>}
+              {companies.map((c) => (
+                <tr key={c.id} aria-selected={selected === c.id}>
+                  <td><b>{c.name}</b></td>
+                  <td><span className="date">{c.contract_start || c.contract_end ? `${shortDate(c.contract_start) || "…"} - ${shortDate(c.contract_end) || "…"}` : t("co.open_ended")}</span></td>
+                  <td>{c.contact || "—"}</td>
+                  <td><span className={`pill ${c.is_active ? "pill--success" : "pill--neutral"}`}><span className="pill__dot" />{c.is_active ? t("co.active") : t("co.inactive")}</span></td>
+                  <td><button className="btn btn--secondary btn--sm" type="button" onClick={() => setSelected(c.id)}>{canManage ? t("co.edit") : t("co.prices")}</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
       {selected === "new" && canManage && (
         <div className="card" style={{ marginTop: "var(--space-4)" }}>

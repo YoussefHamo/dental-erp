@@ -49,6 +49,34 @@ describe("the shell at phone widths", () => {
     expect(desk).toMatch(/\.topbar__menu\s*\{\s*display:\s*none/);
     expect(phone).toMatch(/\.topbar__menu\s*\{\s*display:\s*inline-flex/);
   });
+
+  it("scrolls the page on a phone instead of clipping what does not fit", () => {
+    // A desk page is a fixed frame with its own inner scrollers; at 390 the frame is shorter than
+    // the screen it is on, so the page itself has to move or half the screen is unreachable.
+    expect(desk).toMatch(/\.page\s*\{[^}]*overflow:\s*hidden/);
+    expect(phone).toMatch(/\.page\s*\{[^}]*overflow-y:\s*auto/);
+    expect(phone).toMatch(/\.page\s*\{[^}]*overflow-x:\s*hidden/);
+  });
+});
+
+describe("a table wider than the phone", () => {
+  const css = read("src/styles/components.css");
+  const phone = phoneBlock(css);
+  const desk = css.slice(0, css.indexOf("@media (max-width: 900px)"));
+
+  it("is not wrapped on a desk: the table stays the card's own child", () => {
+    expect(desk).toMatch(/\.lines-scroll\s*\{\s*display:\s*contents/);
+  });
+
+  it("scrolls sideways inside its own box on a phone", () => {
+    expect(phone).toMatch(/\.lines-scroll\s*\{[^}]*display:\s*block/);
+    expect(phone).toMatch(/\.lines-scroll\s*\{[^}]*overflow-x:\s*auto/);
+  });
+
+  it("lets a card head take as many lines as it needs", () => {
+    expect(phone).toMatch(/\.card__head\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(phone).toMatch(/\.chart__chips\s*\{\s*flex-wrap:\s*wrap/);
+  });
 });
 
 describe("the day view at phone widths", () => {

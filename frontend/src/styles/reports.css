@@ -113,3 +113,14 @@
   .reports__period { display: inline; color: #000; }
   .card { break-inside: avoid; border: 1px solid #999; }
 }
+
+/* A phone: the grid was sized by its widest child, so the whole screen was 421px wide inside a 390px
+   viewport and the money figures hung off the left edge. One column, and never wider than the page. */
+@media (max-width: 900px) {
+  .reports {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .reports > * {
+    min-width: 0;
+  }
+}

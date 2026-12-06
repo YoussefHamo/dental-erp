@@ -17,6 +17,21 @@ describe("routing", () => {
 });
 
 describe("login", () => {
+  it("accepts an Arabic username with a space and trims only its edges", async () => {
+    let received = "";
+    server.use(signedOut(), http.post("/api/v1/auth/login/", async ({ request }) => {
+      const body = await request.json() as { identifier: string };
+      received = body.identifier;
+      return authError("invalid_credentials", 401);
+    }));
+    renderApp("/login");
+    await userEvent.type(await screen.findByLabelText(ar["login.identifier"]), "  يوسف خليل  ");
+    await userEvent.type(screen.getByLabelText(ar["login.password"]), "synthetic-password");
+    await userEvent.click(screen.getByRole("button", { name: new RegExp(ar["login.submit"]) }));
+    await screen.findByRole("alert");
+    expect(received).toBe("يوسف خليل");
+  });
+
   it("shows required-field errors from the zod schema without calling the API", async () => {
     server.use(signedOut());
     renderApp("/login");
