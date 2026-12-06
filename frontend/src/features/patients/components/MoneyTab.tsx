@@ -1,7 +1,8 @@
 import { shortDate } from "../../../lib/format";
 import { Link } from "react-router-dom";
 
-import { t, type MessageKey } from "../../../i18n";
+import { t } from "../../../i18n";
+import { billStateKey } from "../../billing/billState";
 import { useMe } from "../../auth/hooks";
 import { Balance } from "../../billing/components/Balance";
 import { BillFromChart } from "../../billing/components/BillFromChart";
@@ -51,7 +52,7 @@ export function MoneyTab({ patient }: { patient: Patient }) {
                 <td className="cell-num">{formatEgp(r.total)}</td>
                 <td className="cell-num">{formatEgp(r.paid)}</td>
                 <td className="cell-num">{r.status === "issued" ? formatEgp(r.remaining) : "—"}</td>
-                <td>{t((r.status === "draft" ? "bill.status.draft" : r.status === "void" ? "bill.status.void" : `bill.state.${r.paid_state}`) as MessageKey)}</td>
+                <td>{t(billStateKey(r))}</td>
               </tr>
             ))}
           </tbody>

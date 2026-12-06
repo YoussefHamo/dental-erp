@@ -29,7 +29,18 @@ export function ShiftPage() {
       <div className="card">
         <div className="card__head"><div className="card__title">{s ? t("shift.title") : t("shift.open_title")}</div></div>
         {error && <p className="field__error" role="alert">{error}</p>}
-        {!s && !shift.isPending && (
+        {shift.isError && (
+          // Not knowing whether a drawer is open is not the same as there being none: the open
+          // form is the money door, and a cashier with a running shift must not be invited
+          // through it (Youssef, 6 Dec).
+          <div className="pay__body" data-testid="shift-load-error">
+            <p className="field__error" role="alert">{t("shift.load_error")}</p>
+            <button className="btn btn--secondary btn--sm" type="button" onClick={() => shift.refetch()}>
+              {t("common.retry")}
+            </button>
+          </div>
+        )}
+        {!s && !shift.isPending && !shift.isError && (
           <div className="pay__body">
             {(counters.data?.length ?? 0) > 0 && (
               <div className="field">

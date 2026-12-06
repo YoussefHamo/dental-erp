@@ -73,7 +73,7 @@ export function PatientSearchPage() {
         </div>
         {query.isPending && <p className="caption muted pt-pad" role="status">{t("common.loading")}</p>}
         {query.isError && (
-          <div className="pt-pad" role="alert">
+          <div className="pt-pad">
             <LoadError
               error={query.error}
               message={t("patients.error")}

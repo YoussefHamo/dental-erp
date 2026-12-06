@@ -250,7 +250,9 @@ class InvoiceLine(BaseModel):
     reversal_of = models.ForeignKey(
         "self", null=True, blank=True, on_delete=models.PROTECT, related_name="reversed_by"
     )
-    # The open shift that carried the undo. A closed shift's snapshot is never rewritten.
+    # The open shift that carried the undo. A closed shift's snapshot is never rewritten. Null
+    # only when the undo moved no money: an issued bill that took no payment and no deposit has
+    # nothing to hand back, so its reversal belongs to no drawer (rule 37, parent 7 Dec).
     reversal_shift = models.ForeignKey(
         Shift, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
@@ -264,7 +266,7 @@ class InvoiceLine(BaseModel):
             ),
             models.CheckConstraint(
                 condition=Q(kind="charge", reversal_of__isnull=True, reversal_shift__isnull=True)
-                | Q(kind="reversal", reversal_of__isnull=False, reversal_shift__isnull=False),
+                | Q(kind="reversal", reversal_of__isnull=False),
                 name="reversal_points_at_a_line",
             ),
             # A charge is reversed at most once: a second undo of the same procedure would

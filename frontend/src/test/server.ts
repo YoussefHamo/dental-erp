@@ -38,7 +38,7 @@ export const server = setupServer(
   http.get("/api/v1/chart/undo-requests/", () => HttpResponse.json({ results: [] })),
   // The bell in the rail asks for the caller's notices on every signed-in screen.
   http.get("/api/v1/notifications/", () => HttpResponse.json({ unread: 0, results: [] })),
-  // The invoice list's counter switcher asks for the branch's drawers on every visit.
+  // The shift screen and the invoice list's counter switcher ask for the branch's drawers.
   http.get("/api/v1/counters/", () => HttpResponse.json([])),
   // Every open screen asks the branch whether anything moved; by default nothing has.
   http.get("/api/v1/live/", () =>

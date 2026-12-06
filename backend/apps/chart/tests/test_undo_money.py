@@ -5,9 +5,19 @@ from __future__ import annotations
 import pytest
 from django.utils import timezone
 
-from apps.billing.models import Invoice, InvoiceLine, LineKind, PatientCredit, Shift
+from apps.billing.models import (
+    Advance,
+    AdvanceUse,
+    Invoice,
+    InvoiceLine,
+    InvoiceStatus,
+    LineKind,
+    PatientCredit,
+    Shift,
+)
 from apps.billing.money import parse_egp
 from apps.billing.selectors import patient_balance_pt
+from apps.billing.services.common import advance_remaining_pt, paid_toward
 from apps.billing.tests.helpers import open_shift, pay
 from apps.chart.models import ToothEntry, UndoStatus
 from apps.chart.services import apply_undo, request_undo
@@ -58,6 +68,33 @@ def invoiced(world, patient, entry, issue=True):
         i = world["c"]["reception"].post(f"/api/v1/invoices/{inv_id}/issue/")
         assert i.status_code == 200, i.json()
     return Invoice.objects.get(pk=inv_id)
+
+
+def complete(world, patient, priced_type, tooth="17"):
+    """A completion that issues its own bill: what the doctor does at the chair."""
+    r = world["c"]["doctor"].post(
+        f"/api/v1/patients/{patient}/chart/entries/",
+        {
+            "dentition": "permanent",
+            "tooth": tooth,
+            "procedure_type": priced_type.pk,
+            "status": "completed",
+        },
+        format="json",
+    )
+    assert r.status_code == 201, r.json()
+    return ToothEntry.objects.get(pk=r.json()["id"])
+
+
+def deposit(world, patient, amount_pt):
+    r = world["c"]["reception"].post(
+        "/api/v1/advances/",
+        {"patient": patient, "method": "cash",
+         "amount": f"{amount_pt // 100}.{amount_pt % 100:02d}"},
+        format="json",
+    )
+    assert r.status_code == 201, r.json()
+    return Advance.objects.get(pk=r.json()["id"])
 
 
 def approve(world, entry, reason="السن الغلط", who="manager", with_shift=True):
@@ -180,8 +217,15 @@ def test_a_draft_loses_the_line_and_is_recomputed(world, patient, completed):
     assert not PatientCredit.objects.exists()
 
 
-def test_no_open_shift_refuses_and_writes_nothing(world, patient, completed):
-    inv = invoiced(world, patient, completed)
+def test_a_bill_that_took_a_payment_still_needs_a_drawer(world, patient, completed):
+    """The undo gives back money the bill took, so it needs a drawer to record it on.
+
+    The old fixture built the bill through from-completed; a completion issues its own bill now,
+    so the payment goes on that one and the refusal this asserts is the one that still exists."""
+    inv = completed.invoice_line.invoice
+    open_shift(world, "reception")
+    assert pay(world, inv.pk, 100_000).status_code == 201
+    assert paid_toward(inv.pk) == 100_000
     # Not the actor's and not the branch's: no open shift anywhere in the branch.
     Shift.objects.filter(branch_id=inv.branch_id, closed_at__isnull=True).update(
         closed_at=timezone.now()
@@ -199,6 +243,102 @@ def test_no_open_shift_refuses_and_writes_nothing(world, patient, completed):
     completed.refresh_from_db()
     assert completed.status == "completed"
     assert not PatientCredit.objects.exists()
+    assert not InvoiceLine.objects.filter(kind=LineKind.REVERSAL).exists()
+
+
+def test_an_issued_bill_that_took_nothing_needs_no_drawer(world, patient, completed):
+    """Rule 37 asks for a drawer only when the undo gives money back.
+
+    The completion's own bill has taken nothing, so reversing its charge moves no cash and the
+    doctor is not sent hunting for a cashier's open drawer to undo his own wrong tooth."""
+    inv = completed.invoice_line.invoice
+    assert inv.status == InvoiceStatus.ISSUED
+    assert paid_toward(inv.pk) == 0
+    Shift.objects.filter(branch_id=inv.branch_id, closed_at__isnull=True).update(
+        closed_at=timezone.now()
+    )
+    undo = request_undo(user=world["doctor"], entry=completed, reason="السن الغلط")
+    applied = apply_undo(user=world["doctor"], undo=undo)
+    inv.refresh_from_db()
+    assert (inv.gross_pt, inv.total_pt) == (0, 0)
+    reversal = applied.reversal_line
+    assert reversal.kind == LineKind.REVERSAL
+    assert reversal.reversal_of_id == completed.invoice_line_id
+    # No drawer carried it, because it moved no cash out of one.
+    assert reversal.reversal_shift_id is None
+    assert not PatientCredit.objects.exists()
+    completed.refresh_from_db()
+    assert completed.status == "planned"
+    assert patient_balance_pt(world["users"]["owner"], patient) == 0
+    assert_paper(world, inv.pk)
+
+
+def test_a_bill_that_took_a_deposit_still_needs_a_drawer(world, patient, priced_type):
+    """A deposit applied to the bill is money the bill took, so its undo needs a drawer too."""
+    open_shift(world, "reception")
+    deposit(world, patient, 50_000)
+    entry = complete(world, patient, priced_type, tooth="17")
+    inv = entry.invoice_line.invoice
+    assert paid_toward(inv.pk) == 50_000  # the deposit, applied by the issue (rule 31)
+    Shift.objects.filter(branch_id=inv.branch_id, closed_at__isnull=True).update(
+        closed_at=timezone.now()
+    )
+    undo = request_undo(user=world["doctor"], entry=entry, reason="بلا شفت")
+    with pytest.raises(InvariantViolation) as caught:
+        apply_undo(user=world["users"]["manager"], undo=undo)
+    assert caught.value.code == "no_open_shift"
+    assert not InvoiceLine.objects.filter(kind=LineKind.REVERSAL).exists()
+
+
+def test_a_deposit_settled_undo_gives_the_deposit_back_and_takes_it_again(
+    world, patient, priced_type
+):
+    """Each source goes back where it came from: a deposit returns to the advance, not a credit.
+
+    A credit waits for a human to apply it, so a deposit parked as credit looks like an unpaid
+    visit next time. Releasing the AdvanceUse rows puts it back where the next bill finds it."""
+    open_shift(world, "reception")
+    advance = deposit(world, patient, 100_000)
+    entry = complete(world, patient, priced_type, tooth="17")
+    inv = entry.invoice_line.invoice
+    assert AdvanceUse.objects.get(invoice=inv, is_deleted=False).amount_pt == 100_000
+    assert advance_remaining_pt(advance) == 0
+    undo = request_undo(user=world["doctor"], entry=entry, reason="السن الغلط")
+    applied = apply_undo(user=world["doctor"], undo=undo)
+    inv.refresh_from_db()
+    assert (inv.gross_pt, inv.total_pt) == (0, 0)
+    assert applied.reversal_line.kind == LineKind.REVERSAL
+    assert not AdvanceUse.objects.filter(invoice=inv, is_deleted=False).exists()
+    assert advance_remaining_pt(advance) == 100_000  # back on the deposit, whole
+    assert not PatientCredit.objects.exists()  # nothing paid in cash, so nothing is a credit
+    assert patient_balance_pt(world["users"]["owner"], patient) == -100_000  # rule 32: unchanged
+    # And the next completion takes the deposit again, with no one applying it by hand.
+    again = complete(world, patient, priced_type, tooth="18")
+    assert AdvanceUse.objects.filter(
+        invoice=again.invoice_line.invoice, is_deleted=False
+    ).get().amount_pt == 100_000
+    assert advance_remaining_pt(advance) == 0
+
+
+def test_a_mixed_bill_splits_into_a_credit_and_the_deposit_back(world, patient, priced_type):
+    """500 cash and 500 deposit on one bill: the undo gives back 500 of each, and they add up."""
+    open_shift(world, "reception")
+    advance = deposit(world, patient, 50_000)
+    entry = complete(world, patient, priced_type, tooth="17")
+    inv = entry.invoice_line.invoice
+    assert pay(world, inv.pk, 50_000).status_code == 201
+    assert paid_toward(inv.pk) == 100_000
+    undo = request_undo(user=world["doctor"], entry=entry, reason="السن الغلط")
+    apply_undo(user=world["doctor"], undo=undo)
+    inv.refresh_from_db()
+    assert inv.total_pt == 0
+    assert advance_remaining_pt(advance) == 50_000
+    credit = PatientCredit.objects.get()
+    assert credit.amount_pt == 50_000
+    assert credit.invoice_id == inv.pk
+    # The two halves are the 1,000.00 the patient handed over, each in its own form.
+    assert credit.amount_pt + advance_remaining_pt(advance) == 100_000
+    assert_paper(world, inv.pk)
 
 
 def test_the_branch_shift_carries_a_deciding_doctors_undo(world, patient, completed):
