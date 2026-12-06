@@ -103,3 +103,18 @@ def test_nginx_honours_the_incoming_forwarded_proto_and_appends_forwarded_for():
     assert "X-Forwarded-Proto $fwd_proto" in text
     assert "$proxy_add_x_forwarded_for" in text
     assert "X-Forwarded-Proto $scheme" not in text
+
+
+def test_nginx_never_reuses_index_html_and_keeps_the_hashed_assets():
+    """After a deploy a browser must pick up the new build on the next plain reload: index.html names
+    the build, so it is never stored or revalidated by etag, while /assets/ files carry a content
+    hash in their name and keep a year-long cache."""
+    text = (ROOT / "frontend" / "nginx" / "default.conf").read_text()
+    index = text.split("location = /index.html {", 1)[1].split("}", 1)[0]
+    assert 'Cache-Control "no-store"' in index
+    assert "etag off;" in index and "if_modified_since off;" in index
+    # add_header in a location drops the server-level ones, so the block repeats them.
+    assert "X-Content-Type-Options" in index and "X-Frame-Options" in index
+    assets = text.split("location /assets/ {", 1)[1].split("}", 1)[0]
+    assert "max-age=31536000, immutable" in assets
+    assert "try_files $uri =404;" in assets
