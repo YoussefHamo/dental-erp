@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import inspect
 
 from rest_framework.permissions import BasePermission
 
@@ -53,11 +54,27 @@ def require_money_edit(user) -> None:
 
 
 def needs_money_edit(func):
-    """Decorator for a service that writes a money amount: the caller is the `user` keyword."""
+    """Decorator for a service that writes a money amount.
+
+    The caller is the `user` argument, keyword or positional. Every service here takes it by
+    keyword, but a positional caller must meet the same gate instead of dying on a KeyError
+    through the decorator (reviewer, 6 Dec)."""
+
+    positional = [
+        p.name
+        for p in inspect.signature(func).parameters.values()
+        if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+    ]
+    user_at = positional.index("user") if "user" in positional else None
 
     @functools.wraps(func)
     def wrapper(*args, **kwargs):
-        require_money_edit(kwargs["user"])
+        user = kwargs.get("user")
+        if user is None and user_at is not None and len(args) > user_at:
+            user = args[user_at]
+        if user is None:
+            raise TypeError(f"{func.__name__}() needs a user to check the money right")
+        require_money_edit(user)
         return func(*args, **kwargs)
 
     return wrapper

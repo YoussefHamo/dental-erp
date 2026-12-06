@@ -117,3 +117,24 @@ def test_3_a_granted_approval_power_does_not_hand_out_money_edit(make_user):
     with pytest.raises(PermissionDeniedForRole):
         require_money_edit(user)
     assert logged_in_client(user).get("/api/v1/auth/me/").json()["can_edit_money"] is False
+
+
+def test_3_a_money_row_says_who_touched_it_last(world):
+    """A last-touch field that is always empty teaches people to trust nothing (reviewer, 6 Dec)."""
+    open_shift(world)
+    inv = issued(world)
+    reception = world["users"]["reception"]
+    paid = world["c"]["reception"].post(
+        f"/api/v1/invoices/{inv['id']}/payments/",
+        {"method": "cash", "amount": "100.00"},
+        format="json",
+    )
+    assert paid.status_code == 201, paid.json()
+    row = paid.json()
+    assert row["created_by"]["id"] == reception.pk
+    assert row["updated_by"]["id"] == reception.pk
+    assert row["created_at"] and row["updated_at"]
+    # The drawer carries the same four, so a closed shift is not anonymous either.
+    drawer = world["c"]["reception"].get("/api/v1/shifts/current/").json()
+    assert {"created_by", "created_at", "updated_by", "updated_at"} <= set(drawer)
+    assert drawer["created_by"]["id"] == reception.pk

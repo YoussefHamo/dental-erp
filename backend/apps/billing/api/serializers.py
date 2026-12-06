@@ -453,6 +453,8 @@ def shift_out(shift: Shift, totals: dict | None = None) -> dict:
         # Deposits taken in this shift: their cash is in this drawer (MONEY-RULES 16, 31). Read with
         # a default so a shift closed before they were counted still renders its own snapshot.
         "cash_deposits": fmt_egp(t.get("cash_deposits_pt", 0)),
+        # Who opened the drawer and who touched it last, with the times (MONEY-RULES 40).
+        **stamp(shift),
         "deposits": {
             "count": t.get("deposits_count", 0),
             "total": fmt_egp(t.get("deposits_pt", 0)),
@@ -574,10 +576,7 @@ def advance_out(adv) -> dict:
         "received_at": adv.received_at.isoformat(),
         "applied": fmt_egp(adv.amount_pt - left),
         "left": fmt_egp(left),
-        "created_by": None
-        if adv.created_by_id is None
-        else {"id": adv.created_by_id, "full_name": adv.created_by.full_name},
-        "created_at": _iso(adv.created_at),
+        **stamp(adv),
         "invoices": [
             {"invoice": u.invoice_id, "amount": fmt_egp(u.amount_pt)}
             for u in adv.uses.filter(is_deleted=False).order_by("pk")

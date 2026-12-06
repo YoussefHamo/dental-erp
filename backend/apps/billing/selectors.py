@@ -178,7 +178,10 @@ def shifts_for_user(user: User) -> QuerySet[Shift]:
     The money capability narrows a reviewer too, if a branch ever hands it to one (MONEY-RULES 38).
     """
     qs = for_user(
-        Shift.objects.select_related("user", "branch", "reviewed_by", "closed_by"), user
+        Shift.objects.select_related(
+            "user", "branch", "reviewed_by", "closed_by", "created_by", "updated_by"
+        ),
+        user,
     ).order_by("-opened_at", "-id")
     if scoped_to_own_shifts(user) or not user.has_permission_code(P.SHIFTS_REVIEW):
         qs = qs.filter(user=user)

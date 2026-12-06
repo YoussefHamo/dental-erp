@@ -228,6 +228,8 @@ def _write_lines(
                 discount_pt=ln.discount_pt,
                 discount_reason=ln.discount_reason.strip(),
                 total_pt=ln.quantity * price.amount_pt - ln.discount_pt,
+                created_by=user,
+                updated_by=user,
             )
         )
     # An entry follows the line this rewrite wrote for it; an entry the edit dropped is
@@ -254,6 +256,7 @@ def _write_lines(
     inv.invoice_discount_pt = invoice_discount_pt
     inv.discount_reason = reason.strip()
     apply_totals(inv, totals_from_lines(inv))
+    inv.updated_by = user
     inv.save()
 
 
@@ -317,6 +320,7 @@ def create_draft(
         invoice_date=today_cairo(),
         notes=notes.strip()[:500],
         created_by=user,
+        updated_by=user,
     )
     inv.save()
     _write_lines(inv, lines, invoice_discount_pt, discount_reason, user)
@@ -385,6 +389,7 @@ def issue(*, user: User, invoice_id: int, ip: str | None = None) -> Invoice:
     inv.number = _next_number(inv.branch)
     inv.status = InvoiceStatus.ISSUED
     inv.issued_at = timezone.now()
+    inv.updated_by = user
     inv.save()
     # The patient's deposits go to the first invoice issued after them (MONEY-RULES 29).
     from apps.billing.services.advances import apply_advances
@@ -460,11 +465,13 @@ def void(*, user: User, invoice_id: int, reason: str, ip: str | None = None) -> 
     inv.status = InvoiceStatus.VOID
     inv.voided_at = timezone.now()
     inv.void_reason = reason.strip()
+    inv.updated_by = user
     inv.save()
     _release_entries(inv.pk)
     _release_advances(inv.pk)
     for plan in InstallmentPlan.objects.filter(invoice=inv, is_active=True):
         plan.is_active = False  # a void invoice owes nothing, so it keeps no follow-up
+        plan.updated_by = user
         plan.save()
     record_audit(
         action=AuditAction.UPDATE,
