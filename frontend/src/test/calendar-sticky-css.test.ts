@@ -15,8 +15,8 @@ describe("day calendar sticky gutter css", () => {
 
   function rulesFor(name: string): string[] {
     return [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)]
-      .filter(([, sel]) => new RegExp(`\\.${name}(?![\\w-])`).test(sel))
-      .map(([, , body]) => body);
+      .filter(([, sel]) => new RegExp(`\\.${name}(?![\\w-])`).test(sel ?? ""))
+      .map(([, , body]) => body ?? "");
   }
 
   it("the body is not a scroller of its own", () => {

@@ -112,7 +112,7 @@ describe("the day as a list, and كل العيادات as a summary", () => {
     expect(names).toEqual(["عيادة 2 بيدو", "عيادة 2 كبار", "عيادة 10 كبار"]);
   });
 
-  it("a cancelled visit is in neither the summary row nor the column it opens", async () => {
+  it("a summary row counts the chips its column draws, cancellations named beside it", async () => {
     two();
     schedule = {
       ...schedule,
@@ -125,9 +125,14 @@ describe("the day as a list, and كل العيادات as a summary", () => {
     await loaded();
     const summary = await screen.findByRole("region", { name: "كل العيادات" });
     const rows = within(summary).getAllByRole("button");
-    // The grid draws no chip for a cancelled visit, so the row that opens it must not count it:
-    // the row said 35 and the column said 34 in the demo (Main, 6 Dec).
-    expect(rows[0]?.querySelector(".clinics__count")?.textContent).toBe("2");
+    // The column keeps the cancelled visit in its slot, so the row that opens it counts it and
+    // names it beside the number, the way the day's counter line does (Main, 6 Dec). The row said
+    // 35 while the column it opened showed 36 in the demo.
+    expect(rows[0]?.querySelector(".clinics__count")?.textContent?.replace(/\s+/g, " ").trim()).toBe(
+      "3 · 1 ملغي",
+    );
+    // The number is every chip the column draws - two live and the cancelled one - so the row and
+    // the column it opens can never disagree again.
   });
 
   it("pressing a clinic row brings that clinic's column into view", async () => {

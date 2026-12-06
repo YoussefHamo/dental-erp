@@ -23,21 +23,33 @@ const clinicKind = (name: string) => (name.includes("بيدو") ? 0 : name.inclu
  * because "nothing today" is information.
  */
 export function ClinicSummary({ data, onPick }: Props) {
-  const rows = new Map<string, { clinicId: number | null; name: string; count: number; doctors: number }>();
+  const rows = new Map<
+    string,
+    { clinicId: number | null; name: string; count: number; cancelled: number; doctors: number }
+  >();
   for (const doctor of data.doctors) {
     const name = doctor.hours?.clinic_name ?? t("sched.no_clinic");
-    const row = rows.get(name) ?? { clinicId: doctor.hours?.clinic ?? null, name, count: 0, doctors: 0 };
+    const row = rows.get(name) ?? {
+      clinicId: doctor.hours?.clinic ?? null,
+      name,
+      count: 0,
+      cancelled: 0,
+      doctors: 0,
+    };
     row.doctors += 1;
     rows.set(name, row);
   }
-  // Count what the grid draws. A cancelled appointment is not a chip in the column, so it is not a
-  // row in the summary either - otherwise the row promises 35 and the column it opens says 34.
+  // Count what the grid draws. The column keeps a cancelled visit in its slot - a receptionist
+  // should see it sitting there, not have it vanish - so the row counts it too, and names the
+  // cancellations beside the number the way the day's counter line does: "36 · 1 ملغي". A row that
+  // left them out promised 35 while the column it opens showed 36 (reviewer, 6 Dec).
   for (const appointment of data.appointments) {
-    if (appointment.status === "cancelled") continue;
     const doctor = data.doctors.find((d) => d.id === appointment.doctor.id);
     const name = doctor?.hours?.clinic_name ?? t("sched.no_clinic");
     const row = rows.get(name);
-    if (row) row.count += 1;
+    if (!row) continue;
+    row.count += 1;
+    if (appointment.status === "cancelled") row.cancelled += 1;
   }
   const counterFor = (clinicId: number | null) =>
     data.counters.find((c) => clinicId !== null && c.clinic_ids.includes(clinicId));
@@ -63,7 +75,12 @@ export function ClinicSummary({ data, onPick }: Props) {
                 onClick={() => counter && onPick(counter.id, row.clinicId)}
               >
                 <span className="clinics__name">{row.name}</span>
-                <span className="clinics__count num">{row.count}</span>
+                <span className="clinics__count num">
+                  {row.count}
+                  {row.cancelled > 0 && (
+                    <> · <span className="num">{row.cancelled}</span> {t("status.cancelled")}</>
+                  )}
+                </span>
                 <span className="clinics__meta">
                   {appointmentsCount(row.count)} · {counter ? counter.name : t("sched.no_clinic")}
                 </span>

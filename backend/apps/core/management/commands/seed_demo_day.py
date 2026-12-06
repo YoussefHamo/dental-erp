@@ -63,6 +63,28 @@ CANCELLED_SHARE = 0.02  # the rest are BOOKED
 CHARTED_SHARE = 0.35  # of the finished visits: charted and invoiced
 PAID_SHARE = 0.4  # of the invoices: cash at the desk
 INVOICED = [("CONS", 1), ("COMP", 1), ("RCT", 1)]  # the story visits, in order
+# The demo clinic doctors are people, not placeholders: a column heading is read all morning, and
+# "د. عيادة 4 كبار" reads as an unfinished screen. One name per clinic, so the clinic mapping does
+# not change; adult 3 is deliberately long, so the truncation rule is exercised on a real heading.
+DEMO_DOCTOR_NAMES = {
+    ("pedo", 1): "د. هبة مجدي",
+    ("pedo", 2): "د. نهى سمير فؤاد",
+    ("adult", 1): "د. محمود عبد الله",
+    ("adult", 2): "د. رانيا خالد",
+    ("adult", 3): "د. محمد عبد الرحمن الششتاوي",
+    ("adult", 4): "د. مصطفى سيد",
+    ("adult", 5): "د. دعاء إبراهيم",
+    ("adult", 6): "د. عمر فاروق",
+    ("adult", 7): "د. إيمان صبري",
+    ("adult", 8): "د. طارق منير",
+    ("adult", 9): "د. سارة عادل",
+    ("adult", 10): "د. ياسر عبد الحميد",
+    ("adult", 11): "د. منى شعبان",
+    ("adult", 12): "د. حسام الدين فتحي",
+    ("adult", 13): "د. آية مصطفى",
+    ("adult", 14): "د. كريم رشدي",
+    ("adult", 15): "د. نور الهدى سامي",
+}
 REASONS = ["كشف", "حشو", "تنظيف جير", "متابعة", "علاج عصب", "كشف", "خلع", "تاج"]
 FIRST_NAMES = [
     ("نورهان", "female"),
@@ -260,9 +282,15 @@ class Command(BaseCommand):
                 user = User.objects.create_user(
                     employee_id=employee_id,
                     password=os.environ["DEMO_USER_PASSWORD"],
-                    full_name=f"د. عيادة {key[1]} {'بيدو' if key[0] == 'pedo' else 'كبار'}",
+                    full_name=DEMO_DOCTOR_NAMES[key],
                     role_id=role_id,
                 )
+            # A doctor made before the names were real keeps the placeholder; rename in place, so a
+            # rebuild of an existing demo database shows the same names as a fresh one.
+            name = DEMO_DOCTOR_NAMES[key]
+            if user.full_name != name:
+                user.full_name = name
+                user.save(update_fields=["full_name"])
             user.branches.add(branch)
             ensure_billing_row(user)
             for weekday in range(7):

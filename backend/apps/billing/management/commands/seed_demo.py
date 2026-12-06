@@ -82,7 +82,6 @@ class Command(BaseCommand):
                 ],
             )
             inv = invoices.issue(user=reception, invoice_id=draft.pk)
-            self._stamp_day(inv)
             payments.take_payment(
                 user=reception,
                 invoice_id=inv.pk,
@@ -90,6 +89,10 @@ class Command(BaseCommand):
                 amount_pt=50_000,
                 payer_name=patient.full_name,
             )
+            # After the payment, not before: _stamp_day dates the payment too, and a payment that
+            # does not exist yet cannot be dated (the reviewer read a cash payment stamped with the
+            # moment the command ran, against an invoice dated 2026-12-05).
+            self._stamp_day(inv)
         self._corporate(reception, branch)
         # The owner works in every branch: their screens and the switcher cover the whole center.
         # Set here rather than by hand, or a rebuild is not reproducible.
