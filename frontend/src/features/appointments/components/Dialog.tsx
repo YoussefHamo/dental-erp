@@ -26,6 +26,7 @@ export function Dialog({ title, onClose, children, footer, dismissible = true, c
       if (items.length === 0) return;
       const start = items[0];
       const end = items[items.length - 1];
+      if (!start || !end) return;
       const active = document.activeElement as HTMLElement | null;
       if (!e.shiftKey && (active === end || !box.contains(active))) {
         e.preventDefault();
