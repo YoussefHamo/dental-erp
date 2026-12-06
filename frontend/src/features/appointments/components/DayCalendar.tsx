@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { t } from "../../../i18n";
 import { clockText, hourText } from "../../../lib/clock";
 import { appointmentsCount, minutesText, percentText, rangeText } from "../../../lib/plural";
-import { busyElsewhere, cairoMinutes, endMinutes, fitsHours, hhmm, isLate, parseHhmm, resizeDuration, slotAt, snapStart, STEP, WHOLE_DAY, type DayWindow } from "../time";
+import { busyBands, cairoMinutes, endMinutes, fitsHours, hhmm, isLate, parseHhmm, resizeDuration, slotAt, snapStart, STEP, WHOLE_DAY, type DayWindow } from "../time";
 import type { Appointment, DoctorColumn, DoctorHours, Status } from "../types";
 
 interface Props {
@@ -244,13 +244,13 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
             ))}
             {/* Times the doctor is taken at that no visit on this screen accounts for: booked in
                 another counter or another branch. Drawn, so the column is not read as free. */}
-            {d.hours && busyElsewhere(d.id, d.busy, appointments).map((m) => (
+            {d.hours && busyBands(d.id, d.busy, appointments, filter).map((b) => (
               <div
-                key={`busy-${m}`}
+                key={`busy-${b.start}`}
                 className="cal__busy"
-                data-testid={`busy-${d.id}-${hhmm(m)}`}
-                title={t("booking.busy_elsewhere")}
-                style={{ "--start": (m - win.open) / STEP, "--span": 1 } as React.CSSProperties}
+                data-testid={`busy-${d.id}-${hhmm(b.start)}`}
+                title={b.hidden ? t("booking.busy_filtered") : t("booking.busy_elsewhere")}
+                style={{ "--start": (b.start - win.open) / STEP, "--span": 1 } as React.CSSProperties}
               />
             ))}
             {appointments

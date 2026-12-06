@@ -1,4 +1,4 @@
-import { addDays, busyElsewhere, cairoDay, cairoIso, cairoMinutes, daySlots, dayWindow, DURATIONS, endMinutes, fitsHours, hhmm, isLate, resizeDuration, slotAt, snapStart } from "../features/appointments/time";
+import { addDays, busyBands, cairoDay, cairoIso, cairoMinutes, daySlots, dayWindow, DURATIONS, endMinutes, fitsHours, hhmm, isLate, resizeDuration, slotAt, snapStart } from "../features/appointments/time";
 
 // The old fixed 9-to-11 day, used here as one window among others: the grid takes whatever the
 // branch trades that day.
@@ -141,10 +141,29 @@ describe("a doctor's busy list", () => {
     expect(slots.find((s) => s.start === 10 * 60 + 45)?.taken).toBe(true);
   });
 
+  it("refuses a start exactly on a busy start, and allows one that ends on it", () => {
+    // One busy start on its own: four in a row would make the next chip taken either way, so the
+    // boundary would never be exercised (reviewer's probe, 6 Dec).
+    const single = { ...COL, busy: ["10:00"] };
+    const slots = daySlots("2026-12-07", 10, single, WIN, [], 15);
+    expect(slots.find((s) => s.start === 10 * 60)?.taken).toBe(true);
+    expect(slots.find((s) => s.start === 9 * 60 + 45)?.taken).toBe(false);
+    expect(slots.find((s) => s.start === 10 * 60 + 15)?.taken).toBe(false);
+  });
+
   it("draws only the busy starts the grid is not already drawing as a visit", () => {
-    expect(busyElsewhere(10, ["10:00", "10:15", "10:30", "10:45", "11:00"], [visit])).toEqual([11 * 60]);
+    expect(busyBands(10, ["10:00", "10:15", "10:30", "10:45", "11:00"], [visit])).toEqual([
+      { start: 11 * 60, hidden: false },
+    ]);
     // Another doctor's visit at the same time covers nothing of this doctor's busy list.
-    expect(busyElsewhere(11, ["10:00"], [visit])).toEqual([10 * 60]);
-    expect(busyElsewhere(10, undefined, [visit])).toEqual([]);
+    expect(busyBands(11, ["10:00"], [visit])).toEqual([{ start: 10 * 60, hidden: false }]);
+    expect(busyBands(10, undefined, [visit])).toEqual([]);
+  });
+
+  it("keeps the band when the filter hides the visit that fills it", () => {
+    // The filter is about what a person wants to look at, not about whether the doctor is free.
+    expect(busyBands(10, ["10:00"], [visit], "done")).toEqual([{ start: 10 * 60, hidden: true }]);
+    expect(busyBands(10, ["10:00"], [visit], "all")).toEqual([]);
+    expect(busyBands(10, ["10:00"], [visit], "booked")).toEqual([]);
   });
 });

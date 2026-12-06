@@ -164,23 +164,31 @@ export function daySlots(
   return out;
 }
 
-/** The busy starts the grid has to draw: the ones no appointment in this payload already covers.
+/** The busy starts the grid has to draw, and why.
  *
  *  The server's busy list is the whole picture for the doctor that day, so it includes the visits
- *  the grid is about to draw. Drawing a band under a visit would say the same time twice.
+ *  the grid draws. A band under a drawn visit would say the same time twice, so those come out.
+ *  But the filter is about which visits a person wants to look at, not about whether the doctor is
+ *  free: a visit the filter hides is still a visit, so its band stays and says the time is taken
+ *  rather than leaving an unexplained block (Main, 6 Dec).
  */
-export function busyElsewhere(
+export function busyBands(
   doctor: number,
   busy: string[] | undefined,
   appointments: { doctor: { id: number }; start: string; end: string; status: string }[],
-): number[] {
-  const drawn = appointments
-    .filter((a) => a.doctor.id === doctor && HOLDS_SLOT.has(a.status))
-    .map((a) => {
-      const s = cairoMinutes(a.start);
-      return { s, e: s + (new Date(a.end).getTime() - new Date(a.start).getTime()) / 60000 };
-    });
-  return (busy ?? []).map(parseHhmm).filter((m) => !drawn.some((d) => m >= d.s && m < d.e));
+  filter: string = "all",
+): { start: number; hidden: boolean }[] {
+  const span = (a: { start: string; end: string }) => {
+    const s = cairoMinutes(a.start);
+    return { s, e: s + (new Date(a.end).getTime() - new Date(a.start).getTime()) / 60000 };
+  };
+  const held = appointments.filter((a) => a.doctor.id === doctor && HOLDS_SLOT.has(a.status));
+  // A cancelled visit holds no slot, so what the filter draws is always a subset of what is held.
+  const drawn = held.filter((a) => filter === "all" || a.status === filter).map(span);
+  return (busy ?? [])
+    .map(parseHhmm)
+    .filter((m) => !drawn.some((d) => m >= d.s && m < d.e))
+    .map((start) => ({ start, hidden: held.some((a) => { const d = span(a); return start >= d.s && start < d.e; }) }));
 }
 
 export const LATE_STATUSES = new Set(["booked", "confirmed"]);

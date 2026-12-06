@@ -558,6 +558,7 @@ export const ar = {
   "booking.occupancy_short": "إشغال",
   "booking.late": "متأخر",
   "booking.busy_elsewhere": "محجوز (في عيادة أو فرع تاني)",
+  "booking.busy_filtered": "محجوز: فيه زيارة في الوقت ده مش ظاهرة في الفلتر.",
   "booking.no_doctors": "لا يوجد دكاترة في هذا الفرع.",
   "booking.nav_days": "تنقل الأيام",
   "booking.prev_day": "اليوم السابق",
