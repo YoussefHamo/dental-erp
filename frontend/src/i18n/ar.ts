@@ -678,7 +678,9 @@ export const ar = {
   "bill.settled": "الفاتورة متسددة بالكامل",
   "bill.settled_credit": "الفاتورة متسددة، وفي رصيد دائن للمريض في الفاتورة دي",
   "bill.remaining": "المتبقي على هذه الفاتورة",
-  "bill.collect": "تحصيل وحفظ الفاتورة",
+  "bill.collect": "تحصيل",
+  // A saved bill is collected, not saved: the saving label belongs to a draft being composed.
+  "bill.collect_draft": "تحصيل وحفظ الفاتورة",
   "bill.save_draft": "حفظ كمسودة",
   "bill.issue": "إصدار الفاتورة",
   "bill.void": "إلغاء الفاتورة",
