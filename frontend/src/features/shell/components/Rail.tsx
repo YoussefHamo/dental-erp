@@ -25,6 +25,7 @@ const GROUPS: { label: MessageKey; items: Item[] }[] = [
   { label: "nav.group.accounts", items: [
     { label: "nav.invoices", icon: "receipt", to: "/invoices", needs: "invoices.read" },
     { label: "nav.shift_review", icon: "history", to: "/shift/review", needs: "shifts.review" },
+    { label: "nav.crm", icon: "phone", to: "/crm", anyOf: ["crm.callcentre", "crm.moderation"] },
     { label: "nav.approvals", icon: "shield", to: "/approvals", needs: "approvals.read" },
     { label: "nav.refunds", icon: "wallet", to: "/refunds", anyOf: ["payments.refund_approve", "payments.refund_execute"] },
     { label: "nav.undos", icon: "history", to: "/undos", needs: "chart.read" },

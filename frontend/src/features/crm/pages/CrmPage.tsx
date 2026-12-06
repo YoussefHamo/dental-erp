@@ -1,0 +1,312 @@
+import { useMemo, useState } from "react";
+
+import { Dialog } from "../../appointments/components/Dialog";
+import { t, type MessageKey } from "../../../i18n";
+import { ApiError } from "../../../lib/http";
+import { clockFromIso } from "../../../lib/clock";
+import { shortDate } from "../../../lib/format";
+import { useMe } from "../../auth/hooks";
+import { useBranch } from "../../shell/branchContext";
+import { useContacts, useCreatePatient, useLogContact, usePatientSearch } from "../hooks";
+import type { CrmChannel, CrmOutcome, CrmPerson } from "../types";
+
+const errText = (err: unknown): string => {
+  if (err instanceof ApiError) {
+    const known: Record<string, string> = {
+      crm_channel_not_allowed: "crm.err.channel",
+      crm_booking_required: "crm.err.booking",
+      crm_complaint_required: "crm.err.complaint",
+    };
+    const key = known[err.code];
+    if (key) return t(key as MessageKey);
+  }
+  return t("common.generic_error");
+};
+
+const ALL_CHANNELS: CrmChannel[] = ["call", "whatsapp", "page", "social"];
+
+const today = () => new Date().toLocaleDateString("en-CA"); // the day the desk is working
+
+function timeOf(iso: string | null): string {
+  return iso ? clockFromIso(iso) : "—";
+}
+
+export function CrmPage() {
+  const me = useMe().data;
+  const { current } = useBranch();
+  const permissions = me?.permissions ?? [];
+  const canCall = permissions.includes("crm.callcentre");
+  const canModeration = permissions.includes("crm.moderation");
+  const allowed = canCall || canModeration || permissions.includes("crm.complaint_manage");
+
+  const day = today();
+  const contacts = useContacts(current?.id, day);
+  const log = useLogContact();
+  const [open, setOpen] = useState(false);
+  const [msg, setMsg] = useState("");
+
+  const rows = useMemo(() => contacts.data?.results ?? [], [contacts.data]);
+  const channels: CrmChannel[] = [
+    ...(canCall ? (["call"] as CrmChannel[]) : []),
+    ...(canModeration ? (["whatsapp", "page", "social"] as CrmChannel[]) : []),
+  ];
+
+  // Today's log, counted the way the branch reads it: per person, per channel.
+  const byStaff = useMemo(() => {
+    const map = new Map<string, { person: CrmPerson | null; counts: Partial<Record<CrmChannel, number>> }>();
+    for (const row of rows) {
+      const key = String(row.created_by?.id ?? 0);
+      const entry = map.get(key) ?? { person: row.created_by, counts: {} };
+      entry.counts[row.channel] = (entry.counts[row.channel] ?? 0) + 1;
+      map.set(key, entry);
+    }
+    return [...map.values()];
+  }, [rows]);
+
+  if (!allowed) return <main className="page"><p role="status">{t("crm.denied")}</p></main>;
+
+  return (
+    <main className="page">
+      <div className="page-head">
+        <div>
+          <h1 className="page-head__title">{t("crm.title")}</h1>
+          <div className="page-head__sub">
+            <span className="date">{shortDate(day)}</span> · <span className="ltr num">{current?.code ?? "—"}</span>
+          </div>
+        </div>
+        <div className="page-head__actions">
+          <button className="btn btn--glass btn--sm" type="button" onClick={() => { setMsg(""); setOpen(true); }}>
+            {t("crm.log")}
+          </button>
+        </div>
+      </div>
+      {msg && <p className="field__error" role="alert">{msg}</p>}
+
+      {byStaff.length > 0 && (
+        <div className="card crm-today">
+          <div className="card__head"><div className="card__title">{t("crm.today")}</div></div>
+          <div className="crm-today__rows">
+            {byStaff.map((entry) => (
+              <div className="crm-today__row" key={entry.person?.id ?? 0}>
+                <span>{entry.person?.full_name ?? t("crm.unknown")}</span>
+                <span className="caption muted">
+                  {ALL_CHANNELS
+                    .filter((ch) => entry.counts[ch])
+                    .map((ch) => `${t(`crm.channel.${ch}` as MessageKey)} ${entry.counts[ch]}`)
+                    .join(" · ")}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {contacts.isPending && <p className="muted" role="status">{t("common.loading")}</p>}
+      {!contacts.isPending && rows.length === 0 && (
+        <div className="card"><div className="card__body muted">{t("crm.empty")}</div></div>
+      )}
+      {rows.map((row) => (
+        <div className="card crm-row" key={row.id}>
+          <div className="card__head">
+            <div className="card__title">
+              {row.patient.full_name}{" "}
+              <span className="ltr num muted">{row.patient.file_number}</span>
+            </div>
+            <div className="spacer" />
+            <span className="pill pill--neutral">
+              <span className="pill__dot" />
+              {t(`crm.channel.${row.channel}` as MessageKey)}
+            </span>
+          </div>
+          <div className="crm-row__facts">
+            <div>
+              <span className="inv-fact__k">{t("crm.time")}</span>
+              <span className="num">{timeOf(row.created_at)}</span>
+            </div>
+            <div>
+              <span className="inv-fact__k">{t("crm.by")}</span>
+              <span>{row.created_by?.full_name ?? "—"}</span>
+            </div>
+            <div>
+              <span className="inv-fact__k">{t("crm.direction")}</span>
+              <span>{t(`crm.direction.${row.direction}` as MessageKey)}</span>
+            </div>
+            <div>
+              <span className="inv-fact__k">{t("crm.outcome")}</span>
+              <span>{t(`crm.outcome.${row.outcome}` as MessageKey)}</span>
+            </div>
+          </div>
+          {row.note && <p className="crm-row__note">{row.note}</p>}
+        </div>
+      ))}
+
+      {open && current && (
+        <LogDialog
+          branch={current.id}
+          channels={channels}
+          busy={log.isPending}
+          onClose={() => setOpen(false)}
+          onSave={async (body) => {
+            try {
+              await log.mutateAsync(body);
+              setOpen(false);
+            } catch (err) {
+              setMsg(errText(err));
+              setOpen(false);
+            }
+          }}
+        />
+      )}
+    </main>
+  );
+}
+
+function LogDialog({
+  branch,
+  channels,
+  busy,
+  onClose,
+  onSave,
+}: {
+  branch: number;
+  channels: CrmChannel[];
+  busy: boolean;
+  onClose: () => void;
+  onSave: (body: {
+    patient: number;
+    channel: CrmChannel;
+    direction: "in" | "out";
+    outcome: CrmOutcome;
+    note: string;
+    branch: number;
+  }) => Promise<void>;
+}) {
+  const [q, setQ] = useState("");
+  const [picked, setPicked] = useState<{ id: number; full_name: string; file_number: string } | null>(null);
+  const [channel, setChannel] = useState<CrmChannel>(channels[0] ?? "call");
+  const [direction, setDirection] = useState<"in" | "out">("in");
+  const [outcome, setOutcome] = useState<CrmOutcome>("inquiry");
+  const [note, setNote] = useState("");
+  const [newName, setNewName] = useState("");
+  const [newPhone, setNewPhone] = useState("");
+  const [newGender, setNewGender] = useState<"female" | "male">("female");
+  const [err, setErr] = useState("");
+
+  const search = usePatientSearch(q, q.trim().length >= 3 && !picked);
+  const found = search.data?.results ?? [];
+  const maker = useCreatePatient();
+
+  const createNew = async () => {
+    setErr("");
+    try {
+      const made = await maker.mutateAsync({
+        full_name: newName.trim(),
+        phone_raw: newPhone.trim(),
+        gender: newGender,
+      });
+      setPicked({ id: made.id, full_name: made.full_name, file_number: made.file_number });
+    } catch (e) {
+      setErr(errText(e));
+    }
+  };
+
+  return (
+    <Dialog
+      title={t("crm.log")}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn btn--secondary" type="button" onClick={onClose}>{t("bill.cancel")}</button>
+          <button
+            className="btn btn--glass"
+            type="button"
+            disabled={!picked || busy}
+            onClick={() => {
+              if (!picked) return;
+              void onSave({ patient: picked.id, channel, direction, outcome, note, branch });
+            }}
+          >
+            {t("crm.save")}
+          </button>
+        </>
+      }
+    >
+      {err && <p className="field__error" role="alert">{err}</p>}
+      <div className="field">
+        <label className="field__label" htmlFor="crm-q">{t("crm.find_patient")}</label>
+        <input
+          id="crm-q"
+          className="input"
+          value={picked ? `${picked.full_name} · ${picked.file_number}` : q}
+          onChange={(e) => { setPicked(null); setQ(e.target.value); }}
+          placeholder={t("crm.find_hint")}
+        />
+        {!picked && found.length > 0 && (
+          <div className="crm-found">
+            {found.slice(0, 6).map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className="crm-found__row"
+                onClick={() => setPicked({ id: p.id, full_name: p.full_name, file_number: p.file_number })}
+              >
+                <span>{p.full_name}</span>
+                <span className="ltr num muted">{p.file_number}</span>
+                <span className="ltr num muted">{p.phone}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {!picked && q.trim().length >= 3 && !search.isFetching && found.length === 0 && (
+          <div className="crm-new">
+            <p className="caption muted">{t("crm.new_patient")}</p>
+            <input className="input" aria-label={t("crm.new_name")} placeholder={t("crm.new_name")} value={newName} onChange={(e) => setNewName(e.target.value)} />
+            <input className="input input--num" aria-label={t("crm.new_phone")} placeholder={t("crm.new_phone")} value={newPhone} onChange={(e) => setNewPhone(e.target.value)} />
+            <select
+              className="input"
+              aria-label={t("crm.gender")}
+              value={newGender}
+              onChange={(e) => setNewGender(e.target.value as "female" | "male")}
+            >
+              <option value="female">{t("crm.gender.female")}</option>
+              <option value="male">{t("crm.gender.male")}</option>
+            </select>
+            <button className="btn btn--secondary btn--sm" type="button" disabled={!newName.trim() || !newPhone.trim()} onClick={() => void createNew()}>
+              {t("crm.create_patient")}
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="field">
+        <label className="field__label" htmlFor="crm-ch">{t("crm.channel")}</label>
+        <select id="crm-ch" className="input" value={channel} onChange={(e) => setChannel(e.target.value as CrmChannel)}>
+          {channels.map((ch) => (
+            <option key={ch} value={ch}>{t(`crm.channel.${ch}` as MessageKey)}</option>
+          ))}
+        </select>
+      </div>
+
+      <div className="field">
+        <label className="field__label" htmlFor="crm-dir">{t("crm.direction")}</label>
+        <select id="crm-dir" className="input" value={direction} onChange={(e) => setDirection(e.target.value as "in" | "out")}>
+          <option value="in">{t("crm.direction.in")}</option>
+          <option value="out">{t("crm.direction.out")}</option>
+        </select>
+      </div>
+
+      <div className="field">
+        <label className="field__label" htmlFor="crm-out">{t("crm.outcome")}</label>
+        <select id="crm-out" className="input" value={outcome} onChange={(e) => setOutcome(e.target.value as CrmOutcome)}>
+          <option value="inquiry">{t("crm.outcome.inquiry")}</option>
+          <option value="follow_up">{t("crm.outcome.follow_up")}</option>
+        </select>
+      </div>
+
+      <div className="field">
+        <label className="field__label" htmlFor="crm-note">{t("crm.note")}</label>
+        <input id="crm-note" className="input" value={note} onChange={(e) => setNote(e.target.value)} />
+      </div>
+    </Dialog>
+  );
+}
