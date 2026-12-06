@@ -29,6 +29,7 @@ from apps.billing.services import completed as completed_service
 from apps.billing.services import invoices as invoice_service
 from apps.billing.services import payments as payment_service
 from apps.billing.services.common import CAIRO, paid_toward
+from apps.core.management.commands._demo_clinics import ensure_demo_clinics
 from apps.core.management.commands.seed_demo_users import check_demo_allowed
 from apps.core.models import Branch, User
 from apps.patients.models import Patient
@@ -82,6 +83,9 @@ class Command(BaseCommand):
         if doctor is None or cashier is None:
             raise CommandError("The demo doctor or cashier is missing. Run seed_demo_users first.")
 
+        # The branch's clinics and counters, and this doctor in the first adult clinic, so a fresh
+        # demo day opens on a doctor inside a counter rather than on an empty day view.
+        clinics = ensure_demo_clinics(branch)
         doctor.branches.add(branch)
         for weekday in range(7):
             DoctorHours.objects.get_or_create(
@@ -92,6 +96,7 @@ class Command(BaseCommand):
                     "start_time": time(9, 0),
                     "end_time": time(21, 0),
                     "clinic_number": 1,
+                    "clinic": clinics[("adult", 1)],
                 },
             )
 

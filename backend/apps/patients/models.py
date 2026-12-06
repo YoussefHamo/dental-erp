@@ -124,6 +124,15 @@ class Patient(BranchScopedModel):
             GinIndex(OpClass("phone2", name="gin_trgm_ops"), name="patient_phone2_trgm"),
             models.Index(fields=["national_id"], name="patient_national_id_idx"),
             models.Index(fields=["file_number"], name="patient_file_number_idx"),
+            # A whole phone number is a prefix of the canonical +20 value. These answer it from an
+            # index on any PostgreSQL, with or without pg_trgm (the trigram index above is the one
+            # that serves partial numbers and names where the extension is installed).
+            models.Index(
+                fields=["phone"], name="patient_phone_pat", opclasses=["varchar_pattern_ops"]
+            ),
+            models.Index(
+                fields=["phone2"], name="patient_phone2_pat", opclasses=["varchar_pattern_ops"]
+            ),
         ]
 
     def __str__(self) -> str:

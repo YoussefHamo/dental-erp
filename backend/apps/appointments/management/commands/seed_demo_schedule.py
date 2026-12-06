@@ -6,9 +6,10 @@ from datetime import date, datetime, time, timedelta
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from apps.appointments.models import Appointment, BranchSettings, DoctorException, DoctorHours
+from apps.appointments.models import Appointment, DoctorException, DoctorHours
 from apps.appointments.services.schedule import CAIRO
 from apps.billing.services.pricing import ensure_billing_row
+from apps.core.management.commands._demo_clinics import ensure_demo_clinics
 from apps.core.models import Branch, Role, User
 from apps.patients.models import Patient
 
@@ -41,9 +42,10 @@ class Command(BaseCommand):
             raise CommandError("Set DEMO_USERS_ENABLED=1 (never in production).")
         day = date.fromisoformat(options["date"]) if options.get("date") else date.today()
         branch = Branch.objects.get(code="MI")
+        # The branch's clinics and counters, so the day view opens on doctors in a counter instead
+        # of on nothing (a fresh database has no clinics until someone names them).
+        clinics = ensure_demo_clinics(branch)
         # A doctor's clinic must exist in the branch, or the settings screen cannot save his week.
-        settings_row = BranchSettings.objects.filter(branch=branch).first()
-        clinics = settings_row.clinics_count if settings_row else 13
         docs = []
         for emp, name, clinic in DOCTORS:
             doctor, created = User.objects.get_or_create(
@@ -57,6 +59,7 @@ class Command(BaseCommand):
             # A doctor without a billing row cannot complete or price a procedure (MONEY-RULES 27).
             ensure_billing_row(doctor)
             docs.append((doctor, clinic))
+            number = min(11 + clinic, 15)
             for weekday in range(7):
                 DoctorHours.objects.get_or_create(
                     doctor=doctor,
@@ -67,7 +70,8 @@ class Command(BaseCommand):
                         "end_time": time(17, 0) if clinic == 1 else time(21, 0),
                         "break_start": time(13, 0),
                         "break_end": time(14, 0),
-                        "clinic_number": min(11 + clinic, clinics),
+                        "clinic_number": number,
+                        "clinic": clinics[("adult", number)],
                     },
                 )
         # A dated exception: the second doctor is off a week from the demo day.

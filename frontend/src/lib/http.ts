@@ -68,7 +68,12 @@ export async function upload<T>(path: string, form: FormData): Promise<T> {
   return (await res.json()) as T;
 }
 
-export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (!SAFE.has(method)) headers["X-CSRFToken"] = readCookie("csrftoken");
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -78,9 +83,12 @@ export async function request<T>(method: string, path: string, body?: unknown): 
       method,
       headers,
       credentials: "same-origin",
+      signal,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-  } catch {
+  } catch (err) {
+    // A cancelled request is not a failure: pass the abort on so it is never shown or retried.
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
     throw new ApiError(0, { code: "network_error", message: "Network error" });
   }
   if (!res.ok) throw await toError(res);
@@ -89,7 +97,7 @@ export async function request<T>(method: string, path: string, body?: unknown): 
 }
 
 export const http = {
-  get: <T>(path: string) => request<T>("GET", path),
+  get: <T>(path: string, signal?: AbortSignal) => request<T>("GET", path, undefined, signal),
   post: <T>(path: string, body?: unknown) => request<T>("POST", path, body),
   patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, body),
   put: <T>(path: string, body?: unknown) => request<T>("PUT", path, body),

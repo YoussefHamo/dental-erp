@@ -141,6 +141,7 @@ export const ar = {
   "patients.search_placeholder": "اسم المريض، تليفون، MI-000123، رقم قومي",
   "patients.empty_list": "لا توجد ملفات بعد في فروعك.",
   "patients.empty_search": "لا توجد نتائج مطابقة.",
+  "patients.too_short": "اكتب حرفين على الأقل للبحث.",
   "patients.error": "تعذّر تحميل المرضى.",
   "patients.col.file": "كود الملف",
   "patients.col.name": "الاسم",

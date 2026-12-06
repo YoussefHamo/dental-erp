@@ -360,7 +360,9 @@ def resolve_counter(user: User, branch_id: int, raw) -> Counter | None:
     on their own open shift - the place they are sitting. No open shift, no counter on it, or a
     branch with no counters all mean the whole branch, which is what the day view did before
     counters existed. An explicit choice, including "all", is taken as given: switching the view
-    never moves anyone's shift.
+    never moves anyone's shift. A choice that points at nothing - a deleted counter, an id from
+    another branch, a hand-typed word - falls back to the whole branch, so a saved link still opens
+    a day instead of an error.
     """
     if raw in (None, ""):
         role = user.role.code if user.role_id else ""
@@ -374,9 +376,9 @@ def resolve_counter(user: User, branch_id: int, raw) -> Counter | None:
         return None
     try:
         counter_id = int(str(raw))
-    except (TypeError, ValueError) as exc:
-        raise ValidationFailed("Unknown counter.", code="bad_counter") from exc
-    counter = Counter.objects.filter(pk=counter_id, branch_id=branch_id).first()
-    if counter is None:
-        raise NotFoundInBranch("Not found.")
-    return counter
+    except (TypeError, ValueError):
+        return None
+    # A counter that has been deleted, or an id from another branch, is a saved link that no longer
+    # points at anything. The day opens on the whole branch rather than on an error banner and an
+    # empty screen: the person is looking at their own branch either way, and nothing is written.
+    return Counter.objects.filter(pk=counter_id, branch_id=branch_id).first()

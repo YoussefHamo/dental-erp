@@ -52,7 +52,13 @@ def _filter_for_query(q: str) -> Q | None:
         if len(compact) < 4 or (compact.startswith("00") and len(compact) <= 6):
             return sequence  # 3 or 000003: a file sequence number, too short to be a phone
         fragment = _phone_fragment(compact)
-        cond = Q(phone__contains=fragment) | Q(phone2__contains=fragment)
+        if len(fragment) == 10:
+            # A whole national number. The column holds the canonical +20 number, so a ten-digit
+            # fragment can only match at the start: the btree pattern index answers it instead of
+            # a scan over every patient in the branch. Same rows as `contains` found before.
+            cond = Q(phone__startswith=f"+20{fragment}") | Q(phone2__startswith=f"+20{fragment}")
+        else:
+            cond = Q(phone__contains=fragment) | Q(phone2__contains=fragment)
         if len(compact) >= 6:
             cond |= Q(national_id__startswith=compact)
         return cond | sequence if sequence else cond

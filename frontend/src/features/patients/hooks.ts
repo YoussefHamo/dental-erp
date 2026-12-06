@@ -27,13 +27,25 @@ function cursorOf(next: string | null): string | undefined {
   return new URL(next, window.location.origin).searchParams.get("cursor") ?? undefined;
 }
 
+/** The search in flight, so a new keystroke cancels it instead of letting it land late. */
+let searchInFlight: AbortController | null = null;
+
 export function usePatientSearch(q: string) {
+  const term = q.trim();
   return useInfiniteQuery<PatientPage, ApiError, { pages: PatientPage[] }, readonly unknown[], string | undefined>({
-    queryKey: patientKeys.list(q),
-    queryFn: ({ pageParam }) => fetchPatients(q, pageParam),
+    queryKey: patientKeys.list(term),
+    queryFn: ({ pageParam }) => {
+      if (pageParam === undefined) searchInFlight?.abort(); // a first page replaces the last search
+      const controller = new AbortController();
+      searchInFlight = controller;
+      return fetchPatients(term, pageParam, controller.signal);
+    },
+    // One letter matches most of the branch: the search waits for the second character.
+    enabled: term.length !== 1,
     initialPageParam: undefined,
     getNextPageParam: (last) => cursorOf(last.next),
     staleTime: 10_000,
+    retry: false,
   });
 }
 

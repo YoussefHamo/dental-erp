@@ -52,7 +52,9 @@ def test_file_number_search_full_and_loose(mi):
     assert names(mi, "mi 3") == ["فاطمة الزهراء عادل"]
     assert names(mi, "mi000003") == ["فاطمة الزهراء عادل"]
     assert names(mi, "000003") == ["فاطمة الزهراء عادل"]
-    assert names(mi, "3") == ["فاطمة الزهراء عادل"]
+    assert names(mi, "03") == ["فاطمة الزهراء عادل"]
+    # One character is below the search floor: it answers nothing instead of most of the branch.
+    assert names(mi, "3") == []
 
 
 def test_national_id_search(make_user):
@@ -121,3 +123,34 @@ def test_query_text_with_wildcards_is_treated_literally(mi):
     assert names(mi, "%") == []
     assert names(mi, "_") == []
     assert Branch.objects.count() == 6
+
+
+def test_a_whole_number_is_answered_from_the_prefix_index(mi):
+    """A ten-digit number is a prefix of the stored +20 value, so it must not fall back to a scan."""
+    for typed in ["01114445556", "0111 444 5556", "0111-444-5556", "+201114445556", "1114445556"]:
+        assert names(mi, typed) == ["احمد ابراهيم السيد"], typed
+    # The short forms still match anywhere inside the number, which is what reception relies on.
+    assert names(mi, "4445556") == ["احمد ابراهيم السيد"]
+    assert names(mi, "14445") == ["احمد ابراهيم السيد"]
+    with CaptureQueriesContext(connection) as caught:
+        mi.get(URL, {"q": "01114445556"})
+    sql = " ".join(q["sql"] for q in caught.captured_queries)
+    assert "+201114445556%" in sql, sql
+    assert "'%1114445556%'" not in sql, sql
+
+
+def test_one_letter_is_an_empty_page_and_no_query(mi):
+    with CaptureQueriesContext(connection) as caught:
+        body = mi.get(URL, {"q": "ا"}).json()
+    assert body["results"] == [] and body["other_branches"] == [] and body["next"] is None
+    assert [q for q in caught.captured_queries if "patients_patient" in q["sql"]] == []
+
+
+def test_a_search_page_is_twenty_rows_and_carries_no_count(mi):
+    for i in range(24):
+        mi.post(
+            URL, payload(full_name=f"سلمى حسن {i}ج", phone_raw=f"0121234{i:04d}"), format="json"
+        )
+    body = mi.get(URL, {"q": "سلمى", "page_size": 100}).json()
+    assert len(body["results"]) == 20
+    assert body["next"] and "count" not in body

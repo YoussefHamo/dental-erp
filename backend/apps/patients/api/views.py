@@ -18,6 +18,17 @@ from apps.patients.api.serializers import (
 )
 from apps.patients.services import patients as service
 
+SEARCH_MIN_CHARS = 2
+SEARCH_PAGE_SIZE = 20
+
+
+class PatientSearchPagination(DefaultPagination):
+    """A search answer is a short page. No total count, and the page size is not the caller's."""
+
+    page_size = SEARCH_PAGE_SIZE
+    page_size_query_param = None
+    max_page_size = None
+
 
 class PatientListCreateView(GenericAPIView):
     permission_classes = [RolePermission]
@@ -27,6 +38,11 @@ class PatientListCreateView(GenericAPIView):
 
     def get(self, request):
         q = request.query_params.get("q", "").strip()[:80]
+        if q and len(q) < SEARCH_MIN_CHARS:
+            # One letter matches most of the branch and tells the receptionist nothing: the answer
+            # is an empty page, without a query and without a count.
+            return Response({"next": None, "previous": None, "results": [], "other_branches": []})
+        self.pagination_class = PatientSearchPagination if q else DefaultPagination
         page = self.paginate_queryset(selectors.search_patients(request.user, q))
         response = self.get_paginated_response([patient_row(p) for p in page])
         response.data["other_branches"] = selectors.other_branch_hint(request.user, q)

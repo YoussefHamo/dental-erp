@@ -324,6 +324,31 @@ def test_switching_to_all_shows_the_whole_branch_and_leaves_the_shift_alone(make
     assert shift.counter_id == counter.pk
 
 
+def test_a_counter_that_does_not_exist_opens_the_whole_branch(make_user, branch, seeded):
+    """A saved link to a counter that is gone is a day view, not an error banner."""
+    doctor = make_user("doctor", ["MI"])
+    one = clinic(branch, "عيادة 1", 1)
+    working(doctor, branch, one)
+    client = logged_in_client(make_user("reception", ["MI"]))
+    for raw in ("999", "abc"):
+        data = schedule(client, branch, counter=raw)
+        assert data["counter"] is None
+        assert [d["id"] for d in data["doctors"]] == [doctor.pk]
+
+
+def test_a_deleted_counter_opens_the_whole_branch(make_user, branch, seeded):
+    doctor = make_user("doctor", ["MI"])
+    one = clinic(branch, "عيادة 1", 1)
+    working(doctor, branch, one)
+    gone = Counter.objects.create(branch=branch, name_ar="كونتر 1")
+    CounterClinic.objects.create(counter=gone, clinic=one, position=0)
+    Counter.objects.filter(pk=gone.pk).update(is_deleted=True)
+    client = logged_in_client(make_user("reception", ["MI"]))
+    data = schedule(client, branch, counter=gone.pk)
+    assert data["counter"] is None
+    assert [d["id"] for d in data["doctors"]] == [doctor.pk]
+
+
 def test_a_manager_defaults_to_every_clinic(make_user, branch, seeded):
     pedo = clinic(branch, "عيادة 1 بيدو", 1)
     adults = clinic(branch, "عيادة 5 كبار", 5)
