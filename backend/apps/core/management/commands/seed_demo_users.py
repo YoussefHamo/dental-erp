@@ -20,6 +20,8 @@ DEMO_USERS = [
     ("EMP-3001", "EMP-3001", "هبة محمود", "accountant", ["MI"]),
     ("EMP-4001", "EMP-4001", "د. أحمد سمير", "doctor", ["MI"]),
     ("EMP-4002", "EMP-4002", "د. سلمى حسن", "doctor", ["MI"]),
+    # The company reviewer (مراجع الشركات): answers approvals. Same demo password as the rest.
+    ("EMP-5001", "EMP-5001", "نادر فاروق", "insurance_auditor", ["MI", "SM", "NS"]),
 ]
 
 
