@@ -230,7 +230,8 @@ def find_duplicates(
     """Matches by canonical phone or national ID, anywhere in the center.
 
     Returns (visible matches with their summary, hints for matches in branches the user cannot
-    see (branch code and what matched, no identity), whether any match is a national-ID match)."""
+    see (what matched and an empty branch, never which one, no identity), whether any match is a
+    national-ID match)."""
     from django.db.models import Q
 
     cond = Q(phone__in=[p for p in (phone, phone2) if p]) | Q(
@@ -253,7 +254,7 @@ def find_duplicates(
         if row.branch_id in visible_ids:
             visible.append({**_summary(row), "matched_on": matched})
         else:
-            hidden.append({"branch": row.branch.code, "matched_on": matched})
+            hidden.append({"branch": "", "matched_on": matched})
     return visible, hidden, id_match
 
 
