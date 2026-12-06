@@ -2,11 +2,13 @@ from __future__ import annotations
 
 from rest_framework.generics import GenericAPIView
 from rest_framework.response import Response
-from rest_framework.serializers import DateField, Serializer
+from rest_framework.exceptions import ValidationError
+from rest_framework.serializers import DateField, IntegerField, Serializer
 
 from apps.billing.money import fmt_egp
 from apps.core.permissions import RolePermission
 from apps.core.permissions_registry import P
+from apps.core.selectors import branches_for_user
 from apps.home import selectors
 
 
@@ -14,6 +16,8 @@ class HomeQuerySerializer(Serializer):
     """`date` is the day the screen shows. It defaults to today on the centre's clock."""
 
     date = DateField(required=False)
+    # The branch the shell is showing. Absent means every branch the person may see.
+    branch = IntegerField(required=False, allow_null=True)
 
 
 def _money_out(money: dict | None) -> dict | None:
@@ -63,4 +67,10 @@ class HomeView(GenericAPIView):
         query = HomeQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
         day = query.validated_data.get("date") or selectors.today_cairo()
-        return Response(home_out(selectors.home_for(request.user, day)))
+        branch = None
+        branch_id = query.validated_data.get("branch")
+        if branch_id is not None:
+            branch = branches_for_user(request.user).filter(pk=branch_id).first()
+            if branch is None:
+                raise ValidationError({"branch": "That branch is not yours."})
+        return Response(home_out(selectors.home_for(request.user, day, branch=branch)))

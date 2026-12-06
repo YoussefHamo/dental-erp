@@ -252,3 +252,56 @@ def test_the_next_list_is_the_visits_still_open_after_the_clock(world):
     assert [a["start"] for a in upcoming] == sorted(a["start"] for a in upcoming)
     # The 11:00 visit is still open but its hour is behind the clock: not "next".
     assert all(a["start"] > noon.isoformat() for a in upcoming)
+
+
+def test_a_branch_asks_for_its_own_day_and_a_quiet_branch_says_zero(world):
+    """The shell's branch is a question to the server: figures are that branch's, a branch with
+    nothing that day answers zero rather than another branch's numbers, and a branch the person
+    may not see is refused."""
+    day = today_cairo()
+    start, _ = day_bounds(day)
+    sm = Branch.objects.get(code="SM")
+    sm_shift = Shift.objects.create(branch=sm, user=world["users"]["reception2"], opened_at=start)
+    sm_patient = Patient.objects.create(
+        branch=sm, file_number="SM-000002", full_name="منى علي", name_search="منى علي",
+        phone_raw="0100 000 0001", phone="+201000000001", gender="female",
+    )
+    sm_invoice = Invoice.objects.create(
+        branch=sm, number="SM-000002", patient=sm_patient, doctor=world["doctor"], shift=sm_shift,
+        status="issued", invoice_date=day, gross_pt=100_000, total_pt=100_000,
+    )
+    Payment.objects.create(
+        branch=sm, invoice=sm_invoice, shift=sm_shift, kind="payment", method="cash",
+        amount_pt=40_000, received_at=start + timedelta(hours=1),
+    )
+    visit(world, day, 9, status="confirmed")
+    visit(world, day, 10, status="confirmed")
+    owner = world["c"]["owner"]
+    quiet = Branch.objects.exclude(pk__in=[sm.pk, world["branch"].pk]).first()
+
+    def for_branch(b):
+        r = owner.get(f"/api/v1/home/?date={day}&branch={b.pk}")
+        assert r.status_code == 200, r.json()
+        return r.json()
+
+    mi = for_branch(world["branch"])
+    assert mi["appointments"]["total"] == 2
+    assert pt(mi["money"]["collected"]) == 0
+    assert [b["code"] for b in mi["branches"]] == [world["branch"].code]
+    assert mi["scope"]["all_branches"] is False
+
+    smd = for_branch(sm)
+    assert smd["appointments"]["total"] == 0
+    assert pt(smd["money"]["collected"]) == 40_000
+    assert smd["money"]["invoices_issued"] == 1
+
+    q = for_branch(quiet)
+    assert q["appointments"]["total"] == 0
+    assert pt(q["money"]["collected"]) == 0
+    assert q["money"]["invoices_issued"] == 0
+
+    # Without the parameter it is still every branch.
+    assert home(owner, day)["appointments"]["total"] == 2
+    # A manager may not ask for a branch that is not theirs.
+    r = world["c"]["manager"].get(f"/api/v1/home/?date={day}&branch={sm.pk}")
+    assert r.status_code == 400
