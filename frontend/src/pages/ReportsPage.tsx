@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { DateField } from "../design-system/DateField";
 import { Icon } from "../design-system/Icon";
+import { useMe } from "../features/auth/hooks";
 import { useBranch } from "../features/shell/branchContext";
 import { useReports } from "../features/reports/hooks";
 import type { Report, ReportMoneyRow } from "../features/reports/types";
@@ -9,6 +10,7 @@ import { addDays, cairoToday } from "../features/appointments/time";
 import { formatEgp } from "../features/billing/money";
 import { t } from "../i18n";
 import { formatLongDate } from "../lib/format";
+import { LoadError } from "../design-system/LoadError";
 
 /** The day on the centre's clock, as a date the long formatter can print. Noon keeps a day from
  *  sliding backwards through a timezone conversion. */
@@ -253,13 +255,46 @@ export function ReportsPage() {
   const today = cairoToday();
   const [start, setStart] = useState(() => monthStart(today));
   const [end, setEnd] = useState(() => today);
-  const q = useReports(start, end);
+  const me = useMe();
+  const { current, branches } = useBranch();
+  // This screen's own scope, because the shell's switcher always names exactly one branch: the
+  // header above a screen must be true for every screen under it (reviewer, 6 Dec).
+  //
+  // It opens on the shell's branch, so the header and the screen agree from the first paint. The
+  // wider scope is one press away, and it is offered to anyone whose report can legitimately span
+  // more than one branch - the owner's every branch, a manager's own three - because a manager
+  // reading MI+NS+SM together is a report they had before this control existed (reviewer, 6 Dec).
+  const seesAll = me.data?.role.all_branches ?? false;
+  const canChoose = seesAll || branches.length > 1;
+  const [wholeCentre, setWholeCentre] = useState(false);
+  const branchId = canChoose && wholeCentre ? null : (current?.id ?? null);
+  const q = useReports(start, end, branchId);
   const data = q.data;
-  const { current } = useBranch();
+  const scopeChoice = canChoose ? (
+    <div className="segmented" role="group" aria-label={t("reports.scope")}>
+      <button
+        className={`segmented__item${wholeCentre ? " is-active" : ""}`}
+        type="button"
+        onClick={() => setWholeCentre(true)}
+      >
+        {seesAll ? t("home.scope.all") : t("home.scope.mine")}
+      </button>
+      <button
+        className={`segmented__item${!wholeCentre ? " is-active" : ""}`}
+        type="button"
+        onClick={() => setWholeCentre(false)}
+      >
+        {current ? `${t("shell.branch_label")} ${current.name_ar}` : t("home.scope.mine")}
+      </button>
+    </div>
+  ) : null;
+
   const scope = data
     ? data.scope.all_branches
       ? t("home.scope.all")
-      : `${t("home.scope.mine")}: ${data.scope.branches.map((b) => b.name_ar).join(" · ")}`
+      : data.scope.branches.length === 1
+        ? `${t("shell.branch_label")} ${data.scope.branches[0]?.name_ar ?? ""}`
+        : `${t("home.scope.mine")}: ${data.scope.branches.map((b) => b.name_ar).join(" · ")}`
     : (current?.name_ar ?? "");
 
   const pick = (from: string, to: string) => {
@@ -308,6 +343,7 @@ export function ReportsPage() {
               {t("reports.preset.last_month")}
             </button>
           </div>
+          {scopeChoice}
           <DateField label={t("reports.from")} value={start} max={end} onChange={setStart} />
           <DateField label={t("reports.to")} value={end} min={start} onChange={setEnd} />
         </div>
@@ -318,11 +354,15 @@ export function ReportsPage() {
           <p className="muted">{t("common.loading")}</p>
         </div>
       ) : !data ? (
+        // A refusal is not a failure: the report is not this person's to read, and the card says
+        // so with no retry (LoadError). Anything else keeps the retry (Main, 6 Dec).
         <div className="card home-empty" role="alert">
-          <p className="muted">{t("reports.load_error")}</p>
-          <button className="btn btn--secondary" type="button" onClick={() => void q.refetch()}>
-            {t("common.retry")}
-          </button>
+          <LoadError
+            error={q.error}
+            message={t("reports.load_error")}
+            onRetry={() => void q.refetch()}
+            forbidden={t("reports.err.forbidden")}
+          />
         </div>
       ) : (
         <ReportBody data={data} />

@@ -6,6 +6,7 @@ import { useMe } from "../../auth/hooks";
 import { BranchProvider } from "../branchContext";
 import { Rail } from "./Rail";
 import { TopBar } from "./TopBar";
+import { LoadError } from "../../../design-system/LoadError";
 
 export function AppShell() {
   const me = useMe();
@@ -33,10 +34,12 @@ export function AppShell() {
   if (me.isError) {
     return (
       <div className="page" role="alert">
-        <p>{t("session.loading_error")}</p>
-        <button className="btn btn--secondary" type="button" onClick={() => void me.refetch()}>
-          {t("common.retry")}
-        </button>
+        <LoadError
+          error={me.error}
+          message={t("session.loading_error")}
+          onRetry={() => void me.refetch()}
+          muted={false}
+        />
       </div>
     );
   }

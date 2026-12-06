@@ -160,6 +160,9 @@
 
 /* ---- day grid -------------------------------------------------------- */
 .cal__body {
+  /* The now line is positioned against the grid it marks. Without a containing block here it
+     escapes to the page and draws itself across the top of the window, nowhere near its time. */
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
@@ -234,7 +237,11 @@
   position: absolute;
   direction: ltr; /* the flag is a time, so it keeps its own order */
   unicode-bidi: isolate;
-  inset-inline-start: 2px;
+  /* Physical, not logical: the flag is ltr, so an inline-start offset would land it on the left
+     and cover the first appointment. It belongs in the time gutter, which is the page's start
+     edge - the right one in Arabic - beside the hour labels. */
+  right: 2px;
+  inset-inline-start: auto;
   inset-block-end: 3px;
   background: var(--color-accent);
   color: var(--color-surface-1);
@@ -705,13 +712,15 @@
   .page--scroll .page-head__actions { flex-wrap: wrap; }
 
   .page--scroll .booking { display: flex; flex-direction: column; flex: 0 0 auto; min-height: 0; }
-  /* Tall enough to hold a working morning without the calendar becoming the whole page; the
-     page scroll carries the rest. */
-  .page--scroll .cal { flex: 0 0 auto; height: clamp(360px, 68vh, 620px); }
+  /* One scroller on a phone: the page. A window inside the page is what makes iOS jump between
+     the two under a finger, so the calendar and the list grow to their full height and the page
+     carries them. The calendar keeps sideways scrolling (its clinics are wider than a phone), and
+     nothing scrolls inside it vertically. */
+  .page--scroll .cal { flex: 0 0 auto; height: auto; }
+  .page--scroll .cal__scroll { overflow-x: auto; overflow-y: clip; }
   .page--scroll .waitlist { flex: 0 0 auto; }
-  /* The list is the same scroller the grid is: 612 rows belong in a card, not down a 7000px page. */
-  .page--scroll .daylist { flex: 0 0 auto; height: clamp(360px, 68vh, 620px); }
-  .page--scroll .waitlist__list { max-height: 46vh; }
+  .page--scroll .daylist { flex: 0 0 auto; height: auto; overflow-y: visible; }
+  .page--scroll .waitlist__list { max-height: none; overflow-y: visible; }
 
   /* Nine status chips do not fit one phone row: they wrap instead of running off the edge. */
   .page--scroll .toolbar { flex-wrap: wrap; min-height: 0; row-gap: 6px; }

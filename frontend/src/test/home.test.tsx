@@ -140,6 +140,22 @@ describe("the home screen", () => {
     expect(screen.queryByText("لا توجد شاشات تشغيلية في هذه المرحلة.")).not.toBeInTheDocument();
   });
 
+  it("says a refusal is a permission, not a failure, and offers no retry", async () => {
+    server.use(
+      asOwner(),
+      http.get("/api/v1/home/", () =>
+        HttpResponse.json(
+          { error: { code: "permission_denied", message: "Not allowed.", field_errors: {}, trace_id: "t" } },
+          { status: 403 },
+        ),
+      ),
+    );
+    renderApp("/");
+    expect(await screen.findByText(ar["common.forbidden"])).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: ar["common.retry"] })).toBeNull();
+    expect(screen.queryByText(ar["home.load_error"])).toBeNull();
+  });
+
   it("says so when the day could not be read, and offers a retry", async () => {
     server.use(
       asOwner(),

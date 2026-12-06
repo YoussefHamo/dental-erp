@@ -93,9 +93,16 @@ describe("the day view at phone widths", () => {
     expect(phone).toMatch(/\.page--scroll \.booking\s*\{[^}]*flex-direction:\s*column/);
   });
 
-  it("gives the calendar a height to be read in, and the list the same", () => {
-    expect(phone).toMatch(/\.page--scroll \.cal\s*\{[^}]*height:\s*clamp\(/);
-    expect(phone).toMatch(/\.page--scroll \.daylist\s*\{[^}]*height:\s*clamp\(/);
+  it("lets the calendar and the list grow, and the page carry them", () => {
+    // A window inside the page is the second scroller that makes iOS jump between the two.
+    expect(phone).toMatch(/\.page--scroll \.cal\s*\{[^}]*height:\s*auto/);
+    expect(phone).toMatch(/\.page--scroll \.daylist\s*\{[^}]*height:\s*auto/);
+    expect(phone).toMatch(/\.page--scroll \.daylist\s*\{[^}]*overflow-y:\s*visible/);
+  });
+
+  it("keeps the calendar sideways only, so the page is the one vertical scroller", () => {
+    expect(phone).toMatch(/\.page--scroll \.cal__scroll\s*\{[^}]*overflow-x:\s*auto/);
+    expect(phone).toMatch(/\.page--scroll \.cal__scroll\s*\{[^}]*overflow-y:\s*clip/);
   });
 
   it("does not leave the waitlist as a fixed column", () => {
