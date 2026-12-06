@@ -209,6 +209,10 @@ class Appointment(BranchScopedModel):
     reason = models.CharField(max_length=120, blank=True, default="")
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.BOOKED)
     notes = models.CharField(max_length=1000, blank=True, default="")
+    # Where the booking came from, when it came through the CRM (docs/spec/crm.md): the call
+    # centre or moderation. Empty for a booking made at the desk. The person who booked is
+    # already recorded as created_by.
+    source = models.CharField(max_length=12, blank=True, default="")
     # Set when this visit was postponed: the visit that replaced it. While that one is live the
     # patient must not get this one back, or they would hold two live appointments.
     postponed_to = models.ForeignKey(

@@ -36,7 +36,7 @@ from apps.core.selectors import for_user
 from apps.core.services.audit import record_audit
 
 CLOSED = frozenset({Status.DONE, Status.NOSHOW, Status.CANCELLED})
-AUDITED = ("patient_id", "doctor_id", "start", "end", "reason", "status", "notes")
+AUDITED = ("patient_id", "doctor_id", "start", "end", "reason", "status", "notes", "source")
 
 
 def snapshot(a: Appointment) -> dict[str, Any]:
@@ -48,6 +48,7 @@ def snapshot(a: Appointment) -> dict[str, Any]:
         "reason": a.reason,
         "status": a.status,
         "notes": a.notes,
+        "source": a.source,
     }
 
 
@@ -134,6 +135,7 @@ def create_appointment(
     end: datetime,
     reason: str = "",
     notes: str = "",
+    source: str = "",
     ip: str | None = None,
 ) -> Appointment:
     branch = patient.branch
@@ -149,6 +151,7 @@ def create_appointment(
         end=end,
         reason=reason.strip(),
         notes=notes.strip(),
+        source=source,
         status=Status.BOOKED,
         created_by=user,
         updated_by=user,

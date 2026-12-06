@@ -18,7 +18,7 @@ from apps.appointments.api.serializers import (
 )
 from apps.appointments.services import booking, waitlist
 from apps.core.api.exception_handler import client_ip
-from apps.core.errors import NotFoundInBranch, ValidationFailed
+from apps.core.errors import NotFoundInBranch, PermissionDeniedForRole, ValidationFailed
 from apps.core.permissions import RolePermission
 from apps.core.permissions_registry import P
 from apps.patients.services.patients import get_patient_for_user
@@ -74,6 +74,14 @@ class AppointmentCreateView(GenericAPIView):
         data.is_valid(raise_exception=True)
         v = data.validated_data
         patient = get_patient_for_user(request.user, v["patient"])
+        source = v.get("source", "")
+        if source:
+            # A booking stamped as coming from the CRM needs the capability for that channel.
+            needed = P.CRM_CALL_CENTRE if source == "call_centre" else P.CRM_MODERATION
+            if not request.user.has_permission_code(needed):
+                raise PermissionDeniedForRole(
+                    "الحجز ده مش من صلاحيتك.", code="crm_channel_not_allowed"
+                )
         appt = booking.create_appointment(
             user=request.user,
             patient=patient,
@@ -82,6 +90,7 @@ class AppointmentCreateView(GenericAPIView):
             end=v["end"],
             reason=v["reason"],
             notes=v["notes"],
+            source=source,
             ip=client_ip(request),
         )
         return Response(appointment_out(_reload(request, appt.pk)), status=201)

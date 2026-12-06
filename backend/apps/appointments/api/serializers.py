@@ -18,6 +18,10 @@ class AppointmentCreateSerializer(StrictSerializer):
     end = serializers.DateTimeField()
     reason = serializers.CharField(max_length=120, required=False, allow_blank=True, default="")
     notes = serializers.CharField(max_length=1000, required=False, allow_blank=True, default="")
+    # A booking made from the CRM says which desk it came from (docs/spec/crm.md).
+    source = serializers.ChoiceField(
+        choices=["call_centre", "moderation"], required=False, allow_blank=True, default=""
+    )
 
 
 class AppointmentUpdateSerializer(StrictSerializer):
@@ -72,6 +76,7 @@ def appointment_out(a) -> dict:
         "reason": a.reason,
         "status": a.status,
         "notes": a.notes,
+        "source": a.source,
     }
 
 
