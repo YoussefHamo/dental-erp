@@ -109,8 +109,8 @@ export function LoginPage() {
                 id="identifier"
                 type="text"
                 autoComplete="username"
-                placeholder="EMP-1042"
-                dir="ltr"
+                placeholder={t("login.identifier")}
+                dir="auto"
                 aria-invalid={errors.identifier ? true : undefined}
                 aria-describedby={errors.identifier ? "identifier-err" : undefined}
                 {...register("identifier")}

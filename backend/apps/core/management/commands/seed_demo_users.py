@@ -10,14 +10,16 @@ from django.db import transaction
 from apps.billing.services.pricing import ensure_billing_row
 from apps.core.models import Branch, Role, User
 
-# (employee id, full name, role, branch codes). Local demo accounts only.
+# (employee id, sign-in name, full name, role, branch codes). Local demo accounts only.
+# The staff sign in by their id; the owner signs in by his own name, which is what he asked for,
+# and it is Arabic with a space in it on purpose: the field has to take that.
 DEMO_USERS = [
-    ("EMP-1042", "منى عبد الله", "reception", ["MI"]),
-    ("EMP-2001", "كريم سامي", "branch_manager", ["MI", "SM", "NS"]),
-    ("EMP-9001", "يوسف محمد", "owner", []),
-    ("EMP-3001", "هبة محمود", "accountant", ["MI"]),
-    ("EMP-4001", "د. أحمد سمير", "doctor", ["MI"]),
-    ("EMP-4002", "د. سلمى حسن", "doctor", ["MI"]),
+    ("EMP-1042", "EMP-1042", "منى عبد الله", "reception", ["MI"]),
+    ("EMP-2001", "EMP-2001", "كريم سامي", "branch_manager", ["MI", "SM", "NS"]),
+    ("EMP-9001", "يوسف خليل", "يوسف محمد", "owner", []),
+    ("EMP-3001", "EMP-3001", "هبة محمود", "accountant", ["MI"]),
+    ("EMP-4001", "EMP-4001", "د. أحمد سمير", "doctor", ["MI"]),
+    ("EMP-4002", "EMP-4002", "د. سلمى حسن", "doctor", ["MI"]),
 ]
 
 
@@ -50,13 +52,19 @@ class Command(BaseCommand):
     @transaction.atomic
     def handle(self, *args, **options):
         password = check_demo_allowed()
-        for employee_id, name, role_code, codes in DEMO_USERS:
+        for employee_id, sign_in, name, role_code, codes in DEMO_USERS:
             user, created = User.objects.get_or_create(
                 employee_id=employee_id,
-                defaults={"full_name": name, "role": Role.objects.get(code=role_code)},
+                defaults={
+                    "username": sign_in,
+                    "full_name": name,
+                    "role": Role.objects.get(code=role_code),
+                },
             )
             # Demo accounts always get the current DEMO_USER_PASSWORD, so a re-created .env
             # never leaves a password nobody knows. The demo guard above makes this safe.
+            user.username = sign_in
+            user.full_name = name
             user.set_password(password)
             user.save()
             user.branches.set(Branch.objects.filter(code__in=codes))

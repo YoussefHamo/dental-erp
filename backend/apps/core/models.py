@@ -216,7 +216,10 @@ class UserManager(BaseUserManager["User"]):
     def create_user(self, employee_id: str, password: str, **extra) -> User:
         if not employee_id or not password:
             raise ValueError("employee_id and password are required")
-        user = self.model(employee_id=employee_id.strip().upper(), **extra)
+        code = employee_id.strip().upper()
+        # Every account has a sign-in name; an account made without one signs in by its id.
+        extra["username"] = (extra.get("username") or code).strip()
+        user = self.model(employee_id=code, **extra)
         user.set_password(password)
         user.save(using=self._db)
         return user
@@ -230,6 +233,11 @@ class User(AbstractBaseUser):
     """
 
     employee_id = models.CharField(max_length=32, unique=True)
+    # The sign-in name, stored exactly as typed: it holds Arabic and spaces ("يوسف خليل"), so it
+    # is never lowercased, transliterated or trimmed beyond its edges. Matching is case-insensitive
+    # only. An account that never set one signs in with its employee id, which is what create_staff
+    # and the manager fill in.
+    username = models.CharField(max_length=64)
     email = models.EmailField(blank=True, default="")
     full_name = models.CharField(max_length=120)
     role = models.ForeignKey(Role, on_delete=models.PROTECT, related_name="users")
@@ -249,11 +257,12 @@ class User(AbstractBaseUser):
 
     class Meta:
         constraints = [
+            models.UniqueConstraint(Lower("username"), name="uniq_user_username_ci"),
             models.UniqueConstraint(
                 Lower("email"),
                 condition=~Q(email=""),
                 name="uniq_user_email_ci",
-            )
+            ),
         ]
 
     def __str__(self) -> str:
