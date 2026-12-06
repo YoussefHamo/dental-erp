@@ -5,8 +5,10 @@ from __future__ import annotations
 from datetime import date
 
 from django.db.models import Count, QuerySet
+from django.utils import timezone
 
 from apps.appointments.models import Appointment
+from apps.appointments.services.schedule import CAIRO, day_bounds
 from apps.core.models import Branch, User
 from apps.core.selectors import allowed_branch_ids, for_user
 from apps.crm.models import Complaint, ComplaintStatus, ContactLog
@@ -46,16 +48,38 @@ def open_complaints_for_user(user: User) -> QuerySet[Complaint]:
     return complaints_for_user(user).filter(status=ComplaintStatus.OPEN)
 
 
+def today_in_cairo() -> date:
+    """The day the desk is working: the Cairo calendar day, never the server's UTC one."""
+    return timezone.now().astimezone(CAIRO).date()
+
+
+def contacts_on(user: User, branch: Branch, day: date) -> QuerySet[ContactLog]:
+    """One branch's contacts for one Cairo day.
+
+    created_at is stored in UTC, so the day is an instant pair and not a date comparison: a contact
+    logged at 00:30 Cairo belongs to that Cairo day, and comparing dates would file it under
+    yesterday. The same window billing uses (apps.appointments.services.schedule.day_bounds).
+    """
+    first, last = day_bounds(day)
+    return contacts_for_user(user).filter(branch=branch, created_at__gte=first, created_at__lt=last)
+
+
 def today_summary(user: User, branch: Branch, day: date) -> dict:
     """The whole report: today's contacts per person per channel, bookings that came through the
     CRM, and the open complaints. Three counts, no more (docs/spec/crm.md)."""
-    contacts = contacts_for_user(user).filter(branch=branch, created_at__date=day)
+    contacts = contacts_on(user, branch, day)
     per_staff = list(
         contacts.values("created_by_id", "created_by__full_name", "channel")
         .annotate(count=Count("id"))
         .order_by("created_by__full_name", "channel")
     )
-    bookings = Appointment.objects.filter(branch=branch, start__date=day).exclude(source="")
+    # Bookings that came through the CRM, counted on the Cairo day the booking was made, not the day
+    # of the visit: the call centre books days and weeks ahead, so counting visit dates would put
+    # today's work on a day nobody did it, and show zero on the day they did.
+    first, last = day_bounds(day)
+    bookings = Appointment.objects.filter(
+        branch=branch, created_at__gte=first, created_at__lt=last
+    ).exclude(source="")
     return {
         "date": day.isoformat(),
         "branch": {"id": branch.pk, "code": branch.code},

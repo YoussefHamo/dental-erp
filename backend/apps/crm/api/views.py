@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import date
 
-from django.utils import timezone
 from rest_framework.generics import GenericAPIView
 from rest_framework.response import Response
 
@@ -26,7 +25,9 @@ from apps.crm.selectors import (
     branch_for_crm,
     complaints_for_user,
     contacts_for_user,
+    contacts_on,
     open_complaints_for_user,
+    today_in_cairo,
     today_summary,
 )
 from apps.crm.services import complaints, contacts
@@ -47,8 +48,8 @@ class ContactListView(GenericAPIView):
         branch = branch_for_crm(request.user, query.validated_data.get("branch"))
         if branch is None:
             raise NotFoundInBranch("Not found.")
-        day: date = query.validated_data.get("date") or timezone.localdate()
-        rows = contacts_for_user(request.user).filter(branch=branch, created_at__date=day)
+        day: date = query.validated_data.get("date") or today_in_cairo()
+        rows = contacts_on(request.user, branch, day)
         return Response(
             {
                 "date": day.isoformat(),
@@ -89,7 +90,7 @@ class CrmTodayView(GenericAPIView):
         branch = branch_for_crm(request.user, query.validated_data.get("branch"))
         if branch is None:
             raise NotFoundInBranch("Not found.")
-        day: date = query.validated_data.get("date") or timezone.localdate()
+        day: date = query.validated_data.get("date") or today_in_cairo()
         return Response(today_summary(request.user, branch, day))
 
 

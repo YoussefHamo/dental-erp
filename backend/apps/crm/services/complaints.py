@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from apps.core.errors import InvariantViolation, NotFoundInBranch, ValidationFailed
 from apps.core.models import AuditAction, User
+from apps.core.selectors import for_user
 from apps.core.services.audit import record_audit
 from apps.crm.models import Complaint, ComplaintStatus
 from apps.crm.selectors import branch_for_crm, complaints_for_user
@@ -19,6 +20,19 @@ from apps.crm.services.contacts import patient_or_404, require_complaint_right
 
 def complaint_for_user(user: User, pk: int) -> Complaint:
     row = complaints_for_user(user).filter(pk=pk).first()
+    if row is None:
+        raise NotFoundInBranch("Not found.")
+    return row
+
+
+def _locked_for_user(user: User, pk: int) -> Complaint:
+    """The complaint, locked for the rest of the transaction.
+
+    Two people pressing "اتظبطت" on the same complaint at the same instant must not both pass the
+    status check: the second would overwrite the first's note. The lock is taken before the check,
+    so the second one waits, then reads the status the first one wrote and is refused.
+    """
+    row = for_user(Complaint.objects.select_for_update(), user).filter(pk=pk).first()
     if row is None:
         raise NotFoundInBranch("Not found.")
     return row
@@ -84,8 +98,8 @@ def handle_complaint(
     *, user: User, complaint_id: int, resolution: str, ip: str | None = None
 ) -> Complaint:
     """Someone in the branch takes it and says what was done. The name stays on the row."""
-    row = complaint_for_user(user, complaint_id)
     require_complaint_right(user)
+    row = _locked_for_user(user, complaint_id)
     if row.status != ComplaintStatus.OPEN:
         raise InvariantViolation("الشكوى دي اتظبطت خلاص.", code="crm_complaint_closed")
     if len(resolution.strip()) < 3:
@@ -117,8 +131,8 @@ def handle_complaint(
 def close_complaint(*, user: User, complaint_id: int, ip: str | None = None) -> Complaint:
     """Closing is a separate act: handled means the branch did something, closed means it is done
     with. Only a handled complaint can be closed."""
-    row = complaint_for_user(user, complaint_id)
     require_complaint_right(user)
+    row = _locked_for_user(user, complaint_id)
     if row.status != ComplaintStatus.HANDLED:
         raise InvariantViolation("الشكوى لازم تتظبط الأول.", code="crm_complaint_not_handled")
     before = _snapshot(row)

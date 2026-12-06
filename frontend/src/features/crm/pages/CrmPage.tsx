@@ -10,13 +10,15 @@ import { clockFromIso } from "../../../lib/clock";
 import { shortDate } from "../../../lib/format";
 import { useMe } from "../../auth/hooks";
 import type { BookingSource } from "../../appointments/types";
-import type { PatientRow } from "../../patients/types";
+import type { Gender, PatientRow } from "../../patients/types";
+import { duplicateOf } from "../../patients/components/saveError";
 import { useBranch } from "../../shell/branchContext";
 import {
   useComplaintActions,
   useComplaints,
   useContacts,
   useCreatePatient,
+  useExistingPatient,
   useLogContact,
   usePatientSearch,
   useToday,
@@ -57,7 +59,10 @@ export function CrmPage() {
   const report = useToday(current?.id, day);
   const log = useLogContact();
   const canComplain = permissions.includes("crm.complaint_manage");
-  const complaints = useComplaints(current?.id, canComplain);
+  const complaints = useComplaints(current?.id, "open", canComplain);
+  // A complaint is not done when it is handled: the queue keeps the handled ones until someone
+  // closes them, which is the third state in the brief.
+  const handled = useComplaints(current?.id, "handled", canComplain);
   const complaintActions = useComplaintActions();
   const [resolving, setResolving] = useState<{ id: number; text: string } | null>(null);
   const [open, setOpen] = useState(false);
@@ -263,6 +268,57 @@ export function CrmPage() {
         </>
       )}
 
+      {canComplain && (handled.data?.results.length ?? 0) > 0 && (
+        <>
+          <h2 className="section-title">
+            {t("crm.handled")}
+            <span className="muted"> {handled.data?.results.length}</span>
+          </h2>
+          {(handled.data?.results ?? []).map((row) => (
+            <div className="card crm-complaint" key={row.id}>
+              <div className="card__head">
+                <div className="card__title">
+                  {row.patient.full_name}{" "}
+                  <span className="ltr num muted">{row.patient.file_number}</span>
+                </div>
+                <div className="spacer" />
+                <span className="pill pill--neutral">
+                  <span className="pill__dot" />
+                  {t(`crm.channel.${row.channel}` as MessageKey)}
+                </span>
+              </div>
+              <p className="crm-row__note">{row.subject}</p>
+              <div className="crm-row__facts">
+                <div>
+                  <span className="inv-fact__k">{t("crm.resolution")}</span>
+                  <span>{row.resolution || "—"}</span>
+                </div>
+                <div>
+                  <span className="inv-fact__k">{t("crm.by")}</span>
+                  <span>{row.handled_by?.full_name ?? "—"}</span>
+                </div>
+              </div>
+              <div className="refund-row__actions">
+                <button
+                  className="btn btn--secondary btn--sm"
+                  type="button"
+                  disabled={complaintActions.close.isPending}
+                  onClick={async () => {
+                    try {
+                      await complaintActions.close.mutateAsync(row.id);
+                    } catch (err) {
+                      setMsg(errText(err));
+                    }
+                  }}
+                >
+                  {t("crm.close")}
+                </button>
+              </div>
+            </div>
+          ))}
+        </>
+      )}
+
       {open && current && (
         <LogDialog
           branch={current.id}
@@ -372,15 +428,19 @@ function LogDialog({
   const [subject, setSubject] = useState("");
   const [newName, setNewName] = useState("");
   const [newPhone, setNewPhone] = useState("");
-  const [newGender, setNewGender] = useState<"female" | "male">("female");
+  const [newGender, setNewGender] = useState<Gender | "">("");
   const [err, setErr] = useState("");
+  const [dup, setDup] = useState<{ id: number; full_name: string; file_number: string } | null>(null);
 
   const search = usePatientSearch(q, q.trim().length >= 3 && !picked);
   const found = search.data?.results ?? [];
   const maker = useCreatePatient();
+  const linker = useExistingPatient();
 
   const createNew = async () => {
     setErr("");
+    setDup(null);
+    if (!newGender) return setErr(t("crm.err.gender"));
     try {
       const made = await maker.mutateAsync({
         full_name: newName.trim(),
@@ -389,6 +449,14 @@ function LogDialog({
       });
       setPicked(made);
     } catch (e) {
+      // The server already found the file this number belongs to: show it and offer to use it,
+      // instead of an error that sends the desk round the houses.
+      const match = duplicateOf(e)?.matches?.[0];
+      if (match) {
+        setDup(match);
+        setErr(t("crm.dup.found"));
+        return;
+      }
       setErr(errText(e));
     }
   };
@@ -462,14 +530,34 @@ function LogDialog({
               className="input"
               aria-label={t("crm.gender")}
               value={newGender}
-              onChange={(e) => setNewGender(e.target.value as "female" | "male")}
+              onChange={(e) => setNewGender(e.target.value as Gender | "")}
             >
+              <option value="">{t("crm.gender.none")}</option>
               <option value="female">{t("crm.gender.female")}</option>
               <option value="male">{t("crm.gender.male")}</option>
             </select>
-            <button className="btn btn--secondary btn--sm" type="button" disabled={!newName.trim() || !newPhone.trim()} onClick={() => void createNew()}>
+            <button
+              className="btn btn--secondary btn--sm"
+              type="button"
+              disabled={!newName.trim() || !newPhone.trim() || !newGender}
+              onClick={() => void createNew()}
+            >
               {t("crm.create_patient")}
             </button>
+            {dup && (
+              <button
+                className="btn btn--secondary btn--sm"
+                type="button"
+                onClick={async () => {
+                  const full = await linker.mutateAsync(dup.id);
+                  setPicked(full);
+                  setDup(null);
+                  setErr("");
+                }}
+              >
+                {t("crm.dup.use")} · <span className="ltr num">{dup.file_number}</span>
+              </button>
+            )}
           </div>
         )}
       </div>

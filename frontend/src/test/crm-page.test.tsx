@@ -106,6 +106,7 @@ describe("the CRM log", () => {
     await userEvent.type(screen.getByLabelText(ar["crm.find_patient"]), "01002748815");
     await userEvent.type(screen.getByLabelText(ar["crm.new_name"]), "نورهان سيد");
     await userEvent.type(screen.getByLabelText(ar["crm.new_phone"]), "01002748815");
+    await userEvent.selectOptions(screen.getByLabelText(ar["crm.gender"]), "female");
     await userEvent.click(screen.getByRole("button", { name: ar["crm.create_patient"] }));
     await waitFor(() => expect(screen.getByRole("button", { name: ar["crm.save"] })).toBeEnabled());
 
@@ -139,8 +140,9 @@ describe("the CRM log", () => {
       http.get("/api/v1/crm/contacts/", () => HttpResponse.json({
         date: "2026-12-06", branch: { id: 1, code: "MI" }, results: [],
       })),
-      http.get("/api/v1/crm/complaints/", () => HttpResponse.json({
-        branch: { id: 1, code: "MI" }, results: [complaint],
+      http.get("/api/v1/crm/complaints/", ({ request }) => HttpResponse.json({
+        branch: { id: 1, code: "MI" },
+        results: request.url.includes("status=handled") ? [] : [complaint],
       })),
       http.post("/api/v1/crm/complaints/5/handle/", async ({ request }) => {
         handled = await request.json();
@@ -289,5 +291,124 @@ describe("booking from a contact", () => {
     await waitFor(() => expect(logged.outcome).toBe("booking"));
     expect(logged.appointment).toBe(77);
     vi.useRealTimers();
+  });
+});
+
+const handledComplaint = {
+  id: 9,
+  branch: { id: 1, code: "MI" },
+  patient: { id: 3, full_name: "نورهان سيد", file_number: "MI-000123", phone: "+201002748815" },
+  channel: "call",
+  subject: "استنى كتير",
+  status: "handled",
+  opened_by: { id: 1, full_name: "منى عبد الله" },
+  handled_by: { id: 1, full_name: "منى عبد الله" },
+  resolution: "اتصلنا بيها",
+  created_at: "2026-12-06T08:00:00Z",
+  handled_at: "2026-12-06T09:00:00Z",
+  closed_at: null,
+};
+
+const signedIn = (perms: string[]) =>
+  http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...me, permissions: perms }));
+
+describe("the queue's other two states", () => {
+  it("closes a complaint that has been handled", async () => {
+    let closed: number | null = null;
+    server.use(
+      signedIn([...me.permissions, "crm.complaint_manage"]),
+      http.get("/api/v1/crm/contacts/", () => HttpResponse.json({
+        date: "2026-12-06", branch: { id: 1, code: "MI" }, results: [],
+      })),
+      http.get("/api/v1/crm/complaints/", ({ request }) => HttpResponse.json({
+        branch: { id: 1, code: "MI" },
+        results: request.url.includes("status=handled") ? [handledComplaint] : [],
+      })),
+      http.post("/api/v1/crm/complaints/9/close/", () => {
+        closed = 9;
+        return HttpResponse.json({ ...handledComplaint, status: "closed", closed_at: "2026-12-06T10:00:00Z" });
+      }),
+    );
+    renderApp("/crm");
+    expect(await screen.findByText(ar["crm.handled"])).toBeInTheDocument();
+    expect(screen.getByText("اتصلنا بيها")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: ar["crm.close"] }));
+    await waitFor(() => expect(closed).toBe(9));
+  });
+
+  it("puts the CRM in the rail for someone who only handles complaints", async () => {
+    server.use(
+      signedIn(["patients.read", "crm.complaint_manage"]),
+      http.get("/api/v1/crm/contacts/", () => HttpResponse.json({
+        date: "2026-12-06", branch: { id: 1, code: "MI" }, results: [],
+      })),
+      http.get("/api/v1/crm/complaints/", () => HttpResponse.json({
+        branch: { id: 1, code: "MI" }, results: [],
+      })),
+    );
+    renderApp("/crm");
+    expect(await screen.findByRole("link", { name: ar["nav.crm"] })).toBeInTheDocument();
+    expect(await screen.findByText(ar["crm.complaints"])).toBeInTheDocument();
+  });
+});
+
+describe("a caller who is already on a file", () => {
+  it("will not register them without a gender", async () => {
+    server.use(
+      signedIn(me.permissions),
+      http.get("/api/v1/crm/contacts/", () => HttpResponse.json({
+        date: "2026-12-06", branch: { id: 1, code: "MI" }, results: [],
+      })),
+      http.get("/api/v1/patients/", () =>
+        HttpResponse.json({ results: [], next: null, previous: null, other_branches: [] })),
+    );
+    renderApp("/crm");
+    await userEvent.click(await screen.findByRole("button", { name: ar["crm.log"] }));
+    await userEvent.type(screen.getByLabelText(ar["crm.find_patient"]), "01112223333");
+    await userEvent.type(screen.getByLabelText(ar["crm.new_name"]), "سامي فؤاد");
+    await userEvent.type(screen.getByLabelText(ar["crm.new_phone"]), "01112223333");
+    const create = screen.getByRole("button", { name: ar["crm.create_patient"] });
+    expect(create).toBeDisabled();
+    await userEvent.selectOptions(screen.getByLabelText(ar["crm.gender"]), "male");
+    expect(create).toBeEnabled();
+  });
+
+  it("takes the file the server already matched instead of showing an error", async () => {
+    const existing = {
+      id: 7, file_number: "MI-000007", full_name: "سامي فؤاد", branch: { id: 1, code: "MI" },
+      phone: "+201112223333", age: 41, gender: "male", company_name: null,
+    };
+    server.use(
+      signedIn(me.permissions),
+      http.get("/api/v1/crm/contacts/", () => HttpResponse.json({
+        date: "2026-12-06", branch: { id: 1, code: "MI" }, results: [],
+      })),
+      http.get("/api/v1/patients/", () =>
+        HttpResponse.json({ results: [], next: null, previous: null, other_branches: [] })),
+      http.post("/api/v1/patients/", () => HttpResponse.json({
+        error: {
+          code: "duplicate_patient", message: "dup", field_errors: {}, trace_id: "t",
+          details: {
+            matches: [{ id: 7, file_number: "MI-000007", full_name: "سامي فؤاد", phone: "+201112223333", branch: "MI", matched_on: ["phone"] }],
+            found_in_other_branches: [], can_override: true,
+          },
+        },
+      }, { status: 409 })),
+      http.get("/api/v1/patients/7/", () => HttpResponse.json({ ...existing, phone_raw: "01112223333" })),
+    );
+    renderApp("/crm");
+    await userEvent.click(await screen.findByRole("button", { name: ar["crm.log"] }));
+    await userEvent.type(screen.getByLabelText(ar["crm.find_patient"]), "سامي فؤاد");
+    await userEvent.type(screen.getByLabelText(ar["crm.new_name"]), "سامي فؤاد");
+    await userEvent.type(screen.getByLabelText(ar["crm.new_phone"]), "01112223333");
+    await userEvent.selectOptions(screen.getByLabelText(ar["crm.gender"]), "male");
+    await userEvent.click(screen.getByRole("button", { name: ar["crm.create_patient"] }));
+
+    const take = await screen.findByRole("button", { name: new RegExp(ar["crm.dup.use"]) });
+    await userEvent.click(take);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: ar["crm.save"] })).toBeEnabled());
+    const field = screen.getByLabelText(ar["crm.find_patient"]) as HTMLInputElement;
+    expect(field.value).toContain("MI-000007");
   });
 });

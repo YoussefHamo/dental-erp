@@ -61,12 +61,19 @@ def patient_or_404(patient_id: int) -> Patient:
     return patient
 
 
-def _appointment(branch: Branch, appointment_id: int) -> Appointment:
-    """A contact may point at a visit only in its own branch: a Miami call cannot produce an
-    Alexandria visit."""
+def _appointment(branch: Branch, appointment_id: int, patient: Patient) -> Appointment:
+    """A contact may point at a visit only in its own branch, and only one made for the patient the
+    contact is about: a Miami call cannot produce an Alexandria visit, and one patient's call cannot
+    claim another patient's booking."""
     appt = Appointment.objects.filter(pk=appointment_id, branch=branch).first()
     if appt is None:
         raise NotFoundInBranch("Not found.")
+    if appt.patient_id != patient.pk:
+        raise ValidationFailed(
+            "الحجز ده لمريض تاني.",
+            field_errors={"appointment": ["other_patient"]},
+            code="crm_appointment_patient",
+        )
     return appt
 
 
@@ -116,7 +123,7 @@ def log_contact(
     if outcome == "booking" and appointment_id is None:
         raise InvariantViolation("الحجز بيتسجل من شاشة المواعيد.", code="crm_booking_required")
     patient = patient_or_404(patient_id)
-    appt = _appointment(branch, appointment_id) if appointment_id else None
+    appt = _appointment(branch, appointment_id, patient) if appointment_id else None
     complaint = _complaint(branch, complaint_id) if complaint_id else None
     row = ContactLog.objects.create(
         branch=branch,
