@@ -35,6 +35,11 @@ export function InvoiceListPage() {
   // can be open on one counter, and the list only keeps the first of them.
   const myShift = useCurrentShift(ownShift ? current?.id : undefined);
   const mine = ownShift ? (myShift.data?.counter ?? null) : null;
+  // An empty list is two different facts: nothing is owed, or this drawer has no counter to see its
+  // bills from. The second one is not the cashier's fault and must not read as the first. This is
+  // needs-counter's rule, kept through the rebase rather than dropped for the newer file
+  // (reviewer, 6 Dec).
+  const needsCounter = Boolean(ownShift && !shift && myShift.data?.needs_counter);
   const counters = useBranchCounters(ownShift ? undefined : current?.id);
   // The server does the money filter and the counter filter: it is the one that knows which bills
   // still owe and which counter rang them up.
@@ -117,7 +122,9 @@ export function InvoiceListPage() {
             <thead><tr><th>{t("bill.number")}</th><th>{t("booking.patient")}</th><th>{t("bill.doctor")}</th><th>{t("bill.date")}</th><th className="cell-num">{t("bill.due")}</th><th className="cell-num">{t("bill.paid")}</th><th className="cell-num">{t("bill.remaining_short")}</th><th>{t("bill.status")}</th></tr></thead>
             <tbody>
               {rows.length === 0 && !q.isPending && !q.isError && (
-                <tr><td colSpan={8} className="muted">{askEverything ? t("bill.empty") : t("bill.empty_owed")}</td></tr>
+                <tr><td colSpan={8} className="muted" data-testid={needsCounter ? "bill-empty-needs-counter" : "bill-empty"}>
+                  {needsCounter ? t("bill.empty_needs_counter") : askEverything ? t("bill.empty") : t("bill.empty_owed")}
+                </td></tr>
               )}
               {rows.map((r) => (
                 <tr key={r.id}>
