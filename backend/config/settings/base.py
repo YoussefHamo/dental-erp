@@ -156,7 +156,11 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "anon": "100/min",
         "user": "100/min",
-        "auth": "10/min",
+        # sign-in: a branch opens at nine and thirty people sign in at once, from one address
+        # behind one router. 120 a minute is four times that burst and still a ceiling, while the
+        # guessing budget is per account (5 wrong passwords in 15 minutes locks that account) and
+        # per address (20 failures an hour), so the two defences that matter do not depend on this.
+        "auth": "120/min",
         "live": "300/min",
         "search": "900/min",
     },
