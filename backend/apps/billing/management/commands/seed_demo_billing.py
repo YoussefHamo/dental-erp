@@ -7,6 +7,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from apps.billing.models import DoctorBilling, DoctorGrade, Procedure, ProcedurePrice
+from apps.core.management.commands._demo_chart_links import ensure_chart_links
 from apps.core.models import Branch, User
 
 # code, Arabic name, category, specialist price EGP, consultant price EGP
@@ -60,4 +61,11 @@ class Command(BaseCommand):
                     effective_from=date(2026, 1, 1),
                     defaults={"amount_pt": egp * 100},
                 )
-        self.stdout.write("demo billing data ready (dev-only: branch and center prices are seeded)")
+        # The chart's types are seeded by a migration, before any of these prices exist, so the
+        # link between a type and the price it bills as is made here - the one place both sides
+        # are known. Without it every completion fails with "No chart procedure type for CONS".
+        linked = ensure_chart_links()
+        self.stdout.write(
+            "demo billing data ready (dev-only: branch and center prices are seeded); "
+            f"{linked} chart types linked to their price"
+        )

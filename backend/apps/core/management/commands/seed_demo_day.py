@@ -29,6 +29,7 @@ from apps.billing.services import completed as completed_service
 from apps.billing.services import invoices as invoice_service
 from apps.billing.services import payments as payment_service
 from apps.billing.services.common import CAIRO, paid_toward
+from apps.core.management.commands._demo_chart_links import ensure_chart_links
 from apps.core.management.commands._demo_clinics import ensure_demo_clinics
 from apps.core.management.commands.seed_demo_users import check_demo_allowed
 from apps.core.models import Branch, User
@@ -112,9 +113,17 @@ class Command(BaseCommand):
                 branch=branch, user=cashier, opened_at=self._at(day, 9, 0), opening_float_pt=0
             )
 
+        # The chart's types come from a migration and the prices from seed_demo, so nothing links
+        # them unless this runs: without it every completion raises "No chart procedure type for
+        # CONS" (the reviewer hit that on six fresh databases).
+        ensure_chart_links()
+
         charted = self._chart(doctor, patients)
 
+        from apps.billing.models import Invoice
+
         invoices = []
+        before = Invoice.objects.count()
         for n, (visit, (code, _quantity)) in enumerate(
             zip(visits[: len(INVOICED)], INVOICED, strict=True), start=1
         ):
@@ -123,13 +132,31 @@ class Command(BaseCommand):
                 invoices.append(invoice)
 
         taken = self._payment(cashier, invoices)
+        waiting = self._undo(branch, doctor, day, visits)
 
+        # The line at the end is the day as the database holds it, not what this run happened to
+        # add: a second run of the same date adds nothing and must still show the same day.
+        from apps.chart.models import ToothEntry, UndoRequest
+        from apps.core.models import Notification
+
+        made_invoices = Invoice.objects.count() - before
+        day_visits = Appointment.objects.filter(branch=branch, start__date=day).count()
+        day_invoices = Invoice.objects.filter(
+            branch=branch, invoice_date=day, status="issued"
+        ).count()
+        day_entries = ToothEntry.objects.filter(patient__in=patients, is_deleted=False).count()
+        # A request is what waits for a decision; the bell's rows are one per person who must
+        # answer it, so counting notifications here would overstate the day's open questions.
+        in_bell = UndoRequest.objects.filter(status="requested").count()
+        unread = Notification.objects.filter(kind="undo_requested", read_at__isnull=True).count()
         self.stdout.write(
             self.style.SUCCESS(
-                f"{day} {branch.code}: {len(patients)} demo patients, {len(visits)} visits, "
-                f"{charted} chart entries, "
-                f"{len(invoices)} issued invoices, {taken // 100}.{taken % 100:02d} collected "
-                f"in one cash payment."
+                f"{day} {branch.code}: {len(patients)} demo patients, {day_visits} appointments "
+                f"on the day, {day_entries} chart entries, {day_invoices} issued invoices, "
+                f"{in_bell} undo requests waiting ({unread} unread bell rows), "
+                f"{taken // 100}.{taken % 100:02d} collected in one cash payment "
+                f"(this run added {charted} chart entries, {made_invoices} invoices, "
+                f"{waiting} undo requests)."
             )
         )
 
@@ -161,6 +188,47 @@ class Command(BaseCommand):
             )
             made += 1
         return made
+
+    def _undo(self, branch: Branch, doctor: User, day: date, visits: list[Appointment]) -> int:
+        """Two of the day's billed procedures wait for an undo decision, so the bell has real rows.
+
+        Main, 6 Dec: every database the reviewer built had zero notification rows, so the bell and
+        its unread badge were the one part of the day nothing could show. These go through the
+        chart's own request path, which is what fills the bell, and their stamp is moved onto the
+        demo day the way the invoices' and the payments' are.
+
+        The requests sit on work that is already on an issued invoice - a doctor saying the
+        procedure was not right, and the manager passing on the patient's objection to the bill -
+        so the day gains a decision to answer and no charge that was never billed.
+        """
+        from apps.chart.models import ToothEntry, UndoRequest
+        from apps.chart.services import request_undo
+        from apps.core.models import Notification
+
+        manager = (
+            User.objects.filter(role__code="branch_manager", branches=branch).order_by("pk").first()
+        )
+        asks = [
+            (doctor, visits[0], "المريض رجع بيشتكي من الكشف، محتاج نراجع الإجراء."),
+            (manager, visits[1], "المريض اعترض على الفاتورة، عايزين نراجع الإجراء."),
+        ]
+        waiting = 0
+        for asker, visit, reason in asks:
+            if asker is None:
+                continue
+            entry = ToothEntry.objects.filter(
+                patient=visit.patient, appointment=visit, status="completed"
+            ).first()
+            if entry is None or UndoRequest.objects.filter(entry=entry).exists():
+                continue
+            row = request_undo(user=asker, entry=entry, reason=reason)
+            waiting += 1
+            # The bell orders and stamps by updated_at; a seeded day has to sit on its own date.
+            stamp = self._at(day, 14, 20)
+            Notification.objects.filter(
+                object_type="chart.UndoRequest", object_id=str(row.pk)
+            ).update(created_at=stamp, updated_at=stamp)
+        return waiting
 
     # ------------------------------------------------------------------ pieces
     def _at(self, day: date, hour: int, minute: int) -> datetime:
@@ -225,8 +293,9 @@ class Command(BaseCommand):
         procedure = Procedure.objects.filter(code=code).first()
         if procedure is None:
             raise CommandError(f"No procedure {code}.")
+        # Scoped to this visit: an entry left over from another date is not this day's work.
         entry = ToothEntry.objects.filter(
-            patient=visit.patient, status="completed", invoice_line__isnull=False
+            patient=visit.patient, appointment=visit, status="completed"
         ).first()
         if entry is None:
             procedure_type = ProcedureType.objects.filter(billing_procedure=procedure).first()
@@ -239,19 +308,31 @@ class Command(BaseCommand):
                 tooth=f"{11 + n:02d}",
                 procedure_type_id=procedure_type.pk,
                 status="completed",
+                appointment_id=visit.pk,
             )
             # The service stamps completion with "now"; a seeded day has to sit on its own date.
             completed_at = self._at(visit.start.date(), visit.start.hour, visit.start.minute)
-            ToothEntry.objects.filter(pk=entry.pk).update(priced_at=completed_at)
+            ToothEntry.objects.filter(pk=entry.pk).update(
+                priced_at=completed_at, completed_at=completed_at
+            )
             entry.refresh_from_db()
-        draft = completed_service.create_draft_from_entries(
-            user=cashier, patient=visit.patient, entry_ids=[entry.pk]
-        )
-        invoice = invoice_service.issue(user=cashier, invoice_id=draft.pk)
+        # Since 5 Dec a completion puts its own charge on the patient's open draft (MONEY-RULES 21
+        # and 32), so there is no draft to build here: the cashier issues the one the completion
+        # made. Building one with create_draft_from_entries refused the entry the completion had
+        # already billed - "That procedure is already on an invoice", the reviewer's second failure.
+        if entry.invoice_line_id is not None:
+            invoice_id = entry.invoice_line.invoice_id
+        else:
+            draft = completed_service.create_draft_from_entries(
+                user=cashier, patient=visit.patient, entry_ids=[entry.pk]
+            )
+            invoice_id = draft.pk
+        invoice = invoice_service.issue(user=cashier, invoice_id=invoice_id)
         # The services stamp "now"; a seeded day has to sit on its own date or the money would land
         # on the day the command ran instead of the day it is demonstrating.
         Invoice.objects.filter(pk=invoice.pk).update(
             invoice_date=visit.start.date(),
+            appointment=visit,
             issued_at=self._at(visit.start.date(), visit.start.hour, visit.start.minute),
         )
         invoice.refresh_from_db()

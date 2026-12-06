@@ -11,7 +11,6 @@ import os
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from apps.billing.models import Procedure
 from apps.billing.services.advances import take_advance
 from apps.billing.services.common import open_shift_of
 from apps.billing.services.completed import open_draft_for
@@ -19,38 +18,9 @@ from apps.billing.services.invoices import issue
 from apps.billing.services.shifts import open_shift
 from apps.chart.models import ProcedureType
 from apps.chart.services import record_entry, set_entry_status
+from apps.core.management.commands._demo_chart_links import ensure_chart_links
 from apps.core.models import Branch, User
 from apps.patients.models import Patient, PayerType
-
-# The chart's seeded types, and the demo billing procedure each one bills as.
-LINKS = {
-    "composite1": "COMP",
-    "composite2": "COMP",
-    "composite3": "COMP",
-    "composite5": "COMP",
-    "cosmetic_filling": "COMP",
-    "root_canal": "RCT",
-    "crown": "CROWN-ZR",
-    "cleaning": "SCALE",
-    "extraction": "EXT",
-    "other": "CONS",
-}
-
-
-# The chart's own names, so the command works on a clean database: nothing else seeds these.
-NAMES = {
-    "composite1": "كمبوزيت كلاس 1",
-    "composite2": "كمبوزيت كلاس 2",
-    "composite3": "كمبوزيت كلاس 3",
-    "composite5": "كمبوزيت كلاس 5",
-    "cosmetic_filling": "حشو تجميلي",
-    "root_canal": "علاج عصب",
-    "crown": "تاج",
-    "cleaning": "تنظيف جير",
-    "extraction": "خلع",
-    "other": "أخرى",
-}
-COLOR = "#2563EB"
 
 
 class Command(BaseCommand):
@@ -61,18 +31,7 @@ class Command(BaseCommand):
         if os.environ.get("DEMO_USERS_ENABLED") != "1":
             raise CommandError("Set DEMO_USERS_ENABLED=1 (never in production).")
         branch = Branch.objects.get(code="MI")
-        procedures = {p.code: p for p in Procedure.objects.all()}
-        for sort, (code, procedure_code) in enumerate(LINKS.items()):
-            procedure = procedures.get(procedure_code)
-            if procedure is None:
-                continue
-            kind, _ = ProcedureType.objects.get_or_create(
-                code=code,
-                defaults={"name_ar": NAMES[code], "color": COLOR, "sort": sort},
-            )
-            if kind.billing_procedure_id != procedure.pk:
-                kind.billing_procedure = procedure
-                kind.save(update_fields=["billing_procedure", "updated_at"])
+        ensure_chart_links()
 
         doctor = User.objects.filter(role__code="doctor", branches=branch).order_by("pk").first()
         reception = (

@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 
 from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
@@ -29,7 +30,14 @@ def check_demo_allowed() -> str:
     ).endswith(".prod"):
         raise CommandError("Refusing to create demo users on a TLS (production-like) setup.")
     password = os.environ.get("DEMO_USER_PASSWORD", "")
-    validate_password(password)
+    if not password:
+        raise CommandError("Set DEMO_USER_PASSWORD (at least 10 characters) for the demo accounts.")
+    try:
+        validate_password(password)
+    except ValidationError as exc:
+        # A bare ValidationError prints a traceback, which reads as a broken seed rather than an
+        # environment that is missing its password. Say what to set instead.
+        raise CommandError(f"DEMO_USER_PASSWORD is not usable: {' '.join(exc.messages)}") from exc
     return password
 
 
