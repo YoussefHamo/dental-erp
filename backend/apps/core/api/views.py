@@ -4,6 +4,7 @@ import time
 
 from django.contrib.auth import login, logout, update_session_auth_hash
 from django.core.exceptions import PermissionDenied
+from django.db.models import Q
 from django.middleware.csrf import CsrfViewMiddleware
 from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -181,16 +182,35 @@ class TokenLogoutView(APIView):
         return Response(status=204)
 
 
+NOTIFICATION_PAGE = 50
+
+
 class NotificationListView(APIView):
-    """The caller's own notices, newest first, with the unread count for the rail badge."""
+    """The caller's own notices, newest first, with the unread count for the rail badge.
+
+    Paged by keyset on (created_at, pk) - the model's own ordering - so a page never shifts under
+    the reader when a notice arrives: `?cursor=` is the last row of the page before, and the
+    answer carries `next_cursor` (null on the last page)."""
 
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        rows = request.user.notifications.select_related("branch")[:50]
+        rows = request.user.notifications.select_related("branch")
+        cursor = (request.query_params.get("cursor") or "").strip()
+        if cursor:
+            last = request.user.notifications.filter(pk=_cursor_pk(cursor)).first()
+            if last is not None:
+                rows = rows.filter(
+                    Q(created_at__lt=last.created_at)
+                    | Q(created_at=last.created_at, pk__lt=last.pk)
+                )
+        page = list(rows[: NOTIFICATION_PAGE + 1])
+        more = len(page) > NOTIFICATION_PAGE
+        page = page[:NOTIFICATION_PAGE]
         return Response(
             {
                 "unread": request.user.notifications.filter(read_at__isnull=True).count(),
+                "next_cursor": str(page[-1].pk) if more and page else None,
                 "results": [
                     {
                         "id": row.pk,
@@ -202,10 +222,33 @@ class NotificationListView(APIView):
                         "created_at": row.created_at.isoformat(),
                         "read": row.read_at is not None,
                     }
-                    for row in rows
+                    for row in page
                 ],
             }
         )
+
+
+def _cursor_pk(cursor: str) -> int:
+    """The cursor is a notification id. Anything else is the first page, never a 500."""
+    try:
+        return int(cursor)
+    except ValueError:
+        return 0
+
+
+class NotificationReadAllView(APIView):
+    """One UPDATE for every unread notice of the caller: the bell's "mark all read".
+
+    Scoped like the list - the caller's own rows, nothing else - and idempotent: a second click
+    marks 0 and is a 200. A per-row loop would be 50 writes from one click."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        marked = request.user.notifications.filter(read_at__isnull=True).update(
+            read_at=timezone.now(), updated_at=timezone.now()
+        )
+        return Response({"marked": marked})
 
 
 class NotificationReadView(APIView):
