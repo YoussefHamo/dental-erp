@@ -711,6 +711,9 @@
      nothing scrolls inside it vertically. */
   .page--scroll .cal { flex: 0 0 auto; height: auto; }
   .page--scroll .cal__scroll { overflow-x: auto; overflow-y: clip; }
+  /* The now line is positioned against the grid it marks. Without a containing block here it
+     escapes to the page and draws itself across the top of the screen, nowhere near 9:56. */
+  .page--scroll .cal__body { position: relative; }
   .page--scroll .waitlist { flex: 0 0 auto; }
   .page--scroll .daylist { flex: 0 0 auto; height: auto; overflow-y: visible; }
   .page--scroll .waitlist__list { max-height: none; overflow-y: visible; }
