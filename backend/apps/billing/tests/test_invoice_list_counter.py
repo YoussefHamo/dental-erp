@@ -8,7 +8,7 @@ import pytest
 from apps.appointments.models import Counter
 from apps.billing.models import Shift
 from apps.billing.tests.conftest import world as billing_world  # noqa: F401  (reused fixture)
-from apps.billing.tests.helpers import egp, issued, open_shift
+from apps.billing.tests.helpers import draft, egp, issued, open_shift
 
 pytestmark = pytest.mark.django_db
 
@@ -39,7 +39,7 @@ def test_a_bill_carries_its_counter(world):
 def test_a_bill_with_no_counter_answers_null(world):
     open_shift(world)
     issued(world)
-    assert world["c"]["reception"].get("/api/v1/invoices/").json()[0]["counter"] is None
+    assert world["c"]["manager"].get("/api/v1/invoices/").json()[0]["counter"] is None
 
 
 def test_the_unpaid_filter_lists_only_what_still_owes(world):
@@ -52,7 +52,7 @@ def test_the_unpaid_filter_lists_only_what_still_owes(world):
         format="json",
     )
     assert r.status_code == 201, r.json()
-    rows = world["c"]["reception"].get("/api/v1/invoices/?unpaid=1").json()
+    rows = world["c"]["manager"].get("/api/v1/invoices/?unpaid=1").json()
     assert [row["id"] for row in rows] == [owed["id"]]
     assert rows[0]["remaining"] != "0.00"
 
@@ -99,3 +99,52 @@ def test_the_counter_picker_names_who_is_sitting_there(world):
     by_name = {row["name"]: row for row in rows}
     assert by_name["كاونتر 1"]["open_shift"]["user"]["id"] == world["users"]["reception"].pk
     assert by_name["كاونتر 2"]["open_shift"] is None
+
+
+def test_the_unpaid_filter_never_shows_a_draft_or_a_void_bill(world):
+    """The filter is money still to collect: a draft is not a bill yet, a void one never will be."""
+    open_shift(world)
+    owed = issued(world)
+    hand_made = draft(world).json()
+    voided = issued(world)
+    r = world["c"]["manager"].post(
+        f"/api/v1/invoices/{voided['id']}/void/", {"reason": "خطأ في التسعير"}, format="json"
+    )
+    assert r.status_code == 200, r.json()
+    rows = world["c"]["manager"].get("/api/v1/invoices/?unpaid=1").json()
+    ids = [row["id"] for row in rows]
+    assert ids == [owed["id"]]
+    assert hand_made["id"] not in ids and voided["id"] not in ids
+
+
+def test_a_cashier_whose_open_shift_has_no_counter_gets_no_rows(world):
+    """Not the branch's owing bills: those sit in other drawers (MONEY-RULES 38)."""
+    Counter.objects.create(branch=world["branch"], name_ar="كاونتر 1")
+    Shift.objects.create(
+        branch=world["branch"], user=world["users"]["reception"], opened_at="2026-12-06T09:00:00Z"
+    )
+    issued(world)
+    rows = world["c"]["reception"].get("/api/v1/invoices/?branch=1&unpaid=1&counter=1")
+    assert rows.status_code == 200 and rows.json() == []
+
+
+def test_opening_a_shift_in_a_branch_with_counters_needs_the_counter(world):
+    one = Counter.objects.create(branch=world["branch"], name_ar="كاونتر 1")
+    r = world["c"]["reception"].post(
+        "/api/v1/shifts/", {"branch": world["branch"].pk, "opening_float": "0.00"}, format="json"
+    )
+    assert r.status_code == 400, r.json()
+    assert r.json()["error"]["code"] == "counter_required"
+    ok = world["c"]["reception"].post(
+        "/api/v1/shifts/",
+        {"branch": world["branch"].pk, "opening_float": "0.00", "counter": one.pk},
+        format="json",
+    )
+    assert ok.status_code == 201, ok.json()
+
+
+def test_a_branch_with_no_counters_opens_a_shift_as_before(world):
+    r = world["c"]["reception"].post(
+        "/api/v1/shifts/", {"branch": world["branch"].pk, "opening_float": "0.00"}, format="json"
+    )
+    assert r.status_code == 201, r.json()

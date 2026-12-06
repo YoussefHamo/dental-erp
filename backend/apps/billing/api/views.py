@@ -208,13 +208,17 @@ class InvoiceListCreateView(GenericAPIView):
         counter_id = v.get("counter")
         if selectors.scoped_to_own_shifts(request.user):
             # A cashier's list is their own counter: whatever counter the screen asked for, the
-            # answer is the one their open shift sits at (MONEY-RULES 38). No open shift, no rows.
+            # answer is the one their open shift sits at (MONEY-RULES 38). No open shift - or an
+            # open shift with no counter - answers no rows: the bills of another drawer are not
+            # theirs to see, and neither is the branch's.
             own = (
                 Shift.objects.filter(user=request.user, closed_at__isnull=True)
                 .order_by("-opened_at", "-pk")
                 .first()
             )
-            counter_id = own.counter_id if own is not None else -1
+            counter_id = own.counter_id if own is not None else None
+            if counter_id is None:
+                return Response([])
         if counter_id is not None:
             qs = qs.filter(shift__counter_id=counter_id)
         return Response([s.invoice_row(i) for i in qs[: v["limit"]]])
