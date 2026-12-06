@@ -213,10 +213,14 @@ export function ShiftReviewDetailPage() {
       )}
 
       {closing && (
-        <Dialog title={t("shift.close_other_title")} onClose={() => setClosing(false)}>
+        <Dialog
+          title={t(s.cashier.id === me?.id ? "shift.close_own_title" : "shift.close_other_title")}
+          onClose={() => setClosing(false)}
+        >
           <p className="caption muted">
             {s.cashier.full_name}
-            {s.counter ? ` · ${s.counter.name}` : ""} · {t("shift.close_other_hint")}
+            {s.counter ? ` · ${s.counter.name}` : ""} ·{" "}
+            {t(s.cashier.id === me?.id ? "shift.close_own_hint" : "shift.close_other_hint")}
           </p>
           <CloseDrawer shift={s} onClosed={() => setClosing(false)} />
         </Dialog>

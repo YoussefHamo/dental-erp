@@ -191,10 +191,14 @@ export function ShiftReviewPage() {
       </div>
 
       {closing && (
-        <Dialog title={t("shift.close_other_title")} onClose={() => setClosing(null)}>
+        <Dialog
+          title={t(closing.cashier.id === me?.id ? "shift.close_own_title" : "shift.close_other_title")}
+          onClose={() => setClosing(null)}
+        >
           <p className="caption muted">
             {closing.cashier.full_name}
-            {closing.counter ? ` · ${closing.counter.name}` : ""} · {t("shift.close_other_hint")}
+            {closing.counter ? ` · ${closing.counter.name}` : ""} ·{" "}
+            {t(closing.cashier.id === me?.id ? "shift.close_own_hint" : "shift.close_other_hint")}
           </p>
           <CloseDrawer shift={closing} onClosed={() => setClosing(null)} />
         </Dialog>

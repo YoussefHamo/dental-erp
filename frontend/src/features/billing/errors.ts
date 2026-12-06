@@ -39,6 +39,7 @@ const KNOWN: Record<string, MessageKey> = {
   percent_company_has_no_price_list: "bill.err.percent_company_has_no_price_list",
   no_entries: "bill.err.no_entries",
   shift_already_open: "shift.err.shift_already_open",
+  shift_other_cashier: "shift.err.shift_other_cashier",
 };
 
 /** A refused money action says why, in words the cashier can act on. */

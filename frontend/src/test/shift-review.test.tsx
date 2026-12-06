@@ -211,10 +211,8 @@ describe("the shift review screen", () => {
     expect(screen.queryByTestId("close-row-12")).toBeNull();
   });
 
-  it("closes another cashier's drawer from its own page, with the patients named and a written reason", async () => {
+  it("sends the reason on the first attempt when the drawer belongs to another cashier", async () => {
     let sent: Record<string, unknown> | null = null;
-    let refused = false;
-    const owing = [{ id: 3, name: "نورهان سيد", invoice_id: 9, invoice_number: "INV-SM-000009", owed: "850.00" }];
     server.use(
       ...base,
       http.get("/api/v1/shifts/9/", () =>
@@ -222,33 +220,56 @@ describe("the shift review screen", () => {
       ),
       http.get("/api/v1/shifts/", () => HttpResponse.json({ results: [], unreviewed: 0, unreviewed_in_range: 0 })),
       http.post("/api/v1/shifts/9/close/", async ({ request }) => {
-        const body = (await request.json()) as Record<string, unknown>;
-        if (!refused) {
-          refused = true;
-          return HttpResponse.json(
-            { error: { code: "shift_unpaid_patients", message: "x", field_errors: {}, trace_id: "t", details: { patients: owing } } },
-            { status: 409 },
-          );
-        }
-        sent = body;
+        sent = (await request.json()) as Record<string, unknown>;
         return HttpResponse.json(shift({ is_open: false, review_state: "pending", counted_cash: "850.00", variance: "0.00" }));
       }),
     );
     renderApp("/shift/review/9");
     await userEvent.click(await screen.findByTestId("close-other-shift"));
     const dialog = await screen.findByRole("dialog");
+    // The drawer is not theirs, so the server refuses that close until it carries a reason. The
+    // reason is asked for before the first attempt, not after a 409 that never comes (reviewer, 6 Dec).
+    expect(within(dialog).getByTestId("shift-override-block")).toBeInTheDocument();
+    expect(within(dialog).getByText(ar["shift.other_reason_first"])).toBeInTheDocument();
     await userEvent.type(within(dialog).getByLabelText(ar["shift.counted"]), "850");
-    await userEvent.click(within(dialog).getByRole("button", { name: ar["shift.close"] }));
-    // the refusal names the patient and the bill, in the dialog, next to the button that was pressed
-    const unpaid = await within(dialog).findByTestId("shift-unpaid");
-    expect(within(unpaid).getByText("نورهان سيد")).toBeInTheDocument();
-    expect(within(unpaid).getByRole("link", { name: "INV-SM-000009" })).toHaveAttribute("href", "/invoices/9");
-    const override = within(unpaid).getByRole("button", { name: ar["shift.override_close"] });
-    expect(override).toBeDisabled();
-    await userEvent.type(within(unpaid).getByLabelText(new RegExp(ar["shift.override_reason"])), "الكاشير قفل الدرج وانا مش موجود");
-    await userEvent.click(override);
+    const close = within(dialog).getByRole("button", { name: ar["shift.close"] });
+    expect(close).toBeDisabled();
+    await userEvent.type(
+      within(dialog).getByLabelText(new RegExp(ar["shift.override_reason"])),
+      "الكاشير قفل الدرج وانا مش موجود",
+    );
+    expect(close).toBeEnabled();
+    await userEvent.click(close);
     await waitFor(() =>
       expect(sent).toMatchObject({ counted_cash: "850.00", override_reason: "الكاشير قفل الدرج وانا مش موجود" }),
     );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("answers a close refused as another cashier's drawer with the reason box, not a generic line", async () => {
+    server.use(
+      ...base,
+      // The drawer is this manager's own row, so the reason is not asked for up front; the server
+      // refuses it as someone else's anyway, and that refusal has to land in front of the box.
+      http.get("/api/v1/shifts/9/", () =>
+        HttpResponse.json(
+          shift({
+            is_open: true, closed_at: null, counted_cash: null, variance: null, review_state: "open",
+            can_override_close: true, cashier: { id: 2, full_name: "كريم حسن" },
+          }),
+        ),
+      ),
+      http.get("/api/v1/shifts/", () => HttpResponse.json({ results: [], unreviewed: 0, unreviewed_in_range: 0 })),
+      http.post("/api/v1/shifts/9/close/", () =>
+        HttpResponse.json({ error: { code: "shift_other_cashier", message: "x", field_errors: {}, trace_id: "t" } }, { status: 403 }),
+      ),
+    );
+    renderApp("/shift/review/9");
+    await userEvent.click(await screen.findByTestId("close-other-shift"));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText(ar["shift.counted"]), "850");
+    await userEvent.click(within(dialog).getByRole("button", { name: ar["shift.close"] }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(ar["shift.err.shift_other_cashier"]);
+    expect(within(dialog).getByTestId("shift-override-block")).toBeInTheDocument();
   });
 });
