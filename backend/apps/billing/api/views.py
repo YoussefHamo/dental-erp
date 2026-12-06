@@ -218,15 +218,15 @@ class InvoiceListCreateView(GenericAPIView):
             )
             if own is None:
                 return Response([])
-            if "branch" in v and v["branch"] != own.branch_id:
+            elsewhere = "branch" in v and v["branch"] != own.branch_id
+            if elsewhere:
                 # Asking for another branch's bills is not asking about this drawer. The pin is
                 # this person's own counter and it never reaches across branches: a cashier who
                 # also works another branch was getting an empty answer for it (reviewer, 6 Dec).
                 counter_id = v.get("counter")
             else:
                 counter_id = own.counter_id
-            if counter_id is None and "branch" in v and v["branch"] == own.branch_id:
-                if branch_has_counters(own.branch_id):
+                if counter_id is None and branch_has_counters(own.branch_id):
                     # A drawer with no counter in a branch that keeps counters: close it and
                     # reopen with one (the shift says needs_counter). Until then it answers
                     # nothing, because the bills of another drawer are not theirs to see

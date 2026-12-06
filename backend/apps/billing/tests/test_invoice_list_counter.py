@@ -5,8 +5,13 @@ from __future__ import annotations
 
 import pytest
 
+from django.utils import timezone
+
 from apps.appointments.models import Counter
-from apps.billing.models import Shift
+from apps.billing.models import Invoice, Shift
+from apps.core.models import Branch
+from apps.core.tests.helpers import logged_in_client
+from apps.patients.models import Patient
 from apps.billing.tests.conftest import world as billing_world  # noqa: F401  (reused fixture)
 from apps.billing.tests.helpers import draft, egp, issued, open_shift
 
@@ -150,3 +155,74 @@ def test_a_branch_with_no_counters_opens_a_shift_as_before(world):
         "/api/v1/shifts/", {"branch": world["branch"].pk, "opening_float": "0.00"}, format="json"
     )
     assert r.status_code == 201, r.json()
+
+
+def _open_shift_of(world, who="reception"):
+    return (
+        Shift.objects.filter(user=world["users"][who], closed_at__isnull=True)
+        .order_by("-pk")
+        .first()
+    )
+
+
+def test_the_empty_list_and_needs_counter_are_the_same_state(world):
+    """One drawer, two answers: the list is empty because the flag is true, and both turn over
+    together when the branch keeps no counters (reviewer, 6 Dec)."""
+    one = Counter.objects.create(branch=world["branch"], name_ar="كاونتر 1")
+    _shift(world, "reception", one)
+    issued(world)
+    shift = _open_shift_of(world)
+    shift.counter = None  # a drawer opened before the counter rule existed
+    shift.save(update_fields=["counter"])
+    assert world["c"]["reception"].get("/api/v1/invoices/").json() == []
+    body = world["c"]["reception"].get("/api/v1/shifts/").json()
+    rows = body["results"] if isinstance(body, dict) else body
+    assert [r["needs_counter"] for r in rows if r["is_open"]] == [True]
+    # The branch stops keeping counters: the app soft-deletes them, so does this.
+    Counter.objects.filter(branch=world["branch"]).update(is_deleted=True)
+    assert world["c"]["reception"].get("/api/v1/invoices/").json() != []
+    body = world["c"]["reception"].get("/api/v1/shifts/").json()
+    rows = body["results"] if isinstance(body, dict) else body
+    assert [r["needs_counter"] for r in rows if r["is_open"]] == [False]
+
+
+def test_a_cashier_asking_for_another_branch_is_not_pinned_to_this_counter(world, make_user):
+    """The pin is the drawer's own branch. A cashier who also works another branch asking for
+    that branch's bills was answered with this counter, so it came back empty (reviewer, 6 Dec)."""
+    one = Counter.objects.create(branch=world["branch"], name_ar="كاونتر 1")
+    other = Branch.objects.create(
+        center=world["branch"].center, code="XX", name_ar="فرع تاني", name_en="Other"
+    )
+    two = Counter.objects.create(branch=other, name_ar="كاونتر 1")
+    desk = make_user("reception", ["MI", "XX"])
+    mine = logged_in_client(desk)
+    # The other branch's drawer first, so the one this person is standing behind now is MI's.
+    elsewhere = Shift.objects.create(
+        branch=other,
+        user=desk,
+        opened_at=timezone.now(),
+        opening_float_pt=0,
+        counter=two,
+        created_by=desk,
+    )
+    r = mine.post(
+        "/api/v1/shifts/",
+        {"branch": world["branch"].pk, "opening_float": egp(0), "counter": one.pk},
+        format="json",
+    )
+    assert r.status_code == 201, r.json()
+    patient = Patient.objects.get(pk=world["patient"])
+    bill = Invoice.objects.create(
+        patient=patient,
+        payer_type=patient.payer_type,
+        company_id=patient.company_id,
+        medical_card_number=patient.medical_card_number,
+        branch=other,
+        doctor_id=world["doctor"].pk,
+        shift=elsewhere,
+        invoice_date=patient.created_at.date(),
+        created_by=desk,
+    )
+    assert mine.get("/api/v1/invoices/").json() == []  # this drawer holds nothing
+    rows = mine.get(f"/api/v1/invoices/?branch={other.pk}").json()
+    assert [row["id"] for row in rows] == [bill.pk]
