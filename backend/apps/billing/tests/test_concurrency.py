@@ -7,7 +7,7 @@ import threading
 import pytest
 from django.db import connection
 
-from apps.billing.models import Invoice, Payment, Shift
+from apps.billing.models import Invoice, Payment, RefundRequest, Shift
 from apps.billing.services import invoices, payments, refunds, shifts
 from apps.billing.services.common import net_paid
 from apps.billing.tests.helpers import issued, line, open_shift, pay
@@ -80,6 +80,26 @@ def test_11_the_same_payment_posted_twice_at_once_is_two_payments_only_if_it_fit
     u = world["users"]["reception"]
     out = run_parallel([pay_job(u, inv["id"], 85_000), pay_job(u, inv["id"], 85_000)])
     assert sum(1 for o in out if o[0]) == 1 and net_paid(inv["id"]) == 85_000
+
+
+def test_39_five_desks_asking_at_once_get_one_ask_and_four_answers(world):
+    """The unique constraint is the rule; a lost race is a 409, never a 500 (reviewer, 6 Dec)."""
+    open_shift(world, "reception")
+    inv = issued(world)
+    pay(world, inv["id"], 30_000)
+    pid = Payment.objects.get().pk
+    u = world["users"]["reception"]
+    out = run_parallel(
+        [
+            lambda: refunds.request_refund(
+                user=u, payment_id=pid, amount_pt=10_000, reason="سبب"
+            )
+            for _ in range(5)
+        ]
+    )
+    assert sum(1 for o in out if o[0]) == 1, out
+    assert {o[1] for o in out if not o[0]} == {"refund_already_requested"}
+    assert RefundRequest.objects.count() == 1
 
 
 def test_14_one_approval_is_paid_out_once_even_if_the_desk_double_clicks(world):

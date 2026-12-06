@@ -171,7 +171,7 @@ describe("invoice page collect", () => {
       company: null, payment: { id: 4, method: "cash", amount: "300.00", reference: "", received_at: "2026-12-04T09:00:00Z", late_collection: false },
       requested_by: { id: 3, full_name: "منى عبد الله" }, requested_at: "2026-12-05T09:00:00Z",
       decided_by: { id: 8, full_name: "هبة محمود" }, decided_at: "2026-12-05T10:00:00Z", decision_note: "",
-      paid_payment: null, paid_by: null, paid_at: null, voucher_printed_at: null, voucher_print_count: 0,
+      paid_payment: null, paid_by: null, paid_at: null, voucher_printed_at: null, voucher_print_count: 0, voucher_printed_by: null,
       canceled_by: null, canceled_at: null, cancel_note: "",
     };
     server.use(
@@ -214,5 +214,33 @@ describe("an invoice after an undo", () => {
     // Settled: the payment box is replaced by a line that says so, and المتبقي is 0, never -850.
     expect(screen.queryByLabelText(ar["bill.amount_now"])).toBeNull();
     expect(screen.getAllByText(ar["bill.settled"], { exact: false }).length).toBeGreaterThan(0);
+  });
+});
+
+describe("the refund queue", () => {
+  // A paid voucher that came out of the printer twice names who pulled it the last time (reviewer, 6 Dec).
+  const paid = {
+    id: 7, status: "paid", amount: "100.00", reason: "سعر غلط", branch: { id: 1, code: "MI" },
+    invoice: { id: 9, number: "INV-MI-000001" }, patient: { id: 2, full_name: "نورهان سيد", file_number: "MI-000123" },
+    company: null, payment: { id: 4, method: "cash", amount: "300.00", reference: "", received_at: "2026-12-04T09:00:00Z", late_collection: false },
+    requested_by: { id: 3, full_name: "منى عبد الله" }, requested_at: "2026-12-05T09:00:00Z",
+    decided_by: { id: 8, full_name: "هبة محمود" }, decided_at: "2026-12-05T10:00:00Z", decision_note: "",
+    paid_payment: 12, paid_by: { id: 3, full_name: "منى عبد الله" }, paid_at: "2026-12-05T11:00:00Z",
+    voucher_printed_at: "2026-12-05T11:00:00Z", voucher_print_count: 2, voucher_printed_by: { id: 3, full_name: "منى عبد الله" },
+    canceled_by: null, canceled_at: null, cancel_note: "",
+  };
+
+  it("shows a paid refund and names who reprinted the voucher", async () => {
+    server.use(
+      http.get("/api/v1/refund-requests/", ({ request }) =>
+        HttpResponse.json({ results: new URL(request.url).searchParams.get("status") === "paid" ? [paid] : [] })),
+      http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...me, permissions: [...me.permissions, "payments.refund_approve"] })),
+    );
+    renderApp("/refunds");
+    expect(await screen.findByText(ar["refund.paid"])).toBeInTheDocument();
+    const line = await screen.findByTestId("voucher-prints");
+    expect(line).toHaveTextContent(ar["refund.voucher_last"]);
+    expect(line).toHaveTextContent("منى عبد الله");
+    expect(line).toHaveTextContent("2");
   });
 });

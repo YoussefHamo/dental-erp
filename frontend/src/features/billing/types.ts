@@ -34,6 +34,8 @@ export interface RefundRequestRow {
   decided_by: { id: number; full_name: string } | null; decided_at: string | null; decision_note: string;
   paid_payment: number | null; paid_by: { id: number; full_name: string } | null; paid_at: string | null;
   voucher_printed_at: string | null; voucher_print_count: number;
+  /** Who last pulled the voucher out of the printer: a reprint names him (MONEY-RULES 39). */
+  voucher_printed_by: { id: number; full_name: string } | null;
   canceled_by: { id: number; full_name: string } | null; canceled_at: string | null; cancel_note: string;
   can_decide?: boolean; can_execute?: boolean; can_cancel?: boolean;
 }

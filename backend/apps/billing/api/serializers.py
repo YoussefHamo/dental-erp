@@ -309,6 +309,9 @@ def refund_out(r) -> dict:
         else {"id": r.paid_by_id, "full_name": r.paid_by.full_name},
         "paid_at": _iso(r.paid_at),
         "voucher_printed_at": _iso(r.voucher_printed_at),
+        "voucher_printed_by": None
+        if r.voucher_printed_by_id is None
+        else {"id": r.voucher_printed_by_id, "full_name": r.voucher_printed_by.full_name},
         "voucher_print_count": r.voucher_print_count,
         "canceled_by": None
         if r.canceled_by_id is None

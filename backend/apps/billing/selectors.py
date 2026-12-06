@@ -149,6 +149,7 @@ def refund_requests_for_user(user: User) -> QuerySet[RefundRequest]:
             "decided_by",
             "paid_payment",
             "paid_by",
+            "voucher_printed_by",
             "canceled_by",
         ),
         user,

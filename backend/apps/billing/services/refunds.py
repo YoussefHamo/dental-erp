@@ -8,7 +8,7 @@ quietly disappears.
 
 from __future__ import annotations
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Sum
 from django.utils import timezone
 
@@ -106,16 +106,26 @@ def request_refund(
             code="refund_too_big",
             details={"refundable_pt": left},
         )
-    row = RefundRequest.objects.create(
-        branch=orig.branch,
-        invoice=orig.invoice,
-        payment=orig,
-        amount_pt=amount_pt,
-        reason=reason.strip()[:300],
-        requested_by=user,
-        requested_at=timezone.now(),
-        created_by=user,
-    )
+    try:
+        # The savepoint is what lets a lost race be an answer instead of a broken transaction: the
+        # unique constraint is the rule, and this is the same 409 the check above gives when two
+        # desks ask at the same instant (reviewer, 6 Dec).
+        with transaction.atomic():
+            row = RefundRequest.objects.create(
+                branch=orig.branch,
+                invoice=orig.invoice,
+                payment=orig,
+                amount_pt=amount_pt,
+                reason=reason.strip()[:300],
+                requested_by=user,
+                requested_at=timezone.now(),
+                created_by=user,
+            )
+    except IntegrityError:
+        raise InvariantViolation(
+            "فيه طلب استرداد مفتوح على الدفعة دي. استنى الرد عليه.",
+            code="refund_already_requested",
+        ) from None
     record_audit(
         action=AuditAction.CREATE,
         actor=user,

@@ -156,6 +156,8 @@ def test_39_the_voucher_is_the_record_and_the_print_is_recorded(world):
     )
     assert first.status_code == 200
     assert first.json()["voucher_print_count"] == 1 and first.json()["voucher_printed_at"]
+    # A reprint is visible with who printed it, not only as a count.
+    assert first.json()["voucher_printed_by"]["full_name"]
     again = world["c"]["reception"].post(
         f"/api/v1/refund-requests/{rid}/voucher/", {}, format="json"
     )

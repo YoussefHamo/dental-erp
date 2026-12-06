@@ -107,6 +107,19 @@ function Row({
             {t("refund.paid_on")} <span className="date">{day(row.paid_at)}</span> · {row.paid_by?.full_name}
           </span>
         )}
+        {row.status === "paid" && row.voucher_print_count > 0 && (
+          <span className="caption muted" data-testid="voucher-prints">
+            {row.voucher_print_count === 1 ? (
+              <>{t("refund.voucher_printed")} · <span className="date">{day(row.voucher_printed_at)}</span></>
+            ) : (
+              <>
+                {t("refund.voucher_reprinted")} <span className="num">{row.voucher_print_count}</span> {t("refund.voucher_times")}
+                {" · "}{t("refund.voucher_last")} {row.voucher_printed_by?.full_name ?? "—"}
+                {" · "}<span className="date">{day(row.voucher_printed_at)}</span>
+              </>
+            )}
+          </span>
+        )}
       </div>
       {noteFor?.id === row.id && (
         <div className="refund-row__note">
@@ -133,6 +146,8 @@ export function RefundQueuePage() {
       me?.permissions.includes("payments.refund_execute"),
   );
   const queue = useRefundQueue(allowed);
+  // The paid ones are their own question: what went out, and who reprinted the voucher.
+  const paidQueue = useRefundQueue(allowed, { status: "paid" });
   const { decide, cancel } = useRefundActions();
   const [noteFor, setNoteFor] = useState<{ id: number; kind: "reject" | "cancel" } | null>(null);
   const [note, setNote] = useState("");
@@ -141,6 +156,7 @@ export function RefundQueuePage() {
   const rows = queue.data?.results ?? [];
   const waiting = rows.filter((r) => r.status === "requested");
   const promised = rows.filter((r) => r.status === "approved");
+  const paidOut = paidQueue.data?.results ?? [];
   const answered = rows.filter((r) => r.status === "rejected" || r.status === "canceled");
 
   const openNote = (id: number, kind: "reject" | "cancel") => {
@@ -200,6 +216,12 @@ export function RefundQueuePage() {
         <>
           <h2 className="section-title">{t("refund.promised")} <span className="muted">{promised.length}</span></h2>
           {promised.map((r) => <Row key={r.id} row={r} {...shared} />)}
+        </>
+      )}
+      {paidOut.length > 0 && (
+        <>
+          <h2 className="section-title">{t("refund.paid")}</h2>
+          {paidOut.map((r) => <Row key={r.id} row={r} {...shared} />)}
         </>
       )}
       {answered.length > 0 && (
