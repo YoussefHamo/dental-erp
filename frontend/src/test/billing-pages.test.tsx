@@ -403,6 +403,9 @@ describe("an invoice after an undo", () => {
     // Settled: the payment box is replaced by a line that says so, and المتبقي is 0, never -850.
     expect(screen.queryByLabelText(ar["bill.amount_now"])).toBeNull();
     expect(screen.getAllByText(ar["bill.settled"], { exact: false }).length).toBeGreaterThan(0);
+    // the body is there when there is a credit to name
+    const settledCard = screen.getByText(ar["bill.settled"], { exact: false }).closest(".card") as HTMLElement;
+    expect(settledCard.querySelector(".pay__body")).not.toBeNull();
   });
 
   it("calls a bill reversed down to nothing settled, and says it once", async () => {
@@ -423,6 +426,9 @@ describe("an invoice after an undo", () => {
     // and the settled sentence is said once, not in the card and again under the items
     expect(screen.getAllByText(ar["bill.settled"], { exact: false })).toHaveLength(1);
     expect(screen.queryByLabelText(ar["bill.amount_now"])).toBeNull();
+    // and the settled card has no body at all when there is no credit to name (reviewer, 7 Dec)
+    const card = screen.getByText(ar["bill.settled"], { exact: false }).closest(".card") as HTMLElement;
+    expect(card.querySelector(".pay__body")).toBeNull();
   });
 });
 

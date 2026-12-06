@@ -4,6 +4,7 @@ from datetime import datetime, time, timedelta
 
 from django.db.models import F, Q
 from rest_framework.generics import GenericAPIView
+from rest_framework import status
 from rest_framework.response import Response
 
 from apps.appointments.services.schedule import CAIRO  # noqa: F401
@@ -581,7 +582,13 @@ class ShiftCurrentView(GenericAPIView):
         if branch and branch.isdigit():
             qs = qs.filter(branch_id=int(branch))
         shift = qs.first()
-        return Response(s.shift_out(shift, user=request.user) if shift else None)
+        if shift is None:
+            # "No open shift" is an answer, not a failure, and 204 is the shape the client
+            # tolerates. A 200 with no body makes the browser's res.json() throw, and the screen
+            # then tells the cashier it could not tell whether a shift is open - after every close,
+            # which is exactly when she needs to open the next one.
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        return Response(s.shift_out(shift, user=request.user))
 
 
 class ShiftDetailView(GenericAPIView):
