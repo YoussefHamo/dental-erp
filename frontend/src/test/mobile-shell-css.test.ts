@@ -50,12 +50,25 @@ describe("the shell at phone widths", () => {
     expect(phone).toMatch(/\.topbar__menu\s*\{\s*display:\s*inline-flex/);
   });
 
-  it("scrolls the page on a phone instead of clipping what does not fit", () => {
-    // A desk page is a fixed frame with its own inner scrollers; at 390 the frame is shorter than
-    // the screen it is on, so the page itself has to move or half the screen is unreachable.
-    expect(desk).toMatch(/\.page\s*\{[^}]*overflow:\s*hidden/);
+  it("scrolls the page at every width instead of clipping what does not fit", () => {
+    // The page used to be clipped on a desk, so a screen taller than the window (the patients
+    // list, the reports, a long form) lost its bottom with no wheel and no scrollbar. It is the
+    // vertical scroller now, at 1280 as well as at 390.
+    expect(desk).toMatch(/\.page\s*\{[^}]*overflow-y:\s*auto/);
+    expect(desk).toMatch(/\.page\s*\{[^}]*overflow-x:\s*hidden/);
     expect(phone).toMatch(/\.page\s*\{[^}]*overflow-y:\s*auto/);
     expect(phone).toMatch(/\.page\s*\{[^}]*overflow-x:\s*hidden/);
+  });
+
+  it("keeps the day view a fixed frame on a desk, and hands it to the page on a phone", () => {
+    // The calendar and the day list have their own scrollers: a second one around them makes the
+    // two fight under the wheel. The phone block comes later in the file, so its .page rule wins
+    // there and the day view scrolls with the page like every other screen.
+    expect(css).toMatch(/\.page--scroll\s*\{\s*overflow:\s*hidden\s*;?\s*\}/);
+    expect(css.indexOf(".page--scroll { overflow: hidden }")).toBeLessThan(
+      css.indexOf("@media (max-width: 900px)"),
+    );
+    expect(phone).toMatch(/\.page\s*\{[^}]*overflow-y:\s*auto/);
   });
 });
 
