@@ -266,7 +266,7 @@ export function useAddDoctorException(branchId: number, doctorId: number) {
   return useMutation<
     unknown,
     ApiError,
-    { date: string; day_off: boolean; start_time?: string | null; end_time?: string | null; note?: string }
+    { date: string; day_off: boolean; start_time?: string | null; end_time?: string | null; note?: string; clinic?: number | null }
   >({
     mutationFn: (body) => addDoctorException(branchId, doctorId, body),
     onSuccess: () => void qc.invalidateQueries({ queryKey: settingsKeys.doctorWeek }),

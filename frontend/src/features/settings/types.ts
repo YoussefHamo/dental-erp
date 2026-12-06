@@ -222,7 +222,12 @@ export interface DoctorDay {
   end_time: string;
   break_start: string | null;
   break_end: string | null;
-  clinic_number: number | null;
+  /** The old number label, kept for a week saved before clinics were rows. The editor never sends
+   *  it: a day is saved with the clinic the person picked by name. */
+  clinic_number?: number | null;
+  /** The clinic row the day sits in, by id, and its name. The name is what every screen shows. */
+  clinic?: number | null;
+  clinic_name?: string | null;
 }
 
 export interface DoctorExceptionRow {
@@ -232,6 +237,9 @@ export interface DoctorExceptionRow {
   start_time: string | null;
   end_time: string | null;
   note: string;
+  /** The clinic the doctor sits in that date, by id and name. Null on a day off. */
+  clinic: number | null;
+  clinic_name: string | null;
 }
 
 export interface DoctorWeek {

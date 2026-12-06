@@ -92,23 +92,38 @@ def slot_starts(start: datetime, end: datetime) -> list[datetime]:
 
 def hours_on(doctor_id: int, branch_id: int, day: date) -> dict | None:
     """The hours that apply on a date: a dated exception wins over the weekday pattern. None
-    means not working (day off, or no pattern for that weekday)."""
-    exc = DoctorException.objects.filter(doctor_id=doctor_id, branch_id=branch_id, date=day).first()
+    means not working (day off, or no pattern for that weekday).
+
+    The clinic comes with them, because a counter groups doctors by the clinic they sit in that day.
+    An exception carries its own clinic; one saved before exceptions had one falls back to the
+    clinic the doctor usually sits in that weekday, so an extra shift does not vanish from every
+    counter.
+    """
+    usual = None
+    exc = (
+        DoctorException.objects.filter(doctor_id=doctor_id, branch_id=branch_id, date=day)
+        .select_related("clinic")
+        .first()
+    )
     if exc is not None:
         if exc.day_off:
             return None
+        clinic = exc.clinic
+        if clinic is None:
+            usual = _usual_hours(doctor_id, branch_id, day)
+            clinic = usual.clinic if usual is not None else None
         return {
             "start": exc.start_time,
             "end": exc.end_time,
             "break_start": None,
             "break_end": None,
-            "clinic_number": None,
-            "clinic": None,
+            "clinic_number": usual.clinic_number if usual is not None else None,
+            "clinic": clinic.pk if clinic is not None else None,
+            "clinic_name": clinic.name_ar if clinic is not None else None,
             "exception": exc.note or "extra",
         }
-    usual = DoctorHours.objects.filter(
-        doctor_id=doctor_id, branch_id=branch_id, weekday=day.weekday()
-    ).first()
+    if usual is None:
+        usual = _usual_hours(doctor_id, branch_id, day)
     if usual is None:
         return None
     return {
@@ -120,7 +135,16 @@ def hours_on(doctor_id: int, branch_id: int, day: date) -> dict | None:
         # The row a counter groups. Null on a week saved before clinics were rows, which the
         # backfill filled in; the number is still what every screen reads.
         "clinic": usual.clinic_id,
+        "clinic_name": usual.clinic.name_ar if usual.clinic_id else None,
     }
+
+
+def _usual_hours(doctor_id: int, branch_id: int, day: date):
+    return (
+        DoctorHours.objects.filter(doctor_id=doctor_id, branch_id=branch_id, weekday=day.weekday())
+        .select_related("clinic")
+        .first()
+    )
 
 
 def require_working(doctor_id: int, branch_id: int, start: datetime, end: datetime) -> None:

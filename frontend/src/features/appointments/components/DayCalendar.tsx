@@ -4,7 +4,7 @@ import { t } from "../../../i18n";
 import { clockText, hourText } from "../../../lib/clock";
 import { appointmentsCount, minutesText, percentText, rangeText } from "../../../lib/plural";
 import { cairoMinutes, endMinutes, fitsHours, hhmm, isLate, parseHhmm, resizeDuration, slotAt, snapStart, STEP, WHOLE_DAY, type DayWindow } from "../time";
-import type { Appointment, DoctorColumn, Status } from "../types";
+import type { Appointment, DoctorColumn, DoctorHours, Status } from "../types";
 
 interface Props {
   day: string;
@@ -44,6 +44,14 @@ function closedBands(h: DoctorColumn["hours"], win: DayWindow): { from: number; 
   if (h.break_start && h.break_end) push(parseHhmm(h.break_start), endMinutes(h.break_end));
   push(Math.min(e, win.close), win.close);
   return bands;
+}
+
+/** The clinic a doctor sits in that day, by name: two clinics can share a number, so the number is
+ *  only a fallback for a week saved before clinics were rows. */
+function clinicLabel(hours: DoctorHours): string {
+  if (hours.clinic_name) return hours.clinic_name;
+  if (hours.clinic_number != null) return `${t("booking.clinic")} ${hours.clinic_number}`;
+  return t("sched.no_clinic");
 }
 
 export function DayCalendar({ doctors, appointments, filter, now, isToday, canEdit, durations, window: win = WHOLE_DAY, onMove, onRefuse, onBook, onOpen }: Props) {
@@ -156,7 +164,7 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
                   <div className="doc-head__name">{d.full_name}</div>
                   <div className="doc-head__spec">
                     {d.hours
-                      ? `${t("booking.clinic")} ${d.hours.clinic_number ?? "-"} · ${rangeText(clockText(parseHhmm(d.hours.start)), clockText(parseHhmm(d.hours.end)))}`
+                      ? `${clinicLabel(d.hours)} · ${rangeText(clockText(parseHhmm(d.hours.start)), clockText(parseHhmm(d.hours.end)))}`
                       : t("booking.day_off")}
                   </div>
                 </div>

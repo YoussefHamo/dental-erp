@@ -136,7 +136,7 @@ export const saveDoctorWeek = (branchId: number, doctorId: number, days: DoctorD
 export const addDoctorException = (
   branchId: number,
   doctorId: number,
-  body: { date: string; day_off: boolean; start_time?: string | null; end_time?: string | null; note?: string },
+  body: { date: string; day_off: boolean; start_time?: string | null; end_time?: string | null; note?: string; clinic?: number | null },
 ) => http.post<DoctorExceptionRow>(`/settings/branches/${branchId}/doctors/${doctorId}/exceptions/`, body);
 
 export const removeDoctorException = (id: number) =>

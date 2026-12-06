@@ -125,7 +125,9 @@ def schedule_out(branch, day, data: dict, counters=None, my_counter_id=None) -> 
                     "break_start": hhmm(h["break_start"]),
                     "break_end": hhmm(h["break_end"]),
                     "clinic_number": h["clinic_number"],
+                    # The clinic row the day sits in, and its name: the name is what is shown.
                     "clinic": h.get("clinic"),
+                    "clinic_name": h.get("clinic_name"),
                 },
             }
             for d, h in data["doctors"]

@@ -77,6 +77,7 @@ interface WeekRow {
   end: string;
   breakStart: string;
   breakEnd: string;
+  /** The clinic row the day sits in, as the id the select holds. Empty means no clinic. */
   clinic: string;
 }
 
@@ -90,13 +91,21 @@ function weekFrom(days: DoctorDay[]): Record<number, WeekRow> {
       end: row ? hhmm(row.end_time, "17:00") : "17:00",
       breakStart: row?.break_start ? hhmm(row.break_start, "13:00") : "",
       breakEnd: row?.break_end ? hhmm(row.break_end, "14:00") : "",
-      clinic: row?.clinic_number ? String(row.clinic_number) : "",
+      clinic: row?.clinic != null ? String(row.clinic) : "",
     };
   }
   return out;
 }
 
-function describeWeek(doctorName: string, days: DoctorDay[], next: Record<number, WeekRow>): string[] {
+/** What the review says before a week is saved. Clinics are named the way the branch named them;
+ *  a day with no clinic row falls back to its old number so nothing reads as nameless. */
+function describeWeek(
+  doctorName: string,
+  days: DoctorDay[],
+  next: Record<number, WeekRow>,
+  clinicName: (id: string) => string,
+  fallback: (number: number | null | undefined) => string,
+): string[] {
   const lines: string[] = [];
   for (let weekday = 0; weekday < 7; weekday += 1) {
     const now = next[weekday];
@@ -105,7 +114,7 @@ function describeWeek(doctorName: string, days: DoctorDay[], next: Record<number
     if (now.on && !before) {
       lines.push(
         `${doctorName} هيتضاف يوم ${WEEKDAYS[weekday]} من ${readable(now.start)} لـ ${readable(now.end)}` +
-          (now.clinic ? ` في عيادة ${now.clinic}.` : "."),
+          (now.clinic ? ` في ${clinicName(now.clinic)}.` : "."),
       );
     } else if (!now.on && before) {
       lines.push(`${doctorName} هيشيل يوم ${WEEKDAYS[weekday]} من جدوله.`);
@@ -116,12 +125,11 @@ function describeWeek(doctorName: string, days: DoctorDay[], next: Record<number
       if (`${now.start}–${now.end}` !== wasRaw) {
         changes.push(`المواعيد من ${was} إلى ${readable(now.start)}–${readable(now.end)}`);
       }
-      const beforeClinic = before.clinic_number ? String(before.clinic_number) : "";
+      const beforeClinic = before.clinic != null ? String(before.clinic) : "";
       if (now.clinic !== beforeClinic) {
+        const was = beforeClinic ? clinicName(beforeClinic) : fallback(before.clinic_number);
         changes.push(
-          now.clinic
-            ? `عيادة ${beforeClinic || "بدون"} إلى عيادة ${now.clinic}`
-            : `إلغاء عيادة ${beforeClinic}`,
+          now.clinic ? `العيادة من ${was} إلى ${clinicName(now.clinic)}` : `إلغاء ${was}`,
         );
       }
       if (changes.length > 0) lines.push(`${doctorName} يوم ${WEEKDAYS[weekday]}: ${changes.join("، ")}.`);
@@ -139,7 +147,7 @@ function weekBody(next: Record<number, WeekRow>): DoctorDay[] {
       end_time: row.end,
       break_start: row.breakStart || null,
       break_end: row.breakEnd || null,
-      clinic_number: row.clinic ? Number(row.clinic) : null,
+      clinic: row.clinic ? Number(row.clinic) : null,
     }));
 }
 
@@ -183,6 +191,7 @@ export function AppointmentSettingsPage() {
   const [exOff, setExOff] = useState(true);
   const [exStart, setExStart] = useState("10:00");
   const [exEnd, setExEnd] = useState("14:00");
+  const [exClinic, setExClinic] = useState("");
   const [exMsg, setExMsg] = useState("");
 
   const data = schedule.data;
@@ -200,6 +209,12 @@ export function AppointmentSettingsPage() {
     setWeekDraft((draft) => next(draft ?? weekRows));
 
   const doctorName = doctorRows.find((d) => d.id === doctorId)?.full_name ?? "";
+  // The branch's clinics as rows: the week and an exception pick one by name, never by number.
+  const clinicRows = data?.clinics ?? [];
+  const clinicName = (id: string) => clinicRows.find((c) => String(c.id) === id)?.name ?? "";
+  // A day saved before clinics were rows still reads by its number, so nothing shows as nameless.
+  const numberLabel = (number: number | null | undefined) =>
+    number ? `${t("booking.clinic")} ${number}` : t("sched.no_clinic");
 
   if (me.isPending) return <p className="muted">{t("common.loading")}</p>;
   if (me.data && !allowed) return <Navigate to="/" replace />;
@@ -262,7 +277,7 @@ export function AppointmentSettingsPage() {
 
   const askWeek = () => {
     setMsg("");
-    const lines = describeWeek(doctorName, week.data?.days ?? [], weekRows);
+    const lines = describeWeek(doctorName, week.data?.days ?? [], weekRows, clinicName, numberLabel);
     if (lines.length === 0) {
       setMsg(t("perm.nothing_changed"));
       return;
@@ -295,6 +310,7 @@ export function AppointmentSettingsPage() {
         day_off: exOff,
         start_time: exOff ? null : exStart,
         end_time: exOff ? null : exEnd,
+        clinic: exOff || !exClinic ? null : Number(exClinic),
       });
       setExDate("");
     } catch (err) {
@@ -609,23 +625,33 @@ export function AppointmentSettingsPage() {
                         />
                       </td>
                       <td>
-                        <input
-                          className="input"
-                          type="number"
-                          min={1}
-                          value={row.clinic}
-                          disabled={!row.on}
-                          aria-label={`${label} ${t("sched.clinic")}`}
-                          onChange={(e) =>
-                            setWeekRows((now) => ({ ...now, [weekday]: { ...row, clinic: e.target.value } }))
-                          }
-                        />
+                        <div className="select-wrap">
+                          <select
+                            className="select"
+                            value={row.clinic}
+                            disabled={!row.on}
+                            aria-label={`${label} ${t("sched.clinic")}`}
+                            onChange={(e) =>
+                              setWeekRows((now) => ({ ...now, [weekday]: { ...row, clinic: e.target.value } }))
+                            }
+                          >
+                            <option value="">{t("sched.no_clinic")}</option>
+                            {clinicRows.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
+            {clinicRows.length === 0 && (
+              <p className="field__hint">{t("sched.no_clinics_yet")}</p>
+            )}
             <div className="pt-form__actions">
               <button className="btn btn--glass" type="button" onClick={askWeek}>
                 {t("sched.save_week")}
@@ -666,6 +692,26 @@ export function AppointmentSettingsPage() {
                       value={exEnd}
                       onChange={setExEnd}
                     />
+                    {/* The clinic the doctor sits in on that date: an extra shift with none is a
+                        doctor no counter can show. */}
+                    <label className="field">
+                      <span className="field__label">{t("sched.clinic")}</span>
+                      <div className="select-wrap">
+                        <select
+                          className="select"
+                          value={exClinic}
+                          aria-label={t("sched.exception_clinic")}
+                          onChange={(e) => setExClinic(e.target.value)}
+                        >
+                          <option value="">{t("sched.no_clinic")}</option>
+                          {clinicRows.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </label>
                   </>
                 )}
                 <button
@@ -701,6 +747,9 @@ export function AppointmentSettingsPage() {
                           {row.day_off
                             ? t("sched.day_off")
                             : `${row.start_time ?? ""}–${row.end_time ?? ""}`}
+                          {!row.day_off && row.clinic_name && (
+                            <span className="muted"> · {row.clinic_name}</span>
+                          )}
                         </td>
                         <td>
                           <button

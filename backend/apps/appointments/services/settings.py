@@ -21,6 +21,7 @@ from apps.appointments.models import (
     Appointment,
     BranchHours,
     BranchSettings,
+    Clinic,
     DoctorException,
     DoctorHours,
     Status,
@@ -40,6 +41,9 @@ DAY_OPEN = time(0, 0)
 DAY_CLOSE = time(0, 0)
 # Appointments that still own a slot in the calendar. Done, no-show and cancelled do not.
 LIVE_STATUSES = (Status.BOOKED, Status.CONFIRMED, Status.ARRIVED, Status.PROGRESS, Status.POSTPONED)
+# A field the request did not mention at all, as opposed to one it sent as null. Leaving the clinic
+# out keeps the clinic a day already sits in; sending null takes it away.
+UNSET = object()
 
 
 def _branch_for(user: User, branch_id: int) -> Branch:
@@ -49,6 +53,29 @@ def _branch_for(user: User, branch_id: int) -> Branch:
     if branch is None:
         raise NotFoundInBranch("Not found.")
     return branch
+
+
+def _picked_clinic(branch: Branch, row: dict, was_clinic: int | None, was_number: int | None):
+    """Which clinic row a day points at after this save.
+
+    A request that names a clinic (`clinic`) gets that clinic, checked against the branch. A request
+    that never mentions the key is a screen that does not know about clinics yet: the day keeps the
+    clinic it already had, unless the legacy number itself changed, because then the old link no
+    longer describes the day. An explicit null takes the clinic away.
+    """
+    if "clinic" not in row:
+        return was_clinic if row.get("clinic_number") == was_number else None
+    raw = row.get("clinic")
+    if raw is None:
+        return None
+    clinic = Clinic.all_objects.filter(pk=raw, branch_id=branch.pk).first()
+    if clinic is None or clinic.is_deleted:
+        raise ValidationFailed(
+            "العيادة دي مش في الفرع.",
+            code="clinic_not_in_branch",
+            field_errors={"clinic": [str(raw)]},
+        )
+    return clinic.pk
 
 
 def branch_window(branch_id: int, weekday: int) -> tuple[int, int] | None:
@@ -348,6 +375,12 @@ def set_doctor_hours(
     if doctor is None:
         raise NotFoundInBranch("Not found.")
     conf = settings_for(branch.pk)
+    # What the week says now, by weekday: a save that does not mention the clinic keeps the link the
+    # day already had, so saving an untouched week never moves a doctor off their counter.
+    previous = {
+        r.weekday: r
+        for r in DoctorHours.objects.filter(doctor_id=doctor.pk, branch_id=branch.pk)
+    }
     seen: set[int] = set()
     cleaned = []
     for row in days:
@@ -388,13 +421,22 @@ def set_doctor_hours(
                 code="hours_order",
                 field_errors={"days": [str(weekday)]},
             )
-        clinic = row.get("clinic_number")
-        if clinic is not None and (clinic < 1 or clinic > conf.clinics_count):
+        clinic_number = row.get("clinic_number")
+        if clinic_number is not None and (clinic_number < 1 or clinic_number > conf.clinics_count):
             raise InvariantViolation(
                 "That clinic does not exist in this branch.",
                 code="clinic_out_of_range",
                 details={"clinics_count": conf.clinics_count},
             )
+        # The editor names a clinic, so a day carries a clinic id and the row stores the link. The
+        # legacy number only labels a day that has no clinic row, and it is left exactly as it was
+        # while the day stays in the clinic it was in.
+        was = previous.get(weekday)
+        was_clinic = was.clinic_id if was is not None else None
+        was_number = was.clinic_number if was is not None else None
+        clinic_id = _picked_clinic(branch, row, was_clinic, was_number)
+        if clinic_id is not None:
+            clinic_number = was_number if clinic_id == was_clinic else None
         break_start, break_end = row.get("break_start"), row.get("break_end")
         if (break_start is None) != (break_end is None):
             raise ValidationFailed(
@@ -416,7 +458,8 @@ def set_doctor_hours(
                 "end_time": end,
                 "break_start": break_start,
                 "break_end": break_end,
-                "clinic_number": clinic,
+                "clinic_number": clinic_number,
+                "clinic_id": clinic_id,
             }
         )
     for row in cleaned:
@@ -445,10 +488,11 @@ def set_doctor_hours(
             "start": str(r.start_time),
             "end": str(r.end_time),
             "clinic": r.clinic_number,
+            "clinic_name": r.clinic.name_ar if r.clinic_id else None,
         }
         for r in DoctorHours.objects.filter(
             doctor_id=doctor.pk, branch_id=branch.pk, is_deleted=False
-        )
+        ).select_related("clinic")
     ]
     for old in DoctorHours.objects.filter(doctor_id=doctor.pk, branch_id=branch.pk):
         old.delete()
@@ -468,6 +512,7 @@ def set_doctor_hours(
                     "start": str(r["start_time"]),
                     "end": str(r["end_time"]),
                     "clinic": r["clinic_number"],
+                    "clinic_name": _clinic_name(r["clinic_id"]),
                 }
                 for r in cleaned
             ]
@@ -475,6 +520,12 @@ def set_doctor_hours(
         ip=ip,
     )
     return doctor_hours(doctor.pk, branch.pk)
+
+
+def _clinic_name(clinic_id: int | None) -> str | None:
+    if clinic_id is None:
+        return None
+    return Clinic.objects.filter(pk=clinic_id).values_list("name_ar", flat=True).first()
 
 
 def doctor_hours(doctor_id: int, branch_id: int) -> list[dict]:
@@ -486,10 +537,15 @@ def doctor_hours(doctor_id: int, branch_id: int) -> list[dict]:
             "break_start": r.break_start,
             "break_end": r.break_end,
             "clinic_number": r.clinic_number,
+            # The clinic row the day sits in, and its name: the name is what every screen shows.
+            "clinic": r.clinic_id,
+            "clinic_name": r.clinic.name_ar if r.clinic_id else None,
         }
         for r in DoctorHours.objects.filter(
             doctor_id=doctor_id, branch_id=branch_id, is_deleted=False
-        ).order_by("weekday")
+        )
+        .select_related("clinic")
+        .order_by("weekday")
     ]
 
 
@@ -504,6 +560,7 @@ def set_doctor_exception(
     start_time: time | None = None,
     end_time: time | None = None,
     note: str = "",
+    clinic=UNSET,
     ip: str | None = None,
 ):
     """A dated change to one doctor's usual hours: a day off, or different hours for that date."""
@@ -536,7 +593,12 @@ def set_doctor_exception(
     before = (
         None
         if obj is None
-        else {"day_off": obj.day_off, "start": str(obj.start_time), "end": str(obj.end_time)}
+        else {
+            "day_off": obj.day_off,
+            "start": str(obj.start_time),
+            "end": str(obj.end_time),
+            "clinic": obj.clinic_id,
+        }
     )
     if obj is None:
         obj = DoctorException(doctor=doctor, branch=branch, date=date, created_by=user)
@@ -544,6 +606,12 @@ def set_doctor_exception(
     obj.start_time = None if day_off else start_time
     obj.end_time = None if day_off else end_time
     obj.note = (note or "")[:200]
+    # A day off sits in no clinic. Hours given without a clinic keep the one the exception already
+    # carried, and a request that names one is checked against the branch like the week is.
+    if day_off:
+        obj.clinic_id = None
+    elif clinic is not UNSET:
+        obj.clinic_id = _picked_clinic(branch, {"clinic": clinic}, None, None)
     obj.save()
     record_audit(
         # A new dated exception is a create; editing the same date is an update.
@@ -558,6 +626,7 @@ def set_doctor_exception(
             "start": str(obj.start_time),
             "end": str(obj.end_time),
             "date": str(date),
+            "clinic": obj.clinic_id,
         },
         ip=ip,
     )
@@ -588,7 +657,9 @@ def exceptions_for(doctor_id: int, branch_id: int) -> list[DoctorException]:
     return list(
         DoctorException.objects.filter(
             doctor_id=doctor_id, branch_id=branch_id, is_deleted=False
-        ).order_by("date")
+        )
+        .select_related("clinic")
+        .order_by("date")
     )
 
 

@@ -17,9 +17,13 @@ export interface Appointment {
   notes: string;
 }
 export interface DoctorHours {
-  start: string; end: string; break_start: string | null; break_end: string | null; clinic_number: number | null;
+  start: string; end: string; break_start: string | null; break_end: string | null;
+  /** The old number label. Only a week saved before clinics were rows reads by it. */
+  clinic_number: number | null;
   /** The clinic row this week sits in. Null only on a week saved before clinics were rows. */
   clinic: number | null;
+  /** The clinic's name: what the day view shows, because the name is the clinic's identity. */
+  clinic_name: string | null;
 }
 /** A clinic as a row: the name is its identity, never the number. */
 export interface ClinicRef { id: number; name: string }

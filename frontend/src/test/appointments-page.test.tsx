@@ -271,6 +271,35 @@ describe("booking page", () => {
     expect(within(dlg).queryByTestId("open-chart")).toBeNull();
   });
 
+  it("opens on the counter in the URL, so a refresh leaves reception where they were", async () => {
+    const asked: (string | null)[] = [];
+    schedule = {
+      ...schedule,
+      counter: { id: 7, name: "كونتر 2" },
+      counters: [
+        { id: 6, name: "كونتر بيدو", sort_order: 0, clinic_ids: [2] },
+        { id: 7, name: "كونتر 2", sort_order: 1, clinic_ids: [5] },
+      ],
+      my_counter_id: 6,
+    };
+    server.use(
+      http.get("/api/v1/schedule/", ({ request }) => {
+        asked.push(new URL(request.url).searchParams.get("counter"));
+        return HttpResponse.json(schedule);
+      }),
+    );
+    renderApp("/appointments?counter=7");
+    await loaded();
+    // The URL is what the day view asks with: the counter the person pressed, not the one on their
+    // shift (6) and not the default.
+    expect(asked[0]).toBe("7");
+    expect(await screen.findByRole("button", { name: "كونتر 2" })).toHaveAttribute("aria-pressed", "true");
+
+    // Pressing كل العيادات says so in the URL too, and the view asks for the whole branch.
+    await user().click(screen.getByRole("button", { name: "كل العيادات" }));
+    await waitFor(() => expect(asked).toContain("all"));
+  });
+
   it("a doctor sees the calendar but no booking controls and no waitlist add", async () => {
     server.use(http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...me, permissions: ["appointments.read", "appointments.complete"] })));
     renderApp("/appointments");

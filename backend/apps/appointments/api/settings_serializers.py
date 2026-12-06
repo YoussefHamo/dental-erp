@@ -29,6 +29,9 @@ class DoctorHoursDaySerializer(serializers.Serializer):
     clinic_number = serializers.IntegerField(
         required=False, allow_null=True, min_value=1, max_value=40
     )
+    # The clinic the doctor sits in that day, by id. Absent means "leave the link as it is"; null
+    # means "no clinic". This is the only writer of DoctorHours.clinic in the product.
+    clinic = serializers.IntegerField(required=False, allow_null=True, min_value=1)
 
 
 class DoctorHoursWriteSerializer(serializers.Serializer):
@@ -41,6 +44,9 @@ class DoctorExceptionWriteSerializer(serializers.Serializer):
     start_time = serializers.TimeField(required=False, allow_null=True)
     end_time = serializers.TimeField(required=False, allow_null=True)
     note = serializers.CharField(required=False, allow_blank=True, max_length=200)
+    # The clinic the doctor sits in on that date. An extra shift with no clinic is a shift no
+    # counter can show.
+    clinic = serializers.IntegerField(required=False, allow_null=True, min_value=1)
 
 
 class ClinicWriteSerializer(serializers.Serializer):

@@ -17,6 +17,14 @@ const managerMe = {
   branches: [BRANCH(1, "MI", "ميامي")],
 };
 
+// Two clinics that share a number, which is why a day is saved by the clinic's id and not by a
+// number typed into a box.
+const CLINICS = [
+  { id: 9, name: "عيادة 1 بيدو", sort_order: 1 },
+  { id: 10, name: "عيادة 1 كبار", sort_order: 3 },
+];
+const COUNTERS = [{ id: 1, name: "كونتر بيدو", sort_order: 0, clinic_ids: [9] }];
+
 const SCHEDULE = {
   branch_id: 1,
   hours: Array.from({ length: 7 }, (_, weekday) => ({
@@ -28,6 +36,8 @@ const SCHEDULE = {
   clinics_count: 13,
   slot_durations: [15, 30, 45, 60, 90, 120],
   allowed_durations: [15, 30, 45, 60, 90, 120],
+  clinics: CLINICS,
+  counters: COUNTERS,
 };
 
 const DOCTORS = [{ id: 5, employee_id: "EMP-1161", full_name: "د. هدى", days: 6 }];
@@ -41,7 +51,9 @@ const WEEK = {
     end_time: "17:00",
     break_start: "13:00",
     break_end: "14:00",
-    clinic_number: 5,
+    clinic_number: 1,
+    clinic: 9,
+    clinic_name: "عيادة 1 بيدو",
   })),
   exceptions: [],
 };
@@ -224,6 +236,40 @@ describe("settings → appointments", () => {
     const statusesCard = (await screen.findByText(ar["sched.statuses"])).closest(".card") as HTMLElement;
     expect(within(statusesCard).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(statusesCard).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("picks the doctor's clinic by name and saves the clinic's id, never a number", async () => {
+    mockSchedule();
+    const bodies: unknown[] = [];
+    server.use(
+      http.put("/api/v1/settings/branches/1/doctors/5/", async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json(WEEK);
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/settings/appointments");
+    const monday = (await screen.findByLabelText(`الاثنين ${ar["sched.clinic"]}`)) as HTMLSelectElement;
+    // The names the branch gave its clinics, plus "no clinic": a number is not an option.
+    expect(Array.from(monday.options).map((o) => o.textContent)).toEqual([
+      ar["sched.no_clinic"],
+      "عيادة 1 بيدو",
+      "عيادة 1 كبار",
+    ]);
+    expect(monday.value).toBe("9");
+
+    await user.selectOptions(monday, "10");
+    await user.click(screen.getByRole("button", { name: ar["sched.save_week"] }));
+    const review = await screen.findByRole("dialog", { name: ar["perm.confirm_title"] });
+    expect(
+      within(review).getByText(/العيادة من عيادة 1 بيدو إلى عيادة 1 كبار/),
+    ).toBeInTheDocument();
+    await user.click(within(review).getByRole("button", { name: ar["perm.confirm_save"] }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    const body = bodies[0] as { days: Record<string, unknown>[] };
+    const day = body.days.find((d) => d.weekday === 0) as Record<string, unknown>;
+    expect(day.clinic).toBe(10);
+    expect("clinic_number" in day).toBe(false);
   });
 
   it("sends a reception user home instead of showing the settings", async () => {

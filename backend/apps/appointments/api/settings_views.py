@@ -32,6 +32,10 @@ def exception_out(row) -> dict:
         "start_time": _clock(row.start_time),
         "end_time": _clock(row.end_time),
         "note": row.note,
+        # The clinic the doctor sits in that date, by name: a counter can only show a doctor whose
+        # day names one.
+        "clinic": row.clinic_id,
+        "clinic_name": row.clinic.name_ar if row.clinic_id else None,
     }
 
 
@@ -156,6 +160,8 @@ class DoctorWeekView(GenericAPIView):
                         "break_start": _clock(row["break_start"]),
                         "break_end": _clock(row["break_end"]),
                         "clinic_number": row["clinic_number"],
+                        "clinic": row["clinic"],
+                        "clinic_name": row["clinic_name"],
                     }
                     for row in service.doctor_hours(doctor_id, branch_id)
                 ],
@@ -188,6 +194,8 @@ class DoctorWeekView(GenericAPIView):
                         "break_start": _clock(row["break_start"]),
                         "break_end": _clock(row["break_end"]),
                         "clinic_number": row["clinic_number"],
+                        "clinic": row["clinic"],
+                        "clinic_name": row["clinic_name"],
                     }
                     for row in service.doctor_hours(doctor_id, branch_id)
                 ],
@@ -214,6 +222,7 @@ class DoctorExceptionView(GenericAPIView):
             start_time=data.validated_data.get("start_time"),
             end_time=data.validated_data.get("end_time"),
             note=data.validated_data.get("note", ""),
+            clinic=data.validated_data.get("clinic", service.UNSET),
             ip=client_ip(request),
         )
         return Response(exception_out(row), status=http.HTTP_201_CREATED)

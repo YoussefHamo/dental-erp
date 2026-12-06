@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import { Icon } from "../../../design-system/Icon";
 import { t, type MessageKey } from "../../../i18n";
@@ -32,9 +33,22 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
   const today = cairoToday(tick);
   const [day, setDay] = useState(today);
   const [filter, setFilter] = useState<Status | "all">("all");
-  // Which counter's clinics the view draws: null means "whatever the person's shift says", and the
-  // server answers with the counter it applied. Looking at another counter writes nothing.
-  const [counter, setCounter] = useState<string | null>(null);
+  // Which counter's clinics the view draws, kept in the URL: no parameter means "whatever the
+  // person's shift says", `counter=all` is the whole branch, `counter=<id>` is one counter. A
+  // refresh leaves reception where they were; looking at another counter writes nothing.
+  const [params, setParams] = useSearchParams();
+  const rawCounter = params.get("counter");
+  // Anything but a counter id or "all" is a hand-typed URL, and the day view opens on the default
+  // rather than on a refusal.
+  const counter = rawCounter === "all" || (rawCounter !== null && /^\d+$/.test(rawCounter))
+    ? rawCounter
+    : null;
+  const setCounter = (value: string | null) => {
+    const next = new URLSearchParams(params);
+    if (value === null) next.delete("counter");
+    else next.set("counter", value);
+    setParams(next, { replace: true });
+  };
   const [booking, setBooking] = useState<SlotValue | null>(null);
   const [open, setOpen] = useState<number | null>(null);
   const [moveError, setMoveError] = useState("");
