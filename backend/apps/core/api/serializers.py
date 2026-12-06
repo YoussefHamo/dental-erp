@@ -30,6 +30,7 @@ class MeOutSerializer(serializers.ModelSerializer):
     role = RoleOutSerializer(read_only=True)
     permissions = serializers.SerializerMethodField()
     branches = serializers.SerializerMethodField()
+    default_branch_id = serializers.SerializerMethodField()
     money_own_shift = serializers.SerializerMethodField()
 
     class Meta:
@@ -42,6 +43,7 @@ class MeOutSerializer(serializers.ModelSerializer):
             "role",
             "permissions",
             "branches",
+            "default_branch_id",
             "money_own_shift",
             "must_change_password",
         ]
@@ -59,6 +61,13 @@ class MeOutSerializer(serializers.ModelSerializer):
         from apps.billing.selectors import scoped_to_own_shifts
 
         return scoped_to_own_shifts(user)
+
+    def get_default_branch_id(self, user: User) -> int | None:
+        """The branch the day opens on when the person has not chosen one (selectors.py)."""
+        from apps.core.selectors import default_branch_for
+
+        branch = default_branch_for(user)
+        return branch.pk if branch else None
 
     def get_branches(self, user: User) -> list[dict]:
         from apps.core.selectors import branches_for_user
