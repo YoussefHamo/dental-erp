@@ -253,7 +253,7 @@ export function InvoicePage() {
             <table className="lines">
               <thead><tr>
                 <th className="lines__idx">#</th><th>{t("bill.proc")}</th><th>{t("bill.tooth")}</th><th className="cell-num">{t("bill.qty")}</th>
-                <th className="cell-num">{t("bill.price")}</th><th className="cell-num">{t("bill.discount")}</th><th className="cell-num">{t("bill.line_before_discount")}</th><th className="cell-num">{t("bill.line_net")}</th><th />
+                <th className="cell-num lines__price">{t("bill.price")}</th><th className="cell-num lines__disc">{t("bill.discount")}</th><th className="cell-num lines__gross">{t("bill.line_before_discount")}</th><th className="cell-num">{t("bill.line_net")}</th><th />
               </tr></thead>
               <tbody>
                 {(draft ? lines : (inv?.lines ?? []).map((l) => ({ key: l.id, procedure: l.procedure, name_ar: l.name_ar, unit_price: l.unit_price, quantity: l.quantity, tooth: l.tooth, discount: l.discount, discount_reason: l.discount_reason, is_reversal: l.is_reversal, total: l.total } as LineDraft))).map((l, i) => {
@@ -271,9 +271,9 @@ export function InvoicePage() {
                       <td><div className="lines__proc">{l.name_ar}{l.is_reversal && <span className="muted"> · {t("bill.reversal")}</span>}</div></td>
                       <td>{draft ? <input className="input" aria-label={t("bill.tooth")} size={3} value={l.tooth} onChange={(e) => patchLine(l.key, { tooth: e.target.value })} /> : (l.tooth ? <span className="tooth">{l.tooth}</span> : <span className="muted">—</span>)}</td>
                       <td className="cell-num">{draft ? <input className="input input--num" aria-label={t("bill.qty")} size={2} value={l.quantity} onChange={(e) => patchLine(l.key, { quantity: Math.max(1, Math.min(99, Number(e.target.value) || 1)) })} /> : l.quantity}</td>
-                      <td className="cell-num">{formatEgp(l.unit_price ?? "0")}</td>
-                      <td className="cell-num">{draft && canDiscount ? <input className="input input--num" aria-label={t("bill.discount")} size={6} value={l.discount} onChange={(e) => patchLine(l.key, { discount: e.target.value })} /> : formatEgp(parseAmountInput(l.discount) ?? "0.00")}</td>
-                      <td className="cell-num">{formatEgp(fromPiasters(l.is_reversal ? -before : before))}</td>
+                      <td className="cell-num lines__price">{formatEgp(l.unit_price ?? "0")}</td>
+                      <td className="cell-num lines__disc">{draft && canDiscount ? <input className="input input--num" aria-label={t("bill.discount")} size={6} value={l.discount} onChange={(e) => patchLine(l.key, { discount: e.target.value })} /> : formatEgp(parseAmountInput(l.discount) ?? "0.00")}</td>
+                      <td className="cell-num lines__gross">{formatEgp(fromPiasters(l.is_reversal ? -before : before))}</td>
                       <td className="cell-num">{formatEgp(fromPiasters(l.is_reversal ? -net : net))}</td>
                       <td className="cell-end">{draft && <button className="icon-btn icon-btn--sm lines__del" type="button" aria-label={t("bill.remove_line")} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}><Icon name="x" /></button>}</td>
                     </tr>
