@@ -14,6 +14,9 @@ interface Props {
   now: Date;
   isToday: boolean;
   canEdit: boolean;
+  /** The clinic a summary row promised: its column is scrolled into view, so the row and the grid
+   *  it opens agree about what was pressed. */
+  focusClinic?: number | null;
   /** The lengths this branch books; a drag snaps to one of them. */
   durations?: number[];
   /** The hours this day is drawn between: the branch's own week, so a clinic open 7 to midnight
@@ -54,7 +57,7 @@ function clinicLabel(hours: DoctorHours): string {
   return t("sched.no_clinic");
 }
 
-export function DayCalendar({ doctors, appointments, filter, now, isToday, canEdit, durations, window: win = WHOLE_DAY, onMove, onRefuse, onBook, onOpen }: Props) {
+export function DayCalendar({ doctors, appointments, filter, now, isToday, canEdit, durations, window: win = WHOLE_DAY, onMove, onRefuse, onBook, onOpen, focusClinic }: Props) {
   const cols = useRef<(HTMLDivElement | null)[]>([]);
   const drag = useRef<Drag | null>(null);
   const suppressClick = useRef(false);
@@ -66,6 +69,16 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
   });
 
   useEffect(() => () => void (drag.current = null), []);
+
+  // A press on a summary row names a clinic, not a counter: bring that clinic's column into view.
+  // "nearest" keeps the page where it is, so only the horizontal scroller moves.
+  useEffect(() => {
+    if (focusClinic == null) return;
+    const i = doctors.findIndex((d) => d.hours?.clinic === focusClinic);
+    const el = i >= 0 ? cols.current[i] : null;
+    // jsdom has no scrollIntoView; a browser always does.
+    if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [focusClinic, doctors]);
 
   const colAt = (x: number): number => {
     const rects = cols.current.map((c) => c?.getBoundingClientRect());
@@ -149,6 +162,7 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
 
   return (
     <section className="cal" aria-label={t("booking.day_view")} style={style}>
+      <div className="cal__scroll">
       <div className="cal__head">
         <div className="cal__head-gutter">{t("booking.time")}</div>
         {doctors.map((d) => {
@@ -161,7 +175,7 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
               <div className="doc-head__top">
                 <span className="avatar avatar--sm">{initials(d.full_name)}</span>
                 <div className="doc-head__id">
-                  <div className="doc-head__name">{d.full_name}</div>
+                  <div className="doc-head__name" title={d.full_name}>{d.full_name}</div>
                   <div className="doc-head__spec">
                     {d.hours
                       ? `${clinicLabel(d.hours)} · ${rangeText(clockText(parseHhmm(d.hours.start)), clockText(parseHhmm(d.hours.end)))}`
@@ -184,7 +198,7 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
           <span>{ghost.name}</span>
         </div>
       )}
-      <div className="cal__body scroll-area" data-testid="cal-body">
+      <div className="cal__body" data-testid="cal-body">
         <div className="cal__gutter">
           {hourMarks.map((m, i) => (
             <div key={m} className={`hour-label${i === 0 ? " hour-label--first" : ""}${i === hourMarks.length - 1 ? " hour-label--last" : ""}`} style={{ "--h": (m - win.open) / 60 } as React.CSSProperties}>
@@ -263,6 +277,7 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
             <span className="now-flag">{clockText(nowCairo)}</span>
           </div>
         )}
+      </div>
       </div>
     </section>
   );

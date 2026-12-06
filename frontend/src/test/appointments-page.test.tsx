@@ -36,6 +36,179 @@ afterEach(() => vi.useRealTimers());
 const loaded = () => screen.findByText("منتظر 1");
 const user = () => userEvent.setup({ advanceTimers: () => undefined });
 
+describe("the day as a list, and كل العيادات as a summary", () => {
+  const two = () => {
+    schedule = {
+      ...schedule,
+      doctors: [
+        { id: 10, full_name: "د. أحمد", hours: { ...hours, clinic: 3, clinic_name: "عيادة 1 كبار" } },
+        { id: 11, full_name: "د. سلمى", hours: { ...hours, clinic: 4, clinic_name: "عيادة 2 كبار" } },
+      ],
+      appointments: [
+        appt(2, "booked", "2026-12-07T09:00:00Z", "2026-12-07T09:15:00Z"),
+        appt(1, "booked", "2026-12-07T07:00:00Z", "2026-12-07T07:30:00Z"),
+      ],
+      counters: [
+        { id: 4, name: "كونتر 1", sort_order: 0, clinic_ids: [3] },
+        { id: 5, name: "كونتر 2", sort_order: 1, clinic_ids: [4] },
+      ],
+    };
+    // The server echoes the counter it drew, which is what the strip presses.
+    server.use(
+      http.get("/api/v1/schedule/", ({ request }) => {
+        const asked = new URL(request.url).searchParams.get("counter");
+        const row = (schedule.counters as { id: number; name: string }[]).find(
+          (c) => String(c.id) === asked,
+        );
+        return HttpResponse.json({ ...schedule, counter: row ?? null });
+      }),
+    );
+  };
+
+  it("the list shows the day in time order, earliest first", async () => {
+    two();
+    renderApp("/appointments");
+    await loaded();
+    await user().click(screen.getByRole("button", { name: "قائمة" }));
+    const rows = await screen.findAllByRole("listitem");
+    const times = rows.map((r) => r.querySelector(".daylist__time")?.textContent);
+    // 07:00Z is 9:00 AM in Cairo and 09:00Z is 11:00 AM: the earlier visit comes first.
+    expect(times.slice(0, 2)).toEqual(["9:00 AM", "11:00 AM"]);
+  });
+
+  it("كل العيادات is one row per clinic with its count, and a row opens that clinic's counter", async () => {
+    two();
+    renderApp("/appointments?counter=all");
+    await loaded();
+    const summary = await screen.findByRole("region", { name: "كل العيادات" });
+    const rows = within(summary).getAllByRole("button");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("عيادة 1 كبار");
+    expect(rows[0]?.querySelector(".clinics__count")?.textContent).toBe("2");
+    await user().click(rows[1] as HTMLElement);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "كونتر 2" })).toHaveAttribute("aria-pressed", "true"),
+    );
+  });
+
+  it("clinics read in their own order, not the alphabet's", async () => {
+    schedule = {
+      ...schedule,
+      doctors: [
+        { id: 12, full_name: "د. أ", hours: { ...hours, clinic: 9, clinic_name: "عيادة 10 كبار" } },
+        { id: 11, full_name: "د. ب", hours: { ...hours, clinic: 4, clinic_name: "عيادة 2 كبار" } },
+        { id: 10, full_name: "د. ج", hours: { ...hours, clinic: 3, clinic_name: "عيادة 2 بيدو" } },
+      ],
+      appointments: [],
+    };
+    renderApp("/appointments?counter=all");
+    await loaded();
+    const summary = await screen.findByRole("region", { name: "كل العيادات" });
+    const names = within(summary)
+      .getAllByRole("button")
+      .map((b) => b.querySelector(".clinics__name")?.textContent);
+    // 2 بيدو, 2 كبار, 10 كبار: a text sort puts 10 first, which is the order that made nineteen
+    // clinics unreadable in the demo.
+    expect(names).toEqual(["عيادة 2 بيدو", "عيادة 2 كبار", "عيادة 10 كبار"]);
+  });
+
+  it("a summary row counts the chips its column draws, cancellations named beside it", async () => {
+    two();
+    schedule = {
+      ...schedule,
+      appointments: [
+        ...(schedule.appointments as unknown[]),
+        appt(3, "cancelled", "2026-12-07T10:00:00Z", "2026-12-07T10:15:00Z"),
+      ],
+    };
+    renderApp("/appointments?counter=all");
+    await loaded();
+    const summary = await screen.findByRole("region", { name: "كل العيادات" });
+    const rows = within(summary).getAllByRole("button");
+    // The column keeps the cancelled visit in its slot, so the row that opens it counts it and
+    // names it beside the number, the way the day's counter line does (Main, 6 Dec). The row said
+    // 35 while the column it opened showed 36 in the demo.
+    expect(rows[0]?.querySelector(".clinics__count")?.textContent?.replace(/\s+/g, " ").trim()).toBe(
+      "3 · 1 ملغي",
+    );
+    // The number is every chip the column draws - two live and the cancelled one - so the row and
+    // the column it opens can never disagree again.
+  });
+
+  it("pressing a clinic row brings that clinic's column into view", async () => {
+    two();
+    const spy = vi.fn();
+    Element.prototype.scrollIntoView = spy;
+    renderApp("/appointments?counter=all");
+    await loaded();
+    const summary = await screen.findByRole("region", { name: "كل العيادات" });
+    const rows = within(summary).getAllByRole("button");
+    await user().click(rows[1] as HTMLElement);
+    // The row promised عيادة 2 كبار; the grid opens on its counter, so that column is put in view
+    // rather than leaving the person to hunt for it across the scroller.
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+  });
+
+  it("the list names its columns and says the status in words", async () => {
+    two();
+    renderApp("/appointments");
+    await loaded();
+    await user().click(screen.getByRole("button", { name: "قائمة" }));
+    await screen.findAllByRole("listitem");
+    const head = document.querySelector(".daylist__head");
+    for (const label of ["المريض", "الدكتور", "عيادة", "المدة", "الحالة"]) {
+      expect(head?.textContent).toContain(label);
+    }
+    const row = document.querySelector(".daylist__row");
+    expect(row?.querySelector(".daylist__status")?.textContent).toContain("محجوز");
+    expect(row?.querySelector(".daylist__len")?.textContent).toContain("30");
+  });
+});
+
+describe("which counter the day opens on", () => {
+  // Youssef, 6 Dec: the whole-branch grid is unreadable at volume, so the day opens on the counter
+  // the person is working - and someone with no counter lands on the branch's first one, never on
+  // the eighteen-column view.
+  const withCounters = (my: number | null) => {
+    schedule = {
+      ...schedule,
+      counters: [
+        { id: 4, name: "كونتر بيدو", sort_order: 0, clinic_ids: [1, 2] },
+        { id: 5, name: "كونتر 1", sort_order: 1, clinic_ids: [3, 4, 5, 6] },
+      ],
+      my_counter_id: my,
+    };
+    const asked: string[] = [];
+    server.use(
+      http.get("/api/v1/schedule/", ({ request }) => {
+        const url = new URL(request.url);
+        asked.push(request.url);
+        const askedCounter = url.searchParams.get("counter");
+        // The server echoes the counter it drew, which is what the strip presses.
+        const row = (schedule.counters as { id: number; name: string }[]).find(
+          (c) => String(c.id) === askedCounter,
+        );
+        return HttpResponse.json({ ...schedule, counter: row ?? null });
+      }),
+    );
+    return asked;
+  };
+
+  it("opens on the counter the person's shift is on", async () => {
+    const asked = withCounters(5);
+    renderApp("/appointments");
+    await waitFor(() => expect(asked.some((u) => u.includes("counter=5"))).toBe(true));
+    const pressed = await screen.findByRole("button", { name: "كونتر 1" });
+    expect(pressed).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("gives someone with no counter the branch's first one", async () => {
+    const asked = withCounters(null);
+    renderApp("/appointments");
+    await waitFor(() => expect(asked.some((u) => u.includes("counter=4"))).toBe(true));
+  });
+});
+
 describe("booking page", () => {
   it("shows the number waiting, in order, and the rail link", async () => {
     renderApp("/appointments");

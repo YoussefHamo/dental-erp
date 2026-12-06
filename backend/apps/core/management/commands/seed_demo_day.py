@@ -63,6 +63,28 @@ CANCELLED_SHARE = 0.02  # the rest are BOOKED
 CHARTED_SHARE = 0.35  # of the finished visits: charted and invoiced
 PAID_SHARE = 0.4  # of the invoices: cash at the desk
 INVOICED = [("CONS", 1), ("COMP", 1), ("RCT", 1)]  # the story visits, in order
+# The demo clinic doctors are people, not placeholders: a column heading is read all morning, and
+# "د. عيادة 4 كبار" reads as an unfinished screen. One name per clinic, so the clinic mapping does
+# not change; adult 3 is deliberately long, so the truncation rule is exercised on a real heading.
+DEMO_DOCTOR_NAMES = {
+    ("pedo", 1): "د. هبة مجدي",
+    ("pedo", 2): "د. نهى سمير فؤاد",
+    ("adult", 1): "د. محمود عبد الله",
+    ("adult", 2): "د. رانيا خالد",
+    ("adult", 3): "د. محمد عبد الرحمن الششتاوي",
+    ("adult", 4): "د. مصطفى سيد",
+    ("adult", 5): "د. دعاء إبراهيم",
+    ("adult", 6): "د. عمر فاروق",
+    ("adult", 7): "د. إيمان صبري",
+    ("adult", 8): "د. طارق منير",
+    ("adult", 9): "د. سارة عادل",
+    ("adult", 10): "د. ياسر عبد الحميد",
+    ("adult", 11): "د. منى شعبان",
+    ("adult", 12): "د. حسام الدين فتحي",
+    ("adult", 13): "د. آية مصطفى",
+    ("adult", 14): "د. كريم رشدي",
+    ("adult", 15): "د. نور الهدى سامي",
+}
 REASONS = ["كشف", "حشو", "تنظيف جير", "متابعة", "علاج عصب", "كشف", "خلع", "تاج"]
 FIRST_NAMES = [
     ("نورهان", "female"),
@@ -111,9 +133,15 @@ def _count(value: str) -> int:
     return int(value)
 
 
-def _status_for(index: int, total: int) -> str:
-    """The day's mix, by position, so the same date always builds the same day."""
-    share = index / total
+def _status_for(index: int, live: int) -> str:
+    """The day's mix, by position, so the same date always builds the same day.
+
+    `live` is the day's own count: the cancelled ones sit on top of it, at the end, so the day
+    holds exactly that many appointments a person can act on (Main, 6 Dec).
+    """
+    if index >= live:
+        return Status.CANCELLED
+    share = index / live
     if share < DONE_SHARE:
         return Status.DONE
     if share < DONE_SHARE + ARRIVED_SHARE:
@@ -122,8 +150,6 @@ def _status_for(index: int, total: int) -> str:
         return Status.CONFIRMED
     if share < DONE_SHARE + ARRIVED_SHARE + CONFIRMED_SHARE + NOSHOW_SHARE:
         return Status.NOSHOW
-    if share < DONE_SHARE + ARRIVED_SHARE + CONFIRMED_SHARE + NOSHOW_SHARE + CANCELLED_SHARE:
-        return Status.CANCELLED
     return Status.BOOKED
 
 
@@ -171,6 +197,29 @@ class Command(BaseCommand):
         self._clinic_doctors(branch, clinics, count)
         doctor.branches.add(branch)
 
+        # A day that already holds bookings is not rebuilt. Without this the run walks straight
+        # into uniq_doctor_slot and dies with an IntegrityError halfway through the transaction,
+        # which tells the person who ran it neither which day nor what to do about it.
+        taken = Appointment.objects.filter(branch=branch, start__date=day).count()
+        if taken:
+            raise CommandError(
+                f"{day} {branch.code}: this day is already seeded - it holds {taken} appointments "
+                f"on that date. Nothing was written. Seed a different date, or clear this day "
+                f"first."
+            )
+
+        # Slots are one row per doctor per fifteen minutes with no branch in the key, and the demo
+        # doctor works in every branch - so another branch's day on the same date already holds
+        # this date's slots. Say that, instead of dying on uniq_doctor_slot.
+        held = AppointmentSlot.objects.filter(slot_start__date=day).count()
+        if held:
+            raise CommandError(
+                f"{day}: this date already holds {held} slots, from another branch's day. "
+                f"A slot is one row per doctor per fifteen minutes across the whole database, so "
+                f"one date can only hold one branch's day. Clear that day first, or seed a "
+                f"different date."
+            )
+
         # A day with a deleted appointment cannot be rebuilt: the row still holds its slot, so a
         # re-run would either collide with it or quietly leave the day short.
         deleted = Appointment.all_objects.filter(
@@ -183,8 +232,12 @@ class Command(BaseCommand):
             )
 
         shift = self._drawer(branch, cashier, day)
-        patients = self._patients(branch, day, count)
-        visits = self._visits(branch, day, patients)
+        # The cancelled visits are on top of the day's count, not inside it: a 600-patient day
+        # holds 600 appointments a person can act on, and the cancellations sit beside that
+        # number on the screen instead of reducing it.
+        cancelled = round(count * CANCELLED_SHARE)
+        patients = self._patients(branch, day, count + cancelled)
+        visits = self._visits(branch, day, patients, count)
 
         ensure_chart_links()
         charted = self._chart(doctor, patients[:2])
@@ -193,7 +246,7 @@ class Command(BaseCommand):
 
         before = Invoice.objects.count()
         finished = [v for v in visits if v.status == Status.DONE]
-        invoiced = finished[: int(len(visits) * DONE_SHARE * CHARTED_SHARE)]
+        invoiced = finished[: int(count * DONE_SHARE * CHARTED_SHARE)]
         invoices = []
         for n, visit in enumerate(invoiced):
             code = INVOICED[n][0] if n < len(INVOICED) else "CONS"
@@ -229,9 +282,15 @@ class Command(BaseCommand):
                 user = User.objects.create_user(
                     employee_id=employee_id,
                     password=os.environ["DEMO_USER_PASSWORD"],
-                    full_name=f"د. عيادة {key[1]} {'بيدو' if key[0] == 'pedo' else 'كبار'}",
+                    full_name=DEMO_DOCTOR_NAMES[key],
                     role_id=role_id,
                 )
+            # A doctor made before the names were real keeps the placeholder; rename in place, so a
+            # rebuild of an existing demo database shows the same names as a fresh one.
+            name = DEMO_DOCTOR_NAMES[key]
+            if user.full_name != name:
+                user.full_name = name
+                user.save(update_fields=["full_name"])
             user.branches.add(branch)
             ensure_billing_row(user)
             for weekday in range(7):
@@ -320,7 +379,9 @@ class Command(BaseCommand):
             )
         return people
 
-    def _visits(self, branch: Branch, day: date, patients: list[Patient]) -> list[Appointment]:
+    def _visits(
+        self, branch: Branch, day: date, patients: list[Patient], live: int | None = None
+    ) -> list[Appointment]:
         """The day's bookings, spread over the doctors and the whole working day."""
         doctors = list(
             User.objects.filter(employee_id__startswith="EMP-41", is_active=True).order_by(
@@ -332,8 +393,9 @@ class Command(BaseCommand):
         open_hour, close_hour = 9, 21
         per_doctor = (close_hour - open_hour) * 4  # 15-minute bookings
         made: list[Appointment] = []
+        live = len(patients) if live is None else live
         for index, patient in enumerate(patients):
-            status = _status_for(index, len(patients))
+            status = _status_for(index, live)
             doctor = doctors[index % len(doctors)]
             slot = index // len(doctors)
             start = self._at(day, open_hour + (slot % per_doctor) // 4, 15 * (slot % 4))
