@@ -103,6 +103,13 @@ class P:
     APPROVALS_DECIDE = "approvals.decide"
     CLAIMS_READ = "claims.read"
     CLAIMS_MANAGE = "claims.manage"  # build, send and settle a company's month
+    # The CRM (docs/spec/crm.md). The call centre logs calls, moderation logs the written
+    # channels, and either may take a complaint; the manager and the owner hold all three. They
+    # are capabilities, not roles: one person is given one on the staff screen, because the
+    # difference is which channel they answer, not which job they do.
+    CRM_CALL_CENTRE = "crm.callcentre"  # log a call
+    CRM_MODERATION = "crm.moderation"  # log a WhatsApp, page or social message
+    CRM_COMPLAINT_MANAGE = "crm.complaint_manage"  # raise, handle and close a complaint
 
 
 ALL_PERMISSIONS = frozenset(
@@ -162,6 +169,9 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.PLANS_ACCEPT,
             P.APPROVALS_REQUEST,
             P.APPROVALS_READ,
+            P.CRM_CALL_CENTRE,
+            P.CRM_MODERATION,
+            P.CRM_COMPLAINT_MANAGE,
         }
     ),
     RoleCode.DOCTOR: frozenset(
@@ -354,6 +364,19 @@ PERMISSION_CATALOGUE: tuple[tuple[str, str, tuple[tuple[str, str, str], ...]], .
             (P.PLANS_READ, "عرض الخطط", "See plans"),
             (P.PLANS_WRITE, "كتابة خطة", "Write a plan"),
             (P.PLANS_ACCEPT, "تسجيل موافقة المريض", "Record the patient's consent"),
+        ),
+    ),
+    (
+        "الكول سنتر والشكاوى",
+        "Call centre and complaints",
+        (
+            (P.CRM_CALL_CENTRE, "تسجيل مكالمة", "Log a call"),
+            (
+                P.CRM_MODERATION,
+                "تسجيل رسالة واتساب أو صفحة",
+                "Log a WhatsApp, page or social message",
+            ),
+            (P.CRM_COMPLAINT_MANAGE, "تسجيل ومتابعة الشكاوى", "Raise and handle complaints"),
         ),
     ),
 )

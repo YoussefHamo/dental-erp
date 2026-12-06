@@ -53,6 +53,7 @@ INSTALLED_APPS = [
     "apps.core",
     "apps.patients",
     "apps.appointments",
+    "apps.crm",
     "apps.billing",
     "apps.insurance",
     "apps.chart",
