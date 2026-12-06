@@ -51,6 +51,7 @@ export const ar = {
   "home.title": "الرئيسية",
   "home.scope.all": "كل الفروع",
   "home.scope.mine": "فروعك",
+  "home.scope.control": "نطاق الأرقام",
   "home.kpi.appointments": "مواعيد النهاردة",
   "home.kpi.pending": "لسه مفتوحة",
   "home.kpi.collected": "محصّل النهاردة",

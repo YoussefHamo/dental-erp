@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 
 import { Icon } from "../design-system/Icon";
+import { useMe } from "../features/auth/hooks";
+import { ScopeChoice } from "../features/home/ScopeChoice";
 import { useBranch } from "../features/shell/branchContext";
 import { useHome } from "../features/home/hooks";
 import type { Home, HomeAppointment } from "../features/home/types";
@@ -355,18 +357,30 @@ export function HomePage() {
     const id = window.setInterval(() => setNow(new Date()), 30_000);
     return () => window.clearInterval(id);
   }, []);
-  // The shell's branch drives the figures, so the header and the numbers are about the same place.
-  const { current } = useBranch();
-  const q = useHome(day, current?.id ?? null);
+  // The shell's branch drives the figures unless the wider view is on, so the header and the
+  // numbers are always about the same place. Picking a branch in the top bar ends the wider view.
+  const { current, branches } = useBranch();
+  const me = useMe();
+  const seesAll = me.data?.role.all_branches ?? false;
+  const canChoose = seesAll || branches.length > 1;
+  const [wide, setWide] = useState(false);
+  useEffect(() => setWide(false), [current?.id]);
+  const showWide = canChoose && wide;
+  const q = useHome(day, showWide ? null : (current?.id ?? null));
   const data = q.data;
   const today = data?.today ?? cairoToday();
+  // Named from what the server answered; while it loads, from what was asked.
   const scope = data
     ? data.scope.all_branches
       ? t("home.scope.all")
       : data.scope.branches.length === 1
         ? `${t("shell.branch_label")} ${data.scope.branches[0]?.name_ar ?? ""}`
         : `${t("home.scope.mine")}: ${data.scope.branches.map((b) => b.name_ar).join(" · ")}`
-    : (current?.name_ar ?? "");
+    : showWide
+      ? seesAll
+        ? t("home.scope.all")
+        : t("home.scope.mine")
+      : (current?.name_ar ?? "");
 
   return (
     <>
@@ -381,6 +395,7 @@ export function HomePage() {
           <div className="page-head__sub">{scope}</div>
         </div>
         <div className="page-head__actions">
+          {canChoose && <ScopeChoice wide={showWide} onChange={setWide} current={current} seesAll={seesAll} />}
           <div className="segmented" role="group" aria-label={t("booking.nav_days")}>
             <button
               className="segmented__item"
