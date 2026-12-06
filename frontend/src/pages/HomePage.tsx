@@ -430,7 +430,7 @@ export function HomePage() {
           <p className="muted">{t("common.loading")}</p>
         </div>
       ) : !data ? (
-        <div className="card home-empty" role="alert">
+        <div className="card home-empty">
           <LoadError
             error={q.error}
             message={t("home.load_error")}

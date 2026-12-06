@@ -27,7 +27,8 @@ export function LoadError({
   const refused =
     error instanceof ApiError && (error.status === 403 || error.code === "permission_denied");
   if (refused) {
-    return <p className={muted ? "muted" : undefined}>{forbidden ?? t("common.forbidden")}</p>;
+    // The refusal announces once too: the screen no longer wraps LoadError in its own alert.
+    return <p className={muted ? "muted" : undefined} role="alert">{forbidden ?? t("common.forbidden")}</p>;
   }
   return (
     <>

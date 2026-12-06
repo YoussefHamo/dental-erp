@@ -67,8 +67,15 @@ export function NotificationsPage() {
             {t("common.loading")}
           </p>
         )}
-        {query.isError && (
-          <div className="notif-state" role="alert">
+        {query.isError && rows.length > 0 && (
+          // The cached notices are worth more than an error card, so they stay; the person only
+          // needs to know the refresh failed (Main, 6 Dec).
+          <p className="caption muted notif-state" role="status" data-testid="notif-stale">
+            {t("notifications.stale")}
+          </p>
+        )}
+        {query.isError && rows.length === 0 && (
+          <div className="notif-state">
             <LoadError
               error={query.error}
               message={t("notifications.error")}

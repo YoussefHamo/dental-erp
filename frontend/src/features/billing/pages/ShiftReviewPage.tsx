@@ -11,6 +11,7 @@ import { useBranch } from "../../shell/branchContext";
 import { CloseDrawer } from "../components/CloseDrawer";
 import { useShifts } from "../hooks";
 import { formatEgp, toPiasters } from "../money";
+import { LoadError } from "../../../design-system/LoadError";
 import type { Shift } from "../types";
 
 export type ShiftState = "open" | "pending" | "reviewed";
@@ -150,7 +151,13 @@ export function ShiftReviewPage() {
               </tr>
             </thead>
             <tbody>
-              {rows.length === 0 && !q.isPending && (
+              {q.isError && (
+                <tr><td colSpan={9}>
+                  <LoadError error={q.error} message={t("shift.review.load_error")} onRetry={() => void q.refetch()} small />
+                </td></tr>
+              )}
+              {/* "nothing waiting for review" must not stand in for "we could not load" (Main, 6 Dec). */}
+              {rows.length === 0 && !q.isPending && !q.isError && (
                 <tr><td colSpan={9} className="muted">{t("shift.review.empty")}</td></tr>
               )}
               {rows.map((s) => (

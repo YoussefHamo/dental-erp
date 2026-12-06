@@ -31,7 +31,7 @@ function Loading({ rows = 3 }: { rows?: number }) {
 
 function RolesLoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   return (
-    <div className="card__body" role="alert">
+    <div className="card__body">
       <LoadError error={error} message={t("perm.load_error")} onRetry={onRetry} small />
     </div>
   );

@@ -23,6 +23,7 @@ import { CounterSettings } from "../components/CounterSettings";
 import { TimeSelect } from "../components/TimeSelect";
 import { parseHhmm } from "../../appointments/time";
 import type { DoctorDay, HoursBody, ScheduleDay } from "../types";
+import { LoadError } from "../../../design-system/LoadError";
 
 const WEEKDAYS = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"];
 
@@ -396,6 +397,10 @@ export function AppointmentSettingsPage() {
         </div>
         {schedule.isPending ? (
           <div className="card__body muted">{t("common.loading")}</div>
+        ) : schedule.isError ? (
+          <div className="card__body">
+            <LoadError error={schedule.error} message={t("sched.load_error")} onRetry={() => void schedule.refetch()} small />
+          </div>
         ) : (
           <div className="card__body">
             <table className="lines perm-table">
