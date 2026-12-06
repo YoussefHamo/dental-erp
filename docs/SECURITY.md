@@ -31,6 +31,10 @@ checklist.
   staff; no composition rules beyond that; check against a breached-password list.
 - Session: 12-hour idle timeout, absolute 7-day expiry, rotate session id on login
   and on privilege change. Logout invalidates server-side.
+- A password change ends the sessions the old password opened. A browser session does this
+  through Django's own session hash; a mobile refresh token carries `password_changed_at`
+  (`pwd_at`) and is refused once the password is newer than the token
+  (`core/services/tokens.py`). An access token already issued lives at most 10 minutes.
 - No "remember me" on shared reception PCs: the login page offers no persistent-login
   checkbox. Record this as a deliberate product-security choice; if the owner wants
   one, it is a spec change, not a code change.
@@ -232,6 +236,12 @@ are Cairo's, because that is what a branch manager needs to know.
   `CSRF_COOKIE_SECURE`; CSRF on all session-auth writes (DRF enforces this for
   session auth; no `csrf_exempt` anywhere).
 - Error pages disclose nothing; 5xx goes to structured logs with trace ids.
+- Access logs keep the method and the path and never the query string: a patient search is
+  `GET /api/v1/patients/?q=<name or phone>`, so gunicorn's format is `%(m)s %(U)s` and nginx's
+  log_format uses `$uri` (`backend/gunicorn.conf.py`, `frontend/nginx/default.conf`). No request
+  body, password, token or patient identifier is logged anywhere.
+- Every `/api/` answer carries `Cache-Control: no-store`: a reception PC is shared, and the next
+  person at that desk must not find the previous patient in the browser's cache.
 
 ## 12. Dependencies and containers
 

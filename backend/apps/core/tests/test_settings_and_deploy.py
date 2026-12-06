@@ -116,7 +116,34 @@ def test_nginx_upstream_is_the_env_var_so_a_paas_can_point_it_at_its_private_hos
     assert "resolver ${NGINX_LOCAL_RESOLVERS} valid=5s;" in template
 
 
+def test_the_api_logs_the_path_and_not_the_query_string():
+    """The search URL carries a patient's name, so the access log must not keep the query.
+
+    SECURITY.md s9 and BACKEND_STANDARDS.md s10: no PII in logs. Gunicorn's default line is the raw
+    request line (`%(r)s`), query string included, so the format is stated instead.
+    """
+    conf = (ROOT / "backend" / "gunicorn.conf.py").read_text()
+    fmt = next(line for line in conf.splitlines() if line.startswith("access_log_format"))
+    assert "%(U)s" in fmt  # PATH_INFO: no query string
+    assert "%(r)s" not in fmt  # the raw URI: the query string
+    assert "accesslog" in conf
+
+
+def test_the_container_is_served_by_that_configuration():
+    dockerfile = (ROOT / "backend" / "Dockerfile").read_text()
+    assert "gunicorn -c gunicorn.conf.py" in dockerfile
+    assert "--access-logformat" not in dockerfile  # one place for the format, not two
+
+
+def test_every_api_answer_is_marked_no_store_in_every_environment():
+    from config.settings import base
+
+    assert "apps.core.middleware.ApiNoStoreMiddleware" in base.MIDDLEWARE
+
+
 def test_gunicorn_workers_are_settable_for_small_instances():
     dockerfile = (ROOT / "backend" / "Dockerfile").read_text()
+    conf = (ROOT / "backend" / "gunicorn.conf.py").read_text()
     assert "ENV GUNICORN_WORKERS=3" in dockerfile
-    assert "--workers ${GUNICORN_WORKERS}" in dockerfile
+    assert 'os.environ.get("GUNICORN_WORKERS", "3")' in conf  # the conf file reads the env var
+    assert "--workers" not in dockerfile  # one place for the worker count, not two

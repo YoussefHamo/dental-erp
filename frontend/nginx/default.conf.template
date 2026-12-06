@@ -17,11 +17,19 @@ map $host $api_upstream {
   default ${API_PROXY_TARGET};
 }
 
+# The access log is kept for good, and a patient's name travels in a search URL
+# (`GET /api/v1/patients/?q=<what was typed>`), so the line keeps the path and drops the query
+# string. `$request` would write the query down verbatim; `$uri` is the path alone. Who, when,
+# which endpoint, what status and how many bytes are all still there for an incident review.
+log_format noquery '$remote_addr - $remote_user [$time_local] "$request_method $uri $server_protocol" '
+                   '$status $body_bytes_sent "$http_referer" "$http_user_agent"';
+
 server {
   listen 8080;
   root /usr/share/nginx/html;
   index index.html;
   server_tokens off;
+  access_log /var/log/nginx/access.log noquery;
 
   add_header X-Content-Type-Options nosniff always;
   add_header X-Frame-Options DENY always;
@@ -32,6 +40,10 @@ server {
   # private hostname on a PaaS. The image entrypoint renders this template with envsubst, filtered
   # to API_PROXY_TARGET only (NGINX_ENVSUBST_FILTER), so the nginx variables below are left alone.
   location /api/ {
+    # An x-ray is up to 15 MB and an uncompressed DICOM 60 MB (apps/patients/services/clinical.py).
+    # nginx's default is 1 MB, which would answer 413 before the app's own limits were ever asked;
+    # 64m clears the largest file the service accepts and leaves the service the authority.
+    client_max_body_size 64m;
     # A variable, so nginx resolves the name per request (cached for `valid` above) instead of
     # pinning the address it saw at boot. With a literal, an api that redeploys on a new address
     # leaves this nginx talking to the old one until it is restarted too. No URI part, so the
