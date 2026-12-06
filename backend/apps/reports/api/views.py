@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from rest_framework.generics import GenericAPIView
 from rest_framework.response import Response
-from rest_framework.serializers import DateField, Serializer, ValidationError
+from rest_framework.serializers import DateField, IntegerField, Serializer, ValidationError
 
 from apps.billing.money import fmt_egp
 from apps.billing.services.common import today_cairo
 from apps.core.permissions import RolePermission
 from apps.core.permissions_registry import P
+from apps.core.selectors import branches_for_user
 from apps.reports import selectors
 
 
@@ -17,13 +18,15 @@ class ReportsQuerySerializer(Serializer):
 
     start = DateField(required=False)
     end = DateField(required=False)
+    # The branch the shell is showing. Absent means the centre: every branch the person may see.
+    branch = IntegerField(required=False, allow_null=True)
 
     def validate(self, attrs):
         end = attrs.get("end") or today_cairo()
         start = attrs.get("start") or selectors.first_of_month(end)
         if start > end:
             raise ValidationError({"start": "The period starts after it ends."})
-        return {"start": start, "end": end}
+        return {"start": start, "end": end, "branch": attrs.get("branch")}
 
 
 def _money_row(row: dict) -> dict:
@@ -110,5 +113,12 @@ class ReportsView(GenericAPIView):
         query = ReportsQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
         period = query.validated_data
-        data = selectors.report_for(request.user, period["start"], period["end"])
+        branch = None
+        if period["branch"] is not None:
+            # A branch the person cannot see is refused the same way the permission itself would
+            # be, rather than silently reporting the centre.
+            branch = branches_for_user(request.user).filter(pk=period["branch"]).first()
+            if branch is None:
+                raise ValidationError({"branch": "That branch is not yours."})
+        data = selectors.report_for(request.user, period["start"], period["end"], branch)
         return Response(reports_out(data))

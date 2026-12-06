@@ -27,7 +27,7 @@ from apps.billing.models import (
 )
 from apps.billing.selectors import invoice_money, invoices_for_user, payments_for_user
 from apps.chart.models import ProcedureStatus, ToothEntry
-from apps.core.models import User
+from apps.core.models import Branch, User
 from apps.core.permissions_registry import P
 from apps.core.selectors import branches_for_user, for_user
 from apps.insurance.models import ClaimBatch
@@ -60,14 +60,15 @@ def can_see_receivables(user: User) -> bool:
     return user.has_permission_code(P.CLAIMS_READ)
 
 
-def completed_in(user: User, start: date, end: date):
-    """Procedures completed inside the period, in the branches the user may see.
+def completed_in(user: User, start: date, end: date, branch: Branch | None = None):
+    """Procedures completed inside the period, in the branches the user may see - or in the one
+    branch the screen is showing, when it is showing a branch.
 
     Completion is `priced_at`, the stamp the freeze writes and an undo clears - the same field
     the claims service scopes a month by, so a procedure belongs to one period only.
     """
     first, last = period_bounds(start, end)
-    return for_user(
+    rows = for_user(
         ToothEntry.objects.filter(
             status=ProcedureStatus.COMPLETED,
             is_deleted=False,
@@ -76,31 +77,34 @@ def completed_in(user: User, start: date, end: date):
         ),
         user,
     )
+    return rows.filter(branch=branch) if branch is not None else rows
 
 
 def _figures(row: dict) -> dict:
     return {key: row.get(key) or 0 for key in ZERO}
 
 
-def revenue_by_branch(user: User, start: date, end: date) -> list[dict]:
+def revenue_by_branch(user: User, start: date, end: date, branch: Branch | None = None) -> list[dict]:
     """One row per branch the user may see, the busiest first. A branch with nothing completed
-    in the period stays with zeros rather than vanishing."""
-    rows = {
-        b.pk: {"key": b.pk, "code": b.code, "name": b.name_ar, **ZERO}
-        for b in branches_for_user(user)
-    }
-    for row in completed_in(user, start, end).values("branch_id").annotate(**SUMS):
+    in the period stays with zeros rather than vanishing. Scoped to one branch, it is one row."""
+    branches = branches_for_user(user)
+    if branch is not None:
+        branches = branches.filter(pk=branch.pk)
+    rows = {b.pk: {"key": b.pk, "code": b.code, "name": b.name_ar, **ZERO} for b in branches}
+    for row in completed_in(user, start, end, branch).values("branch_id").annotate(**SUMS):
         target = rows.get(row["branch_id"])
         if target is not None:
             target.update(_figures(row))
     return sorted(rows.values(), key=lambda r: (-r["gross_pt"], r["code"]))
 
 
-def revenue_by_doctor(user: User, start: date, end: date) -> list[dict]:
+def revenue_by_doctor(user: User, start: date, end: date, branch: Branch | None = None) -> list[dict]:
     """The doctor who completed the procedure carries its money (MONEY-RULES 27): `completed_by`
     first, and `doctor` only while a row has no completer."""
     groups = list(
-        completed_in(user, start, end).values("completed_by_id", "doctor_id").annotate(**SUMS)
+        completed_in(user, start, end, branch)
+        .values("completed_by_id", "doctor_id")
+        .annotate(**SUMS)
     )
     merged: dict[int, dict] = {}
     for group in groups:
@@ -116,10 +120,10 @@ def revenue_by_doctor(user: User, start: date, end: date) -> list[dict]:
     return sorted(merged.values(), key=lambda r: (-r["gross_pt"], r["name"]))
 
 
-def revenue_by_procedure(user: User, start: date, end: date) -> list[dict]:
+def revenue_by_procedure(user: User, start: date, end: date, branch: Branch | None = None) -> list[dict]:
     """What each procedure earned in the period, biggest first."""
     groups = list(
-        completed_in(user, start, end)
+        completed_in(user, start, end, branch)
         .values("procedure_type_id", "procedure_type__name_ar")
         .annotate(**SUMS)
     )
@@ -134,7 +138,7 @@ def revenue_by_procedure(user: User, start: date, end: date) -> list[dict]:
     return sorted(rows, key=lambda r: (-r["gross_pt"], r["name"]))
 
 
-def money_in_period(user: User, start: date, end: date) -> dict:
+def money_in_period(user: User, start: date, end: date, branch: Branch | None = None) -> dict:
     """What came in during the period, and what the period's issued invoices still owe.
 
     Same shape and same sources as the shift and invoice screens: `collected` is payments minus
@@ -142,8 +146,13 @@ def money_in_period(user: User, start: date, end: date) -> dict:
     inside the period. An older invoice paid now shows in `collected` and not in `outstanding`.
     """
     first, last = period_bounds(start, end)
+    payments = payments_for_user(user)
+    invoices = invoices_for_user(user)
+    if branch is not None:
+        payments = payments.filter(branch=branch)
+        invoices = invoices.filter(branch=branch)
     totals = (
-        payments_for_user(user)
+        payments
         .filter(received_at__gte=first, received_at__lt=last)
         .aggregate(
             paid=Sum("amount_pt", filter=Q(kind=PaymentKind.PAYMENT)),
@@ -155,7 +164,7 @@ def money_in_period(user: User, start: date, end: date) -> dict:
         )
     )
     issued = list(
-        invoices_for_user(user).filter(
+        invoices.filter(
             status=InvoiceStatus.ISSUED, invoice_date__gte=start, invoice_date__lte=end
         )
     )
@@ -168,7 +177,7 @@ def money_in_period(user: User, start: date, end: date) -> dict:
     }
 
 
-def invoice_bridge(user: User, start: date, end: date) -> dict:
+def invoice_bridge(user: User, start: date, end: date, branch: Branch | None = None) -> dict:
     """The line that lets a reader walk from the revenue block to the invoices.
 
     Four figures that add up by construction: what the period's issued invoices bill is what was
@@ -176,8 +185,11 @@ def invoice_bridge(user: User, start: date, end: date) -> dict:
     split into lines a completed procedure stands behind and lines it does not, with the
     completed work no issued invoice stands behind beside it.
     """
+    issued_in_scope = invoices_for_user(user)
+    if branch is not None:
+        issued_in_scope = issued_in_scope.filter(branch=branch)
     invoices = list(
-        invoices_for_user(user).filter(
+        issued_in_scope.filter(
             status=InvoiceStatus.ISSUED, invoice_date__gte=start, invoice_date__lte=end
         )
     )
@@ -208,7 +220,7 @@ def invoice_bridge(user: User, start: date, end: date) -> dict:
     # The third line: completed work with no issued invoice behind it. A draft counts here - the
     # charge exists, the invoice does not - so discarding a draft moves the procedure from "in a
     # draft" to "in no invoice at all" without ever making the money look billed (Youssef, 5 Dec).
-    completed = completed_in(user, start, end)
+    completed = completed_in(user, start, end, branch)
     behind_issued = completed.filter(
         invoice_line__isnull=False,
         invoice_line__is_deleted=False,
@@ -258,11 +270,13 @@ def receivables_in_period(user: User, start: date, end: date) -> dict | None:
     }
 
 
-def attendance_in_period(user: User, start: date, end: date) -> dict:
+def attendance_in_period(user: User, start: date, end: date, branch: Branch | None = None) -> dict:
     """How many visits came, how many did not, and the no-show rate over the visits that were
     meant to happen: done plus no-shows. A cancelled or postponed visit is neither."""
     first, last = period_bounds(start, end)
     visits = appointments_for_user(user).filter(start__gte=first, start__lt=last)
+    if branch is not None:
+        visits = visits.filter(branch=branch)
     counts = {s.value: 0 for s in Status}
     for row in visits.values("status").annotate(n=Count("id")):
         counts[row["status"]] = row["n"]
@@ -277,22 +291,28 @@ def attendance_in_period(user: User, start: date, end: date) -> dict:
     }
 
 
-def report_for(user: User, start: date, end: date) -> dict:
-    """Every block the reports screen draws, for one period and one person."""
+def report_for(user: User, start: date, end: date, branch: Branch | None = None) -> dict:
+    """Every block the reports screen draws, for one period and one person.
+
+    With a branch, every block is that branch's: the same figures a single-branch account would
+    read. Without one, the centre - every branch the person may see, which for an owner is all of
+    them (Main, 6 Dec: the screen claimed to be a branch report while showing all branches).
+    """
+    branches = branches_for_user(user)
+    if branch is not None:
+        branches = branches.filter(pk=branch.pk)
     return {
         "start": start.isoformat(),
         "end": end.isoformat(),
         "scope": {
-            "all_branches": bool(user.role.all_branches),
-            "branches": [
-                {"id": b.pk, "code": b.code, "name_ar": b.name_ar} for b in branches_for_user(user)
-            ],
+            "all_branches": bool(user.role.all_branches) and branch is None,
+            "branches": [{"id": b.pk, "code": b.code, "name_ar": b.name_ar} for b in branches],
         },
-        "money": money_in_period(user, start, end),
-        "bridge": invoice_bridge(user, start, end),
-        "by_branch": revenue_by_branch(user, start, end),
-        "by_doctor": revenue_by_doctor(user, start, end),
-        "by_procedure": revenue_by_procedure(user, start, end),
+        "money": money_in_period(user, start, end, branch),
+        "bridge": invoice_bridge(user, start, end, branch),
+        "by_branch": revenue_by_branch(user, start, end, branch),
+        "by_doctor": revenue_by_doctor(user, start, end, branch),
+        "by_procedure": revenue_by_procedure(user, start, end, branch),
         "receivables": receivables_in_period(user, start, end),
-        "attendance": attendance_in_period(user, start, end),
+        "attendance": attendance_in_period(user, start, end, branch),
     }

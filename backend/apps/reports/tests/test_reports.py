@@ -108,3 +108,56 @@ def test_the_bridge_adds_up_and_names_the_advance_separately(world):
     # Both lines came from invoicing directly, so no completed procedure stands behind either.
     assert pt(bridge["backed"]) == 0
     assert pt(bridge["unbacked"]) == pt(bridge["invoiced"])
+
+
+def test_a_branch_scopes_every_block_to_that_branch(world):
+    """The screen claimed to be a branch report while reporting the centre (Main, 6 Dec): a branch
+    in the query is that branch's report, and the centre is what you get without one."""
+    from apps.billing.tests.helpers import issued, line, open_shift, pay
+
+    open_shift(world)
+    invoice = issued(world, lines=[line(world, "FILL")])
+    assert pay(world, invoice["id"], 50_000).status_code < 300
+
+    centre = world["c"]["owner"].get("/api/v1/reports/", _period()).json()
+    mine = world["c"]["owner"].get(
+        "/api/v1/reports/", {**_period(), "branch": world["branch"].pk}
+    ).json()
+
+    assert centre["scope"]["all_branches"] is True
+    assert mine["scope"]["all_branches"] is False
+    assert [b["code"] for b in mine["scope"]["branches"]] == ["MI"]
+    # One branch's report is the same statement the centre makes about that branch.
+    assert [row["code"] for row in mine["by_branch"]] == ["MI"]
+    assert mine["by_branch"][0]["gross"] == centre["by_branch"][0]["gross"]
+    assert mine["money"]["invoices_issued"] == centre["money"]["invoices_issued"] == 1
+    assert mine["money"]["collected"] == centre["money"]["collected"]
+
+
+def test_a_branch_with_nothing_in_it_reports_zero_rather_than_the_centre(world):
+    from apps.core.models import Branch
+
+    empty = Branch.objects.get_or_create(
+        code="SM",
+        defaults={"center": world["branch"].center, "name_ar": "سموحة", "name_en": "Smouha"},
+    )[0]
+    body = world["c"]["owner"].get(
+        "/api/v1/reports/", {**_period(), "branch": empty.pk}
+    ).json()
+    assert body["money"]["invoices_issued"] == 0
+    assert body["money"]["collected"] == "0.00"
+    assert [row["code"] for row in body["by_branch"]] == ["SM"]
+    assert body["by_doctor"] == [] and body["by_procedure"] == []
+
+
+def test_a_branch_that_is_not_yours_is_refused(world):
+    from apps.core.models import Branch
+
+    other = Branch.objects.get_or_create(
+        code="SM",
+        defaults={"center": world["branch"].center, "name_ar": "سموحة", "name_en": "Smouha"},
+    )[0]
+    assert other not in world["users"]["manager"].branches.all()
+    refused = world["c"]["manager"].get("/api/v1/reports/", {**_period(), "branch": other.pk})
+    assert refused.status_code == 400
+    assert "branch" in refused.json()["error"]["field_errors"]

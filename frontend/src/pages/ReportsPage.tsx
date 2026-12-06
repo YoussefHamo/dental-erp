@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { DateField } from "../design-system/DateField";
 import { Icon } from "../design-system/Icon";
+import { ApiError } from "../lib/http";
 import { useBranch } from "../features/shell/branchContext";
 import { useReports } from "../features/reports/hooks";
 import type { Report, ReportMoneyRow } from "../features/reports/types";
@@ -253,14 +254,24 @@ export function ReportsPage() {
   const today = cairoToday();
   const [start, setStart] = useState(() => monthStart(today));
   const [end, setEnd] = useState(() => today);
-  const q = useReports(start, end);
+  const { current, allSelected } = useBranch();
+  // A branch the shell is showing is the branch the report is about. كل الفروع is the centre, and
+  // the centre is what this screen always showed before (Main, 6 Dec: it claimed the branch and
+  // reported the centre).
+  const branchId = allSelected ? null : (current?.id ?? null);
+  const q = useReports(start, end, branchId);
   const data = q.data;
-  const { current } = useBranch();
   const scope = data
     ? data.scope.all_branches
       ? t("home.scope.all")
-      : `${t("home.scope.mine")}: ${data.scope.branches.map((b) => b.name_ar).join(" · ")}`
+      : data.scope.branches.length === 1
+        ? `${t("shell.branch_label")} ${data.scope.branches[0]?.name_ar ?? ""}`
+        : `${t("home.scope.mine")}: ${data.scope.branches.map((b) => b.name_ar).join(" · ")}`
     : (current?.name_ar ?? "");
+
+  const refused =
+    q.error instanceof ApiError &&
+    (q.error.status === 403 || q.error.code === "permission_denied");
 
   const pick = (from: string, to: string) => {
     setStart(from);
@@ -316,6 +327,12 @@ export function ReportsPage() {
       {q.isPending ? (
         <div className="card home-empty" role="status">
           <p className="muted">{t("common.loading")}</p>
+        </div>
+      ) : refused ? (
+        // A refusal is not a failure: the report is not this person's to read, and a retry button
+        // only invites them to press it again (Main, 6 Dec).
+        <div className="card home-empty" role="alert">
+          <p className="muted">{t("reports.err.forbidden")}</p>
         </div>
       ) : !data ? (
         <div className="card home-empty" role="alert">

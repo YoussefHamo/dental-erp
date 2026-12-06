@@ -5,7 +5,7 @@ import { t } from "../../../i18n";
 import { useBranch } from "../branchContext";
 
 export function BranchSwitcher() {
-  const { branches, current, select } = useBranch();
+  const { branches, current, select, allSelected, selectAll, allAvailable } = useBranch();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
@@ -26,6 +26,7 @@ export function BranchSwitcher() {
   if (!current) {
     return <span className="caption muted">{t("branch.none")}</span>;
   }
+  const canSeeAll = allAvailable && branches.length > 1;
   const single = branches.length === 1;
 
   return (
@@ -44,17 +45,32 @@ export function BranchSwitcher() {
         </span>
         <span>
           <span className="branch-switch__name">
-            {t("shell.branch_label")} {current.name_ar}
+            {t("shell.branch_label")} {allSelected ? t("home.scope.all") : current.name_ar}
           </span>
           <br />
-          <span className="branch-switch__meta">{current.code}</span>
+          <span className="branch-switch__meta">{allSelected ? t("branch.all_code") : current.code}</span>
         </span>
         {!single && <Icon name="chevron-down" />}
       </button>
       {open && (
         <ul className="branch-menu" role="listbox" aria-label={t("shell.branch_switch")}>
+          {canSeeAll && (
+            <li role="option" aria-selected={allSelected}>
+              <button
+                type="button"
+                className="branch-menu__item"
+                onClick={() => {
+                  selectAll();
+                  setOpen(false);
+                }}
+              >
+                <span>{t("home.scope.all")}</span>
+                <span className="caption muted">{t("branch.all_code")}</span>
+              </button>
+            </li>
+          )}
           {branches.map((b) => (
-            <li key={b.id} role="option" aria-selected={b.id === current.id}>
+            <li key={b.id} role="option" aria-selected={!allSelected && b.id === current.id}>
               <button
                 type="button"
                 className="branch-menu__item"
