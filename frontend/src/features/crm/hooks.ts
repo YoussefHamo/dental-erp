@@ -1,18 +1,28 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { createPatient, fetchPatients } from "../patients/api";
-import { complaintsOf, contactsOf, handleComplaint, logContact, openComplaint } from "./api";
-import type { CrmContactPage } from "./types";
+import { complaintsOf, contactsOf, handleComplaint, logContact, openComplaint, todayOf } from "./api";
+import type { CrmContactPage, CrmToday } from "./types";
 
 export const crmKeys = {
   contacts: (branch: number, day: string) => ["crm", "contacts", branch, day] as const,
   complaints: (branch: number) => ["crm", "complaints", branch] as const,
+  today: (branch: number, day: string) => ["crm", "today", branch, day] as const,
 };
 
 export const useContacts = (branch: number | undefined, day: string) =>
   useQuery<CrmContactPage>({
     queryKey: crmKeys.contacts(branch ?? 0, day),
     queryFn: () => contactsOf(branch as number, day),
+    enabled: Boolean(branch),
+    retry: false,
+  });
+
+/** The report: counted on the server, so the number is the branch's, not this screen's. */
+export const useToday = (branch: number | undefined, day: string) =>
+  useQuery<CrmToday>({
+    queryKey: crmKeys.today(branch ?? 0, day),
+    queryFn: () => todayOf(branch as number, day),
     enabled: Boolean(branch),
     retry: false,
   });

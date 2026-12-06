@@ -1,7 +1,11 @@
 """The CRM over HTTP: one branch's log, and the channel a person is allowed to answer."""
 
-import pytest
+from datetime import timedelta
 
+import pytest
+from django.utils import timezone
+
+from apps.appointments.models import Appointment
 from apps.core.models import Branch, User, UserPermission
 from apps.core.permissions_registry import P
 from apps.core.tests.helpers import logged_in_client
@@ -79,3 +83,36 @@ def test_a_booking_or_a_complaint_must_exist_before_it_is_linked(world):
         complaint.status_code == 409
         and complaint.json()["error"]["code"] == "crm_complaint_required"
     )
+
+
+def test_the_day_is_three_counts_and_nothing_else(world, make_user):
+    """The report: contacts per person per channel, bookings that came through the CRM, open
+    complaints. A booking made at the desk is not a CRM booking."""
+    assert world["mi"].post(URL, body(world), format="json").status_code == 201
+    assert world["sm"].post(URL, body(world, branch=world["SM"]), format="json").status_code == 201
+
+    doctor = make_user("doctor", ["MI"])
+    day = timezone.localdate()
+    start = timezone.now().replace(hour=10, minute=0, second=0, microsecond=0)
+    Appointment.objects.create(
+        branch_id=world["MI"],
+        patient_id=world["patient"],
+        doctor=doctor,
+        start=start,
+        end=start + timedelta(minutes=30),
+        source="call_centre",
+    )
+    Appointment.objects.create(
+        branch_id=world["MI"],
+        patient_id=world["patient"],
+        doctor=doctor,
+        start=start + timedelta(hours=1),
+        end=start + timedelta(hours=1, minutes=30),
+    )
+
+    summary = world["mi"].get(f"/api/v1/crm/today/?branch={world['MI']}").json()
+    assert summary["date"] == day.isoformat()
+    assert [row["count"] for row in summary["contacts"]] == [1]
+    assert summary["contacts"][0]["channel"] == "call"
+    assert summary["bookings"] == {"count": 1, "call_centre": 1, "moderation": 0}
+    assert summary["open_complaints"] == 0

@@ -7,6 +7,7 @@ import type {
   CrmContactPage,
   CrmDirection,
   CrmOutcome,
+  CrmToday,
 } from "./types";
 
 /** The branch is always explicit: the CRM is one branch's log, never the centre's. */
@@ -23,6 +24,9 @@ export const logContact = (body: {
   appointment?: number | null;
   complaint?: number | null;
 }) => http.post<CrmContact>("/crm/contacts/", body);
+
+export const todayOf = (branch: number, day?: string) =>
+  http.get<CrmToday>(`/crm/today/?branch=${branch}${day ? `&date=${day}` : ""}`);
 
 export const complaintsOf = (branch: number, status?: string) =>
   http.get<CrmComplaintPage>(`/crm/complaints/?branch=${branch}${status ? `&status=${status}` : ""}`);

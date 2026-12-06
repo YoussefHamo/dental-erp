@@ -37,3 +37,6 @@ export interface DaySchedule {
   waiting: WaitEntry[];
 }
 export interface SlotBody { doctor: number; start: string; end: string }
+/** Where a booking came from, when it came through the CRM (docs/spec/crm.md): the call centre or
+ *  moderation. Empty for a booking made at the desk. */
+export type BookingSource = "call_centre" | "moderation";

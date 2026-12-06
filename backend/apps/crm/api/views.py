@@ -27,6 +27,7 @@ from apps.crm.selectors import (
     complaints_for_user,
     contacts_for_user,
     open_complaints_for_user,
+    today_summary,
 )
 from apps.crm.services import complaints, contacts
 
@@ -74,6 +75,22 @@ class ContactListView(GenericAPIView):
         )
         row = contacts_for_user(request.user).get(pk=row.pk)
         return Response(contact_out(row), status=201)
+
+
+class CrmTodayView(GenericAPIView):
+    """The day in three counts: contacts per person per channel, CRM bookings, open complaints."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"GET": (P.CRM_CALL_CENTRE, P.CRM_MODERATION, P.CRM_COMPLAINT_MANAGE)}
+
+    def get(self, request):
+        query = ContactQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        branch = branch_for_crm(request.user, query.validated_data.get("branch"))
+        if branch is None:
+            raise NotFoundInBranch("Not found.")
+        day: date = query.validated_data.get("date") or timezone.localdate()
+        return Response(today_summary(request.user, branch, day))
 
 
 class ComplaintListView(GenericAPIView):

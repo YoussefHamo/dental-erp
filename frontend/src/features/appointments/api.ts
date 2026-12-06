@@ -1,5 +1,5 @@
 import { http } from "../../lib/http";
-import type { Appointment, DaySchedule, SlotBody, Status } from "./types";
+import type { Appointment, BookingSource, DaySchedule, SlotBody, Status } from "./types";
 
 export const scheduleKey = (branch: number, day: string) => ["schedule", branch, day] as const;
 
@@ -7,7 +7,7 @@ export const fetchSchedule = (branch: number, day: string) =>
   http.get<DaySchedule>(`/schedule/?date=${day}&branch=${branch}`);
 export const fetchPatientAppointments = (patient: number) =>
   http.get<{ count: number; limit: number; results: Appointment[] }>(`/patients/${patient}/appointments/`);
-export const createAppointment = (b: SlotBody & { patient: number; reason: string; notes?: string }) =>
+export const createAppointment = (b: SlotBody & { patient: number; reason: string; notes?: string; source?: BookingSource }) =>
   http.post<Appointment>("/appointments/", b);
 export const updateAppointment = (id: number, b: Partial<SlotBody> & { reason?: string; notes?: string }) =>
   http.patch<Appointment>(`/appointments/${id}/`, b);

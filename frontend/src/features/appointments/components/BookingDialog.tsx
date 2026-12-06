@@ -6,15 +6,15 @@ import type { PatientRow } from "../../patients/types";
 import { ApiError } from "../../../lib/http";
 import { useBook } from "../hooks";
 import { cairoSpan, WHOLE_DAY, type DayWindow } from "../time";
-import type { Appointment, DoctorColumn } from "../types";
+import type { Appointment, BookingSource, DoctorColumn } from "../types";
 import { bookingError } from "./errors";
 import { Dialog } from "./Dialog";
 import { PatientPicker } from "./PatientPicker";
 import { daySlots } from "../time";
 import { SlotFields, type SlotValue } from "./SlotFields";
 
-export function BookingDialog({ day, branchId, doctors, durations, initial, window: win, appointments = [], onClose }: { day: string; branchId: number; doctors: DoctorColumn[]; durations?: number[]; initial: SlotValue; window?: DayWindow; appointments?: Appointment[]; onClose: () => void }) {
-  const [patient, setPatient] = useState<PatientRow | null>(null);
+export function BookingDialog({ day, branchId, doctors, durations, initial, initialPatient = null, source, window: win, appointments = [], onBooked, onClose }: { day: string; branchId: number; doctors: DoctorColumn[]; durations?: number[]; initial: SlotValue; initialPatient?: PatientRow | null; source?: BookingSource; window?: DayWindow; appointments?: Appointment[]; onBooked?: (a: Appointment) => void; onClose: () => void }) {
+  const [patient, setPatient] = useState<PatientRow | null>(initialPatient);
   const [slot, setSlot] = useState(initial);
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
@@ -29,9 +29,10 @@ export function BookingDialog({ day, branchId, doctors, durations, initial, wind
     setError("");
     const span = cairoSpan(day, slot.start, slot.dur);
     book.mutate(
-      { patient: patient.id, doctor: slot.doctor, start: span.start, end: span.end, reason },
+      // The source is the only trace a CRM booking leaves: the visit itself is an ordinary visit.
+      { patient: patient.id, doctor: slot.doctor, start: span.start, end: span.end, reason, ...(source ? { source } : {}) },
       {
-        onSuccess: onClose,
+        onSuccess: (made) => { onBooked?.(made); onClose(); },
         onError: (e) => {
           setError(bookingError(e));
           // Someone took this time between the list loading and the save. Clear the pick: pressing

@@ -410,6 +410,8 @@
 .crm-today { padding-bottom: 6px; }
 .crm-today__rows { display: flex; flex-direction: column; gap: 4px; padding: 0 14px 10px; font-size: 12.5px; }
 .crm-today__row { display: flex; justify-content: space-between; gap: 12px; }
+.crm-today__row--count { font-weight: 500; }
+.crm-today__sep { border-top: 1px solid var(--color-border); margin: 2px 0; }
 .crm-row__facts { display: flex; flex-wrap: wrap; gap: 6px 22px; padding: 0 14px 8px; font-size: 12.5px; }
 .crm-row__facts > div { display: flex; flex-direction: column; gap: 1px; min-width: 84px; }
 .crm-row__note { padding: 0 14px 12px; font-size: 12.5px; }

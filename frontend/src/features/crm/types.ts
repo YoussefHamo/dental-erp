@@ -46,3 +46,13 @@ export interface CrmComplaintPage {
   branch: { id: number; code: string };
   results: CrmComplaint[];
 }
+
+/** The day's three counts (docs/spec/crm.md): contacts per person per channel, the bookings that
+ *  came through the CRM, and the complaints still open. Nothing else. */
+export interface CrmToday {
+  date: string;
+  branch: { id: number; code: string };
+  contacts: { staff: CrmPerson | null; channel: CrmChannel; count: number }[];
+  bookings: { count: number; call_centre: number; moderation: number };
+  open_complaints: number;
+}

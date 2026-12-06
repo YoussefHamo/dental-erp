@@ -1,11 +1,16 @@
 import { useMemo, useState } from "react";
 
 import { Dialog } from "../../appointments/components/Dialog";
+import { BookingDialog } from "../../appointments/components/BookingDialog";
+import { useSchedule } from "../../appointments/hooks";
+import { dayWindow } from "../../appointments/time";
 import { t, type MessageKey } from "../../../i18n";
 import { ApiError } from "../../../lib/http";
 import { clockFromIso } from "../../../lib/clock";
 import { shortDate } from "../../../lib/format";
 import { useMe } from "../../auth/hooks";
+import type { BookingSource } from "../../appointments/types";
+import type { PatientRow } from "../../patients/types";
 import { useBranch } from "../../shell/branchContext";
 import {
   useComplaintActions,
@@ -14,6 +19,7 @@ import {
   useCreatePatient,
   useLogContact,
   usePatientSearch,
+  useToday,
 } from "../hooks";
 import type { CrmChannel, CrmOutcome, CrmPerson } from "../types";
 
@@ -48,6 +54,7 @@ export function CrmPage() {
 
   const day = today();
   const contacts = useContacts(current?.id, day);
+  const report = useToday(current?.id, day);
   const log = useLogContact();
   const canComplain = permissions.includes("crm.complaint_manage");
   const complaints = useComplaints(current?.id, canComplain);
@@ -55,6 +62,21 @@ export function CrmPage() {
   const [resolving, setResolving] = useState<{ id: number; text: string } | null>(null);
   const [open, setOpen] = useState(false);
   const [msg, setMsg] = useState("");
+  // A booking made from a contact opens the normal booking dialog and carries its source. The
+  // contact is written once the visit exists, so it can point at it.
+  const canBook = permissions.includes("appointments.write") && (canCall || canModeration);
+  const sched = useSchedule(current?.id, day, canBook);
+  const [pending, setPending] = useState<{
+    patient: PatientRow;
+    source: BookingSource;
+    channel: CrmChannel;
+    direction: "in" | "out";
+    note: string;
+  } | null>(null);
+  const win = useMemo(() => dayWindow(sched.data?.hours ?? null, sched.data?.doctors ?? []), [sched.data]);
+  const firstDoctor = sched.data?.doctors.find((d) => d.hours) ?? sched.data?.doctors[0];
+  const durations = sched.data?.durations ?? [];
+  const defaultDur = durations.includes(30) ? 30 : (durations[0] ?? 30);
 
   const rows = useMemo(() => contacts.data?.results ?? [], [contacts.data]);
   const channels: CrmChannel[] = [
@@ -62,17 +84,18 @@ export function CrmPage() {
     ...(canModeration ? (["whatsapp", "page", "social"] as CrmChannel[]) : []),
   ];
 
-  // Today's log, counted the way the branch reads it: per person, per channel.
+  // The report, grouped the way the branch reads it: per person, per channel. The counts come
+  // from the server (today_summary), so this screen cannot show a different number than the API.
   const byStaff = useMemo(() => {
     const map = new Map<string, { person: CrmPerson | null; counts: Partial<Record<CrmChannel, number>> }>();
-    for (const row of rows) {
-      const key = String(row.created_by?.id ?? 0);
-      const entry = map.get(key) ?? { person: row.created_by, counts: {} };
-      entry.counts[row.channel] = (entry.counts[row.channel] ?? 0) + 1;
+    for (const row of report.data?.contacts ?? []) {
+      const key = String(row.staff?.id ?? 0);
+      const entry = map.get(key) ?? { person: row.staff, counts: {} };
+      entry.counts[row.channel] = (entry.counts[row.channel] ?? 0) + row.count;
       map.set(key, entry);
     }
     return [...map.values()];
-  }, [rows]);
+  }, [report.data]);
 
   if (!allowed) return <main className="page"><p role="status">{t("crm.denied")}</p></main>;
 
@@ -93,10 +116,11 @@ export function CrmPage() {
       </div>
       {msg && <p className="field__error" role="alert">{msg}</p>}
 
-      {byStaff.length > 0 && (
+      {report.data && (
         <div className="card crm-today">
           <div className="card__head"><div className="card__title">{t("crm.today")}</div></div>
           <div className="crm-today__rows">
+            {byStaff.length === 0 && <div className="crm-today__row muted">{t("crm.report.no_contacts")}</div>}
             {byStaff.map((entry) => (
               <div className="crm-today__row" key={entry.person?.id ?? 0}>
                 <span>{entry.person?.full_name ?? t("crm.unknown")}</span>
@@ -108,6 +132,19 @@ export function CrmPage() {
                 </span>
               </div>
             ))}
+            <div className="crm-today__sep" />
+            <div className="crm-today__row crm-today__row--count">
+              <span>{t("crm.report.call_centre")}</span>
+              <span className="num">{report.data.bookings.call_centre}</span>
+            </div>
+            <div className="crm-today__row crm-today__row--count">
+              <span>{t("crm.report.moderation")}</span>
+              <span className="num">{report.data.bookings.moderation}</span>
+            </div>
+            <div className="crm-today__row crm-today__row--count">
+              <span>{t("crm.report.open_complaints")}</span>
+              <span className="num">{report.data.open_complaints}</span>
+            </div>
           </div>
         </div>
       )}
@@ -231,7 +268,18 @@ export function CrmPage() {
           branch={current.id}
           channels={channels}
           canComplain={canComplain}
+          canBook={canBook}
           busy={log.isPending}
+          onBook={(patient, channel, direction, note) => {
+            setOpen(false);
+            setPending({
+              patient,
+              source: channel === "call" ? "call_centre" : "moderation",
+              channel,
+              direction,
+              note,
+            });
+          }}
           onClose={() => setOpen(false)}
           onSave={async (body, complaintSubject) => {
             try {
@@ -254,6 +302,34 @@ export function CrmPage() {
           }}
         />
       )}
+
+      {pending && current && sched.data && firstDoctor && (
+        <BookingDialog
+          day={day}
+          branchId={current.id}
+          doctors={sched.data.doctors}
+          durations={durations}
+          initial={{ doctor: firstDoctor.id, start: win.open, dur: defaultDur }}
+          window={win}
+          appointments={sched.data.appointments}
+          initialPatient={pending.patient}
+          source={pending.source}
+          onBooked={(made) => {
+            void log
+              .mutateAsync({
+                patient: pending.patient.id,
+                channel: pending.channel,
+                direction: pending.direction,
+                outcome: "booking",
+                note: pending.note,
+                branch: current.id,
+                appointment: made.id,
+              })
+              .catch((err) => setMsg(errText(err)));
+          }}
+          onClose={() => setPending(null)}
+        />
+      )}
     </main>
   );
 }
@@ -262,14 +338,18 @@ function LogDialog({
   branch,
   channels,
   canComplain,
+  canBook,
   busy,
+  onBook,
   onClose,
   onSave,
 }: {
   branch: number;
   channels: CrmChannel[];
   canComplain: boolean;
+  canBook: boolean;
   busy: boolean;
+  onBook: (patient: PatientRow, channel: CrmChannel, direction: "in" | "out", note: string) => void;
   onClose: () => void;
   onSave: (
     body: {
@@ -284,7 +364,7 @@ function LogDialog({
   ) => Promise<void>;
 }) {
   const [q, setQ] = useState("");
-  const [picked, setPicked] = useState<{ id: number; full_name: string; file_number: string } | null>(null);
+  const [picked, setPicked] = useState<PatientRow | null>(null);
   const [channel, setChannel] = useState<CrmChannel>(channels[0] ?? "call");
   const [direction, setDirection] = useState<"in" | "out">("in");
   const [outcome, setOutcome] = useState<CrmOutcome>("inquiry");
@@ -307,7 +387,7 @@ function LogDialog({
         phone_raw: newPhone.trim(),
         gender: newGender,
       });
-      setPicked({ id: made.id, full_name: made.full_name, file_number: made.file_number });
+      setPicked(made);
     } catch (e) {
       setErr(errText(e));
     }
@@ -320,6 +400,16 @@ function LogDialog({
       footer={
         <>
           <button className="btn btn--secondary" type="button" onClick={onClose}>{t("bill.cancel")}</button>
+          {canBook && (
+            <button
+              className="btn btn--secondary"
+              type="button"
+              disabled={!picked}
+              onClick={() => picked && onBook(picked, channel, direction, note)}
+            >
+              {t("crm.book")}
+            </button>
+          )}
           <button
             className="btn btn--glass"
             type="button"
@@ -354,7 +444,7 @@ function LogDialog({
                 key={p.id}
                 type="button"
                 className="crm-found__row"
-                onClick={() => setPicked({ id: p.id, full_name: p.full_name, file_number: p.file_number })}
+                onClick={() => setPicked(p)}
               >
                 <span>{p.full_name}</span>
                 <span className="ltr num muted">{p.file_number}</span>

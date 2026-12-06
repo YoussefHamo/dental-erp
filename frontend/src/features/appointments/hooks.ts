@@ -2,16 +2,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ApiError } from "../../lib/http";
 import * as api from "./api";
-import type { Appointment, DaySchedule, SlotBody, Status } from "./types";
+import type { Appointment, BookingSource, DaySchedule, SlotBody, Status } from "./types";
 
 export const usePatientAppointments = (patient: number, enabled: boolean) =>
   useQuery({ queryKey: ["patient-appointments", patient], queryFn: () => api.fetchPatientAppointments(patient), enabled, retry: false });
 
-export function useSchedule(branch: number | undefined, day: string) {
+export function useSchedule(branch: number | undefined, day: string, enabled = true) {
   return useQuery<DaySchedule, ApiError>({
     queryKey: api.scheduleKey(branch ?? 0, day),
     queryFn: () => api.fetchSchedule(branch as number, day),
-    enabled: branch !== undefined,
+    enabled: branch !== undefined && enabled,
     refetchInterval: 60_000,
   });
 }
@@ -23,7 +23,7 @@ function useRefresh() {
 
 export const useBook = () => {
   const refresh = useRefresh();
-  return useMutation<Appointment, ApiError, SlotBody & { patient: number; reason: string; notes?: string }>({
+  return useMutation<Appointment, ApiError, SlotBody & { patient: number; reason: string; notes?: string; source?: BookingSource }>({
     mutationFn: api.createAppointment, onSettled: refresh,
   });
 };

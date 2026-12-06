@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from django.db.models import QuerySet
+from datetime import date
 
+from django.db.models import Count, QuerySet
+
+from apps.appointments.models import Appointment
 from apps.core.models import Branch, User
 from apps.core.selectors import allowed_branch_ids, for_user
 from apps.crm.models import Complaint, ComplaintStatus, ContactLog
@@ -41,3 +44,35 @@ def complaints_for_user(user: User) -> QuerySet[Complaint]:
 def open_complaints_for_user(user: User) -> QuerySet[Complaint]:
     """The queue: open complaints, oldest first, to everyone in the branch."""
     return complaints_for_user(user).filter(status=ComplaintStatus.OPEN)
+
+
+def today_summary(user: User, branch: Branch, day: date) -> dict:
+    """The whole report: today's contacts per person per channel, bookings that came through the
+    CRM, and the open complaints. Three counts, no more (docs/spec/crm.md)."""
+    contacts = contacts_for_user(user).filter(branch=branch, created_at__date=day)
+    per_staff = list(
+        contacts.values("created_by_id", "created_by__full_name", "channel")
+        .annotate(count=Count("id"))
+        .order_by("created_by__full_name", "channel")
+    )
+    bookings = Appointment.objects.filter(branch=branch, start__date=day).exclude(source="")
+    return {
+        "date": day.isoformat(),
+        "branch": {"id": branch.pk, "code": branch.code},
+        "contacts": [
+            {
+                "staff": None
+                if row["created_by_id"] is None
+                else {"id": row["created_by_id"], "full_name": row["created_by__full_name"]},
+                "channel": row["channel"],
+                "count": row["count"],
+            }
+            for row in per_staff
+        ],
+        "bookings": {
+            "count": bookings.count(),
+            "call_centre": bookings.filter(source="call_centre").count(),
+            "moderation": bookings.filter(source="moderation").count(),
+        },
+        "open_complaints": open_complaints_for_user(user).filter(branch=branch).count(),
+    }
