@@ -46,14 +46,21 @@ from apps.core.selectors import for_user
 def invoices_for_user(user: User) -> QuerySet[Invoice]:
     return for_user(
         Invoice.objects.select_related(
-            "patient", "doctor", "branch", "shift", "shift__counter", "company"
+            "patient",
+            "doctor",
+            "branch",
+            "shift",
+            "shift__counter",
+            "company",
+            "created_by",
+            "updated_by",
         ),
         user,
     ).order_by("-id")
 
 
 def payments_for_user(user: User) -> QuerySet[Payment]:
-    return for_user(Payment.objects.select_related("created_by", "shift"), user)
+    return for_user(Payment.objects.select_related("created_by", "updated_by", "shift"), user)
 
 
 def scoped_to_own_shifts(user: User) -> bool:
@@ -150,6 +157,8 @@ def refund_requests_for_user(user: User) -> QuerySet[RefundRequest]:
             "payment",
             "requested_by",
             "decided_by",
+            "created_by",
+            "updated_by",
             "paid_payment",
             "paid_by",
             "voucher_first_printed_by",

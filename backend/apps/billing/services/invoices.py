@@ -30,6 +30,7 @@ from apps.billing.services.pricing import grade_of, price_for
 from apps.chart.models import ToothEntry
 from apps.core.errors import InvariantViolation, PermissionDeniedForRole, ValidationFailed
 from apps.core.models import AuditAction, Center, User
+from apps.core.permissions import needs_money_edit
 from apps.core.permissions_registry import P
 from apps.core.selectors import for_user
 from apps.core.services.audit import record_audit
@@ -332,6 +333,7 @@ def create_draft(
     return inv
 
 
+@needs_money_edit  # lines, prices and discounts are money amounts
 @transaction.atomic
 def update_draft(
     *,

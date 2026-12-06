@@ -194,6 +194,23 @@ def _iso(dt):
     return dt.isoformat() if dt else None
 
 
+def stamp(obj) -> dict:
+    """Who made this money record and when, and who touched it last and when (Youssef, 6 Dec).
+
+    The rows already carry it (BaseModel); the screens could not see it. Every money row in the
+    API answers these four keys, so no money record is anonymous on screen."""
+    return {
+        "created_by": None
+        if obj.created_by_id is None
+        else {"id": obj.created_by_id, "full_name": obj.created_by.full_name},
+        "created_at": _iso(obj.created_at),
+        "updated_by": None
+        if obj.updated_by_id is None
+        else {"id": obj.updated_by_id, "full_name": obj.updated_by.full_name},
+        "updated_at": _iso(obj.updated_at),
+    }
+
+
 def payment_out(p: Payment) -> dict:
     return {
         "id": p.pk,
@@ -211,7 +228,7 @@ def payment_out(p: Payment) -> dict:
         "cashier": {"id": p.created_by_id, "full_name": p.created_by.full_name}
         if p.created_by_id
         else None,
-    }
+    } | stamp(p)
 
 
 def invoice_row(inv: Invoice) -> dict:
@@ -250,7 +267,7 @@ def invoice_row(inv: Invoice) -> dict:
         "counter": None
         if inv.shift_id is None or inv.shift.counter_id is None
         else {"id": inv.shift.counter_id, "name": inv.shift.counter.name_ar},
-    }
+    } | stamp(inv)
 
 
 def plan_out(inv: Invoice) -> dict | None:
@@ -335,7 +352,7 @@ def refund_out(r) -> dict:
         else {"id": r.canceled_by_id, "full_name": r.canceled_by.full_name},
         "canceled_at": _iso(r.canceled_at),
         "cancel_note": r.cancel_note,
-    }
+    } | stamp(r)
 
 
 def invoice_out(inv: Invoice, user) -> dict:
@@ -557,6 +574,10 @@ def advance_out(adv) -> dict:
         "received_at": adv.received_at.isoformat(),
         "applied": fmt_egp(adv.amount_pt - left),
         "left": fmt_egp(left),
+        "created_by": None
+        if adv.created_by_id is None
+        else {"id": adv.created_by_id, "full_name": adv.created_by.full_name},
+        "created_at": _iso(adv.created_at),
         "invoices": [
             {"invoice": u.invoice_id, "amount": fmt_egp(u.amount_pt)}
             for u in adv.uses.filter(is_deleted=False).order_by("pk")

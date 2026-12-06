@@ -275,7 +275,7 @@ def test_7_discounts_cannot_change_after_issue(world):
 def test_8_an_issued_invoice_is_never_edited(world):
     open_shift(world)
     j = issued(world)
-    r = world["c"]["reception"].put(
+    r = world["c"]["manager"].put(
         f"/api/v1/invoices/{j['id']}/",
         {"doctor": world["doctor"].pk, "lines": [line(world, "CROWN")]},
         format="json",
@@ -287,7 +287,8 @@ def test_8_an_issued_invoice_is_never_edited(world):
 def test_8_editing_a_draft_replaces_the_lines_and_keeps_the_history(world):
     open_shift(world)
     j = draft(world).json()
-    r = world["c"]["reception"].put(
+    # Editing an existing amount is for money.edit holders: the manager, not the desk (Youssef, 6 Dec).
+    r = world["c"]["manager"].put(
         f"/api/v1/invoices/{j['id']}/",
         {"doctor": world["doctor"].pk, "lines": [line(world, "CROWN"), line(world, "EXAM")]},
         format="json",

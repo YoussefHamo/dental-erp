@@ -32,6 +32,7 @@ class MeOutSerializer(serializers.ModelSerializer):
     branches = serializers.SerializerMethodField()
     default_branch_id = serializers.SerializerMethodField()
     money_own_shift = serializers.SerializerMethodField()
+    can_edit_money = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -45,6 +46,7 @@ class MeOutSerializer(serializers.ModelSerializer):
             "branches",
             "default_branch_id",
             "money_own_shift",
+            "can_edit_money",
             "must_change_password",
         ]
         read_only_fields = fields
@@ -61,6 +63,10 @@ class MeOutSerializer(serializers.ModelSerializer):
         from apps.billing.selectors import scoped_to_own_shifts
 
         return scoped_to_own_shifts(user)
+
+    def get_can_edit_money(self, user: User) -> bool:
+        """Whether this person may change a money amount; the screens show the rest read-only."""
+        return user.has_permission_code("money.edit")
 
     def get_default_branch_id(self, user: User) -> int | None:
         """The branch the day opens on when the person has not chosen one (selectors.py)."""

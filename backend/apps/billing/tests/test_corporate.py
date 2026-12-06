@@ -103,7 +103,7 @@ def test_rule24_a_cash_invoice_has_no_payer_block(corp):
 def test_rule24_issued_invoice_does_not_move_when_the_payer_or_list_changes(corp):
     inv = issued(corp | {"patient": corp["cpatient"]})
     company_price(corp, corp["nile"], "FILL", 99_000, on=date.today())  # list changes later
-    r = corp["c"]["reception"].patch(
+    r = corp["c"]["manager"].patch(
         f"/api/v1/patients/{corp['cpatient']}/",
         {"payer_type": "cash", "payer_change_reason": "الشركة انتهى التعاقد"},
         format="json",
@@ -203,7 +203,7 @@ def test_rule26_inactive_company_cannot_be_assigned(world):
 
 
 def test_rule26_changing_payer_needs_a_reason_and_is_audited(corp):
-    c, pid = corp["c"]["reception"], corp["cpatient"]
+    c, pid = corp["c"]["manager"], corp["cpatient"]
     no_reason = c.patch(f"/api/v1/patients/{pid}/", {"payer_type": "cash"}, format="json")
     assert no_reason.status_code == 400 and code_of(no_reason) == "payer_reason_required"
     ok = c.patch(
@@ -221,7 +221,7 @@ def test_rule26_changing_payer_needs_a_reason_and_is_audited(corp):
 
 def test_rule26_payer_cannot_change_while_a_draft_is_open(corp):
     assert corp_draft(corp).status_code == 201
-    r = corp["c"]["reception"].patch(
+    r = corp["c"]["manager"].patch(
         f"/api/v1/patients/{corp['cpatient']}/",
         {"payer_type": "cash", "payer_change_reason": "ترك الشركة"},
         format="json",

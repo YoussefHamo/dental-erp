@@ -9,6 +9,7 @@ from apps.billing.services.pricing import grade_of, price_for
 from apps.chart.models import ProcedureStatus, ToothEntry
 from apps.core.errors import InvariantViolation, NotFoundInBranch, ValidationFailed
 from apps.core.models import AuditAction, User
+from apps.core.permissions import needs_money_edit
 from apps.core.permissions_registry import P, RoleCode
 from apps.core.services.audit import record_audit
 from apps.core.services.notifications import holders_of, notify
@@ -151,6 +152,7 @@ def _notify_reviewers(request: ApprovalRequest, *, requester: User, entry: Tooth
     )
 
 
+@needs_money_edit
 @transaction.atomic
 def decide_approval(
     *,

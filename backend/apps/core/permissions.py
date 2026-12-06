@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import functools
+
 from rest_framework.permissions import BasePermission
 
-from apps.core.errors import NotFoundInBranch
+from apps.core.errors import NotFoundInBranch, PermissionDeniedForRole
 from apps.core.selectors import allowed_branch_ids
 
 
@@ -38,3 +40,24 @@ class BranchScopedPermission(BasePermission):
         if branch_id not in allowed_branch_ids(request.user):
             raise NotFoundInBranch("Not found.")
         return True
+
+
+def require_money_edit(user) -> None:
+    """Editing an existing money amount, or the insurance part of one, is for the people who hold
+    `money.edit` (owner, branch manager, company reviewer). Everyone else reads. Checked in the
+    service that writes, so no screen and no other caller can skip it (Youssef, 6 Dec)."""
+    if not user.has_permission_code("money.edit"):
+        raise PermissionDeniedForRole(
+            "You can read money amounts but not change them.", code="money_edit_forbidden"
+        )
+
+
+def needs_money_edit(func):
+    """Decorator for a service that writes a money amount: the caller is the `user` keyword."""
+
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        require_money_edit(kwargs["user"])
+        return func(*args, **kwargs)
+
+    return wrapper

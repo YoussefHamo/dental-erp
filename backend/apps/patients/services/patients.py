@@ -16,6 +16,7 @@ from apps.core.errors import (
     ValidationFailed,
 )
 from apps.core.models import AuditAction, Branch, User
+from apps.core.permissions import require_money_edit
 from apps.core.permissions_registry import P
 from apps.core.selectors import allowed_branch_ids
 from apps.core.services.audit import record_audit
@@ -421,6 +422,8 @@ def update_patient(
     )
     card_changed = clean["medical_card_number"] != patient.medical_card_number
     coverage_changed = clean["coverage_percent_bp"] != patient.coverage_percent_bp
+    if payer_changed or coverage_changed:
+        require_money_edit(user)  # the company and its coverage are the insurance part
     if payer_changed or card_changed or coverage_changed:
         _guard_payer_change(
             patient, clean, payer_changed, payer_change_reason, coverage_changed=coverage_changed
