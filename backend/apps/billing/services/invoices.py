@@ -392,7 +392,7 @@ def issue(*, user: User, invoice_id: int, ip: str | None = None) -> Invoice:
     inv.issued_at = timezone.now()
     inv.updated_by = user
     inv.save()
-    # The patient's deposits go to the first invoice issued after them (MONEY-RULES 29).
+    # The patient's deposits go to the first invoice issued after them (MONEY-RULES 31).
     from apps.billing.services.advances import apply_advances
 
     advance_pt = apply_advances(inv, user=user)
