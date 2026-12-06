@@ -700,6 +700,7 @@ export const ar = {
   "bill.state.unpaid": "غير مدفوعة",
   "bill.state.partial": "مدفوعة جزئياً",
   "bill.state.paid": "مدفوعة",
+  "bill.state.settled": "متسددة",
   "bill.state.void": "ملغاة",
   "bill.follow_up": "تاريخ المتابعة",
   "bill.overdue": "متأخر",
