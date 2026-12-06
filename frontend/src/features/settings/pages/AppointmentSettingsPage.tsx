@@ -23,6 +23,8 @@ import { CounterSettings } from "../components/CounterSettings";
 import { TimeSelect } from "../components/TimeSelect";
 import { parseHhmm } from "../../appointments/time";
 import type { DoctorDay, HoursBody, ScheduleDay } from "../types";
+import { LoadError } from "../../../design-system/LoadError";
+import { useLoadFailure } from "../../../design-system/useLoadFailure";
 
 const WEEKDAYS = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"];
 
@@ -171,6 +173,11 @@ export function AppointmentSettingsPage() {
   const branchId = pickedBranch ?? branchRows[0]?.id ?? null;
 
   const schedule = useBranchSchedule(branchId, allowed);
+  const fail = useLoadFailure(schedule);
+  // Without the branch list there is no branch to read a week for, and a query that is disabled
+  // reads as pending forever: the card sat on "جارٍ التحميل…" with nothing to retry (reviewer, 6 Dec).
+  const branchesFail = useLoadFailure(branches);
+  const blocked = branchesFail.failed ? branchesFail : fail;
   const saveHours = useSaveBranchHours(branchId ?? 0);
   const saveSettings = useSaveBranchSettings(branchId ?? 0);
   const doctors = useBranchDoctors(branchId, allowed);
@@ -394,7 +401,16 @@ export function AppointmentSettingsPage() {
             <div className="card__sub">{t("sched.hours_hint")}</div>
           </div>
         </div>
-        {schedule.isPending ? (
+        {blocked.failed ? (
+          <div className="card__body">
+            <LoadError
+              error={blocked.error}
+              message={t("sched.load_error")}
+              onRetry={() => void (branchesFail.failed ? branches.refetch() : schedule.refetch())}
+              small
+            />
+          </div>
+        ) : schedule.isPending ? (
           <div className="card__body muted">{t("common.loading")}</div>
         ) : (
           <div className="card__body">
@@ -550,7 +566,7 @@ export function AppointmentSettingsPage() {
                   setReview(null);
                 }}
               >
-                {doctorRows.length === 0 && <option value="">{t("sched.no_doctors")}</option>}
+                {doctorRows.length === 0 && !blocked.failed && <option value="">{t("sched.no_doctors")}</option>}
                 {doctorRows.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.full_name}
@@ -561,7 +577,9 @@ export function AppointmentSettingsPage() {
           </div>
         </div>
         {doctorId === null ? (
-          <div className="card__body muted">{t("sched.no_doctors")}</div>
+          // "no doctors on this branch" is a claim about the list; a failed read cannot make it,
+          // and the hours card above already carries the failure.
+          blocked.failed ? null : <div className="card__body muted">{t("sched.no_doctors")}</div>
         ) : week.isPending ? (
           <div className="card__body muted">{t("common.loading")}</div>
         ) : (

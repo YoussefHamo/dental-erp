@@ -181,3 +181,29 @@ Before any screen is called done, it passes every item:
 10. **No template tells**: no default-library look (unstyled MUI/antd skins), no
     emoji as icons, no lorem ipsum, no dead buttons that "will work later" without a
     disabled state and a tooltip saying so.
+
+## 7. Error visibility
+
+Youssef, 6 Dec 2026, after a save failed and the dialog showed him nothing: an error must appear
+where the person is looking, next to the action that failed, and it must never be replaced by an
+empty state.
+
+1. **In a dialog**, the failure renders in `.dlg__foot`, directly above the action bar, and takes
+   the focus (`tabIndex={-1}` plus `focus()`). The body scrolls; the head and the foot do not, so a
+   message at the top of a long body is a message nobody reads.
+2. **On a page**, use `LoadError` (`design-system/LoadError.tsx`), which every list screen already shares: the Arabic line
+   plus إعادة المحاولة, at the top of the card. Never draw an empty state while a load failed: wrap
+   it in `EmptyState` (`design-system/EmptyState.tsx`) with `failed={...}`, which refuses to render.
+3. **A list that failed is not an empty list.** "مفيش حاجة" is a claim a screen may only make when
+   it knows.
+4. **Stale but useful screens** (the notification list) keep their data and add a quiet line that
+   the refresh failed, rather than replacing content with an error card.
+
+Testing an error surface:
+
+- `test/error-visibility.ts` exports `expectErrorBesideAction(alert)`. In a dialog it asserts the
+  alert is in the foot and not in the body; on a page it asserts it is not inside `.lines-scroll`.
+- The pixel half belongs to the browser probe: load the screen with its requests failing, at
+  1280x720 and at 390 wide, and check the message's rect is inside the window. A test that only
+  asserts the string is in the DOM is not evidence: that is how the booking dialog shipped green
+  while the person at the desk could see no reason at all.

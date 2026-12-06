@@ -9,6 +9,7 @@ import { notificationKeys } from "../notice";
 import { NotificationCard } from "../components/NotificationCard";
 import { useMarkAllNotificationsRead, useMarkNotificationRead, useNotifications } from "../hooks";
 import { LoadError } from "../../../design-system/LoadError";
+import { useLoadFailure } from "../../../design-system/useLoadFailure";
 
 /** الإشعارات: what arrived, newest first, with the count that the bell in the rail shows.
  *
@@ -32,6 +33,8 @@ export function NotificationsPage() {
   // with more notices than one page, a count of the page would contradict the badge.
   const unread = pages[0]?.unread ?? 0;
   const markAll = useMarkAllNotificationsRead();
+  // Kept through the retry, so the poll does not blink the failure off and back (audit, 6 Dec).
+  const fail = useLoadFailure(query);
 
   return (
     <>
@@ -39,7 +42,12 @@ export function NotificationsPage() {
         <div className="grow">
           <h1 className="page-head__title">{t("notifications.title")}</h1>
           <p className="page-head__sub">
-            {unread > 0 ? t("notifications.unread").replace("%s", String(unread)) : t("notifications.none_unread")}
+            {/* "لا شيء جديد" is a claim about the list. With the read failed we do not know. */}
+            {fail.failed
+              ? t("notifications.error")
+              : unread > 0
+                ? t("notifications.unread").replace("%s", String(unread))
+                : t("notifications.none_unread")}
           </p>
         </div>
         {unread > 0 && (
@@ -62,15 +70,22 @@ export function NotificationsPage() {
       )}
 
       <div className="notif-page">
-        {query.isPending && (
+        {query.isPending && !fail.failed && (
           <p className="caption muted notif-state" role="status">
             {t("common.loading")}
           </p>
         )}
-        {query.isError && (
-          <div className="notif-state" role="alert">
+        {fail.failed && rows.length > 0 && (
+          // The cached notices are worth more than an error card, so they stay; the person only
+          // needs to know the refresh failed (Main, 6 Dec).
+          <p className="caption muted notif-state" role="status" data-testid="notif-stale">
+            {t("notifications.stale")}
+          </p>
+        )}
+        {fail.failed && rows.length === 0 && (
+          <div className="notif-state">
             <LoadError
-              error={query.error}
+              error={fail.error}
               message={t("notifications.error")}
               onRetry={() => void query.refetch()}
               small

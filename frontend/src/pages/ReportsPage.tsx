@@ -356,7 +356,7 @@ export function ReportsPage() {
       ) : !data ? (
         // A refusal is not a failure: the report is not this person's to read, and the card says
         // so with no retry (LoadError). Anything else keeps the retry (Main, 6 Dec).
-        <div className="card home-empty" role="alert">
+        <div className="card home-empty">
           <LoadError
             error={q.error}
             message={t("reports.load_error")}

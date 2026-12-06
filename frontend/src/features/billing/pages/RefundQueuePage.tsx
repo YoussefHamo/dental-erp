@@ -8,6 +8,8 @@ import { useMe } from "../../auth/hooks";
 import { useRefundActions, useRefundQueue } from "../hooks";
 import { formatEgp } from "../money";
 import type { RefundRequestRow } from "../types";
+import { EmptyState } from "../../../design-system/EmptyState";
+import { LoadError } from "../../../design-system/LoadError";
 
 const errText = (err: unknown): string => {
   if (err instanceof ApiError) {
@@ -208,9 +210,16 @@ export function RefundQueuePage() {
       <h1 className="page__title">{t("refund.title")}</h1>
       {msg && <p className="field__error" role="alert">{msg}</p>}
       {queue.isPending && <p className="muted" role="status">{t("common.loading")}</p>}
-      {!queue.isPending && rows.length === 0 && (
-        <div className="card"><div className="card__body muted">{t("refund.empty")}</div></div>
+      {queue.isError && (
+        <div className="card__body">
+          <LoadError error={queue.error} message={t("refund.load_error")} onRetry={() => void queue.refetch()} small />
+        </div>
       )}
+      <EmptyState failed={queue.isError}>
+        {!queue.isPending && rows.length === 0 && (
+            <div className="card"><div className="card__body muted">{t("refund.empty")}</div></div>
+        )}
+      </EmptyState>
       {waiting.length > 0 && (
         <>
           <h2 className="section-title">{t("refund.waiting")} <span className="muted">{waiting.length}</span></h2>
