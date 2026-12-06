@@ -207,7 +207,11 @@ class InvoiceListCreateView(GenericAPIView):
                 status=InvoiceStatus.ISSUED, total_pt__gt=F("received_pt")
             )
         counter_id = v.get("counter")
-        if selectors.scoped_to_own_shifts(request.user):
+        # A patient's own file is not a money list. It is whole whatever drawer the cashier is
+        # sitting at, and whether they are sitting at one at all (MONEY-RULES 38, rule 32): the pin
+        # below answers a money list, and applying it here told the desk a patient had no bills at
+        # all between shifts, beside a balance that counted every one of them.
+        if "patient" not in v and selectors.scoped_to_own_shifts(request.user):
             # A cashier's list is their own counter: whatever counter the screen asked for, the
             # answer is the one their open shift sits at (MONEY-RULES 38) - for that shift's own
             # branch. No open shift answers nothing, and so does a drawer with no counter in a
