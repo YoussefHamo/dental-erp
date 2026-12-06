@@ -133,6 +133,20 @@ describe("Settings > Companies", () => {
     expect(screen.queryByText(ar["co.prices_empty"])).toBeNull();
   });
 
+  it("says the procedure list could not be read instead of leaving the picker empty", async () => {
+    // The picker held only the dash, so every submit was refused by the form with no word about why
+    // - the same shape as the prices claim, one read further in (audit, 7 Dec).
+    server.use(signedIn(owner), http.get("/api/v1/companies/", () => HttpResponse.json(full)),
+      http.get("/api/v1/companies/3/prices/", () => HttpResponse.json([])),
+      http.get("/api/v1/billing/procedures/", () =>
+        HttpResponse.json({ error: { code: "server_error", message: "x", field_errors: {}, trace_id: "t" } }, { status: 500 })));
+    renderApp("/settings/companies");
+    await userEvent.click(await screen.findByRole("button", { name: ar["co.edit"] }));
+    expect(await screen.findByText(ar["co.price.proc_load_error"])).toBeInTheDocument();
+    // The form is still on the page; it just says why it cannot be used.
+    expect(screen.getByRole("button", { name: ar["co.price.add"] })).toBeInTheDocument();
+  });
+
   it("shows prices read-only without pricing.manage", async () => {
     const acct = { ...owner, permissions: ["companies.read", "companies.pick", "branches.read"] };
     server.use(signedIn(acct), http.get("/api/v1/companies/", () => HttpResponse.json(full)),
