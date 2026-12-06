@@ -77,7 +77,12 @@ in with that initial password, but a later numeric replacement is refused by nor
      Implemented in one place: `core.permissions.BranchScopedPermission` plus a
      `for_user(queryset, user)` selector helper. No view writes its own ad-hoc branch
      filter.
-  3. **Shift check, on money lists only** - a cashier's list answers for the drawers they
+  3. **Money-edit check, on writes that change an amount** - a person who may read money is not
+     automatically a person who may change it: `money.edit` (owner, branch manager, company
+     reviewer) is asked in the service that writes, and a refusal is 403 `money_edit_forbidden`
+     (MONEY-RULES 21). The screen hides the field; the service is the boundary, so a grant for a
+     neighbouring power (a discount, an approval answer) never carries it.
+  4. **Shift check, on money lists only** - a cashier's list answers for the drawers they
      stood behind (`money.own_shift`, MONEY-RULES 38). It lives in `billing.selectors`
      beside `for_user`, never in a view, and it narrows lists only: one record still
      answers by branch, so an old debt stays collectable and a receipt still prints.

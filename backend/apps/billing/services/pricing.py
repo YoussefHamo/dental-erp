@@ -15,6 +15,7 @@ from apps.core.errors import (
     ValidationFailed,
 )
 from apps.core.models import AuditAction, Branch, User
+from apps.core.permissions import needs_money_edit
 from apps.core.selectors import allowed_branch_ids
 from apps.core.services.audit import record_audit
 
@@ -150,6 +151,7 @@ def create_procedure(*, user: User, code: str, name_ar: str, category: str = "",
     return proc
 
 
+@needs_money_edit
 @transaction.atomic
 def add_price(
     *,

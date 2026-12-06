@@ -541,11 +541,11 @@ def test_coverage_above_a_hundred_percent_is_refused(make_user):
 
 
 # --- switching payers and changing the card's coverage (MONEY-RULES 26, 33) -------------------
-def _corporate(make_user, coverage="60.00"):
+def _corporate(make_user, coverage="60.00", role="reception"):
     from apps.insurance.models import Company
 
     company = Company.objects.create(name=f"شركة {coverage}")
-    client = client_for(make_user)
+    client = client_for(make_user, role=role)
     r = create(
         client,
         payer_type="corporate",
@@ -558,7 +558,7 @@ def _corporate(make_user, coverage="60.00"):
 
 
 def test_a_corporate_patient_switched_to_cash_is_fully_charged_again(make_user):
-    client, patient = _corporate(make_user)
+    client, patient = _corporate(make_user, role="branch_manager")
     assert patient["coverage_percent"] == "60.00"
     r = client.patch(
         f"{URL}{patient['id']}/",
@@ -573,7 +573,7 @@ def test_a_corporate_patient_switched_to_cash_is_fully_charged_again(make_user):
 def test_cash_and_back_to_a_company_starts_from_a_hundred_percent(make_user):
     from apps.insurance.models import Company
 
-    client, patient = _corporate(make_user)
+    client, patient = _corporate(make_user, role="branch_manager")
     assert (
         client.patch(
             f"{URL}{patient['id']}/",
@@ -598,7 +598,7 @@ def test_cash_and_back_to_a_company_starts_from_a_hundred_percent(make_user):
 
 
 def test_changing_the_coverage_needs_a_reason_and_is_audited(make_user):
-    client, patient = _corporate(make_user)
+    client, patient = _corporate(make_user, role="branch_manager")
     url = f"{URL}{patient['id']}/"
     refused = client.patch(url, {"coverage_percent": "80.00"}, format="json")
     assert refused.status_code == 400, refused.json()
@@ -617,7 +617,7 @@ def test_the_coverage_cannot_move_while_a_draft_invoice_is_open(make_user):
     from apps.billing.models import Invoice, InvoiceStatus, Shift
     from apps.billing.services.common import today_cairo
 
-    client, patient = _corporate(make_user)
+    client, patient = _corporate(make_user, role="branch_manager")
     row = Patient.objects.get(pk=patient["id"])
     shift = Shift.objects.create(
         branch=row.branch,

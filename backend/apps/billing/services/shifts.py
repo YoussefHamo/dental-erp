@@ -107,6 +107,7 @@ def open_shift(
                 opening_float_pt=opening_float_pt,
                 counter=counter,
                 created_by=user,
+                updated_by=user,
             )
     except IntegrityError as exc:
         raise InvariantViolation(
@@ -153,6 +154,7 @@ def close_shift(
     shift.note = note.strip()[:500]
     shift.closed_at = timezone.now()
     shift.closed_by = user
+    shift.updated_by = user
     shift.save()
     record_audit(
         action=AuditAction.UPDATE,
@@ -195,7 +197,10 @@ def review_shift(*, user: User, shift_id: int, note: str = "", ip=None) -> Shift
     shift.reviewed_by = user
     shift.reviewed_at = timezone.now()
     shift.review_note = note
-    shift.save(update_fields=["reviewed_by", "reviewed_at", "review_note"])
+    shift.updated_by = user
+    shift.save(
+        update_fields=["reviewed_by", "reviewed_at", "review_note", "updated_by", "updated_at"]
+    )
     record_audit(
         action=AuditAction.UPDATE,
         actor=user,

@@ -114,6 +114,7 @@ def create_draft_from_entries(
         invoice_date=today_cairo(),
         notes=notes.strip()[:500],
         created_by=user,
+        updated_by=user,
     )
     inv.save()
     total = 0
@@ -134,6 +135,8 @@ def create_draft_from_entries(
             discount_pt=0,
             discount_reason="",
             total_pt=share,
+            created_by=user,
+            updated_by=user,
         )
         entry.invoice_line = line
         entry.updated_by = user
@@ -143,6 +146,7 @@ def create_draft_from_entries(
     inv.discount_pt = 0
     inv.invoice_discount_pt = 0
     inv.total_pt = total
+    inv.updated_by = user
     inv.save()
     record_audit(
         action=AuditAction.CREATE,
@@ -185,7 +189,7 @@ def release_completion_line(entry: ToothEntry, *, actor: User, ip: str | None = 
     entry.invoice_line = None
     entry.updated_by = actor
     entry.save(update_fields=["invoice_line", "updated_by", "updated_at"])
-    _recount(invoice)
+    _recount(invoice, actor)
     record_audit(
         action="invoice.line_released",
         actor=actor,
@@ -224,7 +228,7 @@ def open_draft_for(patient) -> Invoice | None:
     )
 
 
-def _recount(inv: Invoice) -> None:
+def _recount(inv: Invoice, actor: User | None = None) -> None:
     """The invoice's own total, from its own lines: charges minus reversals."""
     lines = list(inv.lines.filter(is_deleted=False))
     gross = sum(line.total_pt for line in lines if line.kind == LineKind.CHARGE)
@@ -233,8 +237,17 @@ def _recount(inv: Invoice) -> None:
     inv.discount_pt = 0
     inv.invoice_discount_pt = 0
     inv.total_pt = max(gross - reversed_pt, 0)
+    if actor is not None:
+        inv.updated_by = actor
     inv.save(
-        update_fields=["gross_pt", "discount_pt", "invoice_discount_pt", "total_pt", "updated_at"]
+        update_fields=[
+            "gross_pt",
+            "discount_pt",
+            "invoice_discount_pt",
+            "total_pt",
+            "updated_by",
+            "updated_at",
+        ]
     )
 
 
@@ -260,6 +273,8 @@ def _add_line(invoice: Invoice, entry: ToothEntry, actor: User) -> InvoiceLine:
         discount_pt=0,
         discount_reason="",
         total_pt=share,
+        created_by=actor,
+        updated_by=actor,
     )
     entry.invoice_line = line
     entry.updated_by = actor
@@ -326,7 +341,7 @@ def attach_completed_entry(
         if other.pk == entry.pk:
             continue
         added.append((other, _add_line(invoice, other, actor)))
-    _recount(invoice)
+    _recount(invoice, actor)
     for done, line in added:
         record_audit(
             action="invoice.draft_from_completion",

@@ -69,6 +69,7 @@ def take_advance(
         note=note.strip()[:300],
         received_at=timezone.now(),
         created_by=user,
+        updated_by=user,
     )
     record_audit(
         action=AuditAction.CREATE,
@@ -104,7 +105,12 @@ def apply_advances(inv: Invoice, *, user: User | None = None) -> int:
             continue
         amount = min(left, owing)
         AdvanceUse.objects.create(
-            advance=adv, invoice=inv, amount_pt=amount, used_at=timezone.now()
+            advance=adv,
+            invoice=inv,
+            amount_pt=amount,
+            used_at=timezone.now(),
+            created_by=user,
+            updated_by=user,
         )
         owing -= amount
         applied += amount
@@ -126,11 +132,17 @@ def release_advances(invoice_id: int) -> None:
 
 
 def advances_for_user(user: User):
-    return for_user(Advance.objects.select_related("patient", "shift"), user).order_by("-id")
+    return for_user(
+        Advance.objects.select_related("patient", "shift", "created_by", "updated_by"), user
+    ).order_by("-id")
 
 
 def advance_or_404(user: User, pk: int) -> Advance:
-    adv = for_user(Advance.objects.select_related("patient"), user).filter(pk=pk).first()
+    adv = (
+        for_user(Advance.objects.select_related("patient", "created_by", "updated_by"), user)
+        .filter(pk=pk)
+        .first()
+    )
     if adv is None:
         raise not_found()
     return adv

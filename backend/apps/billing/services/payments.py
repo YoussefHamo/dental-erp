@@ -124,6 +124,7 @@ def take_payment(
         late_collection=invoice_shift.closed_at is not None,
         received_at=timezone.now(),
         created_by=user,
+        updated_by=user,
     )
     record_audit(
         action=AuditAction.CREATE,
@@ -184,6 +185,7 @@ def refund(*, user: User, approval: RefundRequest, ip: str | None = None) -> Pay
         payer_name=orig.payer_name,
         received_at=timezone.now(),
         created_by=user,
+        updated_by=user,
     )
     record_audit(
         action=AuditAction.CREATE,

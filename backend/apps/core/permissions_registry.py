@@ -62,6 +62,9 @@ class P:
     # auditor do not, and a branch that wants its cashiers to see the branch's money takes it away
     # in Settings.
     MONEY_OWN_SHIFT = "money.own_shift"
+    # Editing an existing money amount or the insurance part of one (Youssef, 6 Dec). Held by the
+    # owner (everything), the branch manager and the company reviewer; everyone else reads.
+    MONEY_EDIT = "money.edit"
     PRICING_MANAGE = "pricing.manage"
     # The reports screen (slice: reports). Its own right, not a side effect of invoices.read:
     # a report is a period view over money, and who may read it is decided here.
@@ -155,6 +158,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.INSTALLMENTS_MANAGE,
             P.SHIFTS_MANAGE,
             P.SHIFTS_REVIEW,
+            P.MONEY_EDIT,
             P.REPORTS_READ,
             P.COMPANIES_READ,
             P.COMPANIES_PICK,
@@ -248,6 +252,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.APPROVALS_DECIDE,
             P.PAYMENTS_REFUND_APPROVE,
             P.CLAIMS_READ,
+            P.MONEY_EDIT,
         }
     ),
 }
@@ -320,6 +325,7 @@ PERMISSION_CATALOGUE: tuple[tuple[str, str, tuple[tuple[str, str, str], ...]], .
             (P.SHIFTS_MANAGE, "فتح وإغلاق الشفت", "Open and close a shift"),
             (P.SHIFTS_REVIEW, "مراجعة الشفتات", "Review shifts"),
             (P.MONEY_OWN_SHIFT, "المال على شفتي فقط", "Only my own shift's money"),
+            (P.MONEY_EDIT, "تعديل المبالغ", "Edit money amounts"),
         ),
     ),
     (
