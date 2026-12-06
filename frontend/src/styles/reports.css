@@ -124,3 +124,17 @@
     min-width: 0;
   }
 }
+
+/* A figure cell is a table cell. `.num` is inline-block, and on a td it turned the cell into an
+   anonymous box of its own, so a row that had to shrink stacked its numbers instead of keeping
+   the columns. */
+.reports__table td.num,
+.reports__table th.num { display: table-cell; }
+
+@media (max-width: 900px) {
+  /* Sideways only, never a second vertical scroller; columns keep a width a figure fits in. */
+  .reports__table-wrap { overflow-x: auto; overflow-y: clip; overscroll-behavior-x: contain; }
+  .reports__table { min-width: 460px; }
+  .reports__table th,
+  .reports__table td { white-space: nowrap; }
+}
