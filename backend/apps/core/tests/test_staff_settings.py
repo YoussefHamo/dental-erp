@@ -172,6 +172,50 @@ def test_the_only_doctor_in_a_clinic_refuses_losing_the_branch_and_writes_nothin
     assert list(world["doctor"].branches.values_list("pk", flat=True)) == [world["branch"].pk]
 
 
+def test_two_clinics_that_share_a_number_are_two_clinics(world):
+    """عيادة 1 بيدو and عيادة 1 كبار both number 1; a colleague in one is no cover for the other."""
+    from apps.appointments.models import Clinic
+
+    pedo = Clinic.objects.create(branch=world["branch"], name_ar="عيادة 1 بيدو", sort_order=1)
+    adults = Clinic.objects.create(branch=world["branch"], name_ar="عيادة 1 كبار", sort_order=2)
+    other = world["make_user"]("doctor", [world["branch"].code])
+    for doctor, clinic in ((world["doctor"], pedo), (other, adults)):
+        DoctorHours.objects.create(
+            doctor=doctor,
+            branch=world["branch"],
+            weekday=0,
+            start_time=time(9, 0),
+            end_time=time(17, 0),
+            clinic_number=1,
+            clinic=clinic,
+            created_by=world["owner"],
+        )
+    with pytest.raises(InvariantViolation) as caught:
+        service.assign(user=world["owner"], staff_id=world["doctor"].pk, changes={"branches": []})
+    assert caught.value.code == "sole_clinic_doctor_in_branch"
+    assert "عيادة 1 بيدو" in caught.value.message
+    assert list(world["doctor"].branches.values_list("pk", flat=True)) == [world["branch"].pk]
+
+    # A second doctor in the same clinic is what lets the branch go.
+    third = world["make_user"]("doctor", [world["branch"].code])
+    DoctorHours.objects.create(
+        doctor=third,
+        branch=world["branch"],
+        weekday=0,
+        start_time=time(9, 0),
+        end_time=time(17, 0),
+        clinic_number=1,
+        clinic=pedo,
+        created_by=world["owner"],
+    )
+    moved = service.assign(
+        user=world["owner"],
+        staff_id=world["doctor"].pk,
+        changes={"branches": [world["other"].pk]},
+    )
+    assert list(moved.branches.values_list("pk", flat=True)) == [world["other"].pk]
+
+
 def test_a_second_doctor_in_the_same_clinic_lets_the_branch_go(world):
     other = world["make_user"]("doctor", [world["branch"].code])
     for doctor in (world["doctor"], other):

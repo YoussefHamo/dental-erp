@@ -173,24 +173,34 @@ def _refuse_orphaning(*, staff: User, role: Role, lost_branch_ids: list[int]) ->
                 details={"branch": branch_id, "count": soon},
             )
         for hours in DoctorHours.objects.filter(
-            doctor=staff, branch_id=branch_id, clinic_number__isnull=False, is_deleted=False
-        ):
-            others = (
-                DoctorHours.objects.filter(
-                    branch_id=branch_id,
-                    weekday=hours.weekday,
-                    clinic_number=hours.clinic_number,
-                    is_deleted=False,
-                )
-                .exclude(doctor=staff)
-                .exists()
-            )
-            if not others:
+            doctor=staff, branch_id=branch_id, is_deleted=False
+        ).select_related("clinic"):
+            if hours.clinic_id is None and hours.clinic_number is None:
+                continue
+            # The clinic is a row, and two clinics can share a number: "عيادة 1 بيدو" is not
+            # "عيادة 1 كبار". Grouping by the number would read a colleague in the other clinic as
+            # cover and let the last doctor of this one go, so the row is what counts. A day saved
+            # before clinics were rows falls back to its number, and only a row that is also
+            # number-only counts as cover for it.
+            others = DoctorHours.objects.filter(
+                branch_id=branch_id, weekday=hours.weekday, is_deleted=False
+            ).exclude(doctor=staff)
+            if hours.clinic_id is not None:
+                others = others.filter(clinic_id=hours.clinic_id)
+                label = hours.clinic.name_ar
+            else:
+                others = others.filter(clinic_id__isnull=True, clinic_number=hours.clinic_number)
+                label = f"clinic {hours.clinic_number}"
+            if not others.exists():
                 raise InvariantViolation(
-                    f"{staff.full_name} is the only doctor in clinic {hours.clinic_number} "
-                    "on that day. Assign another doctor first.",
+                    f"{staff.full_name} is the only doctor in {label} on that day. "
+                    "Assign another doctor first.",
                     code="sole_clinic_doctor_in_branch",
-                    details={"branch": branch_id, "weekday": hours.weekday},
+                    details={
+                        "branch": branch_id,
+                        "weekday": hours.weekday,
+                        "clinic": hours.clinic_id,
+                    },
                 )
 
 
