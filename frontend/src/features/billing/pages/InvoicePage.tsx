@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { Icon } from "../../../design-system/Icon";
 import { t, type MessageKey } from "../../../i18n";
+import { billStateKey } from "../billState";
 import { cairoToday } from "../../appointments/time";
 import { useSchedule } from "../../appointments/hooks";
 import { Dialog } from "../../appointments/components/Dialog";
@@ -193,7 +194,8 @@ export function InvoicePage() {
   const canAskRefund = perms.includes("payments.refund_request");
   const canPayRefund = perms.includes("payments.refund_execute");
   const openShift = Boolean(shift.data);
-  const stateKey = inv ? (inv.status === "draft" ? "bill.status.draft" : inv.status === "void" ? "bill.status.void" : (`bill.state.${inv.paid_state}` as MessageKey)) : "bill.status.draft";
+  // From what is still owed, never from the status field alone (Main, 7 Dec).
+  const stateKey = inv ? billStateKey(inv) : "bill.status.draft";
 
   return (
     <main className="page">
@@ -295,7 +297,9 @@ export function InvoicePage() {
             <div className="card pay">
               <div className="pay__head"><div className="card__title"><Icon name="check" /> {t("bill.settled")}</div></div>
               <div className="pay__body">
-                <p className="lock-note"><Icon name="wallet" /><span>{creditPt > 0 ? `${t("bill.settled_credit")} ${formatEgp(fromPiasters(creditPt))}` : t("bill.settled")}</span></p>
+                {creditPt > 0 && (
+                  <p className="lock-note"><Icon name="wallet" /><span>{`${t("bill.settled_credit")} ${formatEgp(fromPiasters(creditPt))}`}</span></p>
+                )}
               </div>
             </div>
           ) : (

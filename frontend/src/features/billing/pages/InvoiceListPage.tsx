@@ -1,6 +1,7 @@
 import { Link, useSearchParams } from "react-router-dom";
 
-import { t, type MessageKey } from "../../../i18n";
+import { t } from "../../../i18n";
+import { billStateKey } from "../billState";
 import { useMe } from "../../auth/hooks";
 import { useBranch } from "../../shell/branchContext";
 import { LoadError } from "../../../design-system/LoadError";
@@ -151,7 +152,7 @@ export function InvoiceListPage() {
                   {/* The page is about the money still to collect, so the row says it outright
                       instead of leaving the cashier to subtract (reviewer, 6 Dec). */}
                   <td className="cell-num">{formatEgp(r.remaining)}</td>
-                  <td>{t((r.status === "draft" ? "bill.status.draft" : r.status === "void" ? "bill.status.void" : `bill.state.${r.paid_state}`) as MessageKey)}</td>
+                  <td>{t(billStateKey(r))}</td>
                 </tr>
               ))}
             </tbody>

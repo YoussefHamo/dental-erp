@@ -404,6 +404,26 @@ describe("an invoice after an undo", () => {
     expect(screen.queryByLabelText(ar["bill.amount_now"])).toBeNull();
     expect(screen.getAllByText(ar["bill.settled"], { exact: false }).length).toBeGreaterThan(0);
   });
+
+  it("calls a bill reversed down to nothing settled, and says it once", async () => {
+    common();
+    // The live case (INV-MI-000018): the charge was reversed away, so nothing is owed and nothing
+    // was ever paid, and the server still reports paid_state "unpaid" because no payment exists.
+    const reversed = {
+      ...invoiceBase, status: "issued", number: "INV-MI-000018", paid_state: "unpaid",
+      gross: "0.00", total: "0.00", paid: "0.00", credit: "0.00", remaining: "0.00",
+      lines: [charge, reversal],
+    };
+    server.use(http.get("/api/v1/invoices/9/", () => HttpResponse.json(reversed)));
+    renderApp("/invoices/9");
+    // المتبقي is 0.00, so the chip may not say unpaid
+    expect((await screen.findAllByText("INV-MI-000018")).length).toBeGreaterThan(0);
+    expect(screen.getByText(ar["bill.state.settled"])).toBeInTheDocument();
+    expect(screen.queryByText(ar["bill.state.unpaid"])).toBeNull();
+    // and the settled sentence is said once, not in the card and again under the items
+    expect(screen.getAllByText(ar["bill.settled"], { exact: false })).toHaveLength(1);
+    expect(screen.queryByLabelText(ar["bill.amount_now"])).toBeNull();
+  });
 });
 
 describe("the refund queue", () => {
