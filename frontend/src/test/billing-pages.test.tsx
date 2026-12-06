@@ -540,6 +540,46 @@ it("opens the shift form when the server answers 204 for the current shift", asy
   expect(screen.queryByTestId("shift-load-error")).toBeNull();
 });
 
+it("does not offer a drawer without a counter when the branch runs counters", async () => {
+  // ميامي runs counters and the server refuses a drawer with no counter (counter_required), so the
+  // picker opening on "بدون كونتر" taught the cashier a move that cannot work (Main, 7 Dec).
+  server.use(
+    http.get("/api/v1/shifts/current/", () => new HttpResponse(null, { status: 204 })),
+    http.get("/api/v1/counters/", () =>
+      HttpResponse.json([
+        { id: 4, name: "كونتر 1", open_shift: null },
+        { id: 7, name: "كونتر بيدو", open_shift: null },
+      ])),
+  );
+  renderApp("/shift");
+  const select = await screen.findByLabelText(ar["shift.counter"]);
+  expect(screen.queryByRole("option", { name: ar["shift.no_counter"] })).toBeNull();
+  expect((select as HTMLSelectElement).value).toBe("4");
+});
+
+it("says the counter is the problem, on the counter field, when the server refuses for it", async () => {
+  let sent: unknown;
+  server.use(
+    http.get("/api/v1/shifts/current/", () => new HttpResponse(null, { status: 204 })),
+    http.get("/api/v1/counters/", () => HttpResponse.json([{ id: 4, name: "كونتر 1", open_shift: null }])),
+    http.post("/api/v1/shifts/", async ({ request }) => {
+      sent = await request.json();
+      return HttpResponse.json(
+        { error: { code: "counter_required", message: ar["shift.err.counter_required"], field_errors: {}, trace_id: "t" } },
+        { status: 400 },
+      );
+    }),
+  );
+  renderApp("/shift");
+  await userEvent.type(await screen.findByLabelText(ar["shift.float"]), "500");
+  await userEvent.click(screen.getByRole("button", { name: ar["shift.open"] }));
+  const said = await screen.findByText(ar["shift.err.counter_required"]);
+  // It sits with the counter it is about, not in a banner about the amount and the reason.
+  expect(said.closest(".field")).toContainElement(screen.getByLabelText(ar["shift.counter"]));
+  expect(screen.queryByText(ar["bill.err.invalid"])).toBeNull();
+  expect(sent).toMatchObject({ opening_float: "500.00", counter: 4 });
+});
+
 it("never offers to open a shift when it could not find out whether one is open", async () => {
   server.use(http.get("/api/v1/shifts/current/", () => err("server_error", 500)));
   renderApp("/shift");

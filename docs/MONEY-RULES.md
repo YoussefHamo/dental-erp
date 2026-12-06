@@ -348,7 +348,11 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
     row names the shift that carried it; a branch with no open shift at all refuses (409
     `no_open_shift`, "مفيش شفت مفتوح في الفرع"), and a doctor is never told to open one. A bill
     that has taken nothing - an untouched issued bill, or an entry that was never invoiced -
-    moves no money when it is reversed: no shift is needed and its reversal row names no drawer. A
+    moves no money when it is reversed: no shift is needed and its reversal row names no drawer.
+    That last sentence is a trade-off, not an oversight: `reversal_shift` is written and read by no
+    service or selector, so a reversal with no shift cannot skew a drawer's totals. The drawer a
+    money-moving undo demands is attribution, and refusing is safer than moving patient money with
+    no shift on it. A
     procedure carrying a company share, an adjustment row or a claim line refuses
     (409 `entry_company_share`) and is handled from the companies screen instead: a doctor's undo
     never moves a third party's money. On the money side a reversal line of kind `reversal` is
