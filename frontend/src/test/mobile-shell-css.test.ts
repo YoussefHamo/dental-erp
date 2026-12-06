@@ -1,0 +1,76 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+/** A phone at 390 is a screen too.
+ *
+ *  The shell drew a 216px rail beside the page, which left 174px for everything else: the day view
+ *  was clipped with no way to scroll it and the waitlist sat off the screen. The rail is a drawer
+ *  under 900px and the day is one column. The desk layout is the rule that must not move, so both
+ *  files are checked twice: the phone block at the end, and the desktop rule it sits beside.
+ */
+const read = (file: string) => readFileSync(resolve(process.cwd(), file), "utf8");
+const phoneBlock = (css: string) => {
+  const at = css.indexOf("@media (max-width: 900px)");
+  expect(at, "no max-width: 900px block").toBeGreaterThan(-1);
+  return css.slice(at);
+};
+
+describe("the shell at phone widths", () => {
+  const css = read("src/styles/shell.css");
+  const phone = phoneBlock(css);
+  const desk = css.slice(0, css.indexOf("@media (max-width: 900px)"));
+
+  it("keeps the rail as a column on a desk", () => {
+    expect(desk).toMatch(/\.app\s*\{[^}]*grid-template-columns:\s*var\(--rail-width\)/);
+  });
+
+  it("gives the page the whole width on a phone", () => {
+    expect(phone).toMatch(/\.app\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+    expect(phone).toMatch(/\.app__main\s*\{[^}]*grid-column:\s*1/);
+  });
+
+  it("turns the rail into a drawer that is out of the way until it is opened", () => {
+    expect(phone).toMatch(/\.rail\s*\{[^}]*position:\s*fixed/);
+    expect(phone).toMatch(/\.rail\s*\{[^}]*visibility:\s*hidden/);
+    expect(phone).toMatch(/\.rail\.is-open\s*\{[^}]*visibility:\s*visible/);
+    // hidden, not merely moved: a link you cannot see must not be reachable by Tab either
+    expect(phone).toMatch(/\.rail-scrim\s*\{[^}]*position:\s*fixed/);
+  });
+
+  it("gives the phone a magnifier instead of a field too narrow to hold its own placeholder", () => {
+    // "ابحث باسم المر" at 390 and "ابـ" at 320 read as a broken screen, not a small one.
+    expect(desk).toMatch(/\.topbar__search-btn,\s*\n?\.topbar__search-close\s*\{\s*display:\s*none/);
+    expect(phone).toMatch(/\.topbar__search\s*\{\s*display:\s*none/);
+    expect(phone).toMatch(/\.topbar\.is-searching \.topbar__search\s*\{[^}]*display:\s*flex/);
+    expect(phone).toMatch(/\.topbar\.is-searching \.topbar__search-close\s*\{[^}]*display:\s*inline-flex/);
+  });
+
+  it("has no menu button on a desk, where the rail is already there", () => {
+    expect(desk).toMatch(/\.topbar__menu\s*\{\s*display:\s*none/);
+    expect(phone).toMatch(/\.topbar__menu\s*\{\s*display:\s*inline-flex/);
+  });
+});
+
+describe("the day view at phone widths", () => {
+  const css = read("src/styles/booking.css");
+  const phone = phoneBlock(css);
+  const desk = css.slice(0, css.indexOf("@media (max-width: 900px)"));
+
+  it("keeps the desk's calendar and its 292px waitlist column", () => {
+    expect(desk).toMatch(/\.booking\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*292px/);
+  });
+
+  it("stacks the day in one column on a phone", () => {
+    expect(phone).toMatch(/\.page--scroll \.booking\s*\{[^}]*display:\s*flex/);
+    expect(phone).toMatch(/\.page--scroll \.booking\s*\{[^}]*flex-direction:\s*column/);
+  });
+
+  it("gives the calendar a height to be read in, and the list the same", () => {
+    expect(phone).toMatch(/\.page--scroll \.cal\s*\{[^}]*height:\s*clamp\(/);
+    expect(phone).toMatch(/\.page--scroll \.daylist\s*\{[^}]*height:\s*clamp\(/);
+  });
+
+  it("does not leave the waitlist as a fixed column", () => {
+    expect(phone).toMatch(/\.page--scroll \.waitlist\s*\{[^}]*flex:\s*0 0 auto/);
+  });
+});
