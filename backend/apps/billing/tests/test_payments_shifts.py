@@ -144,9 +144,13 @@ def test_14_a_refund_is_a_new_row_in_the_payers_open_shift(world):
     inv = issued(world)
     pay(world, inv["id"], 50_000)
     pid = Payment.objects.get().pk
-    world["c"]["reception"].post(
-        f"/api/v1/shifts/{s1['id']}/close/", {"counted_cash": "500.00"}, format="json"
+    # 350.00 of the bill is still owed, so the drawer closes on the branch manager's written word.
+    shut = world["c"]["manager"].post(
+        f"/api/v1/shifts/{s1['id']}/close/",
+        {"counted_cash": "500.00", "override_reason": "الباقي هيتحصل بكرة، والمدير موافق"},
+        format="json",
     )
+    assert shut.status_code == 200, shut.json()
     s2 = open_shift(world, "reception")
     got = refund_now(world, pid, 12_000, "خدمة ملغاة")
     assert got["status"] == "paid" and got["amount"] == "120.00"
@@ -320,12 +324,17 @@ def test_16_expected_cash_variance_and_totals_per_method(world):
     refund_now(world, pid, 10_000, "سبب", payer="manager")
     live = world["c"]["reception"].get(f"/api/v1/shifts/{s['id']}/").json()
     assert live["expected_cash"] == "1500.00"
-    closed = world["c"]["reception"].post(
+    # The bill still owes 1500.00 after the refund, so the drawer closes on the manager's word.
+    closed = world["c"]["manager"].post(
         f"/api/v1/shifts/{s['id']}/close/",
-        {"counted_cash": "1490.50", "note": "ناقص"},
+        {
+            "counted_cash": "1490.50",
+            "note": "ناقص",
+            "override_reason": "الفاتورة لسه عليها باقي، والمدير قافل الدرج",
+        },
         format="json",
     )
-    assert closed.status_code == 200
+    assert closed.status_code == 200, closed.json()
     j = closed.json()
     assert j["is_open"] is False and j["variance"] == "-9.50" and j["expected_cash"] == "1500.00"
     assert (
@@ -378,6 +387,9 @@ def test_16_the_close_matches_the_money_in_the_drawer_with_a_deposit_in_it(world
     inv = issued(world)
     pay(world, inv["id"], 20_000)
     _advance(world, 50_000)
+    # The rest of the bill goes on a card, so the drawer owes nothing and the close is about the
+    # cash in it: what the close is actually testing.
+    assert pay(world, inv["id"], 65_000, method="card", reference="C1").status_code == 201
     closed = world["c"]["reception"].post(
         f"/api/v1/shifts/{s['id']}/close/", {"counted_cash": "800.00", "note": ""}, format="json"
     )
@@ -510,6 +522,24 @@ def test_17_after_close_the_invoice_cannot_be_voided_or_edited(world):
     )
 
 
+def test_17_a_manager_closes_a_drawer_for_a_cashier_who_walked_out(world):
+    """Youssef, 6 Dec: a cashier can leave mid-shift, so a clean drawer still needs a way out.
+
+    The owner or the branch manager closes it on a written reason whether or not it owes, and that
+    close writes the same audit row as the owing case.
+    """
+    s = open_shift(world, "reception")
+    open_shift(world, "manager")
+    body = {"counted_cash": "0", "override_reason": "الكاشير مشي في نص الشيفت، والمدير قفل الدرج"}
+    ok = world["c"]["manager"].post(f"/api/v1/shifts/{s['id']}/close/", body, format="json")
+    assert ok.status_code == 200, ok.json()
+    assert ok.json()["is_open"] is False
+    row = AuditLog.objects.filter(object_type="shift", object_id=s["id"]).order_by("-pk").first()
+    assert row.after["override_reason"].startswith("الكاشير مشي")
+    assert row.reason.startswith("الكاشير مشي")
+    assert row.after["unpaid_patients"] == 0, "nothing owed, and it still closed on the record"
+
+
 def test_17_only_the_cashier_closes_their_shift(world):
     s = open_shift(world, "reception")
     for who in ("manager", "reception2"):
@@ -524,6 +554,9 @@ def test_18_the_manager_reviews_a_closed_shift_without_changing_numbers(world):
     s = open_shift(world)
     inv = issued(world)
     pay(world, inv["id"], 1000)
+    # Settled by card: the drawer closes on the cashier's own word, and the review is what is
+    # under test, not the close.
+    assert pay(world, inv["id"], 84_000, method="card", reference="C1").status_code == 201
     early = world["c"]["manager"].post(f"/api/v1/shifts/{s['id']}/review/")
     assert early.status_code == 409
     world["c"]["reception"].post(

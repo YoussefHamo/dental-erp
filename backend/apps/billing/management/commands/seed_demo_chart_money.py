@@ -11,10 +11,9 @@ import os
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
+from apps.billing.models import Invoice, InvoiceStatus
 from apps.billing.services.advances import take_advance
 from apps.billing.services.common import first_counter_id, open_shift_of
-from apps.billing.services.completed import open_draft_for
-from apps.billing.services.invoices import issue
 from apps.billing.services.shifts import open_shift
 from apps.chart.models import ProcedureType
 from apps.chart.services import record_entry, set_entry_status
@@ -62,6 +61,22 @@ class Command(BaseCommand):
                 counter_id=first_counter_id(branch),
             )
 
+        # A deposit before the bill exists: it must come off the first bill issued after it
+        # (MONEY-RULES 29). It has to come before the completions, because a completion issues its
+        # own bill at the moment the work is marked done (Youssef, 6 Dec).
+        take_advance(
+            user=reception,
+            patient=patient,
+            method="cash",
+            amount_pt=100_000,
+            note="دفعة مقدمة قبل بدء العلاج",
+        )
+
+        before_ids = set(
+            Invoice.objects.filter(patient=patient, status=InvoiceStatus.ISSUED).values_list(
+                "pk", flat=True
+            )
+        )
         types = {t.code: t for t in ProcedureType.objects.all()}
         completed = []
         for tooth, type_code, surface in (
@@ -79,21 +94,21 @@ class Command(BaseCommand):
             )
             completed.append(set_entry_status(user=doctor, entry=entry, status="completed"))
 
-        # A deposit before the invoice is issued: it must come off the first invoice after it.
-        take_advance(
-            user=reception,
-            patient=patient,
-            method="cash",
-            amount_pt=100_000,
-            note="دفعة مقدمة قبل بدء العلاج",
+        # One numbered bill per completion, on the branch rather than on a drawer. The first one
+        # carries the deposit.
+        bills = list(
+            Invoice.objects.filter(patient=patient, status=InvoiceStatus.ISSUED)
+            .exclude(pk__in=before_ids)
+            .order_by("pk")
         )
-        invoice = open_draft_for(patient)
-        if invoice is None:
-            raise CommandError("The completions made no draft: check the shift and the prices.")
-        invoice.notes = "فاتورة من الإجراءات المكتملة"
-        invoice.save(update_fields=["notes", "updated_at"])
-        issue(user=reception, invoice_id=invoice.pk)
-        invoice.refresh_from_db()
+        if len(bills) != len(completed):
+            raise CommandError(
+                f"{len(completed)} completions issued {len(bills)} bills: check the chart links."
+            )
+        first = bills[0]
+        first.notes = "فاتورة من الإجراءات المكتملة"
+        first.save(update_fields=["notes", "updated_at"])
         self.stdout.write(
-            f"demo chart money ready: {len(completed)} completed, invoice {invoice.number}"
+            "demo chart money ready: "
+            f"{len(completed)} completed, bills {', '.join(b.number for b in bills)}"
         )

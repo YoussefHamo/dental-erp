@@ -96,7 +96,9 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     so the desk can go and collect. Drafts do not count: an unissued draft holds no cash, so a
     doctor's completion can never stop a cashier closing a drawer they never touched. A drawer that
     still owes can only be closed by the owner or the branch manager, with a written reason
-    (`override_reason`), and that reason is audited with the close. A payment in flight and a close
+    (`override_reason`), and that reason is audited with the close. A cashier can walk out
+    mid-shift, so the owner or the branch manager closes another cashier's drawer on a written
+    reason whether or not it owes, and that close writes the same audit row as the owing case. A payment in flight and a close
     are serialised on the shift row: the payment is either in the close or refused with
     `no_open_shift`, never lost.
 18. The branch manager reviews a closed shift (`shifts.review`); review does not change numbers.
