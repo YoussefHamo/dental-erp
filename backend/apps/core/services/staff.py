@@ -360,7 +360,14 @@ def reset_password(*, user: User, staff_id: int, password: str, ip: str | None =
     staff.failed_login_count = 0
     staff.locked_until = None
     staff.save(
-        update_fields=["password", "must_change_password", "failed_login_count", "locked_until"]
+        update_fields=[
+            "password",
+            "must_change_password",
+            "failed_login_count",
+            "locked_until",
+            # The stamp is what ends this person's open mobile sessions (services/tokens.py).
+            "password_changed_at",
+        ]
     )
     record_audit(
         action=AuditAction.UPDATE,
@@ -393,7 +400,9 @@ def change_own_password(
     _valid_password(new_password, user)
     user.set_password(new_password)
     user.must_change_password = False
-    user.save(update_fields=["password", "must_change_password"])
+    # `password_changed_at` is in update_fields so the mobile sessions opened with the old password
+    # end here, not at some later full save (services/tokens.py reads the stamp off the token).
+    user.save(update_fields=["password", "must_change_password", "password_changed_at"])
     record_audit(
         action=AuditAction.UPDATE,
         actor=user,

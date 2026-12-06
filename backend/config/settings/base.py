@@ -64,6 +64,8 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "apps.core.middleware.TraceIdMiddleware",
+    # Before anything reads a record: a shared reception PC must not answer from its own cache.
+    "apps.core.middleware.ApiNoStoreMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -80,8 +82,6 @@ ASGI_APPLICATION = "config.asgi.application"
 DATABASES = {"default": database_from_url(env("DATABASE_URL", required=True))}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 AUTH_USER_MODEL = "core.User"
-
-CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
 
 # Patient files (x-rays, consent signatures) live outside the web root and are read only through
 # the authenticated endpoint that checks the patient-file permission (SECURITY.md s6). There is

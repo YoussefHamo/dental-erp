@@ -248,6 +248,11 @@ class User(AbstractBaseUser):
     must_change_password = models.BooleanField(default=False)
     failed_login_count = models.PositiveSmallIntegerField(default=0)
     locked_until = models.DateTimeField(null=True, blank=True)
+    # When the password last changed. A mobile refresh token carries this instant, so replacing a
+    # password ends every session that was opened with the old one (SECURITY.md s2). A browser
+    # session already dies on the change through Django's own session hash; this is the same rule
+    # for the bearer tokens, which have no session to compare.
+    password_changed_at = models.DateTimeField(default=timezone.now)
     date_joined = models.DateTimeField(default=timezone.now)
 
     objects = UserManager()
@@ -270,6 +275,16 @@ class User(AbstractBaseUser):
 
     def is_locked(self) -> bool:
         return self.locked_until is not None and self.locked_until > timezone.now()
+
+    def set_password(self, raw_password: str) -> None:
+        """Hash a new password and stamp the change, so tokens issued with the old one stop.
+
+        The stamp lives here rather than in each caller: a password is replaced from the staff
+        screen, the profile screen, the owner bootstrap and the demo seed, and every one of them
+        must end the sessions that the old password opened.
+        """
+        super().set_password(raw_password)
+        self.password_changed_at = timezone.now()
 
     def permission_codes(self) -> frozenset[str]:
         """What this person may do: the role's permissions, with their own overrides applied.

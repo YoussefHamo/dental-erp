@@ -103,3 +103,49 @@ def test_nginx_honours_the_incoming_forwarded_proto_and_appends_forwarded_for():
     assert "X-Forwarded-Proto $fwd_proto" in text
     assert "$proxy_add_x_forwarded_for" in text
     assert "X-Forwarded-Proto $scheme" not in text
+
+
+
+def test_the_api_logs_the_path_and_not_the_query_string():
+    """The search URL carries a patient's name, so the access log must not keep the query.
+
+    SECURITY.md s9 and BACKEND_STANDARDS.md s10: no PII in logs. Gunicorn's default line is the raw
+    request line (`%(r)s`), query string included, so the format is stated instead.
+    """
+    import runpy
+
+    conf_path = ROOT / "backend" / "gunicorn.conf.py"
+    conf = conf_path.read_text()
+    fmt = runpy.run_path(str(conf_path))["access_log_format"]
+    assert "%(U)s" in fmt  # PATH_INFO: no query string
+    assert "%(r)s" not in fmt  # the raw URI: the query string
+    assert "%(f)s" not in fmt and "referer" not in fmt.lower()  # the Referer repeats the page URL
+    assert "%({x-forwarded-for}i)s" in fmt  # the client address, for an incident review
+    assert "%({x-trace-id}o)s" in fmt  # ties a line to a log record
+    assert "accesslog" in conf
+
+
+def test_the_container_is_served_by_that_configuration():
+    dockerfile = (ROOT / "backend" / "Dockerfile").read_text()
+    assert "gunicorn -c gunicorn.conf.py" in dockerfile
+    assert "--access-logformat" not in dockerfile  # one place for the format, not two
+
+
+def test_every_api_answer_is_marked_no_store_in_every_environment():
+    from config.settings import base
+
+    assert "apps.core.middleware.ApiNoStoreMiddleware" in base.MIDDLEWARE
+
+
+def test_gunicorn_workers_are_settable_for_small_instances():
+    dockerfile = (ROOT / "backend" / "Dockerfile").read_text()
+    conf = (ROOT / "backend" / "gunicorn.conf.py").read_text()
+    assert "ENV GUNICORN_WORKERS=3" in dockerfile
+    assert 'os.environ.get("GUNICORN_WORKERS", "3")' in conf  # the conf file reads the env var
+    assert "--workers" not in dockerfile  # one place for the worker count, not two
+
+
+def test_the_resolver_asks_for_ipv4_only_because_the_api_listens_on_ipv4_only():
+    text = (ROOT / "frontend" / "nginx" / "default.conf").read_text()
+    line = next(ln for ln in text.splitlines() if ln.startswith("resolver "))
+    assert "ipv6=off" in line  # an AAAA answer would be tried first and refused, then retried on IPv4

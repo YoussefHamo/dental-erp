@@ -12,7 +12,7 @@ from apps.core.api.views import AuthRateThrottle
 from apps.core.models import AuditAction, AuditLog, User
 from apps.core.services import tokens
 from apps.core.tests.factories import TEST_PASSWORD
-from apps.core.tests.helpers import login, web_client
+from apps.core.tests.helpers import logged_in_client, login, web_client
 
 
 def post_login(client, identifier, secret="bad-password-1", **extra):  # noqa: S107
@@ -249,3 +249,63 @@ def test_token_logout_with_garbage_is_a_quiet_success(seeded):
 def test_refresh_with_an_unknown_or_malformed_token_is_a_401(seeded):
     assert refresh(APIClient(), "not-a-token").status_code == 401
     assert APIClient().post("/api/v1/auth/token/refresh/", {}, format="json").status_code == 400
+
+
+# --- a password change ends the sessions the old password opened --------------------------------
+NEW_PASSWORD = "a-quieter-new-passphrase-1"  # noqa: S105 - test fixture, not a real credential
+
+
+def change_password(client, current=TEST_PASSWORD, new=NEW_PASSWORD):
+    return client.post(
+        "/api/v1/auth/password/",
+        {"current_password": current, "new_password": new},
+        format="json",
+    )
+
+
+def test_a_password_change_ends_the_mobile_sessions_the_old_password_opened(make_user):
+    """A refresh token is minted with the password, so replacing the password retires the token.
+
+    The mobile session lasts thirty days and rotates itself, so without this a token copied off a
+    phone keeps working for a month - including after the change a person makes *because* they
+    think the phone was taken, which is the one moment the change has to help.
+    """
+    user = make_user("reception", ["MI"])
+    # A fresh token is accepted: what follows is about the change, not about rotation.
+    assert refresh(APIClient(), get_tokens(user)["refresh"]).status_code == 200
+    stolen = get_tokens(user)["refresh"]
+
+    changed = change_password(logged_in_client(user))
+    assert changed.status_code == 200, changed.json()
+
+    assert refresh(APIClient(), stolen).status_code == 401
+
+
+def test_a_token_minted_after_the_change_still_works(make_user):
+    """The change ends the old sessions, not the person's ability to sign in on their phone."""
+    user = make_user("reception", ["MI"])
+    assert change_password(logged_in_client(user)).status_code == 200
+
+    fresh = APIClient().post(
+        "/api/v1/auth/token/",
+        {"identifier": user.employee_id, "password": NEW_PASSWORD},
+        format="json",
+    )
+    assert fresh.status_code == 200, fresh.json()
+    assert refresh(APIClient(), fresh.json()["refresh"]).status_code == 200
+
+
+def test_a_managers_reset_ends_the_persons_mobile_sessions(make_user):
+    """The other way a password changes: a manager hands over a temporary one at the desk."""
+    person = make_user("reception", ["MI"])
+    stolen = get_tokens(person)["refresh"]
+
+    manager = logged_in_client(make_user("branch_manager", ["MI"]))
+    reset = manager.post(
+        f"/api/v1/staff/{person.pk}/password/",
+        {"password": "handed-over-at-the-desk-1"},
+        format="json",
+    )
+    assert reset.status_code == 200, reset.json()
+
+    assert refresh(APIClient(), stolen).status_code == 401
