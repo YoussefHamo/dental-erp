@@ -124,6 +124,70 @@ describe("the home screen", () => {
     await waitFor(() => expect(screen.queryAllByText("777.00", { exact: false })).toHaveLength(0));
   });
 
+  describe("the all-branches view", () => {
+    const ownerMe = (): Me => ({
+      ...managerMe, id: 3, employee_id: "EMP-9001", full_name: "يوسف محمد",
+      role: { code: "owner", name_ar: "مالك", name_en: "Owner", all_branches: true },
+      permissions: ["invoices.read", "appointments.read", "appointments.write", "branches.read"],
+      branches: [BRANCH(2, "SM", "سموحة"), BRANCH(3, "NS", "نادي سموحة")],
+    });
+    const serve = (me: Me, asked: (string | null)[]) =>
+      server.use(
+        http.get("/api/v1/auth/me/", () => HttpResponse.json(me)),
+        http.get("/api/v1/home/", ({ request }) => {
+          const b = new URL(request.url).searchParams.get("branch");
+          asked.push(b);
+          const all = b === null;
+          return HttpResponse.json({
+            ...teamDay,
+            scope: all && me.role.all_branches ? teamDay.scope : { all_branches: false, branches: all ? me.branches.map((x) => ({ id: x.id, code: x.code, name_ar: x.name_ar })) : [{ id: Number(b), code: "X", name_ar: b === "3" ? "نادي سموحة" : "سموحة" }] },
+            appointments: { ...teamDay.appointments!, total: all ? 90 : 11 },
+          });
+        }),
+      );
+
+    it("is offered to the owner and the manager, and says كل الفروع only over the centre's figures", async () => {
+      window.sessionStorage.clear();
+      const asked: (string | null)[] = [];
+      serve(ownerMe(), asked);
+      renderApp("/");
+      await screen.findByText("11");
+      expect(asked.at(-1)).toBe("2");
+      expect(screen.queryByText(ar["home.scope.all"], { selector: ".page-head__sub" })).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: ar["home.scope.all"] }));
+      await screen.findByText("90");
+      expect(asked.at(-1)).toBeNull();
+      expect(screen.getByText(ar["home.scope.all"], { selector: ".page-head__sub" })).toBeInTheDocument();
+      // A branch picked in the top bar takes the screen back to that branch.
+      await userEvent.click(screen.getByRole("button", { name: ar["shell.branch_switch"] }));
+      await userEvent.click(await screen.findByRole("button", { name: /نادي سموحة/ }));
+      await screen.findByText("11");
+      expect(asked.at(-1)).toBe("3");
+      expect(screen.queryByText(ar["home.scope.all"], { selector: ".page-head__sub" })).toBeNull();
+    });
+
+    it("gives the manager their own branches, named as theirs", async () => {
+      window.sessionStorage.clear();
+      const asked: (string | null)[] = [];
+      serve(managerMe, asked);
+      renderApp("/");
+      await screen.findByText("11");
+      await userEvent.click(screen.getByRole("button", { name: ar["home.scope.mine"] }));
+      await screen.findByText("90");
+      expect(screen.getByText(`${ar["home.scope.mine"]}: سموحة · نادي سموحة`, { selector: ".page-head__sub" })).toBeInTheDocument();
+    });
+
+    it("is not drawn at all for a one-branch account", async () => {
+      window.sessionStorage.clear();
+      const asked: (string | null)[] = [];
+      serve(receptionMe, asked);
+      renderApp("/");
+      await waitFor(() => expect(asked.length).toBeGreaterThan(0));
+      await screen.findByText("11");
+      expect(screen.queryByRole("group", { name: ar["home.scope.control"] })).toBeNull();
+    });
+  });
+
   it("asks for the day the arrows move to", async () => {
     const asked: string[] = [];
     server.use(
