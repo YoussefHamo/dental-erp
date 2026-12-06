@@ -381,7 +381,8 @@ def issue(*, user: User, invoice_id: int, ip: str | None = None) -> Invoice:
         raise InvariantViolation(
             "An invoice with nothing to pay cannot be issued.", code="empty_invoice"
         )
-    if shift is None or shift.closed_at is not None:
+    # A bill with no drawer is issued for the branch: there is no closed shift to refuse it.
+    if shift is not None and shift.closed_at is not None:
         raise InvariantViolation("This invoice's shift is closed.", code="shift_closed")
     before = {"status": inv.status, "number": None}
     # The number is taken last, inside this transaction: a refusal above rolls the counter back,
@@ -391,7 +392,7 @@ def issue(*, user: User, invoice_id: int, ip: str | None = None) -> Invoice:
     inv.issued_at = timezone.now()
     inv.updated_by = user
     inv.save()
-    # The patient's deposits go to the first invoice issued after them (MONEY-RULES 29).
+    # The patient's deposits go to the first invoice issued after them (MONEY-RULES 31).
     from apps.billing.services.advances import apply_advances
 
     advance_pt = apply_advances(inv, user=user)
@@ -455,7 +456,8 @@ def void(*, user: User, invoice_id: int, reason: str, ip: str | None = None) -> 
         raise InvariantViolation("Already void.", code="invoice_void")
     if inv.status == InvoiceStatus.DRAFT:
         raise InvariantViolation("Delete a draft instead of voiding it.", code="invoice_is_draft")
-    if shift is None or shift.closed_at is not None:
+    # A bill with no drawer has no closed shift behind it, so it can always be voided.
+    if shift is not None and shift.closed_at is not None:
         raise InvariantViolation(
             "The shift is closed. Correct it with a refund, not an edit.", code="shift_closed"
         )

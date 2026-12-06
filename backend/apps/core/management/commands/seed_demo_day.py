@@ -62,6 +62,10 @@ NOSHOW_SHARE = 0.03
 CANCELLED_SHARE = 0.02  # the rest are BOOKED
 CHARTED_SHARE = 0.35  # of the finished visits: charted and invoiced
 PAID_SHARE = 0.4  # of the invoices: cash at the desk
+PART_PAID_PT = 10_000  # one bill is left owing on the day, with this much of it collected
+# A stale drawer's bill up to this is collected as the day rolls over; a bigger one closes
+# through the branch manager's override, so the demo data carries that path.
+SMALL_DEBT_PT = 20_000
 INVOICED = [("CONS", 1), ("COMP", 1), ("RCT", 1)]  # the story visits, in order
 # The demo clinic doctors are people, not placeholders: a column heading is read all morning, and
 # "د. عيادة 4 كبار" reads as an unfinished screen. One name per clinic, so the clinic mapping does
@@ -308,6 +312,35 @@ class Command(BaseCommand):
             made.append(user)
         return made
 
+    def _roll_the_debt_forward(self, shift, cashier: User) -> bool:
+        """Collect the small bills a stale drawer still carries; report whether a big one is left.
+
+        A demo day must not be blocked by a rule the clinic needs, and it must not dodge it either:
+        the small ones are collected as the cashier would, and whatever is genuinely large closes
+        through the branch manager's override, so the demo data carries that path (Youssef, 6 Dec).
+        """
+        from django.db.models import F
+
+        from apps.billing import selectors
+        from apps.billing.models import Invoice, InvoiceStatus
+
+        owing = (
+            Invoice.objects.filter(shift=shift, status=InvoiceStatus.ISSUED)
+            .annotate(received_pt=selectors._received_pt())
+            .filter(total_pt__gt=F("received_pt"))
+            .order_by("pk")
+        )
+        left = False
+        for inv in owing:
+            remaining = inv.total_pt - inv.received_pt
+            if remaining > SMALL_DEBT_PT:
+                left = True
+                continue
+            payment_service.take_payment(
+                user=cashier, invoice_id=inv.pk, method="cash", amount_pt=remaining
+            )
+        return left
+
     def _drawer(self, branch: Branch, cashier: User, day: date) -> Shift:
         """The day's own drawer.
 
@@ -324,11 +357,22 @@ class Command(BaseCommand):
             .first()
         )
         if current is not None and current.opened_at.date() != day:
+            closer, override = cashier, ""
+            if self._roll_the_debt_forward(current, cashier):
+                manager = (
+                    User.objects.filter(role__code="branch_manager", branches=branch)
+                    .order_by("pk")
+                    .first()
+                )
+                if manager is not None:
+                    closer = manager
+                    override = "قفل بيانات العرض: فواتير كبيرة لسه مفتوحة على الدرج"
             shift_service.close_shift(
-                user=cashier,
+                user=closer,
                 shift_id=current.pk,
                 counted_cash_pt=shift_service.shift_totals(current)["expected_cash_pt"],
                 note="أُقفل لما بدأ يوم تالٍ في بيانات العرض",
+                override_reason=override,
             )
             # The service stamps "now", and in a seed "now" is the day the command ran - which can
             # be before the drawer opened, so the shift screen showed a drawer closed before it
@@ -506,14 +550,17 @@ class Command(BaseCommand):
                 priced_at=completed_at, completed_at=completed_at
             )
             entry.refresh_from_db()
+        from apps.billing.models import InvoiceStatus
+
         if entry.invoice_line_id is not None:
-            invoice_id = entry.invoice_line.invoice_id
+            invoice = entry.invoice_line.invoice
         else:
             draft = completed_service.create_draft_from_entries(
                 user=cashier, patient=visit.patient, entry_ids=[entry.pk]
             )
-            invoice_id = draft.pk
-        invoice = invoice_service.issue(user=cashier, invoice_id=invoice_id)
+            invoice = draft
+        if invoice.status != InvoiceStatus.ISSUED:
+            invoice = invoice_service.issue(user=cashier, invoice_id=invoice.pk)
         Invoice.objects.filter(pk=invoice.pk).update(
             invoice_date=visit.start.date(),
             appointment=visit,
@@ -529,12 +576,29 @@ class Command(BaseCommand):
         if not invoices:
             return 0
         take = max(1, int(len(invoices) * PAID_SHARE))
+        # One bill is left owing on purpose: the desk should meet the close refusal and the reason
+        # box in the data it clicks through, and the next day's rollover then carries the manager's
+        # override (Main, 6 Dec). The biggest bill takes a part payment, which stamps the drawer it
+        # was collected at, and the rest stays owed - above the small-debt line, so the override is
+        # the only way that drawer closes.
+        owing_one = max(invoices, key=lambda inv: inv.total_pt) if len(invoices) > 1 else None
         total = 0
         for invoice in invoices[:take]:
             if paid_toward(invoice.pk) > 0:
                 continue
             amount = invoice.total_pt
             if amount <= 0:
+                continue
+            if owing_one is not None and invoice.pk == owing_one.pk:
+                part = min(PART_PAID_PT, amount // 2)
+                if part > 0:
+                    payment = payment_service.take_payment(
+                        user=cashier, invoice_id=invoice.pk, method="cash", amount_pt=part
+                    )
+                    Payment.objects.filter(pk=payment.pk).update(
+                        received_at=self._at(invoice.invoice_date, 13, 0)
+                    )
+                    total += part
                 continue
             payment = payment_service.take_payment(
                 user=cashier, invoice_id=invoice.pk, method="cash", amount_pt=amount

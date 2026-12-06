@@ -135,6 +135,10 @@ class ShiftOpenSerializer(StrictSerializer):
 class ShiftCloseSerializer(StrictSerializer):
     counted_cash = EgpField()
     note = serializers.CharField(required=False, allow_blank=True, default="", max_length=500)
+    # Required only when the drawer still owes money and the owner or manager closes it anyway.
+    override_reason = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=500
+    )
 
 
 class ShiftReviewSerializer(StrictSerializer):
@@ -409,8 +413,8 @@ def invoice_out(inv: Invoice, user) -> dict:
 
 
 
-def shift_out(shift: Shift, totals: dict | None = None) -> dict:
-    from apps.billing.services.shifts import shift_totals
+def shift_out(shift: Shift, totals: dict | None = None, user=None) -> dict:
+    from apps.billing.services.shifts import can_override_close, shift_totals
 
     t = shift.totals or totals or shift_totals(shift)
     # Written key by key, with defaults: a shift closed before deposits were counted still renders
@@ -449,6 +453,8 @@ def shift_out(shift: Shift, totals: dict | None = None) -> dict:
         # Deposits taken in this shift: their cash is in this drawer (MONEY-RULES 16, 31). Read with
         # a default so a shift closed before they were counted still renders its own snapshot.
         "cash_deposits": fmt_egp(t.get("cash_deposits_pt", 0)),
+        # Whether this reader may close it while it still owes money (Youssef, 6 Dec).
+        "can_override_close": can_override_close(user) if user is not None else None,
         # Who opened the drawer and who touched it last, with the times (MONEY-RULES 40).
         **stamp(shift),
         "deposits": {

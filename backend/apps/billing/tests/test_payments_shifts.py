@@ -108,11 +108,15 @@ def test_12_a_payment_lands_in_the_collectors_shift_and_is_audited(world):
 def test_13_a_late_payment_goes_to_the_current_shift_flagged_never_the_closed_one(world):
     s1 = open_shift(world, "reception")
     inv = issued(world)
-    pay(world, inv["id"], 30_000)
-    closed = world["c"]["reception"].post(
-        f"/api/v1/shifts/{s1['id']}/close/", {"counted_cash": "300.00"}, format="json"
+    assert pay(world, inv["id"], 30_000).status_code == 201
+    # 550.00 of the bill is still owed, so the drawer cannot close on its own word: the branch
+    # manager closes it on the record with a written reason, and the debt outlives the drawer.
+    closed = world["c"]["manager"].post(
+        f"/api/v1/shifts/{s1['id']}/close/",
+        {"counted_cash": "300.00", "override_reason": "المريض هييجي يكمّل بكرة، والمدير موافق"},
+        format="json",
     )
-    assert closed.status_code == 200
+    assert closed.status_code == 200, closed.json()
     s2 = open_shift(world, "reception2")
     late = pay(world, inv["id"], 55_000, who="reception2", method="card", reference="A1")
     assert late.status_code == 201
@@ -140,9 +144,13 @@ def test_14_a_refund_is_a_new_row_in_the_payers_open_shift(world):
     inv = issued(world)
     pay(world, inv["id"], 50_000)
     pid = Payment.objects.get().pk
-    world["c"]["reception"].post(
-        f"/api/v1/shifts/{s1['id']}/close/", {"counted_cash": "500.00"}, format="json"
+    # 350.00 of the bill is still owed, so the drawer closes on the branch manager's written word.
+    shut = world["c"]["manager"].post(
+        f"/api/v1/shifts/{s1['id']}/close/",
+        {"counted_cash": "500.00", "override_reason": "الباقي هيتحصل بكرة، والمدير موافق"},
+        format="json",
     )
+    assert shut.status_code == 200, shut.json()
     s2 = open_shift(world, "reception")
     got = refund_now(world, pid, 12_000, "خدمة ملغاة")
     assert got["status"] == "paid" and got["amount"] == "120.00"
@@ -316,12 +324,17 @@ def test_16_expected_cash_variance_and_totals_per_method(world):
     refund_now(world, pid, 10_000, "سبب", payer="manager")
     live = world["c"]["reception"].get(f"/api/v1/shifts/{s['id']}/").json()
     assert live["expected_cash"] == "1500.00"
-    closed = world["c"]["reception"].post(
+    # The bill still owes 1500.00 after the refund, so the drawer closes on the manager's word.
+    closed = world["c"]["manager"].post(
         f"/api/v1/shifts/{s['id']}/close/",
-        {"counted_cash": "1490.50", "note": "ناقص"},
+        {
+            "counted_cash": "1490.50",
+            "note": "ناقص",
+            "override_reason": "الفاتورة لسه عليها باقي، والمدير قافل الدرج",
+        },
         format="json",
     )
-    assert closed.status_code == 200
+    assert closed.status_code == 200, closed.json()
     j = closed.json()
     assert j["is_open"] is False and j["variance"] == "-9.50" and j["expected_cash"] == "1500.00"
     assert (
@@ -374,6 +387,9 @@ def test_16_the_close_matches_the_money_in_the_drawer_with_a_deposit_in_it(world
     inv = issued(world)
     pay(world, inv["id"], 20_000)
     _advance(world, 50_000)
+    # The rest of the bill goes on a card, so the drawer owes nothing and the close is about the
+    # cash in it: what the close is actually testing.
+    assert pay(world, inv["id"], 65_000, method="card", reference="C1").status_code == 201
     closed = world["c"]["reception"].post(
         f"/api/v1/shifts/{s['id']}/close/", {"counted_cash": "800.00", "note": ""}, format="json"
     )
@@ -418,44 +434,77 @@ def test_16_a_deposit_spent_on_an_invoice_is_not_counted_again(world):
 def test_17_a_closed_shift_takes_nothing_more_and_keeps_its_snapshot(world):
     s = open_shift(world)
     inv = issued(world)
-    pay(world, inv["id"], 40_000)
-    world["c"]["reception"].post(
-        f"/api/v1/shifts/{s['id']}/close/", {"counted_cash": "400.00"}, format="json"
+    # The drawer must owe nothing before it can close (Youssef, 6 Dec), so the bill is settled.
+    paid_pt = int(float(inv["total"]) * 100)
+    assert pay(world, inv["id"], paid_pt).status_code == 201
+    closed = world["c"]["reception"].post(
+        f"/api/v1/shifts/{s['id']}/close/", {"counted_cash": inv["total"]}, format="json"
     )
+    assert closed.status_code == 200, closed.json()
     r = pay(world, inv["id"], 1000)
     assert r.status_code == 409 and code_of(r) == "no_open_shift"
     assert draft(world).status_code == 409
     snap = Shift.objects.get(pk=s["id"])
-    assert snap.expected_cash_pt == 40_000 and snap.variance_pt == 0
+    assert snap.expected_cash_pt == paid_pt and snap.variance_pt == 0
     again = world["c"]["reception"].post(
         f"/api/v1/shifts/{s['id']}/close/", {"counted_cash": "1.00"}, format="json"
     )
     assert again.status_code == 409 and code_of(again) == "shift_closed"
-    assert Shift.objects.get(pk=s["id"]).counted_cash_pt == 40_000
+    assert Shift.objects.get(pk=s["id"]).counted_cash_pt == paid_pt
 
 
-def test_17_close_is_refused_while_a_draft_is_in_the_shift(world):
+def test_17_a_draft_never_blocks_a_close(world):
+    """An unissued draft holds no cash, so it is not the drawer's business (Youssef, 6 Dec)."""
     s = open_shift(world)
-    d = draft(world).json()
+    draft(world)
     r = world["c"]["reception"].post(
         f"/api/v1/shifts/{s['id']}/close/", {"counted_cash": "0"}, format="json"
     )
-    assert r.status_code == 409 and code_of(r) == "shift_has_drafts"
-    world["c"]["reception"].post(f"/api/v1/invoices/{d['id']}/issue/")
-    assert (
-        world["c"]["reception"]
-        .post(f"/api/v1/shifts/{s['id']}/close/", {"counted_cash": "0"}, format="json")
-        .status_code
-        == 200
+    assert r.status_code == 200, r.json()
+    assert r.json()["drafts"] == 1 and r.json()["is_open"] is False
+
+
+def test_17_a_drawer_that_still_owes_names_the_patients_and_the_desk_cannot_close_it(world):
+    s = open_shift(world)
+    inv = issued(world)
+    r = world["c"]["reception"].post(
+        f"/api/v1/shifts/{s['id']}/close/", {"counted_cash": "0"}, format="json"
     )
+    assert r.status_code == 409 and code_of(r) == "shift_unpaid_patients"
+    details = r.json()["error"]["details"]
+    assert details["can_override_close"] is False
+    row = details["patients"][0]
+    assert row["invoice_id"] == inv["id"] and row["invoice_number"] == inv["number"]
+    assert row["owed"] == inv["total"] and row["name"]
+    assert Shift.objects.get(pk=s["id"]).closed_at is None
+
+
+def test_17_the_manager_closes_an_owing_drawer_on_the_record(world):
+    s = open_shift(world)
+    issued(world)
+    body = {"counted_cash": "0", "override_reason": "المريض مشي وهو مش دافع، والمدير عارف"}
+    # The cashier's own drawer, and it owes: her override reason buys her nothing.
+    mine = world["c"]["reception"].post(f"/api/v1/shifts/{s['id']}/close/", body, format="json")
+    assert mine.status_code == 409 and code_of(mine) == "shift_unpaid_patients"
+    ok = world["c"]["manager"].post(f"/api/v1/shifts/{s['id']}/close/", body, format="json")
+    assert ok.status_code == 200, ok.json()
+    assert ok.json()["is_open"] is False
+    from apps.core.models import AuditLog
+
+    row = AuditLog.objects.filter(object_type="shift", object_id=s["id"]).order_by("-pk").first()
+    assert row.reason.startswith("المريض مشي")
+    assert row.after["override_reason"].startswith("المريض مشي")
 
 
 def test_17_after_close_the_invoice_cannot_be_voided_or_edited(world):
     s = open_shift(world, "manager")
     inv = issued(world, "manager")
-    world["c"]["manager"].post(
-        f"/api/v1/shifts/{s['id']}/close/", {"counted_cash": "0"}, format="json"
+    paid_pt = int(float(inv["total"]) * 100)
+    assert pay(world, inv["id"], paid_pt, who="manager").status_code == 201
+    closed = world["c"]["manager"].post(
+        f"/api/v1/shifts/{s['id']}/close/", {"counted_cash": inv["total"]}, format="json"
     )
+    assert closed.status_code == 200, closed.json()
     open_shift(world, "manager")
     r = world["c"]["manager"].post(
         f"/api/v1/invoices/{inv['id']}/void/", {"reason": "غلط"}, format="json"
@@ -473,6 +522,24 @@ def test_17_after_close_the_invoice_cannot_be_voided_or_edited(world):
     )
 
 
+def test_17_a_manager_closes_a_drawer_for_a_cashier_who_walked_out(world):
+    """Youssef, 6 Dec: a cashier can leave mid-shift, so a clean drawer still needs a way out.
+
+    The owner or the branch manager closes it on a written reason whether or not it owes, and that
+    close writes the same audit row as the owing case.
+    """
+    s = open_shift(world, "reception")
+    open_shift(world, "manager")
+    body = {"counted_cash": "0", "override_reason": "الكاشير مشي في نص الشيفت، والمدير قفل الدرج"}
+    ok = world["c"]["manager"].post(f"/api/v1/shifts/{s['id']}/close/", body, format="json")
+    assert ok.status_code == 200, ok.json()
+    assert ok.json()["is_open"] is False
+    row = AuditLog.objects.filter(object_type="shift", object_id=s["id"]).order_by("-pk").first()
+    assert row.after["override_reason"].startswith("الكاشير مشي")
+    assert row.reason.startswith("الكاشير مشي")
+    assert row.after["unpaid_patients"] == 0, "nothing owed, and it still closed on the record"
+
+
 def test_17_only_the_cashier_closes_their_shift(world):
     s = open_shift(world, "reception")
     for who in ("manager", "reception2"):
@@ -487,6 +554,9 @@ def test_18_the_manager_reviews_a_closed_shift_without_changing_numbers(world):
     s = open_shift(world)
     inv = issued(world)
     pay(world, inv["id"], 1000)
+    # Settled by card: the drawer closes on the cashier's own word, and the review is what is
+    # under test, not the close.
+    assert pay(world, inv["id"], 84_000, method="card", reference="C1").status_code == 201
     early = world["c"]["manager"].post(f"/api/v1/shifts/{s['id']}/review/")
     assert early.status_code == 409
     world["c"]["reception"].post(

@@ -1,7 +1,8 @@
-"""Completing a procedure puts its charge on the patient's open invoice, by itself.
+"""Completing a procedure bills it, by itself.
 
-Youssef, 5 Dec: nobody should have to remember to bill a procedure. The doctor completes it, the
-charge lands on the visit's draft, and the cashier issues at checkout. The doctor never issues.
+Youssef, 6 Dec: nobody should have to remember to bill a procedure, and a draft with no number is
+not a bill at the desk. The completion issues a numbered bill for that procedure alone, with no
+drawer on it; the drawer that takes the first money on it becomes the drawer it belongs to.
 """
 
 from __future__ import annotations
@@ -11,7 +12,8 @@ import pytest
 from apps.billing.models import Invoice, InvoiceStatus
 from apps.billing.selectors import patient_balance_pt
 from apps.billing.services.common import today_cairo
-from apps.billing.services.invoices import delete_draft
+from apps.billing.services.completed import release_completion_line
+from apps.billing.services.invoices import void
 from apps.billing.tests import conftest as billing_world
 from apps.billing.tests.helpers import open_shift
 from apps.chart.models import ProcedureType, ToothEntry
@@ -40,7 +42,8 @@ def type_for(world):
     return make
 
 
-def test_completing_a_procedure_opens_a_draft_holding_it(world, patient_obj, type_for):
+def test_completing_a_procedure_issues_a_numbered_bill(world, patient_obj, type_for):
+    """A bill the desk can print, collect and reconcile, the moment the price is frozen."""
     open_shift(world)
     kind = type_for("FILLING", "FILL")
     entry = record_entry(
@@ -51,43 +54,41 @@ def test_completing_a_procedure_opens_a_draft_holding_it(world, patient_obj, typ
         procedure_type_id=kind.pk,
         status="completed",
     )
-    invoice = Invoice.objects.filter(patient=patient_obj, status=InvoiceStatus.DRAFT).first()
-    assert invoice is not None
+    invoice = Invoice.objects.filter(patient=patient_obj, is_deleted=False).get()
+    assert invoice.status == InvoiceStatus.ISSUED
+    assert invoice.number and invoice.number.startswith("INV-")
+    # The bill is the branch's, not a drawer's: no doctor picks a cashier's counter for them.
+    assert invoice.shift_id is None
     entry.refresh_from_db()
     assert entry.invoice_line_id is not None
     assert entry.invoice_line.invoice_id == invoice.pk
     assert invoice.total_pt == entry.patient_share_pt
+    assert invoice.lines.filter(is_deleted=False).count() == 1
 
 
-def test_a_second_completion_on_the_same_visit_joins_the_same_draft(world, patient_obj, type_for):
+def test_each_completion_issues_its_own_bill(world, patient_obj, type_for):
+    """One bill per completion: the second procedure is a second numbered bill, not a second line
+    on the first (Youssef, 6 Dec)."""
     open_shift(world)
     kind = type_for("FILLING2", "FILL")
-    first = record_entry(
-        user=world["doctor"],
-        patient=patient_obj,
-        dentition="permanent",
-        tooth="12",
-        procedure_type_id=kind.pk,
-        status="planned",
-    )
-    set_entry_status(user=world["doctor"], entry=first, status="completed")
-    record_entry(
-        user=world["doctor"],
-        patient=patient_obj,
-        dentition="permanent",
-        tooth="13",
-        procedure_type_id=kind.pk,
-        status="completed",
-    )
-    drafts = Invoice.objects.filter(patient=patient_obj, status=InvoiceStatus.DRAFT)
-    assert drafts.count() == 1
-    invoice = drafts.first()
-    assert invoice.lines.count() == 2
-    assert invoice.total_pt == 170_000  # two fillings at the specialist price
+    for tooth in ("12", "13"):
+        record_entry(
+            user=world["doctor"],
+            patient=patient_obj,
+            dentition="permanent",
+            tooth=tooth,
+            procedure_type_id=kind.pk,
+            status="completed",
+        )
+    bills = Invoice.objects.filter(patient=patient_obj, is_deleted=False).order_by("pk")
+    assert bills.count() == 2
+    assert all(b.status == InvoiceStatus.ISSUED and b.number for b in bills)
+    assert len({b.number for b in bills}) == 2
+    assert [b.lines.filter(is_deleted=False).count() for b in bills] == [1, 1]
 
 
-def test_discarding_the_draft_leaves_the_work_owing(world, patient_obj, type_for):
-    """A cashier must not be able to hide work by throwing the draft away."""
+def test_voiding_the_bill_leaves_the_work_owing(world, patient_obj, type_for):
+    """A cashier must not be able to hide work by voiding the bill."""
     open_shift(world)
     kind = type_for("FILLING3", "FILL")
     entry = record_entry(
@@ -103,11 +104,11 @@ def test_discarding_the_draft_leaves_the_work_owing(world, patient_obj, type_for
     # and a period asked for on the wrong day answers zero (found 6 Dec).
     day = today_cairo()
     balance_before = patient_balance_pt(owner, patient_obj.pk)
-    unissued_before = invoice_bridge(owner, day, day)["completed_unissued_pt"]
-    assert unissued_before > 0  # the draft is counted while it holds the work
+    # Issued, so the report counts it as billed work with nothing unissued behind it.
+    assert invoice_bridge(owner, day, day)["completed_unissued_pt"] == 0
 
     invoice = Invoice.objects.get(pk=entry.invoice_line.invoice_id)
-    delete_draft(user=world["users"]["reception"], invoice_id=invoice.pk)
+    void(user=world["users"]["owner"], invoice_id=invoice.pk, reason="wrong procedure")
     entry.refresh_from_db()
     # The entry is free again, so the charge is still there to be billed: nothing issued carries it.
     assert entry.invoice_line_id is None
@@ -116,7 +117,7 @@ def test_discarding_the_draft_leaves_the_work_owing(world, patient_obj, type_for
     # rather than dropping to zero: money is still owed (Youssef, 5 Dec).
     bridge = invoice_bridge(owner, day, day)
     assert bridge["completed_unissued"] == 1
-    assert bridge["completed_unissued_pt"] == unissued_before
+    assert bridge["completed_unissued_pt"] == entry.patient_share_pt
     assert patient_balance_pt(owner, patient_obj.pk) == balance_before
 
 
@@ -135,7 +136,7 @@ def test_a_failure_while_billing_leaves_no_half_written_draft(
     open_shift(world)
     kind = type_for("FILLING9", "FILL")
 
-    def boom(invoice):
+    def boom(invoice, actor=None):
         raise DomainError("billing failed halfway")
 
     monkeypatch.setattr(completed_service, "_recount", boom)
@@ -178,15 +179,15 @@ def test_the_same_tooth_completed_twice_refuses_a_second_charge(world, patient_o
             status="completed",
         )
     assert exc.value.code == "entry_already_completed"
-    draft = Invoice.objects.get(patient=patient_obj, status=InvoiceStatus.DRAFT, is_deleted=False)
-    assert draft.lines.filter(is_deleted=False).count() == 1
+    bill = Invoice.objects.get(patient=patient_obj, status=InvoiceStatus.ISSUED, is_deleted=False)
+    assert bill.lines.filter(is_deleted=False).count() == 1
 
 
-def test_an_unbilled_completion_is_swept_into_the_next_draft(world, patient_obj, type_for):
-    """One visit, one draft, every unbilled completed procedure inside it (reviewer, 5 Dec)."""
+def test_an_old_unbilled_completion_is_never_swept_into_a_new_bill(world, patient_obj, type_for):
+    """No sweep: a bill shows the procedure the doctor just finished and nothing else (Youssef,
+    6 Dec). A surprise total at the counter is how a patient stops trusting the number."""
     kind = type_for("FILLING7", "FILL")
-    # Completed with no drawer open: nothing to put it on, so the money stays in the balance.
-    orphan = record_entry(
+    first = record_entry(
         user=world["doctor"],
         patient=patient_obj,
         dentition="permanent",
@@ -194,8 +195,15 @@ def test_an_unbilled_completion_is_swept_into_the_next_draft(world, patient_obj,
         procedure_type_id=kind.pk,
         status="completed",
     )
-    assert orphan.invoice_line_id is None
-
+    # Voided, the work owes again with no bill behind it.
+    first.refresh_from_db()
+    void(
+        user=world["users"]["owner"],
+        invoice_id=first.invoice_line.invoice_id,
+        reason="اتلغت عشان تتكتب تاني",
+    )
+    first.refresh_from_db()
+    assert first.invoice_line_id is None
     open_shift(world)
     record_entry(
         user=world["doctor"],
@@ -205,19 +213,20 @@ def test_an_unbilled_completion_is_swept_into_the_next_draft(world, patient_obj,
         procedure_type_id=kind.pk,
         status="completed",
     )
-    invoice = Invoice.objects.get(patient=patient_obj, status=InvoiceStatus.DRAFT, is_deleted=False)
-    assert invoice.lines.filter(is_deleted=False).count() == 2
-    orphan.refresh_from_db()
-    assert orphan.invoice_line_id is not None
-    assert orphan.invoice_line.invoice_id == invoice.pk
+    bills = Invoice.objects.filter(patient=patient_obj, status=InvoiceStatus.ISSUED)
+    assert bills.count() == 1
+    assert bills.get().lines.filter(is_deleted=False).count() == 1
+    first.refresh_from_db()
+    assert first.invoice_line_id is None  # the old work stays owing, off this bill
 
 
-def test_the_draft_belongs_to_the_newest_open_drawer(world, patient_obj, type_for):
-    """The oldest open shift is often a stale morning drawer (reviewer, 5 Dec)."""
+def test_the_bill_has_no_drawer_until_someone_takes_money(world, patient_obj, type_for):
+    """The newest-open-drawer guess is gone: a bill belongs to the branch until a cashier collects
+    on it, and that drawer stamps itself on the bill (Youssef, 6 Dec)."""
     open_shift(world, who="reception")
     newest = open_shift(world, who="reception2")
     kind = type_for("FILLING6", "FILL")
-    record_entry(
+    entry = record_entry(
         user=world["doctor"],
         patient=patient_obj,
         dentition="permanent",
@@ -225,7 +234,15 @@ def test_the_draft_belongs_to_the_newest_open_drawer(world, patient_obj, type_fo
         procedure_type_id=kind.pk,
         status="completed",
     )
-    invoice = Invoice.objects.get(patient=patient_obj, status=InvoiceStatus.DRAFT, is_deleted=False)
+    invoice = Invoice.objects.get(pk=entry.invoice_line.invoice_id)
+    assert invoice.shift_id is None
+    paid = world["c"]["reception2"].post(
+        f"/api/v1/invoices/{invoice.pk}/payments/",
+        {"method": "cash", "amount": "100.00"},
+        format="json",
+    )
+    assert paid.status_code == 201, paid.json()
+    invoice.refresh_from_db()
     assert invoice.shift_id == newest["id"]
 
 
@@ -248,8 +265,6 @@ def _visit(world, patient_obj, day_offset: int = 0):
 
 def test_the_same_tooth_may_be_completed_again_in_a_later_visit(world, patient_obj, type_for):
     """A filling three months ago must not block a real one today (Youssef, 5 Dec)."""
-    from apps.billing.services.invoices import issue
-
     open_shift(world)
     kind = type_for("FILLINGV", "FILL")
     first_visit = _visit(world, patient_obj, day_offset=-30)
@@ -275,8 +290,8 @@ def test_the_same_tooth_may_be_completed_again_in_a_later_visit(world, patient_o
         completed_on=old_day,
         completed_at=datetime.combine(old_day, time(11, 0), tzinfo=CAIRO),
     )
-    first_draft = Invoice.objects.get(patient=patient_obj, status=InvoiceStatus.DRAFT)
-    issue(user=world["users"]["reception"], invoice_id=first_draft.pk)
+    first_bill = Invoice.objects.get(pk=first.invoice_line.invoice_id)
+    assert first_bill.status == InvoiceStatus.ISSUED
 
     second = record_entry(
         user=world["doctor"],
@@ -288,12 +303,12 @@ def test_the_same_tooth_may_be_completed_again_in_a_later_visit(world, patient_o
         appointment_id=second_visit.pk,
     )
     assert first.pk != second.pk
-    # Each visit keeps its own draft, and the later one carries only today's work.
-    second_draft = Invoice.objects.get(patient=patient_obj, status=InvoiceStatus.DRAFT)
-    assert second_draft.pk != first_draft.pk
-    assert second_draft.lines.filter(is_deleted=False).count() == 1
+    # Each visit keeps its own bill, and the later one carries only today's work.
     second.refresh_from_db()
-    assert second.invoice_line.invoice_id == second_draft.pk
+    second_bill = Invoice.objects.get(pk=second.invoice_line.invoice_id)
+    assert second_bill.pk != first_bill.pk
+    assert second_bill.lines.filter(is_deleted=False).count() == 1
+    assert second_bill.status == InvoiceStatus.ISSUED
 
 
 def test_the_same_tooth_twice_in_one_visit_is_refused(world, patient_obj, type_for):
@@ -395,11 +410,20 @@ def test_taking_a_completion_back_does_not_crash_the_next_line(world, patient_ob
         status="planned",
     )
     set_entry_status(user=world["doctor"], entry=first, status="completed")
+    # A numbered bill does not lose a line: the completion comes back only after the bill is voided.
+    first.refresh_from_db()
+    void(
+        user=world["users"]["owner"],
+        invoice_id=first.invoice_line.invoice_id,
+        reason="الشغل اتلغى في نفس اليوم",
+    )
+    first.refresh_from_db()
     set_entry_status(user=world["doctor"], entry=first, status="planned")
     set_entry_status(user=world["doctor"], entry=second, status="completed")
 
-    draft = Invoice.objects.get(patient=patient_obj, status=InvoiceStatus.DRAFT)
-    live = InvoiceLine.objects.filter(invoice=draft)
+    second.refresh_from_db()
+    bill = Invoice.objects.get(pk=second.invoice_line.invoice_id)
+    live = InvoiceLine.objects.filter(invoice=bill)
     positions = sorted(ln.position for ln in live)
     assert len(positions) == len(set(positions))
     assert second.refresh_from_db() is None  # the second completion stands, with its line
@@ -472,6 +496,13 @@ def test_completing_again_after_an_undo_stamps_today(world, patient_obj, type_fo
     )
     entry.refresh_from_db()
 
+    # The bill is voided first: a numbered bill cannot lose a line under it.
+    void(
+        user=world["users"]["owner"],
+        invoice_id=entry.invoice_line.invoice_id,
+        reason="اتاخدت تاني للاختبار",
+    )
+    entry.refresh_from_db()
     set_entry_status(user=world["doctor"], entry=entry, status="planned")
     entry.refresh_from_db()
     # Taking it back leaves the record of when the work was done alone.
