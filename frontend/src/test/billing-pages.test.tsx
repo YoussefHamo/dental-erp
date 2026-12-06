@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { ar } from "../i18n/ar";
@@ -68,6 +68,56 @@ describe("shift close screen", () => {
     renderApp("/shift");
     expect(await screen.findByTestId("shift-needs-counter")).toHaveTextContent(ar["shift.needs_counter"]);
   });
+});
+
+const unpaidRefusal = (patients: { id: number; name: string; invoice_id: number; invoice_number: string; owed: string }[]) =>
+  HttpResponse.json(
+    { error: { code: "shift_unpaid_patients", message: "x", field_errors: {}, trace_id: "t", details: { patients } } },
+    { status: 409 },
+  );
+const owing = [{ id: 3, name: "نورهان سيد", invoice_id: 9, invoice_number: "INV-MI-000009", owed: "850.00" }];
+
+it("names the patients who still owe when the close is refused, and offers reception no override", async () => {
+  server.use(
+    http.get("/api/v1/shifts/current/", () => HttpResponse.json(shift)),
+    http.get("/api/v1/counters/", () => HttpResponse.json([])),
+    http.post("/api/v1/shifts/5/close/", () => unpaidRefusal(owing)),
+  );
+  renderApp("/shift");
+  await userEvent.type(await screen.findByLabelText(ar["shift.counted"]), "3000");
+  await userEvent.click(screen.getByRole("button", { name: ar["shift.close"] }));
+  const card = await screen.findByTestId("shift-unpaid");
+  expect(within(card).getByText("نورهان سيد")).toBeInTheDocument();
+  expect(within(card).getByText("850.00")).toBeInTheDocument();
+  expect(within(card).getByRole("link", { name: "INV-MI-000009" })).toHaveAttribute("href", "/invoices/9");
+  expect(within(card).getByText(ar["shift.unpaid_ask_manager"])).toBeInTheDocument();
+  expect(within(card).queryByLabelText(new RegExp(ar["shift.override_reason"]))).toBeNull();
+});
+
+it("lets a manager close it on the cashier's behalf, and never without a written reason", async () => {
+  server.use(http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...me, can_override_close: true })));
+  let sent: Record<string, unknown> | null = null;
+  let refused = false;
+  server.use(
+    http.get("/api/v1/shifts/current/", () => HttpResponse.json(shift)),
+    http.get("/api/v1/counters/", () => HttpResponse.json([])),
+    http.post("/api/v1/shifts/5/close/", async ({ request }) => {
+      const body = (await request.json()) as Record<string, unknown>;
+      if (!refused) { refused = true; return unpaidRefusal(owing); }
+      sent = body;
+      return HttpResponse.json({ ...shift, is_open: false, counted_cash: "3000.00", variance: "0.00" });
+    }),
+  );
+  renderApp("/shift");
+  await userEvent.type(await screen.findByLabelText(ar["shift.counted"]), "3000");
+  await userEvent.click(screen.getByRole("button", { name: ar["shift.close"] }));
+  const card = await screen.findByTestId("shift-unpaid");
+  const override = within(card).getByRole("button", { name: ar["shift.override_close"] });
+  expect(override).toBeDisabled();
+  await userEvent.type(within(card).getByLabelText(new RegExp(ar["shift.override_reason"])), "المريض مشي");
+  expect(override).toBeEnabled();
+  await userEvent.click(override);
+  await waitFor(() => expect(sent).toMatchObject({ override_reason: "المريض مشي", counted_cash: "3000.00" }));
 });
 
 describe("invoice list", () => {

@@ -44,7 +44,7 @@ export function useShiftActions(branch: number) {
   const open = useMutation<Shift, ApiError, { opening_float: string; counter?: number | null }>({
     mutationFn: (b) => api.openShift({ branch, ...b }), onSettled: done,
   });
-  const close = useMutation<Shift, ApiError, { id: number; counted_cash: string; note: string }>({
+  const close = useMutation<Shift, ApiError, { id: number; counted_cash: string; note: string; override_reason?: string }>({
     mutationFn: ({ id, ...b }) => api.closeShift(id, b), onSettled: done,
   });
   return { open, close };

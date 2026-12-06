@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { ApiError } from "../../../lib/http";
 
 import { t, type MessageKey } from "../../../i18n";
+import { useMe } from "../../auth/hooks";
 import { useBranch } from "../../shell/branchContext";
 import { billError } from "../errors";
 import { useBranchCounters, useCurrentShift, useShiftActions } from "../hooks";
@@ -18,6 +19,7 @@ export function ShiftPage() {
   const { current } = useBranch();
   const shift = useCurrentShift(current?.id);
   const { open, close } = useShiftActions(current?.id ?? 0);
+  const me = useMe().data;
   const counters = useBranchCounters(current?.id);
   const [float, setFloat] = useState("");
   const [counter, setCounter] = useState<string>("");
@@ -25,6 +27,12 @@ export function ShiftPage() {
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [blocked, setBlocked] = useState(false);
+  // The patients who still owe on this shift, when the close was refused for them (note 6). The
+  // list comes from the refusal itself, so what stands in the way is named by the same answer
+  // that refused, not by a second query that could disagree with it.
+  const [unpaid, setUnpaid] = useState<{ id: number; name: string; invoice_id: number; invoice_number: string | null; owed: string }[]>([]);
+  const [overrideReason, setOverrideReason] = useState("");
+  const canOverride = Boolean(me?.can_override_close ?? shift.data?.can_override_close);
   const s = shift.data;
   const countedOk = parseAmountInput(counted);
   const variancePt = s && countedOk ? toPiasters(countedOk) - toPiasters(s.expected_cash) : null;
@@ -147,12 +155,64 @@ export function ShiftPage() {
                     {
                       onError: (e) => {
                         setBlocked(e instanceof ApiError && e.code === "shift_has_drafts");
+                        const list = e instanceof ApiError && e.code === "shift_unpaid_patients"
+                          ? (e.details.patients as typeof unpaid | undefined)
+                          : undefined;
+                        setUnpaid(list ?? []);
                         setError(billError(e));
                       },
                     },
                   );
                 }}>{t("shift.close")}</button>
             </div>
+          </div>
+        )}
+        {unpaid.length > 0 && (
+          <div className="pt-pad" data-testid="shift-unpaid">
+            <h2 className="card__title">{t("shift.unpaid_title")}</h2>
+            <p className="caption muted">{t("shift.unpaid_note")}</p>
+            <table className="lines">
+              <thead><tr><th>{t("booking.patient")}</th><th>{t("bill.number")}</th><th className="cell-num">{t("bill.remaining")}</th></tr></thead>
+              <tbody>
+                {unpaid.map((p) => (
+                  <tr key={`${p.id}-${p.invoice_id}`}>
+                    <td>{p.name}</td>
+                    <td><Link className="ltr num" to={`/invoices/${p.invoice_id}`}>{p.invoice_number ?? t("bill.no_number")}</Link></td>
+                    <td className="cell-num">{formatEgp(p.owed)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {canOverride ? (
+              <div className="field">
+                <label className="field__label" htmlFor="shift-override">{t("shift.override_reason")}<span className="req" aria-hidden="true">*</span></label>
+                <input className="input" id="shift-override" value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} />
+                <span className="caption muted">{t("shift.override_hint")}</span>
+                <button
+                  className="btn btn--glass"
+                  type="button"
+                  disabled={close.isPending || !countedOk || overrideReason.trim().length < 3}
+                  onClick={() => {
+                    setError("");
+                    close.mutate(
+                      { id: s!.id, counted_cash: countedOk as string, note, override_reason: overrideReason.trim() },
+                      {
+                        onError: (e) => {
+                          setBlocked(e instanceof ApiError && e.code === "shift_has_drafts");
+                          const list = e instanceof ApiError && e.code === "shift_unpaid_patients"
+                            ? (e.details.patients as typeof unpaid | undefined)
+                            : undefined;
+                          setUnpaid(list ?? []);
+                          setError(billError(e));
+                        },
+                      },
+                    );
+                  }}
+                >{t("shift.override_close")}</button>
+              </div>
+            ) : (
+              <p className="lock-note">{t("shift.unpaid_ask_manager")}</p>
+            )}
           </div>
         )}
         {done && <p role="status">{t("shift.closed")}: {t("shift.variance")} <span className="num">{formatEgp(done.variance ?? "0.00")}</span></p>}
