@@ -35,7 +35,7 @@ export function BookingDialog({ day, branchId, doctors, durations, initial, init
     if (slot.start === null) return setError(t("booking.err.need_time"));
     // The list already refuses a taken time; this is the same check at the moment of saving, so a
     // value left in state can never be submitted.
-    const free = daySlots(day, slot.doctor, doctors.find((d) => d.id === slot.doctor)?.hours ?? null, win ?? WHOLE_DAY, appointments, slot.dur).some((s) => s.start === slot.start && !s.taken);
+    const free = daySlots(day, slot.doctor, doctors.find((d) => d.id === slot.doctor) ?? null, win ?? WHOLE_DAY, appointments, slot.dur).some((s) => s.start === slot.start && !s.taken);
     if (!free) return setError(t("booking.err.slot_taken"));
     setError("");
     const span = cairoSpan(day, slot.start, slot.dur);

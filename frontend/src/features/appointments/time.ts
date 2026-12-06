@@ -116,12 +116,16 @@ export interface DaySlot {
 export function daySlots(
   day: string,
   doctor: number,
-  hours: { start: string; end: string; break_start?: string | null; break_end?: string | null } | null,
+  col: {
+    hours: { start: string; end: string; break_start?: string | null; break_end?: string | null } | null;
+    busy?: string[];
+  } | null,
   win: DayWindow,
   appointments: { id: number; doctor: { id: number }; start: string; end: string; status: string }[],
   duration: number,
   excludeId?: number,
 ): DaySlot[] {
+  const hours = col?.hours ?? null;
   if (!hours) return [];
   const open = Math.max(win.open, parseHhmm(hours.start));
   const close = Math.min(win.close, endMinutes(hours.end));
@@ -134,6 +138,16 @@ export function daySlots(
       const length = (new Date(a.end).getTime() - new Date(a.start).getTime()) / 60000;
       return { start, end: start + length };
     });
+  // The doctor's own busy starts, from the server: they cover every branch and every counter, so
+  // they know about bookings this payload never carried. The visit being edited does not block
+  // itself, so its own span comes out of the list first.
+  const edited = excludeId == null ? null : appointments.find((a) => a.id === excludeId);
+  const editedSpan = edited
+    ? { start: cairoMinutes(edited.start), end: cairoMinutes(edited.start) + (new Date(edited.end).getTime() - new Date(edited.start).getTime()) / 60000 }
+    : null;
+  const busyStarts = (col?.busy ?? [])
+    .map(parseHhmm)
+    .filter((b) => !editedSpan || b < editedSpan.start || b >= editedSpan.end);
   const out: DaySlot[] = [];
   const offered = new Set<number>();
   for (let m = open; m + duration <= close; m += STEP) {
@@ -144,9 +158,29 @@ export function daySlots(
     offered.add(instant);
     const end = m + duration;
     if (breakStart !== null && breakEnd !== null && m < breakEnd && end > breakStart) continue;
-    out.push({ start: m, taken: busy.some((b) => m < b.end && end > b.start) });
+    const clash = busy.some((b) => m < b.end && end > b.start) || busyStarts.some((b) => m <= b && b < end);
+    out.push({ start: m, taken: clash });
   }
   return out;
+}
+
+/** The busy starts the grid has to draw: the ones no appointment in this payload already covers.
+ *
+ *  The server's busy list is the whole picture for the doctor that day, so it includes the visits
+ *  the grid is about to draw. Drawing a band under a visit would say the same time twice.
+ */
+export function busyElsewhere(
+  doctor: number,
+  busy: string[] | undefined,
+  appointments: { doctor: { id: number }; start: string; end: string; status: string }[],
+): number[] {
+  const drawn = appointments
+    .filter((a) => a.doctor.id === doctor && HOLDS_SLOT.has(a.status))
+    .map((a) => {
+      const s = cairoMinutes(a.start);
+      return { s, e: s + (new Date(a.end).getTime() - new Date(a.start).getTime()) / 60000 };
+    });
+  return (busy ?? []).map(parseHhmm).filter((m) => !drawn.some((d) => m >= d.s && m < d.e));
 }
 
 export const LATE_STATUSES = new Set(["booked", "confirmed"]);
