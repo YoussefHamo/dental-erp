@@ -1,5 +1,5 @@
 import { DateField } from "../../../design-system/DateField";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 
 import { t } from "../../../i18n";
@@ -37,7 +37,10 @@ function isoDay(offsetDays = 0): string {
 
 export function ShiftReviewPage() {
   const { current } = useBranch();
-  const [branch, setBranch] = useState<number | undefined>(current?.id);
+  // This screen's own picker starts on the shell's branch and follows it: a pick made here for a
+  // look at another branch must not outlive a change of the shell's branch.
+  const [branch, setBranch] = useState<number | undefined>(undefined);
+  useEffect(() => setBranch(undefined), [current?.id]);
   const [from, setFrom] = useState(isoDay(-6));
   const [to, setTo] = useState(isoDay(0));
   const [state, setState] = useState<"" | "pending" | "reviewed">("");

@@ -355,15 +355,17 @@ export function HomePage() {
     const id = window.setInterval(() => setNow(new Date()), 30_000);
     return () => window.clearInterval(id);
   }, []);
-  const q = useHome(day);
+  // The shell's branch drives the figures, so the header and the numbers are about the same place.
+  const { current } = useBranch();
+  const q = useHome(day, current?.id ?? null);
   const data = q.data;
   const today = data?.today ?? cairoToday();
-  // A single-branch account has no comparison to read: the top bar already names the branch.
-  const { current } = useBranch();
   const scope = data
     ? data.scope.all_branches
       ? t("home.scope.all")
-      : `${t("home.scope.mine")}: ${data.scope.branches.map((b) => b.name_ar).join(" · ")}`
+      : data.scope.branches.length === 1
+        ? `${t("shell.branch_label")} ${data.scope.branches[0]?.name_ar ?? ""}`
+        : `${t("home.scope.mine")}: ${data.scope.branches.map((b) => b.name_ar).join(" · ")}`
     : (current?.name_ar ?? "");
 
   return (

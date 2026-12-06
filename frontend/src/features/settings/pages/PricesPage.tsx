@@ -118,6 +118,8 @@ export function PricesPage() {
   const canManage = perms.includes("pricing.manage");
   const { branches, current } = useBranch();
   const [chosen, setChosen] = useState<number | null>(null);
+  // A pick here is a look at another branch; changing the shell's branch starts over from it.
+  useEffect(() => setChosen(null), [current?.id]);
   const branch = chosen ?? current?.id ?? null;
   const [grade, setGrade] = useState("");
   const [typed, setTyped] = useState("");
