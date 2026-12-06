@@ -22,7 +22,10 @@ from apps.patients.normalize import (
     normalize_phone,
 )
 
-FILE_NUMBER = re.compile(r"^([A-Za-z]{2})[\s\-]*(\d{1,6})$")
+# A file number is the branch code and the number: BR-000123 in a fresh install, and longer
+# numbers where a branch has been running (MI-120030032). Nine digits is the width the live data
+# uses; the desk searches by it constantly (Youssef, 6 Dec).
+FILE_NUMBER = re.compile(r"^([A-Za-z]{2})[\s\-]*(\d{1,9})$")
 
 
 def patients_for_user(user: User) -> QuerySet[Patient]:
@@ -42,7 +45,11 @@ def _filter_for_query(q: str) -> Q | None:
         return None
     match = FILE_NUMBER.match(text)
     if match:
-        number = f"{match.group(1).upper()}-{int(match.group(2)):06d}"
+        # Six digits is the padded form a branch starts from; anything longer is the number as it
+        # was issued. A partial code stays exact, so it finds nothing instead of guessing.
+        digits = match.group(2)
+        code = match.group(1).upper()
+        number = f"{code}-{int(digits):06d}" if len(digits) <= 6 else f"{code}-{digits}"
         return Q(file_number=number)
     compact = re.sub(r"[\s\-+]", "", text)
     if compact.isdigit():
@@ -82,7 +89,11 @@ def exact_lookup_filter(q: str) -> Q | None:
     text = ascii_digits(q).strip()
     match = FILE_NUMBER.match(text)
     if match:
-        return Q(file_number=f"{match.group(1).upper()}-{int(match.group(2)):06d}")
+        digits = match.group(2)
+        code = match.group(1).upper()
+        return Q(
+            file_number=f"{code}-{int(digits):06d}" if len(digits) <= 6 else f"{code}-{digits}"
+        )
     compact = re.sub(r"[\s\-+]", "", text)
     if compact.isdigit() and len(compact) == 14:
         return Q(national_id=compact)

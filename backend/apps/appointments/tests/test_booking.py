@@ -184,7 +184,9 @@ def test_the_hour_29_october_has_twice_books_as_two_different_instants(make_user
         ("22:00", 120, "19:00:00", "21:00:00"),
     ],
 )
-def test_a_late_visit_on_29_october_keeps_its_length(make_user, clock, minutes, want_start, want_end):
+def test_a_late_visit_on_29_october_keeps_its_length(
+    make_user, clock, minutes, want_start, want_end
+):
     """The chips that reach midnight on the night the clock falls back start in the first pass, so
     the end has to be the start instant plus the length. Wall-clock arithmetic sends 75 minutes for
     a 15-minute chip and 90 or 120 for a 30- or 60-minute one, and the last two are legal lengths:
@@ -312,3 +314,20 @@ def test_moving_to_another_doctor_in_the_branch(world):
     outsider = world["mk"]("doctor", ["SM"])
     response = world["reception"].patch(f"{URL}{appt}/", {"doctor": outsider.pk}, format="json")
     assert response.status_code == 400
+
+
+def test_the_grid_carries_the_times_the_doctor_already_has_in_any_branch(world):
+    """A doctor cannot be in two places at once: the form must not offer a time taken elsewhere
+    (reviewer, 6 Dec: booking in Miami offered 3 PM the doctor already had in Samouha)."""
+    assert book(world, hh=15, mm=0, minutes=60).status_code == 201
+    day = MONDAY.isoformat()
+    mine = (
+        world["reception"]
+        .get(f"/api/v1/schedule/?date={day}&branch={world['doctor'].branches.first().pk}")
+        .json()
+    )
+    row = next(d for d in mine["doctors"] if d["id"] == world["doctor"].pk)
+    assert row["busy"] == ["15:00", "15:15", "15:30", "15:45"]
+    # Times only: nothing about the patient, the reason or the money travels with them.
+    assert set(row) >= {"id", "full_name", "hours", "busy"}
+    assert isinstance(row["busy"][0], str)
