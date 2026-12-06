@@ -81,6 +81,15 @@ def open_shift(
     if opening_float_pt < 0:
         raise ValidationFailed("Float cannot be negative.")
     counter = None
+    if counter_id is None and Counter.objects.filter(branch_id=branch.pk).exists():
+        # A branch that runs counters makes the counter part of opening a shift: without one the
+        # cashier's money list answers for no drawer at all, which is a blank screen with no
+        # explanation (reviewer, 6 Dec). A branch with no counters is a normal centre.
+        raise ValidationFailed(
+            "اختار الكاونتر اللي انت قاعد عليه قبل ما تفتح الشفت.",
+            code="counter_required",
+            field_errors={"counter": ["Required in this branch."]},
+        )
     if counter_id is not None:
         # Display only: the counter says where the person is sitting. It never decides what can be
         # booked, and a shift without one is a normal shift.
@@ -98,6 +107,7 @@ def open_shift(
                 opening_float_pt=opening_float_pt,
                 counter=counter,
                 created_by=user,
+                updated_by=user,
             )
     except IntegrityError as exc:
         raise InvariantViolation(
@@ -144,6 +154,7 @@ def close_shift(
     shift.note = note.strip()[:500]
     shift.closed_at = timezone.now()
     shift.closed_by = user
+    shift.updated_by = user
     shift.save()
     record_audit(
         action=AuditAction.UPDATE,
@@ -186,7 +197,10 @@ def review_shift(*, user: User, shift_id: int, note: str = "", ip=None) -> Shift
     shift.reviewed_by = user
     shift.reviewed_at = timezone.now()
     shift.review_note = note
-    shift.save(update_fields=["reviewed_by", "reviewed_at", "review_note"])
+    shift.updated_by = user
+    shift.save(
+        update_fields=["reviewed_by", "reviewed_at", "review_note", "updated_by", "updated_at"]
+    )
     record_audit(
         action=AuditAction.UPDATE,
         actor=user,

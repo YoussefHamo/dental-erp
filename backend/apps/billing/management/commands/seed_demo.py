@@ -12,7 +12,7 @@ from django.core.management.base import BaseCommand
 from apps.billing.management.commands.seed_demo_billing import CATALOGUE
 from apps.billing.models import DoctorGrade, Invoice, Payment, Procedure, ProcedurePrice
 from apps.billing.services import invoices, payments, shifts
-from apps.billing.services.common import CAIRO, open_shift_of
+from apps.billing.services.common import CAIRO, first_counter_id, open_shift_of
 from apps.core.management.commands.seed_demo_users import check_demo_allowed
 from apps.core.models import Branch, User
 from apps.insurance.models import Company
@@ -67,7 +67,14 @@ class Command(BaseCommand):
         call_command("seed_demo_schedule", date=BASE_DAY.isoformat())
         call_command("seed_demo_billing")
         if open_shift_of(reception, branch.pk) is None:
-            shifts.open_shift(user=reception, branch_id=branch.pk, opening_float_pt=50_000)
+            # A branch that runs counters needs one to open a shift (MONEY-RULES 38): without it
+            # the cashier's money list would answer for no drawer at all.
+            shifts.open_shift(
+                user=reception,
+                branch_id=branch.pk,
+                opening_float_pt=50_000,
+                counter_id=first_counter_id(branch),
+            )
         if not Invoice.objects.exists():
             patient = Patient.objects.filter(branch=branch).order_by("id").first()
             doctor = User.objects.get(employee_id="EMP-4001")

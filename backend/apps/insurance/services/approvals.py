@@ -9,7 +9,10 @@ from apps.billing.services.pricing import grade_of, price_for
 from apps.chart.models import ProcedureStatus, ToothEntry
 from apps.core.errors import InvariantViolation, NotFoundInBranch, ValidationFailed
 from apps.core.models import AuditAction, User
+from apps.core.permissions import needs_money_edit
+from apps.core.permissions_registry import P, RoleCode
 from apps.core.services.audit import record_audit
+from apps.core.services.notifications import holders_of, notify
 from apps.insurance.models import (
     ApprovalRequest,
     ApprovalStatus,
@@ -114,9 +117,42 @@ def request_approval(
         },
         ip=ip,
     )
+    _notify_reviewers(request, requester=user, entry=entry)
     return request
 
 
+def _notify_reviewers(request: ApprovalRequest, *, requester: User, entry: ToothEntry) -> None:
+    """The company reviewer hears of a new request at once, with who, which patient, what.
+
+    A branch with no reviewer of its own falls back to the owner: a request that tells nobody is
+    a silent hole (reviewer, 6 Dec: an AG request raised the count by zero). The manager is not a
+    fallback - the owner holds the power anyway."""
+    reviewers = [
+        u
+        for u in holders_of(P.APPROVALS_DECIDE, entry.branch)
+        if u.role.code == RoleCode.INSURANCE_AUDITOR.value and u.pk != requester.pk
+    ]
+    if not reviewers:
+        reviewers = [
+            u
+            for u in User.objects.filter(is_active=True, role__code=RoleCode.OWNER.value)
+            if u.pk != requester.pk
+        ]
+    notify(
+        users=reviewers,
+        kind="approval_requested",
+        title_ar="طلب موافقة جديد بانتظار ردك",
+        body_ar=(
+            f"{requester.full_name} طلب موافقة {request.company.name} "
+            f"للمريض {entry.patient.full_name} على {entry.procedure_type.name_ar}"
+        ),
+        object_type="approval",
+        object_id=request.pk,
+        branch=entry.branch,
+    )
+
+
+@needs_money_edit
 @transaction.atomic
 def decide_approval(
     *,

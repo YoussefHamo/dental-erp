@@ -281,7 +281,7 @@ def test_a_card_covering_eighty_percent_leaves_the_patient_the_rest(world, ctype
         effective_from=date(2026, 1, 1),
     )
     patient_id = corporate_patient(world, company, card="NC-2026-0101")
-    card = world["c"]["reception"].patch(
+    card = world["c"]["manager"].patch(
         f"/api/v1/patients/{patient_id}/",
         {"coverage_percent": "80.00", "payer_change_reason": "خطاب الشركة"},
         format="json",
@@ -316,7 +316,7 @@ def test_changing_the_card_later_never_moves_a_frozen_price(world, ctype):
     patient_id = corporate_patient(world, company, card="NC-2026-0102")
     entry = complete(world, patient_id, ctype)
     assert (entry.company_share_pt, entry.patient_share_pt) == (250_000, 0)
-    later = world["c"]["reception"].patch(
+    later = world["c"]["manager"].patch(
         f"/api/v1/patients/{patient_id}/",
         {"coverage_percent": "50.00", "payer_change_reason": "خطاب الشركة"},
         format="json",

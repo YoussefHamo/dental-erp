@@ -473,3 +473,65 @@ def test_an_answer_and_a_split_that_disagree_are_refused(world, priced_type, rev
     same = decide(reviewer, request_id, status="partial", company_percent="60")
     assert same.status_code == 200, same.json()
     assert same.json()["approved_percent"] == "60.00"
+
+
+def test_the_reviewer_is_told_of_a_new_request_with_who_patient_and_procedure(
+    world, priced_type, make_user
+):
+    from apps.core.models import Notification
+
+    auditor = make_user("insurance_auditor", ["MI"])
+    other_branch_auditor = make_user("insurance_auditor", ["SM"])
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    assert ask(world, entry).status_code == 201
+    row = Notification.objects.get(user=auditor, kind="approval_requested")
+    requester = world["users"]["reception"]
+    assert requester.full_name in row.body_ar
+    assert entry.patient.full_name in row.body_ar
+    assert entry.procedure_type.name_ar in row.body_ar
+    assert row.object_type == "approval"
+    assert row.object_id.isdigit()
+    # Only the branch reviewer hears it: not the requester, another branch, or the owner.
+    assert not Notification.objects.filter(
+        kind="approval_requested", user__in=[requester, other_branch_auditor]
+    ).exists()
+    assert not Notification.objects.filter(
+        kind="approval_requested", user=world["users"]["owner"]
+    ).exists()
+
+
+def test_the_requester_who_is_themselves_a_reviewer_is_not_told_of_their_own_ask(
+    world, priced_type, make_user
+):
+    """The exclusion has teeth: an auditor asking is still not told of their own request."""
+    from apps.core.models import Notification
+
+    auditor = make_user("insurance_auditor", ["MI"])
+    colleague = make_user("insurance_auditor", ["MI"])
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    from apps.insurance.services.approvals import request_approval
+
+    request_approval(user=auditor, entry=entry)
+    assert Notification.objects.filter(kind="approval_requested", user=auditor).count() == 0
+    assert Notification.objects.filter(kind="approval_requested", user=colleague).count() == 1
+
+
+def test_a_branch_with_no_reviewer_tells_the_owner(world, priced_type):
+    """A branch with no active auditor: the ask must not vanish, the owner hears it instead."""
+    from apps.core.models import Notification
+
+    # The billing world's own auditor is the only reviewer in MI; with nobody on duty there is
+    # no one to tell, which used to be a silent hole (reviewer, 6 Dec: AG raised the count by 0).
+    world["users"]["auditor"].is_active = False
+    world["users"]["auditor"].save(update_fields=["is_active"])
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    assert ask(world, entry).status_code == 201
+    assert Notification.objects.filter(
+        kind="approval_requested", user=world["users"]["owner"]
+    ).count() == 1
+    assert not Notification.objects.filter(
+        kind="approval_requested", user=world["users"]["auditor"]
+    ).exists()

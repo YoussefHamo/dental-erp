@@ -43,11 +43,16 @@ def test_demo_users_get_only_their_branches(seeded, monkeypatch):
     monkeypatch.setenv("DEMO_USER_PASSWORD", "local-demo-passphrase-1")
     call_command("seed_demo_users")
     call_command("seed_demo_users")
-    assert User.objects.count() == 6
+    assert User.objects.count() == 7
     reception = User.objects.get(employee_id="EMP-1042")
     assert list(reception.branches.values_list("code", flat=True)) == ["MI"]
     assert reception.check_password("local-demo-passphrase-1")
     assert User.objects.get(employee_id="EMP-9001").role.all_branches
+    reviewer = User.objects.get(employee_id="EMP-5001")
+    assert reviewer.role.code == "insurance_auditor"
+    assert reviewer.has_permission_code("approvals.decide")
+    assert reviewer.check_password("local-demo-passphrase-1")
+    assert set(reviewer.branches.values_list("code", flat=True)) == {"MI", "SM", "NS"}
 
 
 # --- production settings checklist (SECURITY.md s11) ------------------------------------------

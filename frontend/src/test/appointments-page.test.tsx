@@ -343,6 +343,10 @@ describe("booking page", () => {
   });
 
   it("a booking refused for a clash clears the time and will not save until she picks again", async () => {
+    // The reason has to be on screen in the window the person is using, so it lives in the dialog's
+    // foot beside the save button and is scrolled into view when it appears (Youssef, 6 Dec).
+    let scrolled = 0;
+    Element.prototype.scrollIntoView = () => { scrolled += 1; };
     const patient = { ...person(5, "سالم منصور"), branch: { id: 1, code: "MI" } };
     server.use(
       http.get("/api/v1/patients/", () => HttpResponse.json({ next: null, previous: null, results: [patient], other_branches: [] })),
@@ -358,7 +362,15 @@ describe("booking page", () => {
     await u.type(within(dlg).getByPlaceholderText("ابحث باسم المريض أو الكود أو التليفون"), "سالم");
     await u.click(await within(dlg).findByRole("button", { name: /سالم منصور/ }));
     await u.click(within(dlg).getByRole("button", { name: "حفظ الحجز" }));
-    expect(await within(dlg).findByRole("alert")).toHaveTextContent("محجوز بالفعل");
+    const alert = await within(dlg).findByRole("alert");
+    expect(alert).toHaveTextContent("محجوز بالفعل");
+    // In the foot with the buttons, not in the body that scrolls: at 1280x720 the old place was
+    // below the visible part of the dialog, which is why the person saw no reason at all.
+    expect(alert.closest(".dlg__foot")).not.toBeNull();
+    expect(alert.closest(".dlg__body")).toBeNull();
+    expect(scrolled).toBeGreaterThan(0);
+    // The words and the focus move together, or a screen reader user hears nothing.
+    expect(document.activeElement).toBe(alert);
     expect(dlg.querySelector(".slot-chip.is-picked")).toBeNull();
     expect(within(dlg).getByRole("button", { name: "حفظ الحجز" })).toBeDisabled();
     expect(within(dlg).getByRole("button", { name: "10:15 AM" })).toBeEnabled();
@@ -556,4 +568,25 @@ describe("bringing a clinic's column into view", () => {
     // 400 - (13 + 52 + 4) = 331
     expect(g.scrolled()).toBe(331);
   });
+});
+
+it("keeps the keyboard inside the dialog, and the foot off the last field", async () => {
+  renderApp("/appointments");
+  await loaded();
+  const u = user();
+  await u.click(screen.getByRole("button", { name: "حجز موعد" }));
+  const dlg = await screen.findByRole("dialog");
+  // Focus starts inside the dialog, not on the page behind the scrim.
+  expect(dlg.contains(document.activeElement)).toBe(true);
+  const items = Array.from(dlg.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'));
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (!first || !last) throw new Error("the dialog has no focusable control to cycle");
+  last.focus();
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+  expect(document.activeElement).toBe(first);
+  // And backwards from the first lands on the last.
+  first.focus();
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true }));
+  expect(document.activeElement).toBe(last);
 });

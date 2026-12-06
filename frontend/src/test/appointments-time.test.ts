@@ -1,4 +1,4 @@
-import { addDays, cairoDay, cairoIso, cairoMinutes, dayWindow, DURATIONS, endMinutes, fitsHours, hhmm, isLate, resizeDuration, slotAt, snapStart } from "../features/appointments/time";
+import { addDays, busyBands, cairoDay, cairoIso, cairoMinutes, daySlots, dayWindow, DURATIONS, endMinutes, fitsHours, hhmm, isLate, resizeDuration, slotAt, snapStart } from "../features/appointments/time";
 
 // The old fixed 9-to-11 day, used here as one window among others: the grid takes whatever the
 // branch trades that day.
@@ -110,5 +110,60 @@ describe("fitsHours", () => {
     expect(fitsHours(h, 8 * 60 + 45, 9 * 60 + 15)).toBe(false);
     expect(fitsHours(h, 12 * 60 + 45, 13 * 60 + 15)).toBe(false);
     expect(fitsHours(h, 13 * 60 + 30, 14 * 60)).toBe(false);
+  });
+});
+
+// The server sends the doctor's whole day as busy starts, from every branch and every counter, so
+// the time list knows about bookings this screen never loaded (Main, 6 Dec).
+describe("a doctor's busy list", () => {
+  const WIN = { open: 9 * 60, close: 12 * 60 };
+  const COL = { hours: { start: "09:00", end: "12:00", break_start: null, break_end: null }, busy: [] as string[] };
+  const hourTaken = { ...COL, busy: ["10:00", "10:15", "10:30", "10:45"] };
+  // 10:00 to 11:00 in Cairo is 08:00 to 09:00 UTC in December.
+  const visit = {
+    id: 7, doctor: { id: 10 }, status: "booked",
+    start: "2026-12-07T08:00:00Z", end: "2026-12-07T09:00:00Z",
+  };
+
+  it("refuses a start the server says is taken, with no visit in the payload to say it", () => {
+    const slots = daySlots("2026-12-07", 10, hourTaken, WIN, [], 30);
+    expect(slots.find((s) => s.start === 10 * 60)?.taken).toBe(true);
+    expect(slots.find((s) => s.start === 10 * 60 + 30)?.taken).toBe(true);
+    // Half-open: a visit ending exactly when the busy hour starts does not clash with it.
+    expect(slots.find((s) => s.start === 9 * 60 + 30)?.taken).toBe(false);
+    expect(slots.find((s) => s.start === 11 * 60)?.taken).toBe(false);
+  });
+
+  it("does not let the visit being edited block itself", () => {
+    const slots = daySlots("2026-12-07", 10, { ...COL, busy: [...hourTaken.busy, "11:00"] }, WIN, [visit], 30, 7);
+    expect(slots.find((s) => s.start === 10 * 60)?.taken).toBe(false);
+    // The hour after it still belongs to someone else, and a visit running into it clashes.
+    expect(slots.find((s) => s.start === 10 * 60 + 45)?.taken).toBe(true);
+  });
+
+  it("refuses a start exactly on a busy start, and allows one that ends on it", () => {
+    // One busy start on its own: four in a row would make the next chip taken either way, so the
+    // boundary would never be exercised (reviewer's probe, 6 Dec).
+    const single = { ...COL, busy: ["10:00"] };
+    const slots = daySlots("2026-12-07", 10, single, WIN, [], 15);
+    expect(slots.find((s) => s.start === 10 * 60)?.taken).toBe(true);
+    expect(slots.find((s) => s.start === 9 * 60 + 45)?.taken).toBe(false);
+    expect(slots.find((s) => s.start === 10 * 60 + 15)?.taken).toBe(false);
+  });
+
+  it("draws only the busy starts the grid is not already drawing as a visit", () => {
+    expect(busyBands(10, ["10:00", "10:15", "10:30", "10:45", "11:00"], [visit])).toEqual([
+      { start: 11 * 60, hidden: false },
+    ]);
+    // Another doctor's visit at the same time covers nothing of this doctor's busy list.
+    expect(busyBands(11, ["10:00"], [visit])).toEqual([{ start: 10 * 60, hidden: false }]);
+    expect(busyBands(10, undefined, [visit])).toEqual([]);
+  });
+
+  it("keeps the band when the filter hides the visit that fills it", () => {
+    // The filter is about what a person wants to look at, not about whether the doctor is free.
+    expect(busyBands(10, ["10:00"], [visit], "done")).toEqual([{ start: 10 * 60, hidden: true }]);
+    expect(busyBands(10, ["10:00"], [visit], "all")).toEqual([]);
+    expect(busyBands(10, ["10:00"], [visit], "booked")).toEqual([]);
   });
 });

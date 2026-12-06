@@ -1,5 +1,5 @@
 import { DateField } from "../../../design-system/DateField";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { t } from "../../../i18n";
@@ -39,8 +39,10 @@ export function ShiftReviewPage() {
   const { current } = useBranch();
   // This screen's own picker starts on the shell's branch and follows it: a pick made here for a
   // look at another branch must not outlive a change of the shell's branch.
-  const [branch, setBranch] = useState<number | undefined>(undefined);
-  useEffect(() => setBranch(undefined), [current?.id]);
+  // The pick is remembered with the branch it was made in, so a pick for another branch cannot
+  // outlive a change of the shell's branch - derived, not reset by an effect that renders twice.
+  const [pick, setPick] = useState<{ branch: number; forBranch: number | undefined } | null>(null);
+  const branch = pick && pick.forBranch === current?.id ? pick.branch : undefined;
   const [from, setFrom] = useState(isoDay(-6));
   const [to, setTo] = useState(isoDay(0));
   const [state, setState] = useState<"" | "pending" | "reviewed">("");
@@ -66,7 +68,7 @@ export function ShiftReviewPage() {
             <select
               className="input"
               value={chosen ?? ""}
-              onChange={(e) => setBranch(Number(e.target.value))}
+              onChange={(e) => setPick({ branch: Number(e.target.value), forBranch: current?.id })}
             >
               {branches.map((b) => (
                 <option key={b.id} value={b.id}>{b.code}</option>

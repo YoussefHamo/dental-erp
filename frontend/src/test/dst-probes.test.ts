@@ -11,7 +11,7 @@ import { daySlots, type DayWindow } from "../features/appointments/time";
 const WHOLE: DayWindow = { open: 0, close: 1440 };
 const ALL_DAY = { start: "00:00", end: "00:00", break_start: null, break_end: null };
 
-const chips = (day: string, duration = 30) => daySlots(day, 10, ALL_DAY, WHOLE, [], duration);
+const chips = (day: string, duration = 30) => daySlots(day, 10, { hours: ALL_DAY, busy: [] }, WHOLE, [], duration);
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const next = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);

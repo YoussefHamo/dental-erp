@@ -77,6 +77,9 @@ decoration.
   single column unless fields are genuinely paired (first/last name).
 - Print layouts (A4/A5 invoices, prescriptions; thermal receipts) are separate
   templates, not shrunken screen CSS (ARCHITECTURE.md section 8).
+- A branch pick a screen makes is remembered for that screen and belongs to the branch
+  it was made in: switching the branch in the top bar ends it, and it never carries to
+  another branch.
 
 ## 3. Component inventory
 

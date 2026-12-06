@@ -29,7 +29,15 @@ export interface DoctorHours {
 export interface ClinicRef { id: number; name: string }
 /** A counter: a named group of clinics in one branch. Display organisation, never a booking rule. */
 export interface CounterRow { id: number; name: string; sort_order: number; clinic_ids: number[] }
-export interface DoctorColumn { id: number; full_name: string; hours: DoctorHours | null }
+export interface DoctorColumn {
+  id: number;
+  full_name: string;
+  hours: DoctorHours | null;
+  /** The 15-minute starts this doctor is already taken at that day, as Cairo wall clocks, from
+   *  everywhere they are booked - not only the counter this payload is drawn on. A start in here
+   *  is unavailable whatever the day's own appointments say (spec 05, Main 6 Dec). */
+  busy: string[];
+}
 export interface WaitEntry {
   id: number; position: number; patient: PatientRef; preferred_doctor: number | null; note: string; since: string;
 }

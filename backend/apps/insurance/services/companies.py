@@ -10,6 +10,7 @@ from django.db import IntegrityError, transaction
 
 from apps.core.errors import InvariantViolation, ValidationFailed
 from apps.core.models import AuditAction, User
+from apps.core.permissions import needs_money_edit
 from apps.core.services.audit import record_audit
 from apps.insurance.models import Company
 
@@ -101,6 +102,7 @@ def create_company(*, user: User, values: dict[str, Any], ip: str | None = None)
     return company
 
 
+@needs_money_edit
 @transaction.atomic
 def update_company(
     *, user: User, company_id: int, changes: dict[str, Any], ip: str | None = None

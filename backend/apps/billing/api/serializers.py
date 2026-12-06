@@ -18,7 +18,7 @@ from apps.billing.models import (
     Shift,
 )
 from apps.billing.money import fmt_egp, parse_egp
-from apps.billing.services.common import advance_remaining_pt
+from apps.billing.services.common import advance_remaining_pt, branch_has_counters
 from apps.billing.services.completed import company_share_pt, patient_share_pt
 from apps.billing.services.installments import plan_status
 from apps.billing.services.invoices import LineIn
@@ -184,11 +184,31 @@ class ListQuerySerializer(StrictSerializer):
     patient = serializers.IntegerField(required=False)
     shift = serializers.IntegerField(required=False)
     status = serializers.ChoiceField(choices=InvoiceStatus.values, required=False)
+    # The unpaid-only list and the counter switcher (Youssef, 6 Dec).
+    unpaid = serializers.BooleanField(required=False)
+    counter = serializers.IntegerField(required=False)
     limit = serializers.IntegerField(required=False, min_value=1, max_value=200, default=50)
 
 
 def _iso(dt):
     return dt.isoformat() if dt else None
+
+
+def stamp(obj) -> dict:
+    """Who made this money record and when, and who touched it last and when (Youssef, 6 Dec).
+
+    The rows already carry it (BaseModel); the screens could not see it. Every money row in the
+    API answers these four keys, so no money record is anonymous on screen."""
+    return {
+        "created_by": None
+        if obj.created_by_id is None
+        else {"id": obj.created_by_id, "full_name": obj.created_by.full_name},
+        "created_at": _iso(obj.created_at),
+        "updated_by": None
+        if obj.updated_by_id is None
+        else {"id": obj.updated_by_id, "full_name": obj.updated_by.full_name},
+        "updated_at": _iso(obj.updated_at),
+    }
 
 
 def payment_out(p: Payment) -> dict:
@@ -208,7 +228,7 @@ def payment_out(p: Payment) -> dict:
         "cashier": {"id": p.created_by_id, "full_name": p.created_by.full_name}
         if p.created_by_id
         else None,
-    }
+    } | stamp(p)
 
 
 def invoice_row(inv: Invoice) -> dict:
@@ -243,7 +263,11 @@ def invoice_row(inv: Invoice) -> dict:
         "total": fmt_egp(m["total_pt"]),
         "paid": fmt_egp(m["paid_pt"]),
         "remaining": fmt_egp(m["remaining_pt"]),
-    }
+        # The bill's counter, for the list's switcher: "كاونتر 1 · منى" (Youssef, 6 Dec).
+        "counter": None
+        if inv.shift_id is None or inv.shift.counter_id is None
+        else {"id": inv.shift.counter_id, "name": inv.shift.counter.name_ar},
+    } | stamp(inv)
 
 
 def plan_out(inv: Invoice) -> dict | None:
@@ -314,7 +338,10 @@ def refund_out(r) -> dict:
         "voucher_first_printed_at": _iso(r.voucher_first_printed_at),
         "voucher_first_printed_by": None
         if r.voucher_first_printed_by_id is None
-        else {"id": r.voucher_first_printed_by_id, "full_name": r.voucher_first_printed_by.full_name},
+        else {
+            "id": r.voucher_first_printed_by_id,
+            "full_name": r.voucher_first_printed_by.full_name,
+        },
         "voucher_last_printed_at": _iso(r.voucher_last_printed_at),
         "voucher_last_printed_by": None
         if r.voucher_last_printed_by_id is None
@@ -325,7 +352,7 @@ def refund_out(r) -> dict:
         else {"id": r.canceled_by_id, "full_name": r.canceled_by.full_name},
         "canceled_at": _iso(r.canceled_at),
         "cancel_note": r.cancel_note,
-    }
+    } | stamp(r)
 
 
 def invoice_out(inv: Invoice, user) -> dict:
@@ -380,6 +407,8 @@ def invoice_out(inv: Invoice, user) -> dict:
     }
 
 
+
+
 def shift_out(shift: Shift, totals: dict | None = None) -> dict:
     from apps.billing.services.shifts import shift_totals
 
@@ -408,6 +437,10 @@ def shift_out(shift: Shift, totals: dict | None = None) -> dict:
         ),
         "is_open": shift.closed_at is None,
         "opening_float": fmt_egp(shift.opening_float_pt),
+        # A drawer with no counter in a branch that runs counters is why a cashier's money list
+        # answers nothing: the screen says that instead of "the branch owes nothing"
+        # (reviewer, 6 Dec). It is the state anyone mid-shift at deploy lands in.
+        "needs_counter": shift.counter_id is None and branch_has_counters(shift.branch_id),
         "counter": (
             {"id": shift.counter_id, "name": shift.counter.name_ar} if shift.counter_id else None
         ),
@@ -416,6 +449,8 @@ def shift_out(shift: Shift, totals: dict | None = None) -> dict:
         # Deposits taken in this shift: their cash is in this drawer (MONEY-RULES 16, 31). Read with
         # a default so a shift closed before they were counted still renders its own snapshot.
         "cash_deposits": fmt_egp(t.get("cash_deposits_pt", 0)),
+        # Who opened the drawer and who touched it last, with the times (MONEY-RULES 40).
+        **stamp(shift),
         "deposits": {
             "count": t.get("deposits_count", 0),
             "total": fmt_egp(t.get("deposits_pt", 0)),
@@ -462,9 +497,7 @@ def receipt_out(inv: Invoice, payment: Payment | None, user) -> dict:
     approval = None
     if payment is not None and payment.kind == PaymentKind.REFUND:
         approval = (
-            RefundRequest.objects.select_related("decided_by")
-            .filter(paid_payment=payment)
-            .first()
+            RefundRequest.objects.select_related("decided_by").filter(paid_payment=payment).first()
         )
     when = (payment.received_at if payment else inv.issued_at or inv.created_at).astimezone(CAIRO)
     return {
@@ -539,6 +572,7 @@ def advance_out(adv) -> dict:
         "received_at": adv.received_at.isoformat(),
         "applied": fmt_egp(adv.amount_pt - left),
         "left": fmt_egp(left),
+        **stamp(adv),
         "invoices": [
             {"invoice": u.invoice_id, "amount": fmt_egp(u.amount_pt)}
             for u in adv.uses.filter(is_deleted=False).order_by("pk")

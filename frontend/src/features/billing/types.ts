@@ -76,6 +76,9 @@ export interface Shift {
   opened_at: string; closed_at: string | null; is_open: boolean; opening_float: Egp;
   /** The counter this person is sitting at for this shift, when the branch runs counters. */
   counter: { id: number; name: string } | null;
+  /** Open with no counter in a branch that keeps counters: this drawer's bills answer nothing
+   *  until it is closed and opened on one (MONEY-RULES 38, reviewer 6 Dec). */
+  needs_counter: boolean;
   cash_collected: Egp; cash_refunded: Egp; cash_deposits: Egp; deposits: { count: number; total: Egp };
   expected_cash: Egp; counted_cash: Egp | null;
   variance: Egp | null; by_method: Record<Method, MethodTotals>;

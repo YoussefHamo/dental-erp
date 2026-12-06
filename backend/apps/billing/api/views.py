@@ -2,14 +2,14 @@ from __future__ import annotations
 
 from datetime import datetime, time, timedelta
 
-from django.db.models import Q
+from django.db.models import F, Q
 from rest_framework.generics import GenericAPIView
 from rest_framework.response import Response
 
 from apps.appointments.services.schedule import CAIRO  # noqa: F401
 from apps.billing import selectors
 from apps.billing.api import serializers as s
-from apps.billing.models import DoctorGrade, InvoiceStatus, Procedure, RefundStatus
+from apps.billing.models import DoctorGrade, InvoiceStatus, Procedure, RefundStatus, Shift
 from apps.billing.money import fmt_egp
 from apps.billing.services import (
     advances,
@@ -21,7 +21,7 @@ from apps.billing.services import (
     refunds,
     shifts,
 )
-from apps.billing.services.common import today_cairo
+from apps.billing.services.common import branch_has_counters, today_cairo
 from apps.core.api.exception_handler import client_ip
 from apps.core.errors import InvariantViolation, NotFoundInBranch
 from apps.core.models import Branch
@@ -200,6 +200,41 @@ class InvoiceListCreateView(GenericAPIView):
             qs = qs.filter(status=v["status"])
         if "shift" in v:
             qs = qs.filter(shift_id=v["shift"])
+        if v.get("unpaid"):
+            # The same arithmetic as the printed row (`paid`), so the filter and the row agree.
+            qs = qs.annotate(received_pt=selectors._received_pt()).filter(
+                status=InvoiceStatus.ISSUED, total_pt__gt=F("received_pt")
+            )
+        counter_id = v.get("counter")
+        if selectors.scoped_to_own_shifts(request.user):
+            # A cashier's list is their own counter: whatever counter the screen asked for, the
+            # answer is the one their open shift sits at (MONEY-RULES 38) - for that shift's own
+            # branch. No open shift answers nothing, and so does a drawer with no counter in a
+            # branch that keeps counters: the bills of another drawer are not theirs to see.
+            own = (
+                Shift.objects.filter(user=request.user, closed_at__isnull=True)
+                .order_by("-opened_at", "-pk")
+                .first()
+            )
+            if own is None:
+                return Response([])
+            elsewhere = "branch" in v and v["branch"] != own.branch_id
+            if elsewhere:
+                # Asking for another branch's bills is not asking about this drawer. The pin is
+                # this person's own counter and it never reaches across branches: a cashier who
+                # also works another branch was getting an empty answer for it (reviewer, 6 Dec).
+                counter_id = v.get("counter")
+            else:
+                counter_id = own.counter_id
+                if counter_id is None and branch_has_counters(own.branch_id):
+                    # A drawer with no counter in a branch that keeps counters: close it and
+                    # reopen with one (the shift says needs_counter). Until then it answers
+                    # nothing, because the bills of another drawer are not theirs to see
+                    # (MONEY-RULES 38). A branch that keeps no counters has a single drawer and
+                    # keeps the scope it always had.
+                    return Response([])
+        if counter_id is not None:
+            qs = qs.filter(shift__counter_id=counter_id)
         return Response([s.invoice_row(i) for i in qs[: v["limit"]]])
 
     def post(self, request):

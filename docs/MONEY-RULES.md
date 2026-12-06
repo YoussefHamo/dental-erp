@@ -30,7 +30,8 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
 5. Grades are rows (seeded: specialist, consultant; spec 04 line 32). A doctor with no grade cannot be invoiced.
 
 ## Discounts
-6. A discount needs `invoices.discount` (owner, branch manager; not reception). Above the limit
+6. A discount needs `invoices.discount` (owner, branch manager; not reception) and `money.edit`
+   (rule 21): the money role, not the desk. Above the limit
    (setting, default 10% of gross) it needs `invoices.discount_unlimited` (owner only). A reason is
    required. Each discount change is audited with who, amount, reason, and the invoice before and after.
 7. Discounts can only change while the invoice is a draft.
@@ -108,6 +109,18 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
     holds it to read the book. A branch manager holds `pricing.read` for their own branches only,
     never the consolidated book (spec 03). Writing prices stays `pricing.manage`, the owner alone,
     and a center row is owner-only whatever the branch grant.
+
+    **Editing an existing amount is its own power** (Youssef, 6 Dec: "تعديل المبالغ" is not for
+    everyone who can read money). `money.edit` is held by the owner (everything, by construction),
+    the branch manager and the company reviewer; everyone else reads money amounts and never
+    changes one. It covers the amount on a draft's lines, a line or invoice discount, a company
+    price row, a company record's percent, the company and coverage percent on a patient (the
+    insurance part of the money), and the percent a reviewer answers an approval with. It does not
+    cover taking a payment, issuing, creating a draft from completed procedures, asking for a
+    refund or setting an installment plan: those add money the server computed, and the desk keeps
+    them. The check sits in the service that writes, not in the screen, so a grant in Settings for
+    a neighbouring power never carries it; a refused write is 403 `money_edit_forbidden`. Recording
+    a patient's company and card at registration is not an edit - changing them afterwards is.
 22. Receipts print server numbers only, 80 mm, black and white, with a Code 128 barcode of the invoice number.
 
 ## Corporate patients (companies)
@@ -388,3 +401,12 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
 Per-patient service-group overrides, a decision on an already completed procedure (the adjustment
 row), the monthly claim batch and its payments, monthly company statements, ETA e-invoice, tax
 numbers on the receipt, credit notes for invoices in a closed shift.
+
+40. Every money record says who made it and when, and who touched it last and when (Youssef, 6 Dec).
+    The rows carry it already (`created_by`, `created_at`, `updated_by`, `updated_at` on every
+    billing model), and every money row the API returns carries the same four keys -
+    `created_by {id, full_name}`, `created_at`, `updated_by`, `updated_at` - so no invoice, payment,
+    deposit, refund request, credit or shift is anonymous on screen. The audit log stays the
+    detailed record (rule 20); these four are the stamp on the row. Rows written before this
+    release keep a null `updated_by` until their next write: the stamp is true of every write from
+    here on, and it does not reach back over the book that already exists.

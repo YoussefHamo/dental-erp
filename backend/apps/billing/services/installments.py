@@ -52,8 +52,11 @@ def set_plan(
     old = InstallmentPlan.objects.filter(invoice=inv, is_active=True).first()
     if old is not None:
         old.is_active = False
+        old.updated_by = user
         old.save()
-    plan = InstallmentPlan.objects.create(invoice=inv, baseline_paid_pt=paid, created_by=user)
+    plan = InstallmentPlan.objects.create(
+        invoice=inv, baseline_paid_pt=paid, created_by=user, updated_by=user
+    )
     for i, (due, amount) in enumerate(parts, start=1):
         Installment.objects.create(plan=plan, position=i, due_date=due, amount_pt=amount)
     record_audit(

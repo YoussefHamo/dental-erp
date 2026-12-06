@@ -45,12 +45,22 @@ from apps.core.selectors import for_user
 
 def invoices_for_user(user: User) -> QuerySet[Invoice]:
     return for_user(
-        Invoice.objects.select_related("patient", "doctor", "branch", "shift", "company"), user
+        Invoice.objects.select_related(
+            "patient",
+            "doctor",
+            "branch",
+            "shift",
+            "shift__counter",
+            "company",
+            "created_by",
+            "updated_by",
+        ),
+        user,
     ).order_by("-id")
 
 
 def payments_for_user(user: User) -> QuerySet[Payment]:
-    return for_user(Payment.objects.select_related("created_by", "shift"), user)
+    return for_user(Payment.objects.select_related("created_by", "updated_by", "shift"), user)
 
 
 def scoped_to_own_shifts(user: User) -> bool:
@@ -147,6 +157,8 @@ def refund_requests_for_user(user: User) -> QuerySet[RefundRequest]:
             "payment",
             "requested_by",
             "decided_by",
+            "created_by",
+            "updated_by",
             "paid_payment",
             "paid_by",
             "voucher_first_printed_by",
@@ -166,7 +178,10 @@ def shifts_for_user(user: User) -> QuerySet[Shift]:
     The money capability narrows a reviewer too, if a branch ever hands it to one (MONEY-RULES 38).
     """
     qs = for_user(
-        Shift.objects.select_related("user", "branch", "reviewed_by", "closed_by"), user
+        Shift.objects.select_related(
+            "user", "branch", "reviewed_by", "closed_by", "created_by", "updated_by"
+        ),
+        user,
     ).order_by("-opened_at", "-id")
     if scoped_to_own_shifts(user) or not user.has_permission_code(P.SHIFTS_REVIEW):
         qs = qs.filter(user=user)
