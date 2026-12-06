@@ -36,6 +36,41 @@
 .inv-fact__k { font-size: 10px; color: var(--color-text-muted); }
 .inv-fact__v { font-size: 12px; font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
 
+/* ---- phone: the banner stacks ---------------------------------------------
+   A regression against "every screen works on a phone", not a nicety: at 360-390 one flex row
+   cannot hold the patient, the facts, the state and the void action, so the invoice number wrapped
+   over the patient's name and the void button was pushed off the left edge (Main, 7 Dec). */
+@media (max-width: 720px) {
+  .inv-banner {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    min-height: 0;
+  }
+  .inv-banner__patient { flex: 1 1 100%; }
+  .inv-banner__patient > div { min-width: 0; }
+  /* a long name or a long number wraps inside its own line instead of over the other */
+  .inv-banner__name { overflow-wrap: anywhere; }
+  .inv-banner .spacer { display: none; }
+  /* the facts get their own row: the inline rules become a line above them */
+  .inv-banner__facts {
+    order: 3;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+    margin-inline: 0;
+    padding-inline: 0;
+    border-inline: 0;
+    padding-block-start: var(--space-2);
+    border-block-start: 1px solid var(--color-border);
+  }
+  .inv-fact { min-width: 0; }
+  .inv-fact__v { overflow-wrap: anywhere; }
+  .inv-banner .pill { order: 2; }
+  .inv-banner .btn { order: 2; margin-inline-start: auto; }
+}
+
 .inv {
   flex: 1 1 auto;
   min-height: 0;
