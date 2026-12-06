@@ -74,10 +74,11 @@ You need Docker Desktop (or Docker Engine with the compose plugin), started, and
    ```
    (If you have `make`, `make demo` does exactly these three.)
 
-   That gives you users, prices and a couple of bills, but no branch day. `make demo-day` builds one
-   (61 patients, a drawer, bills, and one patient deliberately left owing so the close refusal and
-   its reason box are in the data). Run the day before `seed_demo_schedule`: a date holds one
-   branch's day.
+   That gives you users, prices and a couple of bills, but no branch day. `make demo-day` builds one:
+   600 patients by default (612 rows once the cancellations on top are counted, 115 issued bills,
+   about 7,550.00 collected), and one patient deliberately left owing so the close refusal and its
+   reason box are in the data. `PATIENTS=60` gives a small day for a quick look. The date is the
+   Cairo date. Run the day before `seed_demo_schedule`: a date holds one branch's day.
 3. Open http://localhost:8080 in a browser.
 4. Log in with an employee id from the table below. The password is the `DEMO_USER_PASSWORD=` line in the
    `.env` file created in this folder (it starts with a dot, so it may be hidden: open it with a text editor,
