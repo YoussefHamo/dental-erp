@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { DateField } from "../design-system/DateField";
 import { Icon } from "../design-system/Icon";
+import { useMe } from "../features/auth/hooks";
 import { useBranch } from "../features/shell/branchContext";
 import { useReports } from "../features/reports/hooks";
 import type { Report, ReportMoneyRow } from "../features/reports/types";
@@ -254,13 +255,35 @@ export function ReportsPage() {
   const today = cairoToday();
   const [start, setStart] = useState(() => monthStart(today));
   const [end, setEnd] = useState(() => today);
-  const { current, allSelected } = useBranch();
-  // A branch the shell is showing is the branch the report is about. كل الفروع is the centre, and
-  // the centre is what this screen always showed before (Main, 6 Dec: it claimed the branch and
-  // reported the centre).
-  const branchId = allSelected ? null : (current?.id ?? null);
+  const me = useMe();
+  const { current } = useBranch();
+  // This screen's own scope, because the shell's switcher always names exactly one branch: the
+  // header above a screen must be true for every screen under it (reviewer, 6 Dec). Only a role
+  // that sees every branch gets the choice; a single-branch account is always its branch.
+  const seesAll = me.data?.role.all_branches ?? false;
+  const [wholeCentre, setWholeCentre] = useState(true);
+  const branchId = seesAll && wholeCentre ? null : (current?.id ?? null);
   const q = useReports(start, end, branchId);
   const data = q.data;
+  const scopeChoice = seesAll ? (
+    <div className="segmented" role="group" aria-label={t("reports.scope")}>
+      <button
+        className={`segmented__item${wholeCentre ? " is-active" : ""}`}
+        type="button"
+        onClick={() => setWholeCentre(true)}
+      >
+        {t("home.scope.all")}
+      </button>
+      <button
+        className={`segmented__item${!wholeCentre ? " is-active" : ""}`}
+        type="button"
+        onClick={() => setWholeCentre(false)}
+      >
+        {current ? `${t("shell.branch_label")} ${current.name_ar}` : t("home.scope.mine")}
+      </button>
+    </div>
+  ) : null;
+
   const scope = data
     ? data.scope.all_branches
       ? t("home.scope.all")
@@ -315,6 +338,7 @@ export function ReportsPage() {
               {t("reports.preset.last_month")}
             </button>
           </div>
+          {scopeChoice}
           <DateField label={t("reports.from")} value={start} max={end} onChange={setStart} />
           <DateField label={t("reports.to")} value={end} min={start} onChange={setEnd} />
         </div>

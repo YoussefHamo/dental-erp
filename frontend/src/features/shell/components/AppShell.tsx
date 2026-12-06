@@ -60,11 +60,7 @@ export function AppShell() {
     );
   }
   return (
-    <BranchProvider
-      branches={me.data.branches}
-      defaultBranchId={me.data.default_branch_id ?? null}
-      allBranches={me.data.role.all_branches}
-    >
+    <BranchProvider branches={me.data.branches} defaultBranchId={me.data.default_branch_id ?? null}>
       <div className="app">
         <Rail open={navOpen} onNavigate={() => setNavOpen(false)} />
         {navOpen && (

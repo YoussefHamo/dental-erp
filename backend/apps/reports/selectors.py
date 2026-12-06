@@ -205,6 +205,10 @@ def invoice_bridge(user: User, start: date, end: date, branch: Branch | None = N
         AdvanceUse.objects.filter(invoice_id__in=ids).aggregate(total=Sum("amount_pt"))["total"]
         or 0
     )
+    # Dedupe by line identity, never by amount: `.distinct().values_list("total_pt")` applies SQL
+    # DISTINCT to that one column, so every line with the same total collapsed into one and 46,400
+    # of backed work reported as 2,600 (reviewer, 6 Dec). A line can match several completed
+    # entries, which is why the join needs collapsing at all - the id is what makes it one line.
     backed_lines = (
         InvoiceLine.objects.filter(
             invoice_id__in=ids,
@@ -213,10 +217,10 @@ def invoice_bridge(user: User, start: date, end: date, branch: Branch | None = N
             chart_entries__status=ProcedureStatus.COMPLETED,
             chart_entries__is_deleted=False,
         )
+        .values_list("id", "total_pt")
         .distinct()
-        .values_list("total_pt", flat=True)
     )
-    backed_pt = sum(backed_lines)
+    backed_pt = sum(total_pt for _id, total_pt in backed_lines)
     # The third line: completed work with no issued invoice behind it. A draft counts here - the
     # charge exists, the invoice does not - so discarding a draft moves the procedure from "in a
     # draft" to "in no invoice at all" without ever making the money look billed (Youssef, 5 Dec).
