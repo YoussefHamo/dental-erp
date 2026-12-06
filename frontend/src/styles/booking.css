@@ -66,15 +66,38 @@
 .slot-chip__flag { font-size: 10px; color: var(--color-warning-strong, #8a6d1b); }
 
 /* ---- column headers -------------------------------------------------- */
+/* One horizontal scroller around the header and the grid: the doctor columns and their headers
+   move together, and the time column stays where it is. A column never gets narrower than
+   --col-min, so a name is cut with an ellipsis instead of wrapping one letter per line. */
+.cal__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  scrollbar-width: thin;
+}
 .cal__head {
   flex: none;
-  display: grid;
-  grid-template-columns: var(--gutter) repeat(var(--cols, 5), minmax(0, 1fr));
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--color-surface-1);
+  display: flex;
+  /* As wide as its columns, so a sticky child has a containing block that covers the whole
+     scrolled area - inside a box only as wide as the viewport it has nowhere to stick. */
+  width: max-content;
+  min-width: 100%;
   border-block-end: 1px solid var(--color-border-strong);
   background: var(--color-surface-1);
   z-index: 5;
 }
 .cal__head-gutter {
+  flex: 0 0 var(--gutter);
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 6;
+  background: var(--color-surface-1);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -84,6 +107,7 @@
   border-inline-start: 1px solid var(--color-border);
 }
 .doc-head {
+  flex: 1 0 var(--col-min, 132px);
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
   border-inline-start: 1px solid var(--color-border);
   display: flex;
@@ -138,15 +162,16 @@
 .cal__body {
   flex: 1 1 auto;
   min-height: 0;
-  display: grid;
-  grid-template-columns: var(--gutter) repeat(var(--cols, 5), minmax(0, 1fr));
-  overflow-y: auto;
-  overflow-x: hidden;
-  position: relative;
+  display: flex;
+  width: max-content;
+  min-width: 100%;
 }
 
 .cal__gutter {
-  position: relative;
+  flex: 0 0 var(--gutter);
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 4;
   height: var(--day-h);
   border-inline-start: 1px solid var(--color-border);
   background: var(--color-surface-1);
@@ -170,6 +195,7 @@
 .hour-label--last { transform: translateY(-100%); }
 
 .cal__col {
+  flex: 1 0 var(--col-min, 132px);
   position: relative;
   height: var(--day-h);
   border-inline-start: 1px solid var(--color-border);
@@ -571,3 +597,98 @@
 .counter-add { display: flex; align-items: center; gap: var(--space-2); margin-block-start: var(--space-3); }
 .counter-add .input { flex: 1 1 auto; min-width: 0; }
 .flip-v { transform: rotate(180deg); }
+
+/* ---- the day as a list ------------------------------------------------- */
+.daylist {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--color-surface-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+.daylist__count {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--color-surface-1);
+  border-block-end: 1px solid var(--color-border-strong);
+  padding: var(--space-2) var(--space-3);
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+.daylist__rows { list-style: none; margin: 0; padding: 0; }
+/* The same columns as a row, so the header sits over the data it names. */
+.daylist__head {
+  position: sticky;
+  top: 26px;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 64px minmax(120px, 1.4fr) minmax(100px, 1fr) minmax(90px, 1fr) 64px 116px;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 4px var(--space-3);
+  background: var(--color-surface-2);
+  border-block-end: 1px solid var(--color-border-strong);
+  font-size: 10.5px;
+  color: var(--color-text-muted);
+}
+.daylist__row {
+  display: grid;
+  grid-template-columns: 64px minmax(120px, 1.4fr) minmax(100px, 1fr) minmax(90px, 1fr) 64px 116px;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: 6px var(--space-3);
+  background: none;
+  border: 0;
+  border-block-end: 1px solid var(--color-border);
+  text-align: start;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.daylist__row:hover { background: var(--color-surface-2); }
+.daylist__time { font-variant-numeric: tabular-nums; font-weight: var(--weight-bold); font-size: 12px; }
+.daylist__name { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.daylist__meta { font-size: 11.5px; color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.daylist__len { font-size: 11px; color: var(--color-text-muted); }
+.daylist__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+/* ---- كل العيادات as a summary ------------------------------------------ */
+.clinics {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--color-surface-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+.clinics__rows { list-style: none; margin: 0; padding: 0; }
+.clinics__row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) 72px minmax(140px, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: 10px var(--space-3);
+  background: none;
+  border: 0;
+  border-block-end: 1px solid var(--color-border);
+  text-align: start;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.clinics__row:hover { background: var(--color-surface-2); }
+.clinics__row:disabled { cursor: default; opacity: 0.6; }
+.clinics__name { font-size: 13px; font-weight: var(--weight-bold); }
+.clinics__count { font-size: 15px; font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; }
+.clinics__meta { font-size: 11.5px; color: var(--color-text-muted); }

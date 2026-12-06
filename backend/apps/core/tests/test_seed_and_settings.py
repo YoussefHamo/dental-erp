@@ -114,6 +114,23 @@ def test_seed_demo_builds_a_full_demo_and_is_repeatable(seeded, monkeypatch):
     call_command("seed_demo")
     assert Patient.objects.count() == 7  # 6 cash + 1 corporate
     assert Invoice.objects.count() == 2 and not Invoice.objects.filter(number=None).exists()
+    # Both invoices sit on the demo's own day, not on the day the command ran: two seeded days
+    # compared side by side must not show one day's money on another day's screen.
+    from django.utils import timezone
+
+    from apps.billing.management.commands.seed_demo import BASE_DAY
+
+    assert set(Invoice.objects.values_list("invoice_date", flat=True)) == {BASE_DAY}
+    assert all(inv.issued_at.date() == BASE_DAY for inv in Invoice.objects.all())
+    # The payment too, not only the invoice: it is taken after the invoice is issued, so a stamp
+    # that runs before the payment dates nothing (the reviewer found a cash payment carrying the
+    # moment the command ran against an invoice dated 2026-12-05).
+    from apps.billing.models import Payment
+
+    assert Payment.objects.count() == 1
+    paid = Payment.objects.get()
+    assert paid.received_at.date() == BASE_DAY
+    assert not Payment.objects.filter(received_at__date=timezone.localdate()).exists()
     corporate = Invoice.objects.get(company__isnull=False)
     assert corporate.medical_card_number == "NC-2026-0042" and corporate.total_pt > 0
     from apps.insurance.models import Company
