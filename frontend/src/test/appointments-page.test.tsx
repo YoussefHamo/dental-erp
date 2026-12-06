@@ -343,6 +343,10 @@ describe("booking page", () => {
   });
 
   it("a booking refused for a clash clears the time and will not save until she picks again", async () => {
+    // The reason has to be on screen in the window the person is using, so it lives in the dialog's
+    // foot beside the save button and is scrolled into view when it appears (Youssef, 6 Dec).
+    let scrolled = 0;
+    Element.prototype.scrollIntoView = () => { scrolled += 1; };
     const patient = { ...person(5, "سالم منصور"), branch: { id: 1, code: "MI" } };
     server.use(
       http.get("/api/v1/patients/", () => HttpResponse.json({ next: null, previous: null, results: [patient], other_branches: [] })),
@@ -358,7 +362,13 @@ describe("booking page", () => {
     await u.type(within(dlg).getByPlaceholderText("ابحث باسم المريض أو الكود أو التليفون"), "سالم");
     await u.click(await within(dlg).findByRole("button", { name: /سالم منصور/ }));
     await u.click(within(dlg).getByRole("button", { name: "حفظ الحجز" }));
-    expect(await within(dlg).findByRole("alert")).toHaveTextContent("محجوز بالفعل");
+    const alert = await within(dlg).findByRole("alert");
+    expect(alert).toHaveTextContent("محجوز بالفعل");
+    // In the foot with the buttons, not in the body that scrolls: at 1280x720 the old place was
+    // below the visible part of the dialog, which is why the person saw no reason at all.
+    expect(alert.closest(".dlg__foot")).not.toBeNull();
+    expect(alert.closest(".dlg__body")).toBeNull();
+    expect(scrolled).toBeGreaterThan(0);
     expect(dlg.querySelector(".slot-chip.is-picked")).toBeNull();
     expect(within(dlg).getByRole("button", { name: "حفظ الحجز" })).toBeDisabled();
     expect(within(dlg).getByRole("button", { name: "10:15 AM" })).toBeEnabled();

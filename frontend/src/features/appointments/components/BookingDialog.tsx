@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { t } from "../../../i18n";
 import { Field } from "../../patients/components/Field";
@@ -18,6 +18,13 @@ export function BookingDialog({ day, branchId, doctors, durations, initial, init
   const [slot, setSlot] = useState(initial);
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
+  const errRef = useRef<HTMLDivElement | null>(null);
+  // The reason a save was refused sits next to the button that was pressed, so it is on screen in
+  // the window the person is actually using (Youssef's own 1280x720 hid it inside the scrolled
+  // body, 6 Dec). Scrolling it into view is the belt to that brace.
+  useEffect(() => {
+    if (error) errRef.current?.scrollIntoView({ block: "nearest" });
+  }, [error]);
   const book = useBook();
   const submit = () => {
     if (!patient) return setError(t("booking.err.need_patient"));
@@ -46,12 +53,16 @@ export function BookingDialog({ day, branchId, doctors, durations, initial, init
     <Dialog
       title={t("booking.new")}
       onClose={onClose}
-      footer={<>
-        <button className="btn btn--glass" type="button" disabled={book.isPending || slot.start === null} onClick={submit}>{t("booking.save")}</button>
-        <button className="btn btn--secondary" type="button" onClick={onClose}>{t("common.cancel")}</button>
-      </>}
+      footer={
+        <div className="dlg-foot-stack">
+          {error && <div className="err-banner" role="alert" ref={errRef}>{error}</div>}
+          <div className="dlg-foot-stack__actions">
+            <button className="btn btn--glass" type="button" disabled={book.isPending || slot.start === null} onClick={submit}>{t("booking.save")}</button>
+            <button className="btn btn--secondary" type="button" onClick={onClose}>{t("common.cancel")}</button>
+          </div>
+        </div>
+      }
     >
-      {error && <div className="err-banner" role="alert">{error}</div>}
       <PatientPicker branchId={branchId} value={patient} onChange={setPatient} />
       <SlotFields day={day} idp="bk" doctors={doctors} durations={durations} value={slot} onChange={(v) => { setSlot(v); if (v.start !== null) setError(""); }} window={win} appointments={appointments} />
       <Field id="bk-reason" label={t("booking.reason")}>

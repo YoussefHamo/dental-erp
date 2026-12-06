@@ -750,3 +750,9 @@
   .page--scroll .daylist__len,
   .page--scroll .daylist__status { grid-column: 2; justify-self: start; }
 }
+
+/* A refusal belongs beside the button that was pressed, not at the top of a body that scrolls
+   (Youssef, 6 Dec: the dialog showed no reason at 1280x720). The dialog's foot is a row, so the
+   banner and the buttons sit in a column inside it. */
+.dlg-foot-stack { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; min-width: 0; }
+.dlg-foot-stack__actions { display: flex; gap: var(--space-2); }
