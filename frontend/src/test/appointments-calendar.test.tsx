@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { vi } from "vitest";
 
+import { ar } from "../i18n/ar";
 import { DayCalendar } from "../features/appointments/components/DayCalendar";
 import type { Appointment, DoctorColumn } from "../features/appointments/types";
 
@@ -12,9 +13,9 @@ class TestPointerEvent extends MouseEvent {
 
 const hours = { start: "09:00", end: "17:00", break_start: "13:00", break_end: "14:00", clinic_number: 12, clinic: 3, clinic_name: "عيادة 12 كبار" };
 const doctors: DoctorColumn[] = [
-  { id: 10, full_name: "د. أحمد", hours },
-  { id: 11, full_name: "د. سلمى", hours },
-  { id: 12, full_name: "د. منى", hours: null },
+  { id: 10, full_name: "د. أحمد", hours, busy: [] },
+  { id: 11, full_name: "د. سلمى", hours, busy: [] },
+  { id: 12, full_name: "د. منى", hours: null, busy: [] },
 ];
 const appt = (id: number, doctor: number, hh: number, mm: number, minutes: number, status: Appointment["status"] = "booked"): Appointment => {
   const start = new Date(Date.UTC(2026, 11, 7, hh - 2, mm));
@@ -211,5 +212,37 @@ describe("day calendar", () => {
     expect(block(1)).toHaveClass("appt--late"); // 10:00 Cairo is 08:00Z, now 11:00 Cairo
     expect(block(3)).not.toHaveClass("appt--late");
     expect(block(4)).not.toHaveClass("appt--late"); // still ahead
+  });
+});
+
+describe("times taken outside this screen", () => {
+  it("draws a doctor's busy starts, and does not draw one twice where a visit already sits", () => {
+    setup({
+      doctors: [
+        { id: 10, full_name: "د. أحمد", hours, busy: ["10:00", "12:00"] },
+        { id: 11, full_name: "د. سلمى", hours, busy: [] },
+        { id: 12, full_name: "د. منى", hours: null, busy: [] },
+      ],
+    });
+    // 12:00 is booked somewhere this payload never loaded: the column must not read as free there.
+    expect(screen.getByTestId("busy-10-12:00")).toBeTruthy();
+    // 10:00 is already drawn as a visit, so a band under it would say the same thing twice.
+    expect(screen.queryByTestId("busy-10-10:00")).toBeNull();
+  });
+
+  it("keeps the band when the filter hides the visit that fills it, and says why", () => {
+    const busy = { id: 10, full_name: "د. أحمد", hours, busy: ["10:00"] };
+    // Filtering to another status hides the 10:00 visit; the time is still taken, so the band
+    // stays and carries the reason rather than being an unexplained block.
+    const { unmount } = render(
+      <DayCalendar
+        day="2026-12-07" doctors={[busy]} appointments={[appt(1, 10, 10, 0, 30)]} filter="done"
+        now={new Date("2026-12-07T06:00:00Z")} isToday={false} canEdit
+        window={{ open: 9 * 60, close: 23 * 60 }} onMove={vi.fn()} onBook={vi.fn()} onOpen={vi.fn()}
+      />,
+    );
+    const band = screen.getByTestId("busy-10-10:00");
+    expect(band).toHaveAttribute("title", ar["booking.busy_filtered"]);
+    unmount();
   });
 });

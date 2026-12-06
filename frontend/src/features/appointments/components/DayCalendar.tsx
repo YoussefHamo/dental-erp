@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { t } from "../../../i18n";
 import { clockText, hourText } from "../../../lib/clock";
 import { appointmentsCount, minutesText, percentText, rangeText } from "../../../lib/plural";
-import { cairoMinutes, endMinutes, fitsHours, hhmm, isLate, parseHhmm, resizeDuration, slotAt, snapStart, STEP, WHOLE_DAY, type DayWindow } from "../time";
+import { busyBands, cairoMinutes, endMinutes, fitsHours, hhmm, isLate, parseHhmm, resizeDuration, slotAt, snapStart, STEP, WHOLE_DAY, type DayWindow } from "../time";
 import type { Appointment, DoctorColumn, DoctorHours, Status } from "../types";
 
 interface Props {
@@ -241,6 +241,17 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
           >
             {closedBands(d.hours, win).map((b, k) => (
               <div key={k} className="cal__closed" style={{ "--from": b.from, "--len": b.len } as React.CSSProperties} />
+            ))}
+            {/* Times the doctor is taken at that no visit on this screen accounts for: booked in
+                another counter or another branch. Drawn, so the column is not read as free. */}
+            {d.hours && busyBands(d.id, d.busy, appointments, filter).map((b) => (
+              <div
+                key={`busy-${b.start}`}
+                className="cal__busy"
+                data-testid={`busy-${d.id}-${hhmm(b.start)}`}
+                title={b.hidden ? t("booking.busy_filtered") : t("booking.busy_elsewhere")}
+                style={{ "--start": (b.start - win.open) / STEP, "--span": 1 } as React.CSSProperties}
+              />
             ))}
             {appointments
               .filter((a) => a.doctor.id === d.id && (filter === "all" || a.status === filter))

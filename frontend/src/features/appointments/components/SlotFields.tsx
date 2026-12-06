@@ -45,7 +45,7 @@ export function SlotFields({
   excludeId?: number;
 }) {
   const doctor = doctors.find((d) => d.id === value.doctor) ?? doctors[0] ?? null;
-  const slots = daySlots(day, value.doctor, doctor?.hours ?? null, win, appointments, value.dur, excludeId);
+  const slots = daySlots(day, value.doctor, doctor, win, appointments, value.dur, excludeId);
   const free = slots.filter((s) => !s.taken);
   const picked = value.start === null ? null : (slots.find((s) => s.start === value.start && !s.taken) ?? null);
 
