@@ -1,6 +1,6 @@
 # Must stay on Python 3.12: Pillow 13.0.0 (no known advisories) needs 3.11+; 3.10 would resolve
 # Pillow 11.3.0. See docs/SECURITY.md s12.
-FROM python:3.12-slim AS base
+FROM python:3.15-slim AS base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 WORKDIR /app
 COPY requirements/base.txt requirements/base.txt
