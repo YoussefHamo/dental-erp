@@ -815,6 +815,8 @@ export const ar = {
   "bill.shift_needed": "افتح ورديتك الأول عشان تقدر تسجل فواتير ودفعات.",
   "bill.need_patient": "اختار المريض الأول.",
   "bill.need_doctor": "اختار الطبيب.",
+  "bill.no_doctor": "الفاتورة دي مش متسجّل عليها دكتور، فمينفعش تتحصّل. كلّم المدير يسجّل الدكتور عليها الأول.",
+  "bill.doctor_missing_short": "مش متسجّل",
   "bill.need_lines": "أضف إجراء واحد على الأقل.",
   "bill.bad_amount": "اكتب المبلغ بالشكل 2000.00",
   "bill.saved_draft": "اتحفظت كمسودة",
