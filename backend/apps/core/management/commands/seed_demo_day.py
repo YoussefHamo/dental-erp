@@ -28,6 +28,7 @@ from datetime import date, datetime, time, timedelta
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.utils import timezone
 
 from apps.appointments.models import Appointment, AppointmentSlot, DoctorHours, Status
 from apps.billing.models import Shift
@@ -273,9 +274,10 @@ class Command(BaseCommand):
             # The service stamps "now", and in a seed "now" is the day the command ran - which can
             # be before the drawer opened, so the shift screen showed a drawer closed before it
             # opened. Close it at the end of its own day instead (reviewer, 6 Dec).
-            Shift.objects.filter(pk=current.pk).update(
-                closed_at=self._at(current.opened_at.date(), 21, 0)
-            )
+            # The business date is the Cairo one: opened_at is stored UTC-aware, so a drawer
+            # opened at 01:00 Cairo carries the previous UTC date and would close on the wrong day.
+            business_day = timezone.localtime(current.opened_at, CAIRO).date()
+            Shift.objects.filter(pk=current.pk).update(closed_at=self._at(business_day, 21, 0))
             current = None
         if current is not None:
             return current
