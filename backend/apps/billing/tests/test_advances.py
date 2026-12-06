@@ -17,8 +17,8 @@ from apps.billing.models import (
 from apps.billing.selectors import patient_balance_pt
 from apps.billing.services.advances import take_advance
 from apps.billing.services.common import advance_remaining_pt, paid_toward
-from apps.billing.services.completed import billable_entries
-from apps.billing.services.invoices import issue, void
+from apps.billing.services.completed import billable_entries, create_draft_from_entries
+from apps.billing.services.invoices import void
 from apps.billing.services.shifts import open_shift
 from apps.chart.models import ProcedureType
 from apps.chart.services import record_entry
@@ -51,9 +51,9 @@ def setup_world(world):
     return patient
 
 
-def the_draft(patient) -> Invoice:
-    """The draft the completion itself opened: the cashier issues this one, not a new one."""
-    return Invoice.objects.get(patient=patient, status=InvoiceStatus.DRAFT, is_deleted=False)
+def the_bill(patient) -> Invoice:
+    """The bill the completion issued: numbered, and with no drawer until someone collects."""
+    return Invoice.objects.get(patient=patient, status=InvoiceStatus.ISSUED, is_deleted=False)
 
 
 def a_completed_entry(world, kind):
@@ -82,8 +82,7 @@ def test_the_first_invoice_takes_the_deposit(world, type_with_fill):
         user=world["users"]["reception"], patient=patient, method="cash", amount_pt=100_000
     )
     a_completed_entry(world, type_with_fill)
-    inv = the_draft(patient)
-    issue(user=world["users"]["reception"], invoice_id=inv.pk)
+    inv = the_bill(patient)  # issuing is when the deposit moves, and the completion issued it
     advance = Advance.objects.get(patient=patient)
     assert advance_remaining_pt(advance) == 0
     assert AdvanceUse.objects.get(advance=advance).invoice_id == inv.pk
@@ -96,8 +95,7 @@ def test_a_deposit_larger_than_the_invoice_keeps_the_rest(world, type_with_fill)
         user=world["users"]["reception"], patient=patient, method="cash", amount_pt=500_000
     )
     a_completed_entry(world, type_with_fill)
-    inv = the_draft(patient)
-    issue(user=world["users"]["reception"], invoice_id=inv.pk)
+    the_bill(patient)
     assert advance_remaining_pt(Advance.objects.get(patient=patient)) == 200_000
     # The invoice is settled; the leftover deposit still sits on the patient as a credit.
     assert patient_balance_pt(world["users"]["reception"], patient.pk) == -200_000
@@ -109,8 +107,7 @@ def test_a_voided_invoice_hands_the_deposit_back(world, type_with_fill):
         user=world["users"]["reception"], patient=patient, method="cash", amount_pt=100_000
     )
     a_completed_entry(world, type_with_fill)
-    inv = the_draft(patient)
-    issue(user=world["users"]["reception"], invoice_id=inv.pk)
+    inv = the_bill(patient)
     void(user=world["users"]["owner"], invoice_id=inv.pk, reason="wrong tooth")
     advance = Advance.objects.get(patient=patient)
     assert advance_remaining_pt(advance) == 100_000
@@ -145,8 +142,7 @@ def test_a_deposit_split_over_two_invoices_leaves_the_rest_on_the_patient(world,
         user=world["users"]["reception"], patient=patient, method="cash", amount_pt=500_000
     )
     a_completed_entry(world, type_with_fill)
-    invoice_one = the_draft(patient)
-    issue(user=world["users"]["reception"], invoice_id=invoice_one.pk)
+    invoice_one = the_bill(patient)
     record_entry(
         user=world["doctor"],
         patient=patient,
@@ -155,8 +151,11 @@ def test_a_deposit_split_over_two_invoices_leaves_the_rest_on_the_patient(world,
         procedure_type_id=type_with_fill.pk,
         status="completed",
     )
-    invoice_two = the_draft(patient)
-    issue(user=world["users"]["reception"], invoice_id=invoice_two.pk)
+    invoice_two = (
+        Invoice.objects.filter(patient=patient, status=InvoiceStatus.ISSUED, is_deleted=False)
+        .exclude(pk=invoice_one.pk)
+        .get()
+    )
     advance = Advance.objects.get(patient=patient)
     # 5000 - 3000 on the first invoice leaves 2000, and the second invoice takes all of it.
     assert advance_remaining_pt(advance) == 0
@@ -168,11 +167,20 @@ def test_a_deposit_split_over_two_invoices_leaves_the_rest_on_the_patient(world,
 
 
 def test_a_draft_does_not_hide_the_debt(world, type_with_fill):
-    """Reviewer case: 3000 completed, a draft is made, the balance stays 3000."""
+    """3000 completed, the bill is voided, the desk drafts it again: the balance stays 3000."""
     patient = setup_world(world)
     a_completed_entry(world, type_with_fill)
+    bill = the_bill(patient)
+    # The completion issued the bill, and an issued bill nobody has paid is still the debt.
+    assert bill.total_pt == 300_000 and paid_toward(bill.pk) == 0
     assert patient_balance_pt(world["users"]["reception"], patient.pk) == 300_000
-    the_draft(patient)
+    void(user=world["users"]["owner"], invoice_id=bill.pk, reason="wrong tooth")
+    released = billable_entries(patient)
+    assert len(released) == 1, "the void put the procedure back in the patient's debt"
+    draft = create_draft_from_entries(
+        user=world["users"]["reception"], patient=patient, entry_ids=[released[0].pk]
+    )
+    assert draft.status == InvoiceStatus.DRAFT
     assert patient_balance_pt(world["users"]["reception"], patient.pk) == 300_000
 
 
