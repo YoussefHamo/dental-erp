@@ -98,8 +98,24 @@ def test_compose_defaults_to_production_behaviour_and_two_proxies():
 
 
 def test_nginx_honours_the_incoming_forwarded_proto_and_appends_forwarded_for():
-    text = (ROOT / "frontend" / "nginx" / "default.conf").read_text()
+    text = (ROOT / "frontend" / "nginx" / "default.conf.template").read_text()
     assert "map $http_x_forwarded_proto $fwd_proto" in text
     assert "X-Forwarded-Proto $fwd_proto" in text
     assert "$proxy_add_x_forwarded_for" in text
     assert "X-Forwarded-Proto $scheme" not in text
+
+
+def test_nginx_upstream_is_the_env_var_so_a_paas_can_point_it_at_its_private_hostname():
+    template = (ROOT / "frontend" / "nginx" / "default.conf.template").read_text()
+    dockerfile = (ROOT / "frontend" / "Dockerfile").read_text()
+    assert "proxy_pass ${API_PROXY_TARGET};" in template
+    # The image default is the compose service name, so `docker compose up` is unchanged.
+    assert "ENV API_PROXY_TARGET=http://api:8000" in dockerfile
+    # Unfiltered envsubst would blank nginx's own $variables; only our one variable may render.
+    assert "NGINX_ENVSUBST_FILTER=^API_PROXY_TARGET$" in dockerfile
+
+
+def test_gunicorn_workers_are_settable_for_small_instances():
+    dockerfile = (ROOT / "backend" / "Dockerfile").read_text()
+    assert "ENV GUNICORN_WORKERS=3" in dockerfile
+    assert "--workers ${GUNICORN_WORKERS}" in dockerfile

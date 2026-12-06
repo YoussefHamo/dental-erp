@@ -9,6 +9,9 @@ COPY . .
 RUN useradd --system --uid 10001 app && chown -R app /app
 USER app
 EXPOSE 8000
+# Workers are settable because a 0.5 GB instance (a free PaaS plan) cannot hold the default three.
+# Unset means 3, exactly as before.
+ENV GUNICORN_WORKERS=3
 # Migrate and create the cache table, then serve. Reference data and demo users are explicit
 # commands (make seed / make seed-demo), never run on start-up.
-CMD ["sh", "-c", "python manage.py migrate --noinput && python manage.py createcachetable && exec gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3 --access-logfile -"]
+CMD ["sh", "-c", "python manage.py migrate --noinput && python manage.py createcachetable && exec gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers ${GUNICORN_WORKERS} --access-logfile -"]

@@ -16,8 +16,11 @@ server {
   add_header Referrer-Policy same-origin always;
 
   # Same-origin API so session and CSRF cookies are same-site.
+  # The upstream host differs per environment: `api:8000` on the compose network, the platform's
+  # private hostname on a PaaS. The image entrypoint renders this template with envsubst, filtered
+  # to API_PROXY_TARGET only (NGINX_ENVSUBST_FILTER), so the nginx variables below are left alone.
   location /api/ {
-    proxy_pass http://api:8000;
+    proxy_pass ${API_PROXY_TARGET};
     proxy_set_header Host $host;
     # Append, never overwrite: DRF picks the client address by counting NUM_PROXIES from the right.
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
