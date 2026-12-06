@@ -90,8 +90,11 @@ def complete(world, patient, priced_type, tooth="17"):
 def deposit(world, patient, amount_pt):
     r = world["c"]["reception"].post(
         "/api/v1/advances/",
-        {"patient": patient, "method": "cash",
-         "amount": f"{amount_pt // 100}.{amount_pt % 100:02d}"},
+        {
+            "patient": patient,
+            "method": "cash",
+            "amount": f"{amount_pt // 100}.{amount_pt % 100:02d}",
+        },
         format="json",
     )
     assert r.status_code == 201, r.json()
@@ -352,9 +355,12 @@ def test_a_deposit_settled_undo_gives_the_deposit_back_and_takes_it_again(
     assert patient_balance_pt(world["users"]["owner"], patient) == -100_000  # rule 32: unchanged
     # And the next completion takes the deposit again, with no one applying it by hand.
     again = complete(world, patient, priced_type, tooth="18")
-    assert AdvanceUse.objects.filter(
-        invoice=again.invoice_line.invoice, is_deleted=False
-    ).get().amount_pt == 100_000
+    assert (
+        AdvanceUse.objects.filter(invoice=again.invoice_line.invoice, is_deleted=False)
+        .get()
+        .amount_pt
+        == 100_000
+    )
     assert advance_remaining_pt(advance) == 0
 
 
@@ -461,7 +467,9 @@ def test_a_later_completion_freezes_anew(world, patient, completed, priced_type)
     assert completed.patient_share_pt == 300_000
 
 
-def test_a_draft_edit_relinks_the_entry_and_the_undo_uses_the_live_line(world, patient, priced_type):
+def test_a_draft_edit_relinks_the_entry_and_the_undo_uses_the_live_line(
+    world, patient, priced_type
+):
     """The reviewer's sequence: edit the draft, issue, pay, undo - the live line rules."""
     # The desk was already drafting by hand, so the completion joined that draft; the edit below
     # is the desk rewriting the line it just got, on the same tooth.
@@ -600,7 +608,7 @@ def test_a_deposit_settled_undo_prints_the_same_way(world, patient, priced_type)
     assert inv.status == InvoiceStatus.ISSUED
     assert paid_toward(inv.pk) == 300_000
     assert_paper(world, inv.pk)
-    undo = approve(world, completed)
+    approve(world, completed)
     inv.refresh_from_db()
     assert inv.total_pt == 0
     assert not PatientCredit.objects.exists()

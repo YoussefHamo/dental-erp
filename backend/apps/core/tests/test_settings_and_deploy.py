@@ -105,7 +105,6 @@ def test_nginx_honours_the_incoming_forwarded_proto_and_appends_forwarded_for():
     assert "X-Forwarded-Proto $scheme" not in text
 
 
-
 def test_the_api_logs_the_path_and_not_the_query_string():
     """The search URL carries a patient's name, so the access log must not keep the query.
 
@@ -148,4 +147,6 @@ def test_gunicorn_workers_are_settable_for_small_instances():
 def test_the_resolver_asks_for_ipv4_only_because_the_api_listens_on_ipv4_only():
     text = (ROOT / "frontend" / "nginx" / "default.conf").read_text()
     line = next(ln for ln in text.splitlines() if ln.startswith("resolver "))
-    assert "ipv6=off" in line  # an AAAA answer would be tried first and refused, then retried on IPv4
+    assert (
+        "ipv6=off" in line
+    )  # an AAAA answer would be tried first and refused, then retried on IPv4

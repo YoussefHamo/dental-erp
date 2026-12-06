@@ -62,7 +62,9 @@ class Command(BaseCommand):
             )
 
         # A deposit before the bill exists: it must come off the first bill issued after it
-        # (MONEY-RULES 31: the first invoice issued after it takes it, oldest deposit first). It has to come before the completions, because a completion issues its
+        # (MONEY-RULES 31: the first invoice issued after it takes it, oldest deposit first).
+        # It has to come before the completions, because a completion issues its own bill at
+        # the moment the work is marked done (Youssef, 6 Dec).
         # own bill at the moment the work is marked done (Youssef, 6 Dec).
         take_advance(
             user=reception,

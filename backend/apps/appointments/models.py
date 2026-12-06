@@ -204,7 +204,8 @@ class DoctorException(BranchScopedModel):
     end_time = models.TimeField(null=True, blank=True)
     note = models.CharField(max_length=200, blank=True, default="")
     # The clinic the doctor sits in on that date. Without it an extra shift has no clinic and the
-    # doctor falls off every counter for the day, which is a booking nobody can see (reviewer, 6 Dec).
+    # doctor falls off every counter for the day, which is a booking nobody can see
+    # (reviewer, 6 Dec).
     clinic = models.ForeignKey(
         Clinic, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )

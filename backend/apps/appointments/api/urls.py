@@ -65,14 +65,20 @@ urlpatterns = [
         settings_views.BranchClinicsView.as_view(),
         name="branch-clinics",
     ),
-    path("settings/clinics/<int:pk>/", settings_views.ClinicDetailView.as_view(), name="clinic-detail"),
+    path(
+        "settings/clinics/<int:pk>/",
+        settings_views.ClinicDetailView.as_view(),
+        name="clinic-detail",
+    ),
     path(
         "settings/branches/<int:branch_id>/counters/",
         settings_views.BranchCountersView.as_view(),
         name="branch-counters",
     ),
     path(
-        "settings/counters/<int:pk>/", settings_views.CounterDetailView.as_view(), name="counter-detail"
+        "settings/counters/<int:pk>/",
+        settings_views.CounterDetailView.as_view(),
+        name="counter-detail",
     ),
     path(
         "settings/counters/<int:pk>/clinics/",

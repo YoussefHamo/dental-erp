@@ -61,9 +61,7 @@ class CounterWriteSerializer(serializers.Serializer):
 
 
 class CounterClinicsWriteSerializer(serializers.Serializer):
-    clinic_ids = serializers.ListField(
-        child=serializers.IntegerField(), allow_empty=False
-    )
+    clinic_ids = serializers.ListField(child=serializers.IntegerField(), allow_empty=False)
 
 
 class CounterOrderWriteSerializer(serializers.Serializer):

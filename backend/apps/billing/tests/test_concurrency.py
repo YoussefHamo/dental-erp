@@ -96,9 +96,7 @@ def test_39_five_desks_asking_at_once_get_one_ask_and_four_answers(world):
     u = world["users"]["reception"]
     out = run_parallel(
         [
-            lambda: refunds.request_refund(
-                user=u, payment_id=pid, amount_pt=10_000, reason="سبب"
-            )
+            lambda: refunds.request_refund(user=u, payment_id=pid, amount_pt=10_000, reason="سبب")
             for _ in range(5)
         ]
     )

@@ -10,7 +10,7 @@ from __future__ import annotations
 from django.db import transaction
 from django.db.models import Max, Q, Sum
 
-from apps.billing.models import Invoice, InvoiceLine, InvoiceStatus, LineKind, Shift
+from apps.billing.models import Invoice, InvoiceLine, InvoiceStatus, LineKind
 from apps.billing.services.common import (
     lock_shifts,
     not_found,

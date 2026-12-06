@@ -120,9 +120,11 @@ def test_a_branch_scopes_every_block_to_that_branch(world):
     assert pay(world, invoice["id"], 50_000).status_code < 300
 
     centre = world["c"]["owner"].get("/api/v1/reports/", _period()).json()
-    mine = world["c"]["owner"].get(
-        "/api/v1/reports/", {**_period(), "branch": world["branch"].pk}
-    ).json()
+    mine = (
+        world["c"]["owner"]
+        .get("/api/v1/reports/", {**_period(), "branch": world["branch"].pk})
+        .json()
+    )
 
     assert centre["scope"]["all_branches"] is True
     assert mine["scope"]["all_branches"] is False
@@ -141,9 +143,7 @@ def test_a_branch_with_nothing_in_it_reports_zero_rather_than_the_centre(world):
         code="SM",
         defaults={"center": world["branch"].center, "name_ar": "سموحة", "name_en": "Smouha"},
     )[0]
-    body = world["c"]["owner"].get(
-        "/api/v1/reports/", {**_period(), "branch": empty.pk}
-    ).json()
+    body = world["c"]["owner"].get("/api/v1/reports/", {**_period(), "branch": empty.pk}).json()
     assert body["money"]["invoices_issued"] == 0
     assert body["money"]["collected"] == "0.00"
     assert [row["code"] for row in body["by_branch"]] == ["SM"]
@@ -175,8 +175,7 @@ def test_the_bridge_counts_every_line_even_when_the_amounts_are_equal(world):
 
     from apps.billing.models import Invoice
     from apps.billing.tests.helpers import issued, line, open_shift
-    from apps.chart.models import ProcedureStatus, ToothEntry
-    from apps.chart.models import ProcedureType
+    from apps.chart.models import ProcedureStatus, ProcedureType, ToothEntry
 
     open_shift(world)
     made = issued(world, lines=[line(world, "FILL"), line(world, "FILL"), line(world, "FILL")])

@@ -52,9 +52,7 @@ def test_void_against_refund_never_deadlocks(world):
     for _ in range(ROUNDS):
         inv = issued(world)
         p = payments.take_payment(user=u1, invoice_id=inv["id"], method="cash", amount_pt=10_000)
-        asked = refunds.request_refund(
-            user=u1, payment_id=p.pk, amount_pt=10_000, reason="test"
-        )
+        asked = refunds.request_refund(user=u1, payment_id=p.pk, amount_pt=10_000, reason="test")
         refunds.approve_refund(user=auditor, request_id=asked.pk)
         run_parallel(
             [

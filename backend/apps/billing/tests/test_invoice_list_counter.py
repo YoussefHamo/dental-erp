@@ -4,16 +4,15 @@ cashier sees their own counter whatever the screen asks for (Youssef, 6 Dec)."""
 from __future__ import annotations
 
 import pytest
-
 from django.utils import timezone
 
 from apps.appointments.models import Counter
 from apps.billing.models import Invoice, Shift
+from apps.billing.tests.conftest import world as billing_world  # noqa: F401  (reused fixture)
+from apps.billing.tests.helpers import draft, egp, issued, open_shift
 from apps.core.models import Branch
 from apps.core.tests.helpers import logged_in_client
 from apps.patients.models import Patient
-from apps.billing.tests.conftest import world as billing_world  # noqa: F401  (reused fixture)
-from apps.billing.tests.helpers import draft, egp, issued, open_shift
 
 pytestmark = pytest.mark.django_db
 

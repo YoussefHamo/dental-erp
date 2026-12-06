@@ -152,9 +152,7 @@ def require_enabled_duration(branch_id: int, minutes: int, branch_name: str = ""
     )
 
 
-def _appointments_outside(
-    doctor_id: int, branch_id: int, weekday: int, start: int, end: int
-):
+def _appointments_outside(doctor_id: int, branch_id: int, weekday: int, start: int, end: int):
     """Live appointments of a doctor on that weekday whose visit no longer fits the window.
 
     The window is minutes since midnight, the same units as branch_window, so a visit at 23:45 is
@@ -223,7 +221,8 @@ def set_branch_hours(*, user: User, branch_id: int, days: list[dict], ip: str | 
         # be a branch trading past midnight.
         if end_min <= start_min:
             raise ValidationFailed(
-                "Closing is after opening. A branch that trades past midnight is not supported yet.",
+                "Closing is after opening. A branch that trades past midnight is not "
+                "supported yet.",
                 code="hours_order",
                 field_errors={"days": [f"{weekday}: {start}-{end}"]},
             )
@@ -233,10 +232,9 @@ def set_branch_hours(*, user: User, branch_id: int, days: list[dict], ip: str | 
         for hours in DoctorHours.objects.filter(
             branch_id=branch.pk, weekday=row["weekday"], is_deleted=False
         ).select_related("doctor"):
-            if (
-                open_minutes(hours.start_time) < open_minutes(row["open_time"])
-                or close_minutes(hours.end_time) > close_minutes(row["close_time"])
-            ):
+            if open_minutes(hours.start_time) < open_minutes(row["open_time"]) or close_minutes(
+                hours.end_time
+            ) > close_minutes(row["close_time"]):
                 raise InvariantViolation(
                     f"{hours.doctor.full_name}'s hours no longer fit the branch on that day.",
                     code="doctor_hours_outside_branch",
@@ -378,8 +376,7 @@ def set_doctor_hours(
     # What the week says now, by weekday: a save that does not mention the clinic keeps the link the
     # day already had, so saving an untouched week never moves a doctor off their counter.
     previous = {
-        r.weekday: r
-        for r in DoctorHours.objects.filter(doctor_id=doctor.pk, branch_id=branch.pk)
+        r.weekday: r for r in DoctorHours.objects.filter(doctor_id=doctor.pk, branch_id=branch.pk)
     }
     seen: set[int] = set()
     cleaned = []
@@ -655,9 +652,7 @@ def delete_doctor_exception(*, user: User, exception_id: int, ip: str | None = N
 
 def exceptions_for(doctor_id: int, branch_id: int) -> list[DoctorException]:
     return list(
-        DoctorException.objects.filter(
-            doctor_id=doctor_id, branch_id=branch_id, is_deleted=False
-        )
+        DoctorException.objects.filter(doctor_id=doctor_id, branch_id=branch_id, is_deleted=False)
         .select_related("clinic")
         .order_by("date")
     )

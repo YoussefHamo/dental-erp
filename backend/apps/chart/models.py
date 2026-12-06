@@ -247,16 +247,12 @@ class ToothEntry(BranchScopedModel):
             # the chart was opened from the calendar, and the Cairo day when it was not.
             models.UniqueConstraint(
                 fields=["patient", "appointment", "dentition", "tooth", "procedure_type"],
-                condition=models.Q(
-                    status="completed", is_deleted=False, appointment__isnull=False
-                ),
+                condition=models.Q(status="completed", is_deleted=False, appointment__isnull=False),
                 name="one_live_completion_per_visit",
             ),
             models.UniqueConstraint(
                 fields=["patient", "completed_on", "dentition", "tooth", "procedure_type"],
-                condition=models.Q(
-                    status="completed", is_deleted=False, appointment__isnull=True
-                ),
+                condition=models.Q(status="completed", is_deleted=False, appointment__isnull=True),
                 name="one_live_completion_per_day",
             ),
         ]

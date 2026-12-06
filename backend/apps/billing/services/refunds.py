@@ -22,7 +22,12 @@ from apps.billing.models import (
 from apps.billing.selectors import refund_requests_for_user
 from apps.billing.services import payments
 from apps.billing.services.invoices import MIN_REASON
-from apps.core.errors import InvariantViolation, NotFoundInBranch, PermissionDeniedForRole, ValidationFailed
+from apps.core.errors import (
+    InvariantViolation,
+    NotFoundInBranch,
+    PermissionDeniedForRole,
+    ValidationFailed,
+)
 from apps.core.models import AuditAction, User
 from apps.core.permissions_registry import RoleCode
 from apps.core.selectors import for_user
@@ -233,9 +238,7 @@ def reject_refund(
 
 
 @transaction.atomic
-def execute_refund(
-    *, user: User, request_id: int, ip: str | None = None
-) -> RefundRequest:
+def execute_refund(*, user: User, request_id: int, ip: str | None = None) -> RefundRequest:
     """The desk pays an approved refund out, in the payer's own open shift."""
     row = _lock(request_for_user(user, request_id))
     if row.status != RefundStatus.APPROVED:
@@ -309,15 +312,11 @@ def cancel_refund(
 
 
 @transaction.atomic
-def mark_voucher_printed(
-    *, user: User, request_id: int, ip: str | None = None
-) -> RefundRequest:
+def mark_voucher_printed(*, user: User, request_id: int, ip: str | None = None) -> RefundRequest:
     """The signed paper is the record; this says it came out of the printer, and how many times."""
     row = _lock(request_for_user(user, request_id))
     if row.status != RefundStatus.PAID:
-        raise InvariantViolation(
-            "القسيمة بتتطبع بعد ما الاسترداد يتصرف.", code="refund_not_paid"
-        )
+        raise InvariantViolation("القسيمة بتتطبع بعد ما الاسترداد يتصرف.", code="refund_not_paid")
     before = _snapshot(row)
     now = timezone.now()
     if row.voucher_first_printed_at is None:

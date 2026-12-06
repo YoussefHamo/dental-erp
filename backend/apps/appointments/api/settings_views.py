@@ -274,7 +274,10 @@ class BranchClinicsView(GenericAPIView):
     def get(self, request, branch_id):
         service._branch_for(request.user, branch_id)  # 404 outside the caller's branches
         return Response(
-            [counters_service.clinic_out(row) for row in counters_service.clinics_in_branch(branch_id)]
+            [
+                counters_service.clinic_out(row)
+                for row in counters_service.clinics_in_branch(branch_id)
+            ]
         )
 
     def post(self, request, branch_id):
@@ -300,7 +303,10 @@ class ClinicDetailView(GenericAPIView):
         data = self.get_serializer(data=request.data)
         data.is_valid(raise_exception=True)
         row = counters_service.rename_clinic(
-            user=request.user, clinic_id=pk, name_ar=data.validated_data["name"], ip=client_ip(request)
+            user=request.user,
+            clinic_id=pk,
+            name_ar=data.validated_data["name"],
+            ip=client_ip(request),
         )
         return Response(counters_service.clinic_out(row))
 
@@ -358,7 +364,10 @@ class CounterDetailView(GenericAPIView):
         data = self.get_serializer(data=request.data)
         data.is_valid(raise_exception=True)
         row = counters_service.rename_counter(
-            user=request.user, counter_id=pk, name_ar=data.validated_data["name"], ip=client_ip(request)
+            user=request.user,
+            counter_id=pk,
+            name_ar=data.validated_data["name"],
+            ip=client_ip(request),
         )
         return Response(counters_service.counter_out(row))
 

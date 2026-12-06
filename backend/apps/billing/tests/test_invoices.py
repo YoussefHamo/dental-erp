@@ -287,7 +287,8 @@ def test_8_an_issued_invoice_is_never_edited(world):
 def test_8_editing_a_draft_replaces_the_lines_and_keeps_the_history(world):
     open_shift(world)
     j = draft(world).json()
-    # Editing an existing amount is for money.edit holders: the manager, not the desk (Youssef, 6 Dec).
+    # Editing an existing amount is for money.edit holders: the manager, not the desk
+    # (Youssef, 6 Dec).
     r = world["c"]["manager"].put(
         f"/api/v1/invoices/{j['id']}/",
         {"doctor": world["doctor"].pk, "lines": [line(world, "CROWN"), line(world, "EXAM")]},

@@ -20,4 +20,6 @@ def test_anything_larger_is_refused_rather_than_clamped(world):
     open_shift(world)
     r = world["c"]["reception"].get("/api/v1/invoices/?limit=202")
     assert r.status_code == 400, r.json()
-    assert "limit" in r.json()["error"]["field_errors"], "the caller is told which field, not given a short list"
+    assert "limit" in r.json()["error"]["field_errors"], (
+        "the caller is told which field, not given a short list"
+    )

@@ -26,7 +26,6 @@ from apps.billing.services.common import (
     paid_toward,
     require_open_shift,
 )
-from apps.billing.services.invoices import MIN_REASON
 from apps.core.errors import InvariantViolation, ValidationFailed
 from apps.core.models import AuditAction, User
 from apps.core.selectors import for_user
@@ -168,9 +167,7 @@ def refund(*, user: User, approval: RefundRequest, ip: str | None = None) -> Pay
         raise not_found()
     amount_pt = approval.amount_pt
     mine = require_open_shift(user, orig.branch_id)
-    locked = lock_shifts(
-        user, {s for s in (mine.pk, orig.invoice.shift_id) if s is not None}
-    )
+    locked = lock_shifts(user, {s for s in (mine.pk, orig.invoice.shift_id) if s is not None})
     my_shift = locked.get(mine.pk)
     if my_shift is None or my_shift.closed_at is not None:
         raise InvariantViolation("Open your shift before taking money.", code="no_open_shift")
@@ -205,7 +202,11 @@ def refund(*, user: User, approval: RefundRequest, ip: str | None = None) -> Pay
         object_type="payment",
         object_id=row.pk,
         after=_snapshot(row)
-        | {"refund_of": orig.pk, "refund_request": approval.pk, "approved_by": approval.decided_by_id}
+        | {
+            "refund_of": orig.pk,
+            "refund_request": approval.pk,
+            "approved_by": approval.decided_by_id,
+        }
         | _money_state(inv),
         reason=row.reason,
         ip=ip,

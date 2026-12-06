@@ -441,7 +441,9 @@ def test_the_split_is_a_percent_from_0_to_100(world, priced_type, reviewer):
         assert refused.json()["error"]["code"] == "bad_approval_percent"
 
 
-def test_the_reviewers_percent_is_the_share_even_when_the_card_says_less(world, priced_type, reviewer):
+def test_the_reviewers_percent_is_the_share_even_when_the_card_says_less(
+    world, priced_type, reviewer
+):
     """Youssef, 5 Dec: "يغطي زي ما المراجع بيقول، الكلمه الاخيره ترجع للمراجع".
 
     A 50% card and a reviewer who says 100 means the company carries the whole gross. The card is
@@ -529,9 +531,10 @@ def test_a_branch_with_no_reviewer_tells_the_owner(world, priced_type):
     _, patient_id = company_patient(world)
     entry = planned(world, priced_type, patient_id)
     assert ask(world, entry).status_code == 201
-    assert Notification.objects.filter(
-        kind="approval_requested", user=world["users"]["owner"]
-    ).count() == 1
+    assert (
+        Notification.objects.filter(kind="approval_requested", user=world["users"]["owner"]).count()
+        == 1
+    )
     assert not Notification.objects.filter(
         kind="approval_requested", user=world["users"]["auditor"]
     ).exists()

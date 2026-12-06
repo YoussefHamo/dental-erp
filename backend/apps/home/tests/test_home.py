@@ -263,16 +263,33 @@ def test_a_branch_asks_for_its_own_day_and_a_quiet_branch_says_zero(world):
     sm = Branch.objects.get(code="SM")
     sm_shift = Shift.objects.create(branch=sm, user=world["users"]["reception2"], opened_at=start)
     sm_patient = Patient.objects.create(
-        branch=sm, file_number="SM-000002", full_name="منى علي", name_search="منى علي",
-        phone_raw="0100 000 0001", phone="+201000000001", gender="female",
+        branch=sm,
+        file_number="SM-000002",
+        full_name="منى علي",
+        name_search="منى علي",
+        phone_raw="0100 000 0001",
+        phone="+201000000001",
+        gender="female",
     )
     sm_invoice = Invoice.objects.create(
-        branch=sm, number="SM-000002", patient=sm_patient, doctor=world["doctor"], shift=sm_shift,
-        status="issued", invoice_date=day, gross_pt=100_000, total_pt=100_000,
+        branch=sm,
+        number="SM-000002",
+        patient=sm_patient,
+        doctor=world["doctor"],
+        shift=sm_shift,
+        status="issued",
+        invoice_date=day,
+        gross_pt=100_000,
+        total_pt=100_000,
     )
     Payment.objects.create(
-        branch=sm, invoice=sm_invoice, shift=sm_shift, kind="payment", method="cash",
-        amount_pt=40_000, received_at=start + timedelta(hours=1),
+        branch=sm,
+        invoice=sm_invoice,
+        shift=sm_shift,
+        kind="payment",
+        method="cash",
+        amount_pt=40_000,
+        received_at=start + timedelta(hours=1),
     )
     visit(world, day, 9, status="confirmed")
     visit(world, day, 10, status="confirmed")
