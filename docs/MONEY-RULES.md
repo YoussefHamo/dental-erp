@@ -59,9 +59,16 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
     current open shift, flagged `late_collection`, listed in that shift's close and on the receipt.
     It never goes into the closed shift. A refund of a closed-shift invoice carries the same flag and
     is listed as a late refund in the close of the shift that paid it out.
-14. Refund needs `payments.refund` (accountant, owner), points at one payment, uses its method,
-    total refunds on a payment are at most its amount, reason required. It is a new row (kind refund) in
-    the refunder's open shift, visible in that shift's close, audited.
+14. A refund is two people and two steps: the desk asks (`payments.refund_request`), مراجع
+    الشركات approves (`payments.refund_approve`), the desk pays out (`payments.refund_execute`). No
+    refund row exists without an approved request behind it - the direct path is closed, and the
+    accountant has no part in it. The ask names one payment and an amount, needs a reason, and moves
+    nothing: no shift, no cash, no row. A refund points at one payment and never at a refund, total
+    refunds on a payment are at most its amount, and one open ask per payment is a database rule.
+    The approval is bound to its figure: a different amount is a new ask. Nobody answers their own
+    ask and nobody pays out their own approval, the owner included. The payout is a new row (kind
+    refund) in the payer's open shift, uses the original payment's method, carries the approved
+    amount and the ask's reason, and is audited with the request and the approver beside it.
 
 ## Installments
 15. A part is a promise, not a payment. A plan's parts add up exactly to the balance when it was made,
@@ -356,6 +363,21 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
     drawer money, and stays branch-scoped. A branch that wants its cashiers to see the branch's
     money takes the permission away in Settings; it ships held, so a fresh install never opens
     reception on the whole branch's takings.
+
+## Refunds: the promise and the paper
+39. An approved refund is a promise the clinic made, not money that moved: it writes no payment row
+    and leaves the drawer alone until it is paid. It stays visible until it is paid or canceled - on
+    the invoice (the request list and `pending_refund`) and on the patient's money list, which is
+    where the file is opened - so a promise never becomes a number living in one screen. There is no
+    expiry and no overdue flag: the refund is done at the desk with the patient standing there, so a
+    stale approval is the rare case, and the valve is the branch manager canceling it with a reason,
+    which the reviewer sees on his list. Paying it out prints the voucher the patient signs for
+    receiving the money - patient, file number, invoice, amount, who approved it and when, the date
+    and a signature line - and the print is recorded on the request, so a signed voucher in a drawer
+    always has a row behind it. The reviewer's screen is his own: one queue of asks carrying the
+    patient, the invoice, the payment being reversed, the amount, who asked and why, with the
+    company approval and the signed consent a click away, and two answers. A cashier's queue is the
+    asks their own drawers answer for (rule 38); the manager's and the reviewer's are the branch's.
 
 ## Not built here (recorded)
 Per-patient service-group overrides, a decision on an already completed procedure (the adjustment

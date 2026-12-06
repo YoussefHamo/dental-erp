@@ -14,6 +14,7 @@ from apps.billing.models import (
     Payment,
     PaymentKind,
     PaymentMethod,
+    RefundRequest,
     Shift,
 )
 from apps.billing.money import fmt_egp, parse_egp
@@ -94,9 +95,20 @@ class FromCompletedSerializer(StrictSerializer):
     notes = serializers.CharField(required=False, allow_blank=True, default="", max_length=500)
 
 
-class RefundSerializer(StrictSerializer):
+class RefundRequestCreateSerializer(StrictSerializer):
+    payment = serializers.IntegerField(min_value=1)
     amount = EgpField()
     reason = serializers.CharField(max_length=300)
+
+
+class RefundDecisionSerializer(StrictSerializer):
+    decision = serializers.ChoiceField(choices=["approve", "reject"])
+    note = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
+
+
+class RefundCancelSerializer(StrictSerializer):
+    # Blank is a 400 from the service with its own code, so the screen can say why in words.
+    note = serializers.CharField(max_length=300, allow_blank=True, default="")
 
 
 class VoidSerializer(StrictSerializer):
@@ -198,11 +210,21 @@ def payment_out(p: Payment) -> dict:
 
 def invoice_row(inv: Invoice) -> dict:
     m = selectors.invoice_money(inv)
+    # An approved refund nobody has paid yet is a promise the clinic made: it rides on the row so
+    # the patient's money tab and the invoice list show it until it is paid or canceled (rule 39).
+    promised = inv.refund_requests.filter(status="approved").order_by("decided_at", "pk").first()
     return {
         "id": inv.pk,
         "number": inv.number,
         "status": inv.status,
         "paid_state": m["paid_state"],
+        "pending_refund": None
+        if promised is None
+        else {
+            "id": promised.pk,
+            "amount": fmt_egp(promised.amount_pt),
+            "approved_at": _iso(promised.decided_at),
+        },
         "invoice_date": inv.invoice_date.isoformat(),
         "branch": {"id": inv.branch_id, "code": inv.branch.code},
         "patient": {
@@ -249,6 +271,53 @@ def _iso_date(d):
     return d.isoformat() if d else None
 
 
+def refund_out(r) -> dict:
+    """One refund request, as the desk and the reviewer read it (MONEY-RULES 39)."""
+    return {
+        "id": r.pk,
+        "status": r.status,
+        "amount": fmt_egp(r.amount_pt),
+        "reason": r.reason,
+        "branch": {"id": r.branch_id, "code": r.branch.code},
+        "invoice": {"id": r.invoice_id, "number": r.invoice.number},
+        "patient": {
+            "id": r.invoice.patient_id,
+            "full_name": r.invoice.patient.full_name,
+            "file_number": r.invoice.patient.file_number,
+        },
+        "company": None
+        if r.invoice.company_id is None
+        else {"id": r.invoice.company_id, "name": r.invoice.company.name},
+        "payment": {
+            "id": r.payment_id,
+            "method": r.payment.method,
+            "amount": fmt_egp(r.payment.amount_pt),
+            "reference": r.payment.reference,
+            "received_at": _iso(r.payment.received_at),
+            "late_collection": r.payment.late_collection,
+        },
+        "requested_by": {"id": r.requested_by_id, "full_name": r.requested_by.full_name},
+        "requested_at": _iso(r.requested_at),
+        "decided_by": None
+        if r.decided_by_id is None
+        else {"id": r.decided_by_id, "full_name": r.decided_by.full_name},
+        "decided_at": _iso(r.decided_at),
+        "decision_note": r.decision_note,
+        "paid_payment": r.paid_payment_id,
+        "paid_by": None
+        if r.paid_by_id is None
+        else {"id": r.paid_by_id, "full_name": r.paid_by.full_name},
+        "paid_at": _iso(r.paid_at),
+        "voucher_printed_at": _iso(r.voucher_printed_at),
+        "voucher_print_count": r.voucher_print_count,
+        "canceled_by": None
+        if r.canceled_by_id is None
+        else {"id": r.canceled_by_id, "full_name": r.canceled_by.full_name},
+        "canceled_at": _iso(r.canceled_at),
+        "cancel_note": r.cancel_note,
+    }
+
+
 def invoice_out(inv: Invoice, user) -> dict:
     m = selectors.invoice_money(inv)
     lines = inv.lines.select_related("doctor").order_by("position")
@@ -290,6 +359,12 @@ def invoice_out(inv: Invoice, user) -> dict:
         "invoice_discount": fmt_egp(m["invoice_discount_pt"]),
         "credit": fmt_egp(m["credit_pt"]),
         "payments": [payment_out(p) for p in pays],
+        "refund_requests": [
+            refund_out(r)
+            for r in inv.refund_requests.select_related(
+                "payment", "requested_by", "decided_by", "paid_by", "canceled_by"
+            ).order_by("-requested_at", "-pk")
+        ],
         "installments": plan_out(inv),
         "patient_balance": fmt_egp(selectors.patient_balance_pt(user, inv.patient_id)),
     }
@@ -365,8 +440,19 @@ def shift_out(shift: Shift, totals: dict | None = None) -> dict:
 
 
 def receipt_out(inv: Invoice, payment: Payment | None, user) -> dict:
-    """What the 80 mm receipt prints. Server numbers only (MONEY-RULES 22)."""
+    """What the 80 mm receipt prints. Server numbers only (MONEY-RULES 22).
+
+    A refund prints its own paper - the voucher the patient signs for receiving the money - so it
+    carries who approved it and when (rule 39).
+    """
     m = selectors.invoice_money(inv)
+    approval = None
+    if payment is not None and payment.kind == PaymentKind.REFUND:
+        approval = (
+            RefundRequest.objects.select_related("decided_by")
+            .filter(paid_payment=payment)
+            .first()
+        )
     when = (payment.received_at if payment else inv.issued_at or inv.created_at).astimezone(CAIRO)
     return {
         "clinic": {
@@ -416,6 +502,13 @@ def receipt_out(inv: Invoice, payment: Payment | None, user) -> dict:
             "payer_name": payment.payer_name,
             "late_collection": payment.late_collection,
             "cashier": payment.created_by.full_name if payment.created_by_id else "",
+            "approved_by": (
+                approval.decided_by.full_name
+                if approval is not None and approval.decided_by_id
+                else ""
+            ),
+            "approved_at": _iso(approval.decided_at) if approval is not None else None,
+            "voucher": payment.kind == PaymentKind.REFUND,
         },
     }
 

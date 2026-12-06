@@ -1,5 +1,5 @@
 import { http } from "../../lib/http";
-import type { Advance, BillableEntry, CatalogueItem, Invoice, InvoiceBody, InvoiceRow, Method, Receipt, Shift, ShiftList } from "./types";
+import type { Advance, BillableEntry, CatalogueItem, Invoice, InvoiceBody, InvoiceRow, Method, Receipt, RefundRequestRow, Shift, ShiftList } from "./types";
 
 export const catalogue = (branch: number, doctor: number, patient?: number) =>
   http.get<CatalogueItem[]>(`/billing/procedures/?branch=${branch}&doctor=${doctor}${patient ? `&patient=${patient}` : ""}`);
@@ -18,8 +18,25 @@ export const issueInvoice = (id: number) => http.post<Invoice>(`/invoices/${id}/
 export const voidInvoice = (id: number, reason: string) => http.post<Invoice>(`/invoices/${id}/void/`, { reason });
 export const takePayment = (id: number, b: { method: Method; amount: string; reference?: string; payer_name?: string; note?: string }) =>
   http.post<Invoice>(`/invoices/${id}/payments/`, b);
-export const refundPayment = (id: number, b: { amount: string; reason: string }) =>
-  http.post<Invoice>(`/payments/${id}/refund/`, b);
+export interface RefundQuery { patient?: number; invoice?: number; status?: string; mine?: boolean }
+export const refundRequests = (p: RefundQuery = {}) => {
+  const q = new URLSearchParams();
+  if (p.patient) q.set("patient", String(p.patient));
+  if (p.invoice) q.set("invoice", String(p.invoice));
+  if (p.status) q.set("status", p.status);
+  if (p.mine) q.set("mine", "1");
+  return http.get<{ results: RefundRequestRow[] }>(`/refund-requests/?${q.toString()}`);
+};
+export const requestRefund = (b: { payment: number; amount: string; reason: string }) =>
+  http.post<RefundRequestRow>("/refund-requests/new/", b);
+export const decideRefund = (id: number, b: { decision: "approve" | "reject"; note?: string }) =>
+  http.post<RefundRequestRow>(`/refund-requests/${id}/decide/`, b);
+export const payRefund = (id: number) => http.post<RefundRequestRow>(`/refund-requests/${id}/pay/`, {});
+export const cancelRefund = (id: number, note: string) =>
+  http.post<RefundRequestRow>(`/refund-requests/${id}/cancel/`, { note });
+/** The signed paper came out of the printer: the row behind the voucher in the drawer. */
+export const markVoucherPrinted = (id: number) =>
+  http.post<RefundRequestRow>(`/refund-requests/${id}/voucher/`, {});
 export const setPlan = (id: number, parts: { due_date: string; amount: string }[]) =>
   http.put<Invoice>(`/invoices/${id}/installments/`, { parts });
 export const getReceipt = (id: number, payment?: number) =>

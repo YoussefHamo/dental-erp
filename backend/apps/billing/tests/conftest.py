@@ -45,6 +45,8 @@ def world(make_user):
         "reception2": make_user("reception", ["MI"]),
         "manager": make_user("branch_manager", ["MI"]),
         "accountant": make_user("accountant", ["MI"]),
+        # مراجع الشركات: he answers every refund (MONEY-RULES 39).
+        "auditor": make_user("insurance_auditor", ["MI"]),
         "owner": make_user("owner", []),
     }
     clients = {k: logged_in_client(u) for k, u in users.items()}

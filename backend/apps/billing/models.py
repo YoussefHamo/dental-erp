@@ -10,6 +10,7 @@ from django.conf import settings
 from django.db import models
 from django.db.models import F, Q, Value
 from django.db.models.functions import Coalesce
+from django.utils import timezone
 
 from apps.core.models import BaseModel, BranchScopedModel
 
@@ -386,3 +387,86 @@ class PatientCredit(BranchScopedModel):
         constraints = [
             models.CheckConstraint(condition=Q(amount_pt__gt=0), name="credit_amount_positive"),
         ]
+
+
+class RefundStatus(models.TextChoices):
+    REQUESTED = "requested", "بانتظار الموافقة"
+    APPROVED = "approved", "موافق عليه"
+    REJECTED = "rejected", "مرفوض"
+    PAID = "paid", "مصروف"
+    CANCELED = "canceled", "ملغي"
+
+
+class RefundRequest(BranchScopedModel):
+    """Asking to give a payment back, and the reviewer's answer (MONEY-RULES 14, 39).
+
+    Two people and two steps: the desk asks, مراجع الشركات approves, the desk pays out. No refund
+    row is written without an approved request behind it, and the approver never pays out their own
+    approval - `approved` is a promise the clinic made, not money that moved, so it stays visible on
+    the invoice and on the patient's file until it is paid or canceled.
+    """
+
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="refund_requests")
+    # The payment being given back. A refund never points at a refund (rule 14).
+    payment = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name="refund_requests")
+    status = models.CharField(
+        max_length=9, choices=RefundStatus.choices, default=RefundStatus.REQUESTED, db_index=True
+    )
+    amount_pt = models.BigIntegerField()  # the amount asked for, and the amount approved
+    reason = models.CharField(max_length=300)  # the requester's, required
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    requested_at = models.DateTimeField(default=timezone.now)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_note = models.CharField(max_length=300, blank=True, default="")
+    # The refund row this request became. Written once, in the payer's open shift.
+    paid_payment = models.OneToOneField(
+        Payment, null=True, blank=True, on_delete=models.PROTECT, related_name="refund_request"
+    )
+    paid_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    paid_at = models.DateTimeField(null=True, blank=True)
+    # The signed voucher is the record; this says the paper came out of the printer, and how often.
+    voucher_printed_at = models.DateTimeField(null=True, blank=True)
+    voucher_printed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    voucher_print_count = models.PositiveSmallIntegerField(default=0)
+    canceled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    canceled_at = models.DateTimeField(null=True, blank=True)
+    cancel_note = models.CharField(max_length=300, blank=True, default="")
+
+    class Meta:
+        ordering = ["-requested_at", "-pk"]
+        indexes = [
+            models.Index(fields=["status", "requested_at"], name="refund_status_at"),
+            models.Index(fields=["payment", "status"], name="refund_payment_status"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(amount_pt__gt=0), name="refund_request_amount_positive"
+            ),
+            # One open ask per payment: a second one would ask the same question twice, and two
+            # approvals could pay the same money out twice.
+            models.UniqueConstraint(
+                fields=["payment"],
+                condition=models.Q(status__in=["requested", "approved"], is_deleted=False),
+                name="uniq_open_refund_request",
+            ),
+            # A paid request names the row it wrote; an unpaid one names nothing.
+            models.CheckConstraint(
+                condition=Q(status="paid", paid_payment__isnull=False)
+                | (~Q(status="paid") & Q(paid_payment__isnull=True)),
+                name="refund_paid_has_its_row",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.payment_id}: {self.status}"

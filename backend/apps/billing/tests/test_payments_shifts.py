@@ -6,8 +6,20 @@ from datetime import date, timedelta
 
 import pytest
 
-from apps.billing.models import Payment, Shift
-from apps.billing.tests.helpers import code_of, draft, egp, issued, line, open_shift, pay
+from apps.billing.models import Payment, RefundRequest, Shift
+from apps.billing.tests.helpers import (
+    approve_refund,
+    code_of,
+    draft,
+    egp,
+    issued,
+    line,
+    open_shift,
+    pay,
+    pay_refund,
+    refund_now,
+    refund_request,
+)
 from apps.core.errors import InvariantViolation
 from apps.core.models import AuditLog
 
@@ -123,7 +135,7 @@ def test_13_a_payment_in_another_open_shift_is_not_late(world):
 
 
 # --- rule 14 ------------------------------------------------------------------------------------
-def test_14_a_refund_is_a_new_row_in_the_refunders_open_shift(world):
+def test_14_a_refund_is_a_new_row_in_the_payers_open_shift(world):
     s1 = open_shift(world, "reception")
     inv = issued(world)
     pay(world, inv["id"], 50_000)
@@ -131,99 +143,88 @@ def test_14_a_refund_is_a_new_row_in_the_refunders_open_shift(world):
     world["c"]["reception"].post(
         f"/api/v1/shifts/{s1['id']}/close/", {"counted_cash": "500.00"}, format="json"
     )
-    sa = open_shift(world, "accountant")
-    r = world["c"]["accountant"].post(
-        f"/api/v1/payments/{pid}/refund/",
-        {"amount": "120.00", "reason": "خدمة ملغاة"},
-        format="json",
-    )
-    assert r.status_code == 201, r.json()
-    assert r.json()["paid"] == "380.00"
+    s2 = open_shift(world, "reception")
+    got = refund_now(world, pid, 12_000, "خدمة ملغاة")
+    assert got["status"] == "paid" and got["amount"] == "120.00"
+    assert world["c"]["reception"].get(f"/api/v1/invoices/{inv['id']}/").json()["paid"] == "380.00"
     rows = list(Payment.objects.order_by("id"))
-    assert [x.kind for x in rows] == ["payment", "refund"] and rows[1].shift_id == sa["id"]
+    assert [x.kind for x in rows] == ["payment", "refund"] and rows[1].shift_id == s2["id"]
     assert rows[1].refund_of_id == pid and rows[1].method == "cash"
+    assert rows[1].late_collection is True  # the invoice's own shift is closed (rule 13)
     closed = world["c"]["reception"].get(f"/api/v1/shifts/{s1['id']}/").json()
     assert closed["cash_collected"] == "500.00" and closed["cash_refunded"] == "0.00"
-    mine = world["c"]["accountant"].get(f"/api/v1/shifts/{sa['id']}/").json()
+    mine = world["c"]["reception"].get(f"/api/v1/shifts/{s2['id']}/").json()
     assert mine["cash_refunded"] == "120.00" and mine["expected_cash"] == "-120.00"
     log = AuditLog.objects.filter(object_type="payment").latest("id")
     assert log.reason == "خدمة ملغاة" and log.after["refund_of"] == pid
 
 
-def test_14_who_may_refund_and_how_much(world):
+def test_14_who_may_ask_approve_and_pay(world):
     open_shift(world, "reception")
-    open_shift(world, "accountant")
+    open_shift(world, "manager")
     inv = issued(world)
     pay(world, inv["id"], 50_000)
     pid = Payment.objects.get().pk
-    body = {"amount": "10.00", "reason": "سبب"}
-    for who in ("reception", "manager"):
-        assert (
-            world["c"][who].post(f"/api/v1/payments/{pid}/refund/", body, format="json").status_code
-            == 403
-        )
-    acct = world["c"]["accountant"]
-    assert (
-        acct.post(f"/api/v1/payments/{pid}/refund/", {"amount": "10.00"}, format="json").status_code
-        == 400
+    # The desk asks and pays; it never answers its own ask.
+    asked = refund_request(world, pid, 10_000, "reception")
+    assert asked.status_code == 201, asked.json()
+    rid = asked.json()["id"]
+    mine = world["c"]["reception"].post(
+        f"/api/v1/refund-requests/{rid}/decide/", {"decision": "approve"}, format="json"
     )
-    big = acct.post(
-        f"/api/v1/payments/{pid}/refund/", {"amount": "500.01", "reason": "سبب"}, format="json"
-    )
+    assert mine.status_code == 403
+    # The accountant has no part in a refund at all (Main, 6 Dec).
+    assert refund_request(world, pid, 10_000, "accountant").status_code == 403
+    # The reviewer answers, and never pays his own answer out.
+    assert approve_refund(world, rid).status_code == 200
+    assert pay_refund(world, rid, "auditor").status_code == 403
+    assert pay_refund(world, rid).status_code == 200
+
+
+def test_14_the_amount_is_capped_at_the_payment_and_one_open_ask_at_a_time(world):
+    open_shift(world)
+    inv = issued(world)
+    pay(world, inv["id"], 50_000)
+    pid = Payment.objects.get().pk
+    big = refund_request(world, pid, 50_001)
     assert big.status_code == 409 and code_of(big) == "refund_too_big"
-    assert (
-        acct.post(
-            f"/api/v1/payments/{pid}/refund/", {"amount": "300.00", "reason": "سبب"}, format="json"
-        ).status_code
-        == 201
-    )
-    assert (
-        acct.post(
-            f"/api/v1/payments/{pid}/refund/", {"amount": "200.01", "reason": "سبب"}, format="json"
-        ).status_code
-        == 409
-    )
-    assert (
-        acct.post(
-            f"/api/v1/payments/{pid}/refund/", {"amount": "200.00", "reason": "سبب"}, format="json"
-        ).status_code
-        == 201
-    )
+    assert refund_request(world, pid, 30_000).status_code == 201
+    twice = refund_request(world, pid, 10_000)
+    assert twice.status_code == 409 and code_of(twice) == "refund_already_requested"
+    rid = RefundRequest.objects.latest("id").pk
+    assert approve_refund(world, rid).status_code == 200
+    assert pay_refund(world, rid).status_code == 200
+    # What is left is what the cap counts now: 200.00.
+    over = refund_request(world, pid, 20_001)
+    assert over.status_code == 409 and code_of(over) == "refund_too_big"
+    assert refund_request(world, pid, 20_000).status_code == 201
 
 
-def test_14_a_refund_needs_an_open_shift_and_cannot_refund_a_refund(world):
-    open_shift(world, "reception")
+def test_14_an_approval_moves_no_money_and_the_payout_needs_a_drawer(world):
+    open_shift(world)
     inv = issued(world)
     pay(world, inv["id"], 5000)
     pid = Payment.objects.get().pk
-    r = world["c"]["accountant"].post(
-        f"/api/v1/payments/{pid}/refund/", {"amount": "1.00", "reason": "سبب"}, format="json"
-    )
-    assert r.status_code == 409 and code_of(r) == "no_open_shift"
-    open_shift(world, "accountant")
-    world["c"]["accountant"].post(
-        f"/api/v1/payments/{pid}/refund/", {"amount": "1.00", "reason": "سبب"}, format="json"
-    )
-    rid = Payment.objects.filter(kind="refund").get().pk
-    assert (
-        world["c"]["accountant"]
-        .post(f"/api/v1/payments/{rid}/refund/", {"amount": "1.00", "reason": "سبب"}, format="json")
-        .status_code
-        == 404
-    )
+    asked = refund_request(world, pid, 100)
+    assert asked.status_code == 201
+    rid = asked.json()["id"]
+    assert approve_refund(world, rid).status_code == 200
+    # The manager has no drawer open: an approval is a promise, the payout is money (rule 39).
+    assert code_of(pay_refund(world, rid, "manager")) == "no_open_shift"
+    assert Payment.objects.filter(kind="refund").count() == 0
+    open_shift(world, "manager")
+    assert pay_refund(world, rid, "manager").status_code == 200
+    refund_row = Payment.objects.filter(kind="refund").get()
+    # A refund of a refund is not a thing: it is not found as a payment to give back.
+    assert refund_request(world, refund_row.pk, 1).status_code == 404
 
 
 def test_14_after_a_refund_the_invoice_can_be_paid_again_but_still_not_past_the_total(world):
-    open_shift(world, "reception")
-    open_shift(world, "accountant")
+    open_shift(world)
     inv = issued(world)
     pay(world, inv["id"], 85_000)
     pid = Payment.objects.get().pk
-    world["c"]["accountant"].post(
-        f"/api/v1/payments/{pid}/refund/",
-        {"amount": "100.00", "reason": "خصم متأخر"},
-        format="json",
-    )
+    refund_now(world, pid, 10_000, "خصم متأخر")
     assert pay(world, inv["id"], 10_001).status_code == 409
     assert pay(world, inv["id"], 10_000).status_code == 201
 
@@ -310,11 +311,9 @@ def test_16_expected_cash_variance_and_totals_per_method(world):
     pay(world, a["id"], 100_000)
     pay(world, a["id"], 50_000, method="card", reference="V1")
     pay(world, a["id"], 20_000, method="instapay", reference="IP1")
-    open_shift(world, "accountant")
+    open_shift(world, "manager")
     pid = Payment.objects.filter(method="cash").get().pk
-    world["c"]["accountant"].post(
-        f"/api/v1/payments/{pid}/refund/", {"amount": "100.00", "reason": "سبب"}, format="json"
-    )
+    refund_now(world, pid, 10_000, "سبب", payer="manager")
     live = world["c"]["reception"].get(f"/api/v1/shifts/{s['id']}/").json()
     assert live["expected_cash"] == "1500.00"
     closed = world["c"]["reception"].post(
@@ -331,16 +330,14 @@ def test_16_expected_cash_variance_and_totals_per_method(world):
     assert j["by_method"]["cash"]["net"] == "1000.00"
 
 
-def test_16_the_refund_shows_in_the_refunders_own_shift_cash(world):
+def test_16_the_refund_shows_in_the_payers_own_shift_cash(world):
     open_shift(world, "reception")
     a = issued(world)
     pay(world, a["id"], 85_000)
-    sa = open_shift(world, "accountant", float_pt=20_000)
+    sa = open_shift(world, "manager", float_pt=20_000)
     pid = Payment.objects.get().pk
-    world["c"]["accountant"].post(
-        f"/api/v1/payments/{pid}/refund/", {"amount": "50.00", "reason": "سبب"}, format="json"
-    )
-    j = world["c"]["accountant"].get(f"/api/v1/shifts/{sa['id']}/").json()
+    refund_now(world, pid, 5000, "سبب", payer="manager")
+    j = world["c"]["manager"].get(f"/api/v1/shifts/{sa['id']}/").json()
     assert j["expected_cash"] == "150.00" and j["by_method"]["cash"]["refunds"] == "50.00"
 
 
@@ -547,18 +544,20 @@ def test_20_another_branch_is_a_404_for_every_money_endpoint(world, make_user):
         ("post", f"/api/v1/invoices/{inv['id']}/void/"),
         ("post", f"/api/v1/invoices/{inv['id']}/payments/"),
         ("get", f"/api/v1/patients/{world['patient']}/balance/"),
-        ("post", f"/api/v1/payments/{pid}/refund/"),
+        ("post", "/api/v1/refund-requests/new/"),
     ]:
         body = {}
         if url.endswith("/void/"):
             body = {"reason": "xxx"}
         elif url.endswith("/payments/"):
             body = {"method": "cash", "amount": "1.00"}
-        elif url.endswith("/refund/"):
-            body = {"amount": "1.00", "reason": "xxx"}
+        elif url.endswith("/new/"):
+            body = {"payment": pid, "amount": "1.00", "reason": "xxx"}
         r = getattr(other, method)(url, body, format="json")
         assert r.status_code in (403, 404), (url, r.status_code, r.json())
     assert other.get("/api/v1/invoices/").json() == []
+    # A refund queue is a list too: another branch's asks are simply not in it.
+    assert other.get("/api/v1/refund-requests/").json()["results"] == []
 
 
 @pytest.mark.parametrize("who", ["doctor", "warehouse", "hr", "insurance_auditor"])
@@ -581,6 +580,12 @@ def test_21_the_permission_table(world):
     inv = issued(world)
     assert pay(world, inv["id"], 1000, who="accountant").status_code == 403
     assert c["reception"].get("/api/v1/shifts/").status_code == 200
+    # A refund is three rights: the desk asks and pays, the reviewer answers, the accountant has
+    # none of them (rule 39).
+    assert c["reception"].post("/api/v1/refund-requests/new/", {}, format="json").status_code == 400
+    assert c["accountant"].post("/api/v1/refund-requests/new/", {}, format="json").status_code == 403
+    assert c["auditor"].get("/api/v1/refund-requests/").status_code == 200
+    assert c["auditor"].post("/api/v1/refund-requests/new/", {}, format="json").status_code == 403
 
 
 # --- rule 22 (payload; the 80 mm rendering is tested in the frontend) ----------------------------

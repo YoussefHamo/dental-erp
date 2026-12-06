@@ -36,7 +36,16 @@ export function MoneyTab({ patient }: { patient: Patient }) {
             {rows.length === 0 && <tr><td colSpan={7} className="muted">{t("pt.money.empty")}</td></tr>}
             {rows.map((r) => (
               <tr key={r.id}>
-                <td><Link className="ltr num" to={`/invoices/${r.id}`}>{r.number ?? t("bill.no_number")}</Link>{r.company && <span className="muted"> · {r.company.name}</span>}</td>
+                <td>
+                  <Link className="ltr num" to={`/invoices/${r.id}`}>{r.number ?? t("bill.no_number")}</Link>
+                  {r.company && <span className="muted"> · {r.company.name}</span>}
+                  {/* An approved refund nobody paid yet is a promise the clinic made (rule 39). */}
+                  {r.pending_refund && (
+                    <div className="refund-promise" data-testid="pending-refund">
+                      {t("pt.money.refund_pending")} · {formatEgp(r.pending_refund.amount)}
+                    </div>
+                  )}
+                </td>
                 <td><span className="date">{shortDate(r.invoice_date)}</span></td>
                 <td>{r.doctor.full_name}</td>
                 <td className="cell-num">{formatEgp(r.total)}</td>

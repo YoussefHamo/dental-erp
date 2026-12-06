@@ -86,6 +86,21 @@ export function Receipt({ data }: { data: ReceiptData }) {
         {Number(data.credit) > 0 && <div><span>{t("bill.credit")}</span><span className="v">{formatEgp(data.credit)}</span></div>}
         <div className="strong"><span>المتبقي</span><span className="v">{formatEgp(data.remaining)}</span></div>
       </div>
+      {p?.voucher && (
+        <div className="receipt__voucher" data-testid="voucher-sign">
+          <div className="receipt__voucher-line"><span>{t("bill.refund_approved_by")}</span><span className="v">{p.approved_by}</span></div>
+          {p.approved_at && (
+            <div className="receipt__voucher-line">
+              <span>{t("bill.refund_approved_on")}</span>
+              <span className="v"><bdi className="date">{dateFmt.format(new Date(p.approved_at))}</bdi></span>
+            </div>
+          )}
+          <div className="receipt__sign">
+            <span>{t("bill.refund_signature")}</span>
+            <span className="receipt__sign-line" aria-hidden="true" />
+          </div>
+        </div>
+      )}
       <hr />
       <div className="receipt__foot">
         {p?.payer_name && <>دفعها: {p.payer_name}<br /></>}

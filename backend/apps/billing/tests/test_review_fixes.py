@@ -6,8 +6,9 @@ from datetime import timedelta
 
 import pytest
 
+from apps.billing.models import Payment
 from apps.billing.services.common import today_cairo
-from apps.billing.tests.helpers import egp, issued, open_shift, pay
+from apps.billing.tests.helpers import egp, issued, open_shift, pay, refund_now
 from apps.core.models import AuditLog
 
 pytestmark = pytest.mark.django_db
@@ -33,19 +34,14 @@ def test_15_the_accountant_can_set_a_plan_like_reception_and_manager(world):
 
 def test_15_refunding_money_paid_before_the_plan_flags_it_for_replanning(world):
     open_shift(world)
-    open_shift(world, "accountant")
     inv = issued(world)  # 850.00
     p = pay(world, inv["id"], 30_000).json()
     plan(world, "reception", inv["id"], [(10, 55_000)])
     first = world["c"]["reception"].get(f"/api/v1/invoices/{inv['id']}/").json()
     assert first["installments"]["needs_replan"] is False
     pid = p["payments"][0]["id"]
-    r = world["c"]["accountant"].post(
-        f"/api/v1/payments/{pid}/refund/",
-        {"amount": "300.00", "reason": "wrong card"},
-        format="json",
-    )
-    assert r.status_code in (200, 201), r.json()
+    got = refund_now(world, pid, 30_000, "wrong card")
+    assert got["status"] == "paid", got
     after = world["c"]["reception"].get(f"/api/v1/invoices/{inv['id']}/").json()
     assert after["remaining"] == "850.00"
     assert after["installments"]["needs_replan"] is True
@@ -59,14 +55,11 @@ def test_15_refunding_money_paid_before_the_plan_flags_it_for_replanning(world):
 
 def test_15_refunding_a_plan_part_just_reopens_it(world):
     open_shift(world)
-    open_shift(world, "accountant")
     inv = issued(world)
     plan(world, "reception", inv["id"], [(10, 85_000)])
     p = pay(world, inv["id"], 20_000).json()
     pid = p["payments"][0]["id"]
-    world["c"]["accountant"].post(
-        f"/api/v1/payments/{pid}/refund/", {"amount": "200.00", "reason": "mistake"}, format="json"
-    )
+    refund_now(world, pid, 20_000, "mistake")
     after = world["c"]["reception"].get(f"/api/v1/invoices/{inv['id']}/").json()
     assert after["installments"]["needs_replan"] is False
     assert after["installments"]["parts"][0]["status"] == "due"
@@ -80,16 +73,11 @@ def test_17_a_refund_on_a_closed_shift_carries_the_late_flag_and_shows_on_the_cl
         f"/api/v1/shifts/{s1['id']}/close/", {"counted_cash": "850.00", "note": ""}, format="json"
     )
     assert c.status_code == 200, c.json()
-    acc = open_shift(world, "accountant")
-    r = world["c"]["accountant"].post(
-        f"/api/v1/payments/{p['payments'][0]['id']}/refund/",
-        {"amount": "100.00", "reason": "price error"},
-        format="json",
-    )
-    assert r.status_code in (200, 201), r.json()
-    row = [x for x in r.json()["payments"] if x["kind"] == "refund"][0]
-    assert row["late_collection"] is True and row["shift"] == acc["id"]
-    cur = world["c"]["accountant"].get(f"/api/v1/shifts/{acc['id']}/").json()
+    acc = open_shift(world, "manager")
+    refund_now(world, p["payments"][0]["id"], 10_000, "price error", payer="manager")
+    row = Payment.objects.filter(kind="refund").get()
+    assert row.late_collection is True and row.shift_id == acc["id"]
+    cur = world["c"]["manager"].get(f"/api/v1/shifts/{acc['id']}/").json()
     assert cur["late_refunds"] == {"count": 1, "total": "100.00"}
     assert cur["late_collections"]["count"] == 0
     assert cur["cash_refunded"] == "100.00"

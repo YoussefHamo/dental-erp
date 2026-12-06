@@ -35,6 +35,8 @@ def test_login_succeeds_and_returns_me_with_only_permitted_branches(make_user):
         "money.own_shift",
         "patients.read",
         "patients.write",
+        "payments.refund_execute",
+        "payments.refund_request",
         "payments.take",
         "plans.accept",
         "plans.read",

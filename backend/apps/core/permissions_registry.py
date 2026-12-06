@@ -44,7 +44,12 @@ class P:
     INVOICES_DISCOUNT_UNLIMITED = "invoices.discount_unlimited"  # above it: owner
     INVOICES_VOID = "invoices.void"
     PAYMENTS_TAKE = "payments.take"
-    PAYMENTS_REFUND = "payments.refund"
+    # A refund is two people and two steps (MONEY-RULES 14, 39): the desk asks, the company
+    # reviewer approves, the desk pays out. Three rights, because they are three acts, and no
+    # refund row exists without an approved request behind it.
+    PAYMENTS_REFUND_REQUEST = "payments.refund_request"  # ask for the money back
+    PAYMENTS_REFUND_APPROVE = "payments.refund_approve"  # decide it: مراجع الشركات
+    PAYMENTS_REFUND_EXECUTE = "payments.refund_execute"  # pay it out at the desk
     INSTALLMENTS_MANAGE = "installments.manage"  # set or replace a part-payment plan
     SHIFTS_MANAGE = "shifts.manage"  # open and close your own shift
     SHIFTS_REVIEW = "shifts.review"
@@ -138,6 +143,8 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.INVOICES_DISCOUNT,
             P.INVOICES_VOID,
             P.PAYMENTS_TAKE,
+            P.PAYMENTS_REFUND_REQUEST,
+            P.PAYMENTS_REFUND_EXECUTE,
             P.INSTALLMENTS_MANAGE,
             P.SHIFTS_MANAGE,
             P.SHIFTS_REVIEW,
@@ -186,6 +193,9 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.INVOICES_READ,
             P.INVOICES_WRITE,
             P.PAYMENTS_TAKE,
+            # The desk asks for the money back and pays it out; it never approves it (rule 14).
+            P.PAYMENTS_REFUND_REQUEST,
+            P.PAYMENTS_REFUND_EXECUTE,
             P.INSTALLMENTS_MANAGE,
             P.SHIFTS_MANAGE,
             # A cashier's screens answer for the drawer they stood behind (MONEY-RULES 38).
@@ -205,7 +215,6 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.BRANCHES_READ,
             P.PATIENTS_READ,
             P.INVOICES_READ,
-            P.PAYMENTS_REFUND,
             P.INSTALLMENTS_MANAGE,
             P.SHIFTS_MANAGE,
             P.SHIFTS_REVIEW,
@@ -227,6 +236,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.COMPANIES_PICK,
             P.APPROVALS_READ,
             P.APPROVALS_DECIDE,
+            P.PAYMENTS_REFUND_APPROVE,
             P.CLAIMS_READ,
         }
     ),
@@ -287,7 +297,9 @@ PERMISSION_CATALOGUE: tuple[tuple[str, str, tuple[tuple[str, str, str], ...]], .
             (P.INVOICES_DISCOUNT_UNLIMITED, "خصم بلا حد", "Unlimited discount"),
             (P.INVOICES_VOID, "إلغاء فاتورة", "Void an invoice"),
             (P.PAYMENTS_TAKE, "تحصيل دفعة", "Take a payment"),
-            (P.PAYMENTS_REFUND, "استرداد", "Refund"),
+            (P.PAYMENTS_REFUND_REQUEST, "طلب استرداد", "Ask for a refund"),
+            (P.PAYMENTS_REFUND_APPROVE, "الموافقة على استرداد", "Approve a refund"),
+            (P.PAYMENTS_REFUND_EXECUTE, "صرف الاسترداد", "Pay a refund out"),
             (P.INSTALLMENTS_MANAGE, "تقسيط المتبقي", "Set an installment plan"),
         ),
     ),

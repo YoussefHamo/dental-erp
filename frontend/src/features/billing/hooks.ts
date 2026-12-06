@@ -4,7 +4,7 @@ import { ApiError } from "../../lib/http";
 import * as api from "./api";
 /** Pages call the API through here so they stay behind the hooks boundary. */
 export const billingApi = api;
-import type { Shift } from "./types";
+import type { RefundRequestRow, Shift } from "./types";
 
 export const useCatalogue = (branch: number | undefined, doctor: number | undefined, patient?: number) =>
   useQuery({ queryKey: ["catalogue", branch, doctor, patient], queryFn: () => api.catalogue(branch as number, doctor as number, patient), enabled: !!branch && !!doctor });
@@ -68,4 +68,34 @@ export function useMoneyActions(patient: number) {
     mutationFn: (b) => api.takeAdvance({ patient, ...b }), onSettled: done,
   });
   return { fromChart, deposit };
+}
+
+/** The refund queue: what waits on the reviewer, and what waits on the desk (rule 39). */
+export const useRefundQueue = (enabled: boolean, q: api.RefundQuery = {}) =>
+  useQuery({ queryKey: ["refunds", q], queryFn: () => api.refundRequests(q), enabled, retry: false });
+
+export function useRefundActions() {
+  const qc = useQueryClient();
+  const done = () => {
+    qc.invalidateQueries({ queryKey: ["refunds"] });
+    qc.invalidateQueries({ queryKey: ["invoice"] });
+    qc.invalidateQueries({ queryKey: ["invoices"] });
+    qc.invalidateQueries({ queryKey: ["shift"] });
+    qc.invalidateQueries({ queryKey: ["receipt"] });
+  };
+  const ask = useMutation<RefundRequestRow, ApiError, { payment: number; amount: string; reason: string }>({
+    mutationFn: api.requestRefund,
+    onSettled: done,
+  });
+  const decide = useMutation<RefundRequestRow, ApiError, { id: number; decision: "approve" | "reject"; note?: string }>({
+    mutationFn: ({ id, ...b }) => api.decideRefund(id, b),
+    onSettled: done,
+  });
+  const pay = useMutation<RefundRequestRow, ApiError, number>({ mutationFn: api.payRefund, onSettled: done });
+  const cancel = useMutation<RefundRequestRow, ApiError, { id: number; note: string }>({
+    mutationFn: ({ id, note }) => api.cancelRefund(id, note),
+    onSettled: done,
+  });
+  const voucher = useMutation<RefundRequestRow, ApiError, number>({ mutationFn: api.markVoucherPrinted, onSettled: done });
+  return { ask, decide, pay, cancel, voucher };
 }

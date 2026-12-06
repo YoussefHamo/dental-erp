@@ -1,3 +1,4 @@
+import { RefundQueuePage } from "./features/billing/pages/RefundQueuePage";
 import { ApprovalsPage } from "./features/insurance/pages/ApprovalsPage";
 import { UndoQueuePage } from "./features/chart/pages/UndoQueuePage";
 import { ClaimsPage } from "./features/insurance/pages/ClaimsPage";
@@ -39,6 +40,7 @@ export const routes: RouteObject[] = [
       { path: "shift/review", element: <ShiftReviewPage /> },
       { path: "shift/review/:id", element: <ShiftReviewDetailPage /> },
       { path: "approvals", element: <ApprovalsPage /> },
+      { path: "refunds", element: <RefundQueuePage /> },
       { path: "undos", element: <UndoQueuePage /> },
       { path: "claims", element: <ClaimsPage /> },
       { path: "settings/companies", element: <CompaniesPage /> },

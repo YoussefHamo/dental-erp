@@ -3,7 +3,7 @@ import { NavLink } from "react-router-dom";
 import { Icon } from "../../../design-system/Icon";
 import { t, type MessageKey } from "../../../i18n";
 import { useMe } from "../../auth/hooks";
-import { useShifts } from "../../billing/hooks";
+import { useRefundQueue, useShifts } from "../../billing/hooks";
 import { useUndoQueue } from "../../chart/hooks";
 import { useBranch } from "../branchContext";
 import logoUrl from "../../../img/logo.jpg";
@@ -13,6 +13,8 @@ interface Item {
   icon: string;
   to?: string;
   needs?: string;
+  /** Any one of these is enough: a screen two different powers reach from their own side. */
+  anyOf?: string[];
 }
 const GROUPS: { label: MessageKey; items: Item[] }[] = [
   { label: "nav.group.daily", items: [
@@ -24,6 +26,7 @@ const GROUPS: { label: MessageKey; items: Item[] }[] = [
     { label: "nav.invoices", icon: "receipt", to: "/invoices", needs: "invoices.read" },
     { label: "nav.shift_review", icon: "history", to: "/shift/review", needs: "shifts.review" },
     { label: "nav.approvals", icon: "shield", to: "/approvals", needs: "approvals.read" },
+    { label: "nav.refunds", icon: "wallet", to: "/refunds", anyOf: ["payments.refund_approve", "payments.refund_execute"] },
     { label: "nav.undos", icon: "history", to: "/undos", needs: "chart.read" },
     { label: "nav.claims", icon: "wallet", to: "/claims", needs: "claims.read" },
   ] },
@@ -52,6 +55,9 @@ export function Rail() {
   // Undo requests waiting on this caller, visible from anywhere (spec 04).
   const undos = useUndoQueue(permissions.includes("chart.read"));
   const undoCount = (undos.data?.results ?? []).filter((r) => r.can_decide).length;
+  // Refund asks waiting on this caller, visible from anywhere (MONEY-RULES 39).
+  const refunds = useRefundQueue(permissions.includes("payments.refund_approve"));
+  const refundCount = (refunds.data?.results ?? []).filter((r) => r.can_decide).length;
   return (
     <aside className="rail">
       <div className="rail__brand">
@@ -66,13 +72,20 @@ export function Rail() {
           <div key={g.label}>
             <div className="rail__group-label">{t(g.label)}</div>
             {g.items.map((i) =>
-              i.to && (!i.needs || permissions.includes(i.needs)) ? (
+              i.to &&
+              (!i.needs || permissions.includes(i.needs)) &&
+              (!i.anyOf || i.anyOf.some((p) => permissions.includes(p))) ? (
                 <NavLink key={i.label} className="nav-item" to={i.to} end={i.to === "/"}>
                   <Icon name={i.icon} />
                   <span>{t(i.label)}</span>
                   {i.to === "/shift/review" && unreviewed > 0 && (
                     <span className="nav-item__badge" aria-label={t("nav.shift_review_pending")}>
                       {unreviewed}
+                    </span>
+                  )}
+                  {i.to === "/refunds" && refundCount > 0 && (
+                    <span className="nav-item__badge" aria-label={t("nav.refunds_pending")}>
+                      {refundCount}
                     </span>
                   )}
                   {i.to === "/undos" && undoCount > 0 && (

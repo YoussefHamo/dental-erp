@@ -31,7 +31,7 @@ const invoice = {
   doctor: { id: 4, full_name: "د. أحمد سمير" }, total: "4050.00", paid: "0.00", remaining: "4050.00",
   payer_type: "cash", company: null, appointment: null, shift: 5, notes: "", discount_reason: "",
   void_reason: "", issued_at: null, lines: [], gross: "4050.00", discount: "0.00", invoice_discount: "0.00",
-  payments: [], installments: null, patient_balance: "4050.00", medical_card_number: "",
+  payments: [], installments: null, patient_balance: "4050.00", medical_card_number: "", refund_requests: [], pending_refund: null,
 };
 
 const base = [

@@ -15,6 +15,8 @@ from apps.billing.models import (
     Payment,
     PaymentKind,
     PaymentMethod,
+    RefundRequest,
+    RefundStatus,
 )
 from apps.billing.selectors import invoice_credit_pt
 from apps.billing.services.common import (
@@ -136,20 +138,25 @@ def take_payment(
 
 
 @transaction.atomic
-def refund(
-    *, user: User, payment_id: int, amount_pt: int, reason: str, ip: str | None = None
-) -> Payment:
-    if amount_pt <= 0:
-        raise ValidationFailed("Amount must be above zero.", field_errors={"amount": ["invalid"]})
-    if len(reason.strip()) < MIN_REASON:
-        raise ValidationFailed("A refund needs a reason.", field_errors={"reason": ["required"]})
+def refund(*, user: User, approval: RefundRequest, ip: str | None = None) -> Payment:
+    """Pay an approved refund out (MONEY-RULES 14, 39).
+
+    Only `refunds.execute_refund` calls this: there is no path to a refund row that skips the
+    reviewer. The approval fixes the amount and the reason, so the payment row, the shift close and
+    the printed voucher all name what was actually agreed to.
+    """
+    if approval.status != RefundStatus.APPROVED:
+        raise InvariantViolation(
+            "الاسترداد ده محتاج موافقة المراجع الأول.", code="refund_not_approved"
+        )
     orig = (
         for_user(Payment.objects.select_related("invoice"), user)
-        .filter(pk=payment_id, kind=PaymentKind.PAYMENT)
+        .filter(pk=approval.payment_id, kind=PaymentKind.PAYMENT)
         .first()
     )
     if orig is None:
         raise not_found()
+    amount_pt = approval.amount_pt
     mine = require_open_shift(user, orig.branch_id)
     locked = lock_shifts(user, {mine.pk, orig.invoice.shift_id})
     my_shift = locked.get(mine.pk)
@@ -173,7 +180,7 @@ def refund(
         reference=orig.reference,
         refund_of=orig,
         late_collection=locked[orig.invoice.shift_id].closed_at is not None,
-        reason=reason.strip(),
+        reason=approval.reason,
         payer_name=orig.payer_name,
         received_at=timezone.now(),
         created_by=user,
@@ -184,7 +191,9 @@ def refund(
         branch=inv.branch,
         object_type="payment",
         object_id=row.pk,
-        after=_snapshot(row) | {"refund_of": orig.pk} | _money_state(inv),
+        after=_snapshot(row)
+        | {"refund_of": orig.pk, "refund_request": approval.pk, "approved_by": approval.decided_by_id}
+        | _money_state(inv),
         reason=row.reason,
         ip=ip,
     )

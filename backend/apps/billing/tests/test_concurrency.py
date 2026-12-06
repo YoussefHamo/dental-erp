@@ -8,7 +8,7 @@ import pytest
 from django.db import connection
 
 from apps.billing.models import Invoice, Payment, Shift
-from apps.billing.services import invoices, payments, shifts
+from apps.billing.services import invoices, payments, refunds, shifts
 from apps.billing.services.common import net_paid
 from apps.billing.tests.helpers import issued, line, open_shift, pay
 from apps.core.errors import DomainError
@@ -82,22 +82,29 @@ def test_11_the_same_payment_posted_twice_at_once_is_two_payments_only_if_it_fit
     assert sum(1 for o in out if o[0]) == 1 and net_paid(inv["id"]) == 85_000
 
 
-def test_14_parallel_refunds_cannot_refund_more_than_the_payment(world):
+def test_14_one_approval_is_paid_out_once_even_if_the_desk_double_clicks(world):
+    """One open ask per payment means the race is on the payout, not on the asking.
+
+    Six clicks on «صرف الاسترداد» for the same approval: the request row lock is what makes one of
+    them money and the other five a refusal (MONEY-RULES 39)."""
     open_shift(world, "reception")
-    open_shift(world, "accountant")
     inv = issued(world)
     pay(world, inv["id"], 30_000)
     pid = Payment.objects.get().pk
-    acct = world["users"]["accountant"]
-    jobs = [
-        (lambda: payments.refund(user=acct, payment_id=pid, amount_pt=10_000, reason="سبب"))
-        for _ in range(6)
-    ]
-    out = run_parallel(jobs)
-    assert sum(1 for o in out if o[0]) == 3 and {o[1] for o in out if not o[0]} == {
-        "refund_too_big"
-    }
-    assert net_paid(inv["id"]) == 0 and Payment.objects.filter(kind="refund").count() == 3
+    asked = world["c"]["reception"].post(
+        "/api/v1/refund-requests/new/",
+        {"payment": pid, "amount": "100.00", "reason": "سبب"},
+        format="json",
+    )
+    assert asked.status_code == 201, asked.json()
+    rid = asked.json()["id"]
+    refunds.approve_refund(user=world["users"]["auditor"], request_id=rid)
+    u = world["users"]["reception"]
+    out = run_parallel([lambda: refunds.execute_refund(user=u, request_id=rid) for _ in range(6)])
+    assert sum(1 for o in out if o[0]) == 1, out
+    assert {o[1] for o in out if not o[0]} <= {"refund_not_approved"}
+    assert Payment.objects.filter(kind="refund").count() == 1
+    assert net_paid(inv["id"]) == 20_000
 
 
 @pytest.mark.parametrize("round_", range(12))

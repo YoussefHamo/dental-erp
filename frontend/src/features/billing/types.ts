@@ -21,17 +21,36 @@ export interface Part {
 }
 export interface Plan { follow_up_date: string | null; overdue: boolean; overdue_amount: Egp; needs_replan: boolean; uncovered_amount: Egp; parts: Part[] }
 export type InvoiceStatus = "draft" | "issued" | "void";
+export type RefundStatus = "requested" | "approved" | "rejected" | "paid" | "canceled";
+/** A refund ask, its answer, and the paper (MONEY-RULES 39). */
+export interface RefundRequestRow {
+  id: number; status: RefundStatus; amount: Egp; reason: string;
+  branch: { id: number; code: string };
+  invoice: { id: number; number: string | null };
+  patient: { id: number; full_name: string; file_number: string };
+  company: { id: number; name: string } | null;
+  payment: { id: number; method: Method; amount: Egp; reference: string; received_at: string; late_collection: boolean };
+  requested_by: { id: number; full_name: string }; requested_at: string;
+  decided_by: { id: number; full_name: string } | null; decided_at: string | null; decision_note: string;
+  paid_payment: number | null; paid_by: { id: number; full_name: string } | null; paid_at: string | null;
+  voucher_printed_at: string | null; voucher_print_count: number;
+  canceled_by: { id: number; full_name: string } | null; canceled_at: string | null; cancel_note: string;
+  can_decide?: boolean; can_execute?: boolean; can_cancel?: boolean;
+}
 export interface InvoiceRow {
   id: number; number: string | null; status: InvoiceStatus; paid_state: "unpaid" | "partial" | "paid" | "void";
   invoice_date: string; branch: { id: number; code: string };
   patient: { id: number; full_name: string; file_number: string };
   doctor: { id: number; full_name: string }; total: Egp; paid: Egp; remaining: Egp;
   payer_type: "cash" | "corporate"; company: { id: number; name: string } | null;
+  /** An approved refund nobody has paid yet: a promise the clinic made (rule 39). */
+  pending_refund: { id: number; amount: Egp; approved_at: string | null } | null;
 }
 export interface Invoice extends InvoiceRow {
   appointment: number | null; shift: number; notes: string; discount_reason: string; void_reason: string;
   issued_at: string | null; lines: Line[]; gross: Egp; discount: Egp; invoice_discount: Egp;
   payments: PaymentRow[]; installments: Plan | null; patient_balance: Egp;
+  refund_requests: RefundRequestRow[];
   /** What the clinic holds for the patient on this invoice after an undo (rule 37). */
   credit: Egp;
   medical_card_number: string;
@@ -69,7 +88,12 @@ export interface Receipt {
   payer: null | { company: string; medical_card_number: string };
   lines: { name_ar: string; tooth: string; quantity: number; unit_price: Egp; discount: Egp; total: Egp; kind: "charge" | "reversal"; is_reversal: boolean }[];
   gross: Egp; discount: Egp; total: Egp; paid: Egp; credit: Egp; remaining: Egp;
-  payment: null | { kind: "payment" | "refund"; method: Method; amount: Egp; reference: string; payer_name: string; late_collection: boolean; cashier: string };
+  payment: null | {
+    kind: "payment" | "refund"; method: Method; amount: Egp; reference: string;
+    payer_name: string; late_collection: boolean; cashier: string;
+    /** On a refund voucher: who approved it, when, and whether this is the voucher paper. */
+    approved_by: string; approved_at: string | null; voucher: boolean;
+  };
 }
 export interface LineDraft {
   key: number; procedure: number; name_ar: string; unit_price: Egp | null; quantity: number;

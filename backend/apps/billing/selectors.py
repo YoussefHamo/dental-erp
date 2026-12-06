@@ -27,6 +27,7 @@ from apps.billing.models import (
     PaymentKind,
     Procedure,
     ProcedurePrice,
+    RefundRequest,
     Shift,
 )
 from apps.billing.services.common import (
@@ -127,6 +128,33 @@ def payments_in_money_scope(user: User) -> QuerySet[Payment]:
     qs = payments_for_user(user)
     if scoped_to_own_shifts(user):
         qs = qs.filter(shift__user=user)
+    return qs
+
+
+def refund_requests_for_user(user: User) -> QuerySet[RefundRequest]:
+    """Refund requests in the caller's branches (MONEY-RULES 39).
+
+    A cashier with `money.own_shift` sees the asks their own drawers answer for - the payments they
+    took - so the queue is never the branch's money under someone else's name (rule 38). The
+    reviewer and the manager see the branch's.
+    """
+    qs = for_user(
+        RefundRequest.objects.select_related(
+            "invoice",
+            "invoice__patient",
+            "invoice__branch",
+            "invoice__company",
+            "payment",
+            "requested_by",
+            "decided_by",
+            "paid_payment",
+            "paid_by",
+            "canceled_by",
+        ),
+        user,
+    ).order_by("-requested_at", "-pk")
+    if scoped_to_own_shifts(user):
+        qs = qs.filter(payment__shift__user=user)
     return qs
 
 

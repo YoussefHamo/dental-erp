@@ -73,7 +73,7 @@ const invoiceBase = {
   id: 9, number: null, status: "draft", paid_state: "unpaid", invoice_date: "2026-12-04", branch: { id: 1, code: "MI" },
   patient: { id: 3, full_name: "نورهان سيد", file_number: "MI-000123" }, doctor: { id: 7, full_name: "د. أحمد" },
   total: "850.00", paid: "0.00", remaining: "850.00", appointment: null, shift: 5, notes: "", discount_reason: "", void_reason: "", issued_at: null,
-  gross: "850.00", discount: "0.00", invoice_discount: "0.00", credit: "0.00", payments: [], installments: null, patient_balance: "850.00",
+  gross: "850.00", discount: "0.00", invoice_discount: "0.00", credit: "0.00", payments: [], installments: null, patient_balance: "850.00", refund_requests: [], pending_refund: null,
   lines: [{ id: 1, procedure: 2, name_ar: "حشو كومبوزيت", tooth: "", doctor: { id: 7, full_name: "د. أحمد" }, quantity: 1, unit_price: "850.00", discount: "0.00", discount_reason: "", total: "850.00", kind: "charge", is_reversal: false }],
 };
 
@@ -136,24 +136,54 @@ describe("invoice page collect", () => {
     await waitFor(() => expect(body).toEqual({ reason: "غلط في الفاتورة" }));
   });
 
-  it("blocks a refund above what the payment still holds", async () => {
+  it("asks the reviewer for a refund, and blocks an amount above what the payment holds", async () => {
     common();
     let calls = 0;
+    let body: unknown = null;
     const pay = { id: 4, kind: "payment", method: "cash", amount: "300.00", reference: "", payer_name: "", note: "", reason: "", refund_of: null, late_collection: false, received_at: "2026-12-04T09:00:00Z", shift: 5, cashier: null };
     server.use(
       http.get("/api/v1/invoices/9/", () => HttpResponse.json({ ...invoiceBase, status: "issued", number: "INV-MI-000001", paid: "300.00", remaining: "550.00", payments: [pay] })),
       http.get("/api/v1/invoices/9/receipt/", () => err("x")),
-      http.post("/api/v1/payments/4/refund/", () => { calls++; return HttpResponse.json(invoiceBase); }),
-      http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...me, permissions: [...me.permissions, "payments.refund"] })),
+      http.post("/api/v1/refund-requests/new/", async ({ request }) => { calls++; body = await request.json(); return HttpResponse.json({ id: 1 }, { status: 201 }); }),
+      http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...me, permissions: [...me.permissions, "payments.refund_request"] })),
     );
     renderApp("/invoices/9");
+    // The desk asks; it never pays out from here without an approval (MONEY-RULES 39).
     await userEvent.click(await screen.findByRole("button", { name: ar["bill.refund"] }));
     const amt = screen.getByLabelText(ar["bill.refund_amount"]);
     await userEvent.clear(amt); await userEvent.type(amt, "400");
     await userEvent.type(screen.getByLabelText(ar["bill.refund_reason"]), "سعر غلط");
-    await userEvent.click(screen.getByRole("button", { name: ar["bill.refund_confirm"] }));
+    await userEvent.click(screen.getByRole("button", { name: ar["bill.refund_send"] }));
     expect(await screen.findByText(ar["bill.refund_over"])).toBeInTheDocument();
     expect(calls).toBe(0);
+    await userEvent.clear(amt); await userEvent.type(amt, "300");
+    await userEvent.click(screen.getByRole("button", { name: ar["bill.refund_send"] }));
+    await waitFor(() => expect(body).toEqual({ payment: 4, amount: "300.00", reason: "سعر غلط" }));
+  });
+
+  it("shows an approval nobody has paid yet, and pays it out at the desk", async () => {
+    common();
+    let paid = 0;
+    const pay = { id: 4, kind: "payment", method: "cash", amount: "300.00", reference: "", payer_name: "", note: "", reason: "", refund_of: null, late_collection: false, received_at: "2026-12-04T09:00:00Z", shift: 5, cashier: null };
+    const approved = {
+      id: 7, status: "approved", amount: "100.00", reason: "سعر غلط", branch: { id: 1, code: "MI" },
+      invoice: { id: 9, number: "INV-MI-000001" }, patient: { id: 2, full_name: "نورهان سيد", file_number: "MI-000123" },
+      company: null, payment: { id: 4, method: "cash", amount: "300.00", reference: "", received_at: "2026-12-04T09:00:00Z", late_collection: false },
+      requested_by: { id: 3, full_name: "منى عبد الله" }, requested_at: "2026-12-05T09:00:00Z",
+      decided_by: { id: 8, full_name: "هبة محمود" }, decided_at: "2026-12-05T10:00:00Z", decision_note: "",
+      paid_payment: null, paid_by: null, paid_at: null, voucher_printed_at: null, voucher_print_count: 0,
+      canceled_by: null, canceled_at: null, cancel_note: "",
+    };
+    server.use(
+      http.get("/api/v1/invoices/9/", () => HttpResponse.json({ ...invoiceBase, status: "issued", number: "INV-MI-000001", paid: "300.00", remaining: "550.00", payments: [pay], refund_requests: [approved], pending_refund: { id: 7, amount: "100.00", approved_at: approved.decided_at } })),
+      http.get("/api/v1/invoices/9/receipt/", () => err("x")),
+      http.post("/api/v1/refund-requests/7/pay/", () => { paid++; return HttpResponse.json({ ...approved, status: "paid", paid_payment: 12 }); }),
+      http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...me, permissions: [...me.permissions, "payments.refund_execute"] })),
+    );
+    renderApp("/invoices/9");
+    expect(await screen.findByText(new RegExp(ar["bill.refund_approved"]))).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: ar["bill.refund_pay"] }));
+    await waitFor(() => expect(paid).toBe(1));
   });
 });
 

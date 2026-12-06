@@ -9,7 +9,7 @@ from rest_framework.response import Response
 from apps.appointments.services.schedule import CAIRO  # noqa: F401
 from apps.billing import selectors
 from apps.billing.api import serializers as s
-from apps.billing.models import DoctorGrade, InvoiceStatus, Procedure
+from apps.billing.models import DoctorGrade, InvoiceStatus, Procedure, RefundStatus
 from apps.billing.money import fmt_egp
 from apps.billing.services import (
     advances,
@@ -18,6 +18,7 @@ from apps.billing.services import (
     invoices,
     payments,
     pricing,
+    refunds,
     shifts,
 )
 from apps.billing.services.common import today_cairo
@@ -25,7 +26,7 @@ from apps.core.api.exception_handler import client_ip
 from apps.core.errors import InvariantViolation, NotFoundInBranch
 from apps.core.models import Branch
 from apps.core.permissions import RolePermission
-from apps.core.permissions_registry import P
+from apps.core.permissions_registry import P, RoleCode
 from apps.patients.services.patients import get_patient_for_user
 
 
@@ -311,28 +312,144 @@ class InvoiceInstallmentsView(GenericAPIView):
         return _out(request, pk)
 
 
-class PaymentRefundView(GenericAPIView):
-    permission_classes = [RolePermission]
-    permission_map = {"POST": P.PAYMENTS_REFUND}
-    serializer_class = s.RefundSerializer
+class RefundRequestListView(GenericAPIView):
+    """The refund queue: what waits on the reviewer, and what waits on the desk to be paid out."""
 
-    def post(self, request, pk):
-        d = s.RefundSerializer(data=request.data)
+    permission_classes = [RolePermission]
+    permission_map = {"GET": (P.PAYMENTS_REFUND_APPROVE, P.PAYMENTS_REFUND_EXECUTE)}
+    serializer_class = s.RefundRequestCreateSerializer
+
+    def get(self, request):
+        rows = selectors.refund_requests_for_user(request.user)
+        status = request.query_params.get("status")
+        if status in RefundStatus.values:
+            rows = rows.filter(status=status)
+        elif not status:
+            rows = rows.filter(status__in=(RefundStatus.REQUESTED, RefundStatus.APPROVED))
+        patient = request.query_params.get("patient")
+        if patient and patient.isdigit():
+            rows = rows.filter(invoice__patient_id=int(patient))
+        invoice = request.query_params.get("invoice")
+        if invoice and invoice.isdigit():
+            rows = rows.filter(invoice_id=int(invoice))
+        if request.query_params.get("mine") == "1":
+            rows = rows.filter(requested_by=request.user)
+        perms = request.user.permission_codes() if hasattr(request.user, "permission_codes") else set()
+        out = []
+        for row in rows[:200]:
+            body = s.refund_out(row)
+            body["can_decide"] = (
+                request.user.has_permission_code(P.PAYMENTS_REFUND_APPROVE)
+                and row.status == RefundStatus.REQUESTED
+                and row.requested_by_id != request.user.pk
+            )
+            body["can_execute"] = (
+                request.user.has_permission_code(P.PAYMENTS_REFUND_EXECUTE)
+                and row.status == RefundStatus.APPROVED
+                and row.decided_by_id != request.user.pk
+            )
+            body["can_cancel"] = (
+                row.status in (RefundStatus.REQUESTED, RefundStatus.APPROVED)
+                and request.user.role.code in (RoleCode.BRANCH_MANAGER, RoleCode.OWNER)
+            )
+            out.append(body)
+        del perms
+        return Response({"results": out})
+
+
+class RefundRequestCreateView(GenericAPIView):
+    """The desk asks for money back. It moves nothing: the reviewer answers first."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"POST": P.PAYMENTS_REFUND_REQUEST}
+    serializer_class = s.RefundRequestCreateSerializer
+
+    def post(self, request):
+        d = s.RefundRequestCreateSerializer(data=request.data)
         d.is_valid(raise_exception=True)
-        row = payments.refund(
+        row = refunds.request_refund(
             user=request.user,
-            payment_id=pk,
+            payment_id=d.validated_data["payment"],
             amount_pt=d.validated_data["amount"],
             reason=d.validated_data["reason"],
             ip=client_ip(request),
         )
-        return Response(s.invoice_out(_invoice(request, row.invoice_id), request.user), status=201)
+        row = selectors.refund_requests_for_user(request.user).get(pk=row.pk)
+        return Response(s.refund_out(row), status=201)
+
+
+class RefundDecideView(GenericAPIView):
+    """مراجع الشركات approves or refuses. He approves an amount, and it stays that amount."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"POST": P.PAYMENTS_REFUND_APPROVE}
+    serializer_class = s.RefundDecisionSerializer
+
+    def post(self, request, pk):
+        d = s.RefundDecisionSerializer(data=request.data)
+        d.is_valid(raise_exception=True)
+        row = refunds.request_for_user(request.user, pk)
+        if d.validated_data["decision"] == "approve":
+            row = refunds.approve_refund(
+                user=request.user,
+                request_id=row.pk,
+                note=d.validated_data.get("note", ""),
+                ip=client_ip(request),
+            )
+        else:
+            row = refunds.reject_refund(
+                user=request.user,
+                request_id=row.pk,
+                note=d.validated_data.get("note", ""),
+                ip=client_ip(request),
+            )
+        return Response(s.refund_out(refunds.request_for_user(request.user, row.pk)))
+
+
+class RefundExecuteView(GenericAPIView):
+    """The desk pays it out, in the payer's own open shift, and the paper comes out signed."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"POST": P.PAYMENTS_REFUND_EXECUTE}
+    serializer_class = s.RefundCancelSerializer
+
+    def post(self, request, pk):
+        row = refunds.execute_refund(user=request.user, request_id=pk, ip=client_ip(request))
+        return Response(s.refund_out(refunds.request_for_user(request.user, row.pk)))
+
+
+class RefundCancelView(GenericAPIView):
+    """The valve: a promise nobody collected, taken back by the manager with a reason."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"POST": (P.PAYMENTS_REFUND_REQUEST, P.PAYMENTS_REFUND_APPROVE)}
+    serializer_class = s.RefundCancelSerializer
+
+    def post(self, request, pk):
+        d = s.RefundCancelSerializer(data=request.data)
+        d.is_valid(raise_exception=True)
+        row = refunds.cancel_refund(
+            user=request.user, request_id=pk, note=d.validated_data["note"], ip=client_ip(request)
+        )
+        return Response(s.refund_out(refunds.request_for_user(request.user, row.pk)))
+
+
+class RefundVoucherView(GenericAPIView):
+    """The signed voucher is the record; this says the paper came out, and how many times."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"POST": (P.PAYMENTS_REFUND_EXECUTE, P.PAYMENTS_REFUND_REQUEST)}
+    serializer_class = s.RefundCancelSerializer
+
+    def post(self, request, pk):
+        row = refunds.mark_voucher_printed(user=request.user, request_id=pk, ip=client_ip(request))
+        return Response(s.refund_out(refunds.request_for_user(request.user, row.pk)))
 
 
 class ReceiptView(GenericAPIView):
     permission_classes = [RolePermission]
     permission_map = {"GET": P.INVOICES_READ}
-    serializer_class = s.RefundSerializer
+    serializer_class = s.RefundRequestCreateSerializer
 
     def get(self, request, pk):
         inv = _invoice(request, pk)

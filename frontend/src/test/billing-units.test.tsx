@@ -68,7 +68,7 @@ const data: ReceiptData = {
   patient: { full_name: "نورهان سيد", file_number: "MI-000123" }, payer: null,
   lines: [{ name_ar: "حشو كومبوزيت", tooth: "26", quantity: 1, unit_price: "850.00", discount: "0.00", total: "850.00", kind: "charge", is_reversal: false }, { name_ar: "كشف", tooth: "", quantity: 2, unit_price: "150.00", discount: "0.00", total: "300.00", kind: "charge", is_reversal: false }],
   gross: "1150.00", discount: "50.00", total: "1100.00", paid: "600.00", credit: "0.00", remaining: "500.00",
-  payment: { kind: "payment", method: "instapay", amount: "600.00", reference: "IP-77", payer_name: "نورهان", late_collection: false, cashier: "منى عبد الله" },
+  payment: { kind: "payment", method: "instapay", amount: "600.00", reference: "IP-77", payer_name: "نورهان", late_collection: false, cashier: "منى عبد الله", approved_by: "", approved_at: null, voucher: false },
 };
 
 describe("receipt", () => {

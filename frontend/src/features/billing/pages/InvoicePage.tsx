@@ -18,7 +18,7 @@ import { Balance } from "../components/Balance";
 import { emptyPay, PaymentPanel, remainingAfter, type PayState } from "../components/PaymentPanel";
 import { Receipt } from "../components/Receipt";
 import { billError } from "../errors";
-import { billingApi as api, useCatalogue, useCurrentShift, useInvoice, useReceipt } from "../hooks";
+import { billingApi as api, useCatalogue, useCurrentShift, useInvoice, useReceipt, useRefundActions } from "../hooks";
 import { formatEgp, fromPiasters, parseAmountInput, toPiasters } from "../money";
 import type { Invoice, InvoiceBody, LineDraft } from "../types";
 
@@ -64,6 +64,7 @@ export function InvoicePage() {
   const [reasonFor, setReasonFor] = useState<null | { kind: "void" } | { kind: "refund"; paymentId: number; max: string }>(null);
   const [reasonText, setReasonText] = useState("");
   const [refundAmount, setRefundAmount] = useState("");
+  const refunds = useRefundActions();
 
   const draft = !inv || inv.status === "draft";
   const catalogue = useCatalogue(branchId, doctor, inv ? inv.patient.id : patient?.id);
@@ -167,7 +168,8 @@ export function InvoicePage() {
         const amt = parseAmountInput(refundAmount);
         if (!amt) return setError(t("bill.bad_amount"));
         if (toPiasters(amt) > toPiasters(reasonFor.max)) return setError(t("bill.refund_over"));
-        await api.refundPayment(reasonFor.paymentId, { amount: amt, reason: reasonText.trim() });
+        // An ask, not a payout: the reviewer answers before any money moves (rule 39).
+        await refunds.ask.mutateAsync({ payment: reasonFor.paymentId, amount: amt, reason: reasonText.trim() });
       }
       setReasonFor(null); setReasonText(""); setRefundAmount(""); setError("");
       await qc.invalidateQueries();
@@ -181,6 +183,9 @@ export function InvoicePage() {
   const pFile = inv?.patient.file_number ?? patient?.file_number;
   const pId = inv?.patient.id ?? patient?.id;
   const canPay = perms.includes("payments.take");
+  const canAskRefund = perms.includes("payments.refund_request");
+  const canPayRefund = perms.includes("payments.refund_execute");
+  const openShift = Boolean(shift.data);
   const stateKey = inv ? (inv.status === "draft" ? "bill.status.draft" : inv.status === "void" ? "bill.status.void" : (`bill.state.${inv.paid_state}` as MessageKey)) : "bill.status.draft";
 
   return (
@@ -297,16 +302,54 @@ export function InvoicePage() {
               {!canDiscount && <p className="lock-note"><Icon name="lock" /><span>{t("bill.discount_locked")}</span></p>}
             </PaymentPanel>
           ))}
-          {server && server.payments.length > 0 && perms.includes("payments.refund") && (
-            <div className="card"><table className="lines"><tbody>{server.payments.filter((p) => p.kind === "payment").map((p) => {
-              const back = server.payments.filter((r) => r.refund_of === p.id).reduce((a, r) => a + toPiasters(r.amount), 0);
-              const left = toPiasters(p.amount) - back;
-              return (
-                <tr key={p.id}><td>{t(`bill.method.${p.method}` as MessageKey)}</td><td className="cell-num">{formatEgp(p.amount)}</td>
-                  <td>{p.late_collection ? t("bill.late_collection") : ""}</td>
-                  <td className="cell-end">{left > 0 && <button className="btn btn--secondary btn--sm" type="button" onClick={() => { setError(""); setRefundAmount(fromPiasters(left)); setReasonFor({ kind: "refund", paymentId: p.id, max: fromPiasters(left) }); }}>{t("bill.refund")}</button>}</td></tr>
-              );
-            })}</tbody></table></div>
+          {server && server.payments.length > 0 && (canAskRefund || canPayRefund || server.refund_requests.length > 0) && (
+            <div className="card">
+              <div className="card__head">
+                <div className="card__title"><Icon name="wallet" /> {t("bill.refunds")}</div>
+                <div className="spacer" />
+                <span className="caption muted">{t("bill.refunds_hint")}</span>
+              </div>
+              <table className="lines"><tbody>{server.payments.filter((p) => p.kind === "payment").map((p) => {
+                const back = server.payments.filter((r) => r.refund_of === p.id).reduce((a, r) => a + toPiasters(r.amount), 0);
+                const left = toPiasters(p.amount) - back;
+                const open = server.refund_requests.find((r) => r.payment.id === p.id && (r.status === "requested" || r.status === "approved"));
+                return (
+                  <tr key={p.id}>
+                    <td>{t(`bill.method.${p.method}` as MessageKey)}</td>
+                    <td className="cell-num">{formatEgp(p.amount)}</td>
+                    <td>{p.late_collection ? t("bill.late_collection") : ""}</td>
+                    <td className="cell-end">
+                      {open ? (
+                        <span className={open.status === "approved" ? "pill pill--warn" : "pill pill--neutral"}>
+                          <span className="pill__dot" />
+                          {open.status === "approved" ? t("bill.refund_approved") : t("bill.refund_waiting")} · {formatEgp(open.amount)}
+                        </span>
+                      ) : (
+                        left > 0 && canAskRefund && (
+                          <button className="btn btn--secondary btn--sm" type="button" onClick={() => { setError(""); setRefundAmount(fromPiasters(left)); setReasonFor({ kind: "refund", paymentId: p.id, max: fromPiasters(left) }); }}>{t("bill.refund")}</button>
+                        )
+                      )}
+                      {open?.status === "approved" && canPayRefund && (
+                        <button className="btn btn--glass btn--sm" type="button" disabled={!openShift || refunds.pay.isPending}
+                          onClick={async () => {
+                            setError("");
+                            try {
+                              const done = await refunds.pay.mutateAsync(open.id);
+                              if (done.paid_payment) setReceiptPayment(done.paid_payment);
+                            } catch (e) { setError(billError(e)); }
+                          }}>{t("bill.refund_pay")}</button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}</tbody></table>
+              {server.refund_requests.some((r) => r.status === "rejected" || r.status === "canceled") && (
+                <p className="caption muted">{server.refund_requests
+                  .filter((r) => r.status === "rejected" || r.status === "canceled")
+                  .map((r) => `${formatEgp(r.amount)} · ${r.status === "rejected" ? t("bill.refund_rejected") : t("bill.refund_canceled")}${r.decision_note || r.cancel_note ? ` — ${r.decision_note || r.cancel_note}` : ""}`)
+                  .join(" · ")}</p>
+              )}
+            </div>
           )}
           {server && server.installments && (
             <div className="card"><div className="card__head"><div className="card__title">{t("bill.follow_up")}: <span className="date">{server.installments.follow_up_date ? shortDate(server.installments.follow_up_date) : "—"}</span></div></div>
@@ -349,15 +392,20 @@ export function InvoicePage() {
                 </select>
               )}
               <div className="receipt-scroll scroll-area"><Receipt data={receipt.data} /></div>
-              <button className="btn btn--secondary btn--sm" type="button" onClick={() => printSurface(RECEIPT_ROLL)}><Icon name="printer" /><span>{t("bill.print")}</span></button>
+              <button className="btn btn--secondary btn--sm" type="button" onClick={async () => {
+                // A refund prints the voucher the patient signs: the print is recorded on the ask.
+                const voucher = server?.refund_requests.find((r) => r.paid_payment !== null && r.paid_payment === receiptPayment);
+                if (voucher) { try { await refunds.voucher.mutateAsync(voucher.id); } catch { /* the paper still prints */ } }
+                printSurface(RECEIPT_ROLL);
+              }}><Icon name="printer" /><span>{t("bill.print")}</span></button>
             </div>
           )}
         </div>
       </div>
       {reasonFor && (
-        <Dialog title={reasonFor.kind === "void" ? t("bill.void") : t("bill.refund")} onClose={() => { setReasonFor(null); setError(""); }}
+        <Dialog title={reasonFor.kind === "void" ? t("bill.void") : t("bill.refund_ask")} onClose={() => { setReasonFor(null); setError(""); }}
           footer={<><button className="btn btn--secondary" type="button" onClick={() => setReasonFor(null)}>{t("bill.cancel")}</button>
-            <button className="btn btn--glass" type="button" onClick={submitReason}>{reasonFor.kind === "void" ? t("bill.void_confirm") : t("bill.refund_confirm")}</button></>}>
+            <button className="btn btn--glass" type="button" onClick={submitReason}>{reasonFor.kind === "void" ? t("bill.void_confirm") : t("bill.refund_send")}</button></>}>
           {reasonFor.kind === "refund" && (
             <div className="field"><label className="field__label" htmlFor="rf-amt">{t("bill.refund_amount")}</label>
               <input id="rf-amt" className="input input--num" value={refundAmount} onChange={(e) => setRefundAmount(e.target.value)} />

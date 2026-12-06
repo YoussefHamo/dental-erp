@@ -20,7 +20,34 @@ urlpatterns = [
         name="invoice-plan",
     ),
     path("invoices/<int:pk>/receipt/", views.ReceiptView.as_view(), name="invoice-receipt"),
-    path("payments/<int:pk>/refund/", views.PaymentRefundView.as_view(), name="payment-refund"),
+    path(
+        "refund-requests/", views.RefundRequestListView.as_view(), name="refund-request-list"
+    ),
+    path(
+        "refund-requests/new/",
+        views.RefundRequestCreateView.as_view(),
+        name="refund-request-new",
+    ),
+    path(
+        "refund-requests/<int:pk>/decide/",
+        views.RefundDecideView.as_view(),
+        name="refund-request-decide",
+    ),
+    path(
+        "refund-requests/<int:pk>/pay/",
+        views.RefundExecuteView.as_view(),
+        name="refund-request-pay",
+    ),
+    path(
+        "refund-requests/<int:pk>/cancel/",
+        views.RefundCancelView.as_view(),
+        name="refund-request-cancel",
+    ),
+    path(
+        "refund-requests/<int:pk>/voucher/",
+        views.RefundVoucherView.as_view(),
+        name="refund-request-voucher",
+    ),
     path("shifts/", views.ShiftListCreateView.as_view(), name="shift-list"),
     path("shifts/current/", views.ShiftCurrentView.as_view(), name="shift-current"),
     path("shifts/<int:pk>/", views.ShiftDetailView.as_view(), name="shift-detail"),

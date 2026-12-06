@@ -44,3 +44,45 @@ def pay(world, invoice_id, amount_pt, who="reception", method="cash", **extra):
 
 def code_of(response) -> str:
     return response.json()["error"]["code"]
+
+
+def refund_request(world, payment_id, amount_pt, who="reception", reason="المريض رجع الخدمة"):
+    """The desk asks for money back (MONEY-RULES 39). Nothing moves yet."""
+    return world["c"][who].post(
+        "/api/v1/refund-requests/new/",
+        {"payment": payment_id, "amount": egp(amount_pt), "reason": reason},
+        format="json",
+    )
+
+
+def approve_refund(world, request_id, who="auditor", note=""):
+    body = {"decision": "approve"}
+    if note:
+        body["note"] = note
+    return world["c"][who].post(
+        f"/api/v1/refund-requests/{request_id}/decide/", body, format="json"
+    )
+
+
+def pay_refund(world, request_id, who="reception"):
+    """The desk pays an approved refund out, in the payer's own open shift."""
+    return world["c"][who].post(f"/api/v1/refund-requests/{request_id}/pay/", {}, format="json")
+
+
+def refund_now(
+    world,
+    payment_id,
+    amount_pt,
+    reason="المريض رجع الخدمة",
+    requester="reception",
+    approver="auditor",
+    payer="reception",
+):
+    """The whole path, asserted: ask, approve, pay out. Returns the paid request as JSON."""
+    asked = refund_request(world, payment_id, amount_pt, requester, reason)
+    assert asked.status_code == 201, asked.json()
+    answered = approve_refund(world, asked.json()["id"], approver)
+    assert answered.status_code == 200, answered.json()
+    paid = pay_refund(world, asked.json()["id"], payer)
+    assert paid.status_code == 200, paid.json()
+    return paid.json()
