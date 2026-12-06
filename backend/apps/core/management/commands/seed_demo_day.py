@@ -111,9 +111,15 @@ def _count(value: str) -> int:
     return int(value)
 
 
-def _status_for(index: int, total: int) -> str:
-    """The day's mix, by position, so the same date always builds the same day."""
-    share = index / total
+def _status_for(index: int, live: int) -> str:
+    """The day's mix, by position, so the same date always builds the same day.
+
+    `live` is the day's own count: the cancelled ones sit on top of it, at the end, so the day
+    holds exactly that many appointments a person can act on (Main, 6 Dec).
+    """
+    if index >= live:
+        return Status.CANCELLED
+    share = index / live
     if share < DONE_SHARE:
         return Status.DONE
     if share < DONE_SHARE + ARRIVED_SHARE:
@@ -122,8 +128,6 @@ def _status_for(index: int, total: int) -> str:
         return Status.CONFIRMED
     if share < DONE_SHARE + ARRIVED_SHARE + CONFIRMED_SHARE + NOSHOW_SHARE:
         return Status.NOSHOW
-    if share < DONE_SHARE + ARRIVED_SHARE + CONFIRMED_SHARE + NOSHOW_SHARE + CANCELLED_SHARE:
-        return Status.CANCELLED
     return Status.BOOKED
 
 
@@ -206,8 +210,12 @@ class Command(BaseCommand):
             )
 
         shift = self._drawer(branch, cashier, day)
-        patients = self._patients(branch, day, count)
-        visits = self._visits(branch, day, patients)
+        # The cancelled visits are on top of the day's count, not inside it: a 600-patient day
+        # holds 600 appointments a person can act on, and the cancellations sit beside that
+        # number on the screen instead of reducing it.
+        cancelled = round(count * CANCELLED_SHARE)
+        patients = self._patients(branch, day, count + cancelled)
+        visits = self._visits(branch, day, patients, count)
 
         ensure_chart_links()
         charted = self._chart(doctor, patients[:2])
@@ -216,7 +224,7 @@ class Command(BaseCommand):
 
         before = Invoice.objects.count()
         finished = [v for v in visits if v.status == Status.DONE]
-        invoiced = finished[: int(len(visits) * DONE_SHARE * CHARTED_SHARE)]
+        invoiced = finished[: int(count * DONE_SHARE * CHARTED_SHARE)]
         invoices = []
         for n, visit in enumerate(invoiced):
             code = INVOICED[n][0] if n < len(INVOICED) else "CONS"
@@ -343,7 +351,9 @@ class Command(BaseCommand):
             )
         return people
 
-    def _visits(self, branch: Branch, day: date, patients: list[Patient]) -> list[Appointment]:
+    def _visits(
+        self, branch: Branch, day: date, patients: list[Patient], live: int | None = None
+    ) -> list[Appointment]:
         """The day's bookings, spread over the doctors and the whole working day."""
         doctors = list(
             User.objects.filter(employee_id__startswith="EMP-41", is_active=True).order_by(
@@ -355,8 +365,9 @@ class Command(BaseCommand):
         open_hour, close_hour = 9, 21
         per_doctor = (close_hour - open_hour) * 4  # 15-minute bookings
         made: list[Appointment] = []
+        live = len(patients) if live is None else live
         for index, patient in enumerate(patients):
-            status = _status_for(index, len(patients))
+            status = _status_for(index, live)
             doctor = doctors[index % len(doctors)]
             slot = index // len(doctors)
             start = self._at(day, open_hour + (slot % per_doctor) // 4, 15 * (slot % 4))

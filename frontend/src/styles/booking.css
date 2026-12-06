@@ -74,18 +74,26 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow: auto;
+  scrollbar-width: thin;
 }
 .cal__head {
   flex: none;
-  display: grid;
-  grid-template-columns: var(--gutter) repeat(var(--cols, 5), minmax(var(--col-min, 132px), 1fr));
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--color-surface-1);
+  display: flex;
+  /* As wide as its columns, so a sticky child has a containing block that covers the whole
+     scrolled area - inside a box only as wide as the viewport it has nowhere to stick. */
+  width: max-content;
+  min-width: 100%;
   border-block-end: 1px solid var(--color-border-strong);
   background: var(--color-surface-1);
   z-index: 5;
 }
 .cal__head-gutter {
+  flex: 0 0 var(--gutter);
   position: sticky;
   inset-inline-start: 0;
   z-index: 6;
@@ -99,6 +107,7 @@
   border-inline-start: 1px solid var(--color-border);
 }
 .doc-head {
+  flex: 1 0 var(--col-min, 132px);
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
   border-inline-start: 1px solid var(--color-border);
   display: flex;
@@ -153,15 +162,13 @@
 .cal__body {
   flex: 1 1 auto;
   min-height: 0;
-  display: grid;
-  grid-template-columns: var(--gutter) repeat(var(--cols, 5), minmax(var(--col-min, 132px), 1fr));
-  overflow-y: auto;
-  overflow-x: hidden;
-  position: relative;
-  min-height: 0;
+  display: flex;
+  width: max-content;
+  min-width: 100%;
 }
 
 .cal__gutter {
+  flex: 0 0 var(--gutter);
   position: sticky;
   inset-inline-start: 0;
   z-index: 4;
@@ -188,6 +195,7 @@
 .hour-label--last { transform: translateY(-100%); }
 
 .cal__col {
+  flex: 1 0 var(--col-min, 132px);
   position: relative;
   height: var(--day-h);
   border-inline-start: 1px solid var(--color-border);

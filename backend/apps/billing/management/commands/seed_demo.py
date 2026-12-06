@@ -57,7 +57,9 @@ class Command(BaseCommand):
                         "source": "DEMO",
                     },
                 )
-        call_command("seed_demo_schedule")
+        # The base demo day sits in the past, so today is free for a seeded peak day. Without this
+        # a fresh database cannot hold a 600-patient day on today's date at all.
+        call_command("seed_demo_schedule", date="2026-12-05")
         call_command("seed_demo_billing")
         if open_shift_of(reception, branch.pk) is None:
             shifts.open_shift(user=reception, branch_id=branch.pk, opening_float_pt=50_000)

@@ -198,7 +198,7 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
           <span>{ghost.name}</span>
         </div>
       )}
-      <div className="cal__body scroll-area" data-testid="cal-body">
+      <div className="cal__body" data-testid="cal-body">
         <div className="cal__gutter">
           {hourMarks.map((m, i) => (
             <div key={m} className={`hour-label${i === 0 ? " hour-label--first" : ""}${i === hourMarks.length - 1 ? " hour-label--last" : ""}`} style={{ "--h": (m - win.open) / 60 } as React.CSSProperties}>
