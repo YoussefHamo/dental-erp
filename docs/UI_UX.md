@@ -191,9 +191,9 @@ empty state.
 1. **In a dialog**, the failure renders in `.dlg__foot`, directly above the action bar, and takes
    the focus (`tabIndex={-1}` plus `focus()`). The body scrolls; the head and the foot do not, so a
    message at the top of a long body is a message nobody reads.
-2. **On a page**, use `LoadFailed` (`features/shell/components/LoadFailed.tsx`): the Arabic line
+2. **On a page**, use `LoadError` (`design-system/LoadError.tsx`), which every list screen already shares: the Arabic line
    plus إعادة المحاولة, at the top of the card. Never draw an empty state while a load failed: wrap
-   it in `EmptyState` with `failed={...}`, which refuses to render.
+   it in `EmptyState` (`design-system/EmptyState.tsx`) with `failed={...}`, which refuses to render.
 3. **A list that failed is not an empty list.** "مفيش حاجة" is a claim a screen may only make when
    it knows.
 4. **Stale but useful screens** (the notification list) keep their data and add a quiet line that

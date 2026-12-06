@@ -31,7 +31,9 @@ export function LoadError({
   }
   return (
     <>
-      <p className={muted ? "muted" : undefined}>{message}</p>
+      {/* role=alert so every screen that already uses LoadError announces the failure, instead of
+          showing a quiet line a screen reader never hears (audit, 6 Dec). */}
+      <p className={muted ? "muted" : undefined} role="alert">{message}</p>
       <button
         className={`btn btn--secondary${small ? " btn--sm" : ""}`}
         type="button"
