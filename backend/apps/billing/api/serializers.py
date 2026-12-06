@@ -184,6 +184,9 @@ class ListQuerySerializer(StrictSerializer):
     patient = serializers.IntegerField(required=False)
     shift = serializers.IntegerField(required=False)
     status = serializers.ChoiceField(choices=InvoiceStatus.values, required=False)
+    # The unpaid-only list and the counter switcher (Youssef, 6 Dec).
+    unpaid = serializers.BooleanField(required=False)
+    counter = serializers.IntegerField(required=False)
     limit = serializers.IntegerField(required=False, min_value=1, max_value=200, default=50)
 
 
@@ -243,6 +246,10 @@ def invoice_row(inv: Invoice) -> dict:
         "total": fmt_egp(m["total_pt"]),
         "paid": fmt_egp(m["paid_pt"]),
         "remaining": fmt_egp(m["remaining_pt"]),
+        # The bill's counter, for the list's switcher: "كاونتر 1 · منى" (Youssef, 6 Dec).
+        "counter": None
+        if inv.shift_id is None or inv.shift.counter_id is None
+        else {"id": inv.shift.counter_id, "name": inv.shift.counter.name_ar},
     }
 
 
