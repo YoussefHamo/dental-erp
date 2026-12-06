@@ -826,8 +826,8 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
     invoice is made from entries later (rule 30). An unbilled entry therefore leaves no reversal
     line and no credit, and needs no shift: the most common undo is a wrong tooth on work that was
     never billed, and a purely clinical correction should not send the doctor to open a shift
-    first. Only an undo that moves money - a reversal line or a credit on an issued invoice -
-    needs the actor's open shift.
+    first. An undo that moves money - one on an issued bill that took payments or deposits - needs
+    a drawer to record it on; an issued bill that took nothing does not.
     """
     from apps.billing.models import (
         Invoice,
@@ -837,7 +837,7 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
         PatientCredit,
         Shift,
     )
-    from apps.billing.services.common import lock_shifts, open_shift_of, paid_toward
+    from apps.billing.services.common import lock_shifts, net_paid, open_shift_of, paid_toward
     from apps.billing.services.invoices import apply_totals, totals_from_lines
 
     if undo.status != UndoStatus.REQUESTED:
@@ -880,12 +880,11 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
                 delete_draft(user=user, invoice_id=inv.pk, ip=ip)
                 invoice_after = {"gross_pt": 0, "total_pt": 0}
         else:
-            # Only an undo that moves money needs a shift to belong to (rule 37). The reversal
-            # and the credit land on the actor's own open shift when they have one - a cashier
-            # undoing their own work stays on their own drawer - and otherwise on the branch's
-            # currently open shift, most recently opened, so a doctor who runs no drawer can
-            # still answer the reception request the screen names his. Lock order everywhere in
-            # billing: shifts by id, then the invoice (common.py).
+            # The reversal and the credit land on the actor's own open shift when they have one -
+            # a cashier undoing their own work stays on their own drawer - and otherwise on the
+            # branch's currently open shift, most recently opened, so a doctor who runs no drawer
+            # can still answer the reception request the screen names his. Lock order everywhere
+            # in billing: shifts by id, then the invoice (common.py).
             shift = open_shift_of(user, undo.branch_id)
             if shift is None:
                 shift = (
@@ -893,15 +892,21 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
                     .order_by("-opened_at", "-pk")
                     .first()
                 )
-            if shift is None:
-                raise InvariantViolation(
-                    "مفيش شفت مفتوح في الفرع عشان التراجع يتسجل.", code="no_open_shift"
-                )
             lock_shifts(
-                user, {s for s in (shift.pk, line.invoice.shift_id) if s is not None}
+                user,
+                {s for s in (shift.pk if shift else None, line.invoice.shift_id) if s is not None},
             )
             inv = Invoice.objects.select_for_update(of=("self",)).get(pk=line.invoice_id)
             invoice_before = {"gross_pt": inv.gross_pt, "total_pt": inv.total_pt}
+            # Rule 37 needs a drawer only for an undo that gives money back, and what a bill took
+            # is its payments and its applied deposits, never its total: a bill with nothing paid
+            # on it has nothing to hand back, so reversing its charge moves no cash and must not
+            # send the doctor hunting for an open drawer at night (parent, 7 Dec). Read after the
+            # invoice lock, so a payment landing at the same moment cannot slip past the check.
+            if shift is None and paid_toward(inv.pk) > 0:
+                raise InvariantViolation(
+                    "مفيش شفت مفتوح في الفرع عشان التراجع يتسجل.", code="no_open_shift"
+                )
             top = max([x.position for x in InvoiceLine.all_objects.filter(invoice=inv)] + [0])
             reversal = InvoiceLine.objects.create(
                 invoice=inv,
@@ -936,15 +941,22 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
             apply_totals(inv, totals)
             inv.updated_by = user
             inv.save()
-            received = paid_toward(inv.pk)
-            if received > inv.total_pt:
+            # Each source goes back where it came from (parent, 7 Dec): the deposits this bill
+            # took are released, so the advance's remainder goes back up and the next bill takes
+            # it again automatically, while cash actually handed over becomes a credit. A mixed
+            # bill splits into both, and the two add up to what was paid.
+            from apps.billing.services.advances import release_advances
+
+            release_advances(inv.pk)
+            cash_received = net_paid(inv.pk)
+            if cash_received > inv.total_pt:
                 # Rule 11 holds at every instant: the excess is a credit the clinic holds for
                 # the patient, written in the same transaction. It is not a refund (rule 14).
                 credit = PatientCredit.objects.create(
                     branch=inv.branch,
                     patient=inv.patient,
                     invoice=inv,
-                    amount_pt=received - inv.total_pt,
+                    amount_pt=cash_received - inv.total_pt,
                     reason=undo.reason,
                     shift=shift,
                     undo_request=undo,
