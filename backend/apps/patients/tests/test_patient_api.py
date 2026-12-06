@@ -188,8 +188,67 @@ def test_a_duplicate_in_another_branch_is_a_hint_without_identity(make_user):
     assert response.status_code == 409
     details = response.json()["error"]["details"]
     assert details["matches"] == []
-    assert details["found_in_other_branches"] == [{"branch": "SM", "matched_on": ["phone"]}]
+    assert details["found_in_other_branches"] == [{"branch": "", "matched_on": ["phone"]}]
     assert "MI-" not in str(details) and "SM-000001" not in str(details)
+
+
+def test_scoped_user_is_blocked_by_other_branch_duplicate_without_learning_the_branch(make_user):
+    sm_client = client_for(make_user, "reception", ("SM",))
+    create(sm_client)
+    mi_client = client_for(make_user, "reception", ("MI",))
+    created = create(mi_client, full_name="شخص آخر تماما", phone_raw="01002748815")
+    assert created.status_code == 409
+    details = created.json()["error"]["details"]
+    assert details["can_override"] is True and details["matches"] == []
+    assert details["found_in_other_branches"] == [{"branch": "", "matched_on": ["phone"]}]
+    assert "SM" not in str(details)
+    mine = create(mi_client, full_name="كريم سيد عبد الحميد", phone_raw="01112223334").json()["id"]
+    updated = mi_client.patch(f"{URL}{mine}/", {"phone_raw": "01002748815"}, format="json")
+    assert updated.status_code == 409
+    update_details = updated.json()["error"]["details"]
+    assert update_details["found_in_other_branches"] == [{"branch": "", "matched_on": ["phone"]}]
+    assert "SM" not in str(update_details)
+    search = mi_client.get(URL, {"q": "01002748815"}).json()
+    assert search["results"] == [] and search["other_branches"] == [""]
+    assert "SM" not in str(search)
+
+
+def test_scoped_user_gets_one_entry_however_many_other_branch_matches_exist(make_user):
+    sm_client = client_for(make_user, "reception", ("SM",))
+    create(sm_client)
+    create(
+        sm_client,
+        full_name="كريم سيد عبد الحميد",
+        phone_raw="01002748815",
+        shared_phone_confirmed=True,
+    )
+    ns_client = client_for(make_user, "reception", ("NS",))
+    create(
+        ns_client,
+        full_name="منى سيد عبد الحميد",
+        phone_raw="01002748815",
+        shared_phone_confirmed=True,
+    )
+    assert Patient.objects.filter(phone="+201002748815").count() == 3
+    mi_client = client_for(make_user, "reception", ("MI",))
+    created = create(mi_client, full_name="شخص آخر تماما", phone_raw="01002748815")
+    assert created.status_code == 409
+    hidden = created.json()["error"]["details"]["found_in_other_branches"]
+    assert hidden == [{"branch": "", "matched_on": ["phone"]}]
+    assert mi_client.get(URL, {"q": "01002748815"}).json()["other_branches"] == [""]
+
+
+def test_all_branch_user_still_sees_the_branch_of_a_duplicate(make_user):
+    sm_client = client_for(make_user, "reception", ("SM",))
+    create(sm_client)
+    owner = client_for(make_user, "owner", ())
+    mi = Branch.objects.get(code="MI").pk
+    response = create(owner, branch=mi, full_name="شخص آخر تماما", phone_raw="01002748815")
+    assert response.status_code == 409
+    details = response.json()["error"]["details"]
+    assert details["found_in_other_branches"] == []
+    assert [m["branch"] for m in details["matches"]] == ["SM"]
+    assert owner.get(URL, {"q": "01002748815"}).json()["other_branches"] == []
 
 
 def test_soft_deleted_patients_do_not_block_the_same_phone_or_id(make_user):

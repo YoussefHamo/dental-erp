@@ -224,13 +224,17 @@ def _summary(patient: Patient) -> dict[str, Any]:
     }
 
 
+MATCH_KEYS = ("national_id", "phone")
+
+
 def find_duplicates(
     user: User, *, phone: str, phone2: str, national_id: str | None, exclude_pk: int | None = None
 ) -> tuple[list[dict], list[dict], bool]:
     """Matches by canonical phone or national ID, anywhere in the center.
 
-    Returns (visible matches with their summary, hints for matches in branches the user cannot
-    see (branch code and what matched, no identity), whether any match is a national-ID match)."""
+    Returns (visible matches with their summary, one hint for matches in branches the user cannot
+    see (what matched and an empty branch, never which one or how many, no identity), whether any
+    match is a national-ID match)."""
     from django.db.models import Q
 
     cond = Q(phone__in=[p for p in (phone, phone2) if p]) | Q(
@@ -253,7 +257,14 @@ def find_duplicates(
         if row.branch_id in visible_ids:
             visible.append({**_summary(row), "matched_on": matched})
         else:
-            hidden.append({"branch": row.branch.code, "matched_on": matched})
+            hidden.append({"branch": "", "matched_on": matched})
+    if hidden:  # one neutral entry, so the caller cannot count the hidden files or branches
+        hidden = [
+            {
+                "branch": "",
+                "matched_on": [m for m in MATCH_KEYS if any(m in h["matched_on"] for h in hidden)],
+            }
+        ]
     return visible, hidden, id_match
 
 

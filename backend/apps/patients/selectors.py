@@ -94,7 +94,8 @@ def exact_lookup_filter(q: str) -> Q | None:
 
 
 def other_branch_hint(user: User, q: str) -> list[str]:
-    """Branch codes where an exact identifier exists outside the user's branches. No names."""
+    """A single empty code when an exact identifier exists outside the user's branches. The caller
+    cannot see those branches, so the hint says one exists, never which or how many. No names."""
     cond = exact_lookup_filter(q) if q else None
     if cond is None:
         return []
@@ -102,10 +103,10 @@ def other_branch_hint(user: User, q: str) -> list[str]:
     codes = (
         Patient.objects.filter(cond)
         .exclude(branch_id__in=visible)
-        .values_list("branch__code", flat=True)
+        .values_list("branch_id", flat=True)
         .distinct()
     )
-    return sorted(codes)
+    return [""] if codes else []
 
 
 def branch_by_id(branch_id: int) -> Branch | None:

@@ -96,10 +96,10 @@ def test_search_never_crosses_branches_and_hints_only_on_exact_identifiers(make_
     by_name = mi.get(URL, {"q": "خالد"}).json()
     assert by_name["results"] == [] and by_name["other_branches"] == []  # no fishing by name
     by_phone = mi.get(URL, {"q": "01099998888"}).json()
-    assert by_phone["results"] == [] and by_phone["other_branches"] == ["SM"]
-    assert "خالد" not in str(by_phone)
+    assert by_phone["results"] == [] and by_phone["other_branches"] == [""]
+    assert "خالد" not in str(by_phone) and "SM" not in str(by_phone["other_branches"])
     by_file = mi.get(URL, {"q": "SM-000001"}).json()
-    assert by_file["results"] == [] and by_file["other_branches"] == ["SM"]
+    assert by_file["results"] == [] and by_file["other_branches"] == [""]
     partial = mi.get(URL, {"q": "0109999"}).json()
     assert partial["other_branches"] == []
 
