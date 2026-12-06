@@ -174,6 +174,10 @@ export function AppointmentSettingsPage() {
 
   const schedule = useBranchSchedule(branchId, allowed);
   const fail = useLoadFailure(schedule);
+  // Without the branch list there is no branch to read a week for, and a query that is disabled
+  // reads as pending forever: the card sat on "جارٍ التحميل…" with nothing to retry (reviewer, 6 Dec).
+  const branchesFail = useLoadFailure(branches);
+  const blocked = branchesFail.failed ? branchesFail : fail;
   const saveHours = useSaveBranchHours(branchId ?? 0);
   const saveSettings = useSaveBranchSettings(branchId ?? 0);
   const doctors = useBranchDoctors(branchId, allowed);
@@ -397,12 +401,17 @@ export function AppointmentSettingsPage() {
             <div className="card__sub">{t("sched.hours_hint")}</div>
           </div>
         </div>
-        {schedule.isPending && !fail.failed ? (
-          <div className="card__body muted">{t("common.loading")}</div>
-        ) : fail.failed ? (
+        {blocked.failed ? (
           <div className="card__body">
-            <LoadError error={fail.error} message={t("sched.load_error")} onRetry={() => void schedule.refetch()} small />
+            <LoadError
+              error={blocked.error}
+              message={t("sched.load_error")}
+              onRetry={() => void (branchesFail.failed ? branches.refetch() : schedule.refetch())}
+              small
+            />
           </div>
+        ) : schedule.isPending ? (
+          <div className="card__body muted">{t("common.loading")}</div>
         ) : (
           <div className="card__body">
             <table className="lines perm-table">

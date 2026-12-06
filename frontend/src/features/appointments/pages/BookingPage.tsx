@@ -237,7 +237,7 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
         ) : (
           <section className="cal" role="status"><div className="cal__empty">{t("common.loading")}</div></section>
         )}
-        <WaitlistPanel
+        <WaitlistPanel failed={fail.failed}
           day={day} branchId={current.id} count={data?.waiting_count ?? 0} waiting={data?.waiting ?? []}
           doctors={data?.doctors ?? []} late={late} canWrite={canWrite} now={tick} onOpen={(a) => setOpen(a.id)} window={win} appointments={data?.appointments ?? []}
         />

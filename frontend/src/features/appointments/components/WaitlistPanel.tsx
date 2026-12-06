@@ -84,9 +84,11 @@ interface Props {
   window?: DayWindow;
   /** The day's appointments: a promoted patient can only take a time nobody holds. */
   appointments?: Appointment[];
+  /** The day did not load: an empty queue is not something this screen knows. */
+  failed?: boolean;
 }
 
-export function WaitlistPanel({ day, branchId, count, waiting, doctors, late, canWrite, now, onOpen, window: win, appointments }: Props) {
+export function WaitlistPanel({ day, branchId, count, waiting, doctors, late, canWrite, now, onOpen, window: win, appointments, failed = false }: Props) {
   const [adding, setAdding] = useState(false);
   const [promoting, setPromoting] = useState<WaitEntry | null>(null);
   const remove = useRemoveWaiting();
@@ -120,7 +122,7 @@ export function WaitlistPanel({ day, branchId, count, waiting, doctors, late, ca
             ))}
           </>
         )}
-        {canWrite && waiting.length === 0 && <p className="pt-hint">{t("waitlist.empty")}</p>}
+        {canWrite && !failed && waiting.length === 0 && <p className="pt-hint">{t("waitlist.empty")}</p>}
         {waiting.map((w, i) => {
           const wait = minutesSince(w.since, now);
           return (
