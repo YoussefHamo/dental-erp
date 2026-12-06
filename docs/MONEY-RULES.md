@@ -342,12 +342,13 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
     they hold. A reason is required on every path and stays on the undo row and in the audit, and
     the owner gets an in-app alert on every applied undo, direct or approved (there is no admin
     role in this build, so the owner carries that alert)
-    (spec 03). An undo that moves money - a reversal line or a credit on an issued invoice -
-    belongs to a shift: the actor's own open shift when they have one, else the branch's
-    currently open shift, most recently opened, and the reversal row names the shift that
-    carried it; a branch with no open shift at all refuses (409 `no_open_shift`, "مفيش شفت
-    مفتوح في الفرع"), and a doctor is never told to open one. An undo that moves no money needs
-    no shift. A
+    (spec 03). An undo moves money only when the bill it reverses has taken money - a payment or
+    an applied deposit - and only then does it belong to a shift: the actor's own open shift when
+    they have one, else the branch's currently open shift, most recently opened, and the reversal
+    row names the shift that carried it; a branch with no open shift at all refuses (409
+    `no_open_shift`, "مفيش شفت مفتوح في الفرع"), and a doctor is never told to open one. A bill
+    that has taken nothing - an untouched issued bill, or an entry that was never invoiced -
+    moves no money when it is reversed: no shift is needed and its reversal row names no drawer. A
     procedure carrying a company share, an adjustment row or a claim line refuses
     (409 `entry_company_share`) and is handled from the companies screen instead: a doctor's undo
     never moves a third party's money. On the money side a reversal line of kind `reversal` is
@@ -359,10 +360,13 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
     every line write, so الخصم only ever counts discounts on charges that still stand and the
     printed lines always sum to الإجمالي (الإجمالي - الخصم = المطلوب). The printed line amount is
     the charged price before its line discount, and a reversal prints its charge's price, so the
-    two cancel exactly; nothing is ever decremented in place. When the invoice had already received more than its new total, a patient
-    credit row is written for the difference in the same transaction, so rule 11 holds at every
-    instant; the credit is not a refund (rule 14), spends on nothing yet, and reduces the balance
-    (rule 32). An entry that was never invoiced leaves no line and no credit, and one on a draft
+    two cancel exactly; nothing is ever decremented in place. Each source of money goes back where it came from, in the same
+    transaction: the deposits the bill took are released, so the advance's remainder goes back up
+    and the next bill takes it again automatically (rule 31), while cash actually handed over
+    becomes a patient credit row for what the bill no longer owes - a bill settled by a deposit
+    returns to the deposit, a mixed bill splits into both, and the two always add up to what was
+    paid. Rule 11 holds at every instant; the credit is not a refund (rule 14), spends on nothing
+    yet, and reduces the balance (rule 32). An entry that was never invoiced leaves no line and no credit, and one on a draft
     leaves the draft recomputed without it. An invoice-level discount the reversal would strand
     above the remaining gross refuses (409 `invoice_discount_blocks_undo`), because an issued
     invoice's discount is never recomputed. The entry returns to `planned`, its freeze moves
