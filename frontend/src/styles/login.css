@@ -83,6 +83,11 @@
 .login__alert .ico { width: 15px; height: 15px; flex: none; margin-block-start: 2px; }
 .login__alert[hidden] { display: none; }
 
+/* The trace id is for support, not for the receptionist: its own quiet line under the
+   message instead of running through the middle of the sentence. */
+.login__alert-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.login__alert-trace { font-size: 10.5px; overflow-wrap: anywhere; }
+
 .login__foot {
   margin-block-start: auto;
   padding-block-start: var(--space-5);

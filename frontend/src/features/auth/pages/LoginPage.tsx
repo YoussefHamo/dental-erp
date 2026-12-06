@@ -86,17 +86,14 @@ export function LoginPage() {
         {banner && (
           <div className="login__alert" role="alert">
             <Icon name="alert" />
-            <span>
-              {banner.text}
+            <div className="login__alert-body">
+              <span>{banner.text}</span>
               {banner.traceId && (
-                <>
-                  {" "}
-                  <span className="caption muted">
-                    {t("common.trace")}: <span className="ltr">{banner.traceId}</span>
-                  </span>
-                </>
+                <span className="caption muted login__alert-trace">
+                  {t("common.trace")}: <span className="ltr">{banner.traceId}</span>
+                </span>
               )}
-            </span>
+            </div>
           </div>
         )}
 
