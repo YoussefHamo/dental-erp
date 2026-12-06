@@ -145,7 +145,7 @@ it("the sixty-second poll brings a notice even when the live stamp never moves",
       wrapper: ({ children }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>,
     });
 
-    await waitFor(() => expect(result.current.data?.unread).toBe(0));
+    await waitFor(() => expect(result.current.data?.pages[0]?.unread).toBe(0));
     expect(calls).toBe(1);
 
     // One minute passes with nothing else happening: no stamp, no click, no reload.
@@ -153,8 +153,8 @@ it("the sixty-second poll brings a notice even when the live stamp never moves",
       vi.advanceTimersByTime(60_000);
     });
 
-    await waitFor(() => expect(result.current.data?.unread).toBe(1));
-    expect(result.current.data?.results[0]?.title_ar).toBe("طلب تراجع عن إجراء مكتمل");
+    await waitFor(() => expect(result.current.data?.pages[0]?.unread).toBe(1));
+    expect(result.current.data?.pages[0]?.results[0]?.title_ar).toBe("طلب تراجع عن إجراء مكتمل");
     expect(calls).toBe(2);
   } finally {
     vi.useRealTimers();

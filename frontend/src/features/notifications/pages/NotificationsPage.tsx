@@ -26,9 +26,11 @@ export function NotificationsPage() {
     if (live.notifications > 0) void qc.invalidateQueries({ queryKey: notificationKeys.all });
   }, [live.notifications, qc]);
 
-  const rows = query.data?.results ?? [];
-  const unread = query.data?.unread ?? 0;
-  const unreadIds = rows.filter((r) => !r.read).map((r) => r.id);
+  const pages = query.data?.pages ?? [];
+  const rows = pages.flatMap((p) => p.results);
+  // The header count is the account's, from the server, not a count of what happens to be drawn:
+  // with more notices than one page, a count of the page would contradict the badge.
+  const unread = pages[0]?.unread ?? 0;
   const markAll = useMarkAllNotificationsRead();
 
   return (
@@ -40,13 +42,13 @@ export function NotificationsPage() {
             {unread > 0 ? t("notifications.unread").replace("%s", String(unread)) : t("notifications.none_unread")}
           </p>
         </div>
-        {unreadIds.length > 0 && (
+        {unread > 0 && (
           <div className="page-head__actions">
             <button
               className="btn btn--glass"
               type="button"
               disabled={markAll.isPending}
-              onClick={() => markAll.mutate(unreadIds)}
+              onClick={() => markAll.mutate()}
             >
               <Icon name="check" />
               {t("notifications.mark_all")}
@@ -54,6 +56,10 @@ export function NotificationsPage() {
           </div>
         )}
       </div>
+
+      {markAll.isError && (
+        <p className="field__error" role="alert" data-testid="mark-all-error">{t("notifications.mark_all_failed")}</p>
+      )}
 
       <div className="notif-page">
         {query.isPending && (
@@ -95,6 +101,18 @@ export function NotificationsPage() {
               />
             ))}
           </ul>
+        )}
+        {query.hasNextPage && (
+          <div className="notif-more">
+            <button
+              className="btn btn--secondary"
+              type="button"
+              disabled={query.isFetchingNextPage}
+              onClick={() => void query.fetchNextPage()}
+            >
+              {t("notifications.more")}
+            </button>
+          </div>
         )}
       </div>
     </>

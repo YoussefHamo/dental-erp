@@ -7,7 +7,7 @@ import { t, type MessageKey } from "../../../i18n";
 import { useMe } from "../../auth/hooks";
 import { useRefundQueue, useShifts } from "../../billing/hooks";
 import { useUndoQueue } from "../../chart/hooks";
-import { notificationKeys } from "../../notifications/api";
+import { notificationKeys } from "../../notifications/notice";
 import { useNotifications } from "../../notifications/hooks";
 import { useLiveSignal } from "../../../lib/live";
 import { useBranch } from "../branchContext";
@@ -65,7 +65,7 @@ export function Rail({ open = false, onNavigate }: { open?: boolean; onNavigate?
   // The bell: the caller's own notices, and the count the rail shows. The live signal is what
   // makes a new one land without a refresh; the sixty-second poll inside the hook is the net.
   const notices = useNotifications();
-  const unread = notices.data?.unread ?? 0;
+  const unread = notices.data?.pages[0]?.unread ?? 0;
   const live = useLiveSignal(current?.id);
   const qc = useQueryClient();
   useEffect(() => {

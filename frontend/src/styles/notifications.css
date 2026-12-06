@@ -55,7 +55,7 @@
   position: absolute;
   inset-block: var(--space-3);
   inset-inline-start: 0;
-  width: 4px;
+  width: var(--space-1);
   border-radius: var(--radius-pill);
   background: var(--color-accent);
 }
@@ -178,6 +178,7 @@
 .notif-empty__hint { margin: 0; font-size: var(--text-small); line-height: 1.6; color: var(--color-text-secondary); }
 
 .notif-state { padding: var(--space-4); }
+.notif-more { display: flex; justify-content: center; padding-block: var(--space-4); max-width: 56rem; }
 
 /* No backdrop blur (older engines) or the person asked for less transparency: the same cards,
    solid. The text pairs are lighter still than the worst case measured in tokens.css. */
@@ -193,7 +194,9 @@
   .notif-card { transition: none; }
 }
 @media (forced-colors: active) {
-  .notif-card { border-color: CanvasText; }
+  /* A forced-colors theme supplies its own Canvas, often dark: a translucent white fill under
+     white CanvasText is the risk, so the cards take Canvas and the border takes CanvasText. */
+  .notif-card, .notif-empty { background: Canvas; border-color: CanvasText; }
   .notif-card--unread::before, .notif-card__dot { background: Highlight; }
 }
 

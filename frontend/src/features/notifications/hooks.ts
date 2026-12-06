@@ -1,14 +1,17 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { ApiError } from "../../lib/http";
-import { fetchNotifications, markNotificationRead } from "./api";
+import { fetchNotifications, markAllNotificationsRead, markNotificationRead } from "./api";
 import { notificationKeys, type NotificationPage } from "./notice";
 
-/** The caller's own notices. The sixty-second poll is the net; the live signal is the fast path. */
+/** The caller's own notices, newest page first, older pages on demand through `next_cursor`.
+ *  The sixty-second poll is the net; the live signal is the fast path. */
 export function useNotifications(enabled = true) {
-  return useQuery<NotificationPage, ApiError>({
+  return useInfiniteQuery<NotificationPage, ApiError>({
     queryKey: notificationKeys.all,
-    queryFn: fetchNotifications,
+    queryFn: ({ pageParam }) => fetchNotifications(pageParam as string | undefined),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
     enabled,
     refetchInterval: 60_000,
     retry: false,
@@ -23,14 +26,14 @@ export function useMarkNotificationRead() {
   });
 }
 
-/** Mark every unread notice read. There is one endpoint per notice, so this walks the unread ids
- *  in order and refetches once at the end, whether or not they all went through. */
+/** Mark every unread notice read, in one request. It used to walk the rendered ids one by one,
+ *  which marked the page rather than the account and left the header count standing. A failure
+ *  keeps the button live and reaches the screen: a click that did half its job must not look
+ *  like one that did all of it. */
 export function useMarkAllNotificationsRead() {
   const qc = useQueryClient();
-  return useMutation<void, ApiError, number[]>({
-    mutationFn: async (ids) => {
-      for (const id of ids) await markNotificationRead(id);
-    },
-    onSettled: () => qc.invalidateQueries({ queryKey: notificationKeys.all }),
+  return useMutation<{ marked: number }, ApiError, void>({
+    mutationFn: markAllNotificationsRead,
+    onSuccess: () => qc.invalidateQueries({ queryKey: notificationKeys.all }),
   });
 }

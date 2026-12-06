@@ -19,8 +19,12 @@ describe("the notifications glass", () => {
   it("is logical-property only", () => {
     expect(css).not.toMatch(/\b(margin|padding)-(left|right)\b|(^|[\s;{])(left|right)\s*:/m);
   });
-  it("keeps the blur light enough for text and never stacks a glass control inside a glass card", () => {
+  it("keeps the blur light enough for text, and sizes the unread bar on the space scale", () => {
     expect(tokens).toMatch(/--glass-card-blur:\s*12px/);
-    expect(css).not.toContain("btn--glass");
+    expect(css).toMatch(/width:\s*var\(--space-1\)/);
+  });
+  it("takes Canvas in forced colors, so a dark theme cannot leave white text on a white card", () => {
+    expect(css).toMatch(/forced-colors: active/);
+    expect(css).toMatch(/\.notif-card, \.notif-empty \{ background: Canvas; border-color: CanvasText;/);
   });
 });

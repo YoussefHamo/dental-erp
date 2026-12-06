@@ -891,6 +891,8 @@ export const ar = {
   "notifications.empty_hint": "أي إشعار جديد هيظهر هنا أول ما يوصل.",
   "notifications.mark_read": "تعليم كمقروء",
   "notifications.mark_all": "تعليم الكل كمقروء",
+  "notifications.mark_all_failed": "مش قادر يعلّم الكل كمقروء دلوقتي. جرّب تاني.",
+  "notifications.more": "عرض المزيد",
   "notifications.error": "تعذّر تحميل الإشعارات.",
   "nav.undos": "طلبات التراجع",
   "nav.undos_pending": "طلبات تراجع بانتظار ردك",

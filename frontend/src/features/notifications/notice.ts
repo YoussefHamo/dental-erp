@@ -14,8 +14,11 @@ export interface NotificationRow {
 }
 
 export interface NotificationPage {
+  /** Every unread notice the caller has, not only the ones on this page. */
   unread: number;
   results: NotificationRow[];
+  /** Where the next page of older notices starts; absent when this is the last page. */
+  next_cursor?: string | null;
 }
 
 export const notificationKeys = { all: ["notifications"] as const };

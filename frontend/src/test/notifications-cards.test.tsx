@@ -56,6 +56,10 @@ it("draws one card per notice with title, reason and time apart, and unread told
   // Only the unread card offers mark-read.
   expect(within(unread).getByRole("button", { name: ar["notifications.mark_read"] })).toBeInTheDocument();
   expect(within(read).queryByRole("button", { name: ar["notifications.mark_read"] })).toBeNull();
+  // The one glass control is the page-head button; a glass control inside a card would be glass
+  // on glass. Asserted on the rendered page, so adding one turns this red.
+  expect(document.querySelector(".notif-card .btn--glass")).toBeNull();
+  expect(document.querySelectorAll(".page-head .btn--glass")).toHaveLength(1);
 });
 
 it("marks one notice read from its own button, without opening it", async () => {
@@ -74,22 +78,58 @@ it("marks one notice read from its own button, without opening it", async () => 
   expect(screen.getByRole("heading", { name: ar["notifications.title"] })).toBeInTheDocument();
 });
 
-it("marks every unread notice read, and offers it only while something is unread", async () => {
-  const posted: string[] = [];
+it("marks every unread notice read in one request, and offers it only while something is unread", async () => {
+  let calls = 0;
   let all = [notice(3, false, "ثالث"), notice(2, false, "ثانٍ"), notice(1, true, "أول")];
   server.use(
     http.get("/api/v1/notifications/", () => HttpResponse.json({ unread: all.filter((n) => !n.read).length, results: all })),
-    http.post("/api/v1/notifications/:id/read/", ({ params }) => {
-      posted.push(String(params.id));
-      all = all.map((n) => (n.id === Number(params.id) ? { ...n, read: true } : n));
-      return HttpResponse.json({ id: Number(params.id), read_at: "2026-12-06T21:20:00+02:00" });
+    http.post("/api/v1/notifications/read-all/", () => {
+      calls += 1;
+      all = all.map((n) => ({ ...n, read: true }));
+      return HttpResponse.json({ marked: 2 });
     }),
   );
   renderApp("/notifications");
   await userEvent.click(await screen.findByRole("button", { name: ar["notifications.mark_all"] }));
-  await waitFor(() => expect(posted.sort()).toEqual(["2", "3"]));
+  // One request for the account, not one per drawn row: the header count covers every notice,
+  // including the ones past the first page, so a loop over the page cannot clear it.
+  await waitFor(() => expect(calls).toBe(1));
   await waitFor(() => expect(screen.queryByRole("button", { name: ar["notifications.mark_all"] })).toBeNull());
   expect(screen.getByText(ar["notifications.none_unread"])).toBeInTheDocument();
+});
+
+it("says so when marking all fails, and leaves the button to try again", async () => {
+  server.use(
+    http.get("/api/v1/notifications/", () => HttpResponse.json({ unread: 1, results: [notice(7, false, "طلب تراجع")] })),
+    http.post("/api/v1/notifications/read-all/", () => HttpResponse.json({ error: { code: "server_error", message: "x", field_errors: {}, trace_id: "t" } }, { status: 500 })),
+  );
+  renderApp("/notifications");
+  const button = await screen.findByRole("button", { name: ar["notifications.mark_all"] });
+  await userEvent.click(button);
+  // A click that did not do its job must not look like one that did.
+  expect(await screen.findByRole("alert")).toHaveTextContent(ar["notifications.mark_all_failed"]);
+  expect(screen.getByRole("button", { name: ar["notifications.mark_all"] })).toBeEnabled();
+  expect(screen.getByText("1 إشعار لم يُقرأ.")).toBeInTheDocument();
+});
+
+it("brings older notices in through عرض المزيد instead of stopping at the first page", async () => {
+  const page = (cursor: string | null, rows: ReturnType<typeof notice>[]) =>
+    HttpResponse.json({ unread: 2, results: rows, next_cursor: cursor });
+  server.use(
+    http.get("/api/v1/notifications/", ({ request }) => {
+      const url = new URL(request.url);
+      return url.searchParams.get("cursor") === "c2"
+        ? page(null, [notice(1, true, "أقدم إشعار")])
+        : page("c2", [notice(2, false, "الأحدث")]);
+    }),
+  );
+  renderApp("/notifications");
+  expect(await screen.findByText("الأحدث")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: ar["notifications.more"] }));
+  expect(await screen.findByText("أقدم إشعار")).toBeInTheDocument();
+  // The older page arrives without the newest one disappearing.
+  expect(screen.getByText("الأحدث")).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole("button", { name: ar["notifications.more"] })).toBeNull());
 });
 
 it("says so when there is nothing, with a hint", async () => {
