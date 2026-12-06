@@ -11,4 +11,7 @@ USER app
 EXPOSE 8000
 # Migrate and create the cache table, then serve. Reference data and demo users are explicit
 # commands (make seed / make seed-demo), never run on start-up.
-CMD ["sh", "-c", "python manage.py migrate --noinput && python manage.py createcachetable && exec gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3 --access-logfile -"]
+# Server settings (bind, workers, the access-log format that keeps patient data out of the log)
+# live in gunicorn.conf.py next to this file.
+CMD ["sh", "-c", "python manage.py migrate --noinput && python manage.py createcachetable && exec gunicorn -c gunicorn.conf.py config.wsgi:application"]
+

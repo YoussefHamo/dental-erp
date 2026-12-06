@@ -16,11 +16,29 @@ from apps.core.services.audit import record_audit
 
 # Claim carrying the time of the password login. Copied on every rotation, never reset.
 SESSION_START_CLAIM = "session_start"
+# Claim carrying the instant the password last changed. A token minted before the current password
+# is refused, so a password change (or a manager's reset) ends the mobile sessions the old password
+# opened. Without it a copied refresh token outlives the password it was minted with, for the whole
+# 30-day absolute lifetime, and the person who just changed a password they believed was stolen
+# keeps nothing.
+PASSWORD_CHANGED_CLAIM = "pwd_at"  # noqa: S105 - a claim name, not a credential
+
+
+def _password_stamp(user: User) -> int:
+    """The password's version, as an int claim, in milliseconds.
+
+    Milliseconds and not seconds: a token minted and a password changed inside the same second are
+    two different events, and a person who signs in on a phone and then changes the password at the
+    desk would otherwise keep the old token (found by its own test).
+    """
+    changed = getattr(user, "password_changed_at", None)
+    return int(changed.timestamp() * 1000) if changed is not None else 0
 
 
 def _mint(user: User) -> dict[str, str]:
     refresh = RefreshToken.for_user(user)
     refresh[SESSION_START_CLAIM] = int(time.time())
+    refresh[PASSWORD_CHANGED_CLAIM] = _password_stamp(user)
     return {"access": str(refresh.access_token), "refresh": str(refresh)}
 
 
@@ -46,9 +64,12 @@ def check_refresh_allowed(refresh_value: str) -> None:
     except (TokenError, User.DoesNotExist, KeyError):
         raise InvalidCredentials("Invalid token.") from None
     started = int(token.payload.get(SESSION_START_CLAIM, 0))
+    # A token minted before the current password (or by a build that did not stamp one) is dead.
+    stale = int(token.payload.get(PASSWORD_CHANGED_CLAIM, 0)) < _password_stamp(user)
     if (
         not user.is_active
         or user.is_locked()
+        or stale
         or time.time() - started > settings.MOBILE_SESSION_ABSOLUTE_SECONDS
     ):
         raise InvalidCredentials("Invalid token.")
