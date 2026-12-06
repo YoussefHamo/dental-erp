@@ -890,6 +890,7 @@ export const ar = {
   "shift.over": "زيادة",
   "shift.even": "مطابق",
   "shift.err.shift_has_drafts": "فيه فواتير مسودة في الوردية. أصدرها أو الغيها الأول.",
+  "shift.err.unpaid_patients": "الوردية فيها مرضى عليهم فلوس. المريض يدفع الأول، أو المدير أو المالك يقفلها بسبب مكتوب.",
   "shift.err.shift_already_open": "عندك وردية مفتوحة بالفعل.",
   "shift.err.shift_closed": "الوردية مقفولة بالفعل.",
   "shift.none": "مفيش وردية مفتوحة",

@@ -92,6 +92,7 @@ it("names the patients who still owe when the close is refused, and offers recep
   expect(within(card).getByRole("link", { name: "INV-MI-000009" })).toHaveAttribute("href", "/invoices/9");
   expect(within(card).getByText(ar["shift.unpaid_ask_manager"])).toBeInTheDocument();
   expect(within(card).queryByLabelText(new RegExp(ar["shift.override_reason"]))).toBeNull();
+  expect(await screen.findByRole("alert")).toHaveTextContent(ar["shift.err.unpaid_patients"]);
 });
 
 it("lets a manager close it on the cashier's behalf, and never without a written reason", async () => {

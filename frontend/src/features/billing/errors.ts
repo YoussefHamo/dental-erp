@@ -25,6 +25,7 @@ const KNOWN: Record<string, MessageKey> = {
   nothing_due: "bill.err.nothing_due",
   permission_denied: "bill.err.forbidden",
   shift_has_drafts: "shift.err.shift_has_drafts",
+  shift_unpaid_patients: "shift.err.unpaid_patients",
   shift_open: "shift.err.shift_open",
   shift_already_reviewed: "shift.err.shift_already_reviewed",
   review_note_required: "shift.err.review_note_required",
