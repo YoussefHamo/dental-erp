@@ -87,17 +87,17 @@ export function InvoiceListPage() {
             </select>
           </div>
         )}
-        {!askEverything && !q.isPending && (
+        {!askEverything && !q.isPending && rows.length > 0 && (
           <p className="caption muted" data-testid="owed-count">
             {t("bill.owed_total").replace("%s", String(rows.length))}
           </p>
         )}
         <div className="lines-scroll">
           <table className="lines">
-            <thead><tr><th>{t("bill.number")}</th><th>{t("booking.patient")}</th><th>{t("bill.doctor")}</th><th>{t("bill.date")}</th><th className="cell-num">{t("bill.due")}</th><th className="cell-num">{t("bill.paid")}</th><th>{t("bill.status")}</th></tr></thead>
+            <thead><tr><th>{t("bill.number")}</th><th>{t("booking.patient")}</th><th>{t("bill.doctor")}</th><th>{t("bill.date")}</th><th className="cell-num">{t("bill.due")}</th><th className="cell-num">{t("bill.paid")}</th><th className="cell-num">{t("bill.remaining_short")}</th><th>{t("bill.status")}</th></tr></thead>
             <tbody>
               {rows.length === 0 && !q.isPending && (
-                <tr><td colSpan={7} className="muted">{askEverything ? t("bill.empty") : t("bill.empty_owed")}</td></tr>
+                <tr><td colSpan={8} className="muted">{askEverything ? t("bill.empty") : t("bill.empty_owed")}</td></tr>
               )}
               {rows.map((r) => (
                 <tr key={r.id}>
@@ -107,6 +107,9 @@ export function InvoiceListPage() {
                   <td><span className="date">{shortDate(r.invoice_date)}</span></td>
                   <td className="cell-num">{formatEgp(r.total)}</td>
                   <td className="cell-num">{formatEgp(r.paid)}</td>
+                  {/* The page is about the money still to collect, so the row says it outright
+                      instead of leaving the cashier to subtract (reviewer, 6 Dec). */}
+                  <td className="cell-num">{formatEgp(r.remaining)}</td>
                   <td>{t((r.status === "draft" ? "bill.status.draft" : r.status === "void" ? "bill.status.void" : `bill.state.${r.paid_state}`) as MessageKey)}</td>
                 </tr>
               ))}

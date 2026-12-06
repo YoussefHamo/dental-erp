@@ -111,6 +111,9 @@ it("asks the server for the bills that still owe money, and for everything one c
   );
   renderApp("/invoices");
   expect(await screen.findByText("INV-MI-000010")).toBeInTheDocument();
+  // The row says what is still owed, so nobody subtracts المدفوع from المطلوب in their head.
+  expect(screen.getByRole("columnheader", { name: ar["bill.remaining_short"] })).toBeInTheDocument();
+  expect(screen.getByText("650.00")).toBeInTheDocument();
   expect(screen.getByTestId("owed-count")).toHaveTextContent("1");
   await waitFor(() => expect(asked[0]).toContain("unpaid=1"));
   await userEvent.click(screen.getByRole("link", { name: ar["bill.show_all"] }));
@@ -365,4 +368,11 @@ describe("the refund queue", () => {
     expect(line).toHaveTextContent("منى عبد الله"); // the original
     expect(line).toHaveTextContent("2");
   });
+});
+
+it("says nothing about owing when the branch has no invoices at all", async () => {
+  server.use(http.get("/api/v1/invoices/", () => HttpResponse.json([])));
+  renderApp("/invoices");
+  expect(await screen.findByText(ar["bill.empty_owed"])).toBeInTheDocument();
+  expect(screen.queryByTestId("owed-count")).toBeNull();
 });
