@@ -150,7 +150,10 @@ function PriceRows({ company, canAdd }: { company: Company; canAdd: boolean }) {
         <table className="lines">
           <thead><tr><th>{t("co.price.procedure")}</th><th>{t("co.price.branch")}</th><th>{t("co.price.grade")}</th><th className="cell-num">{t("co.price.amount")}</th><th>{t("co.price.from")}</th></tr></thead>
           <tbody>
-            {rows.length === 0 && !prices.isPending && <tr><td colSpan={5} className="muted">{t("co.prices_empty")}</td></tr>}
+            {/* A failed read cannot say the company has no prices; the same claim-on-a-failed-read
+                that the appointments card made (audit, 7 Dec). */}
+            {prices.isError && <tr><td colSpan={5} className="muted"><p role="alert">{t("co.prices_load_error")}</p></td></tr>}
+            {rows.length === 0 && !prices.isPending && !prices.isError && <tr><td colSpan={5} className="muted">{t("co.prices_empty")}</td></tr>}
             {rows.map((r) => (
               <tr key={r.id}>
                 <td>{r.procedure.name_ar}</td>
@@ -170,7 +173,10 @@ function PriceRows({ company, canAdd }: { company: Company; canAdd: boolean }) {
               <div className="select-wrap"><select className="select" id="pr-proc" value={proc} onChange={(e) => setProc(e.target.value)}>
                 <option value="">—</option>
                 {(procedures.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name_ar}</option>)}
-              </select></div></div>
+              </select></div>
+              {/* An empty picker with no word about it looks like a catalogue with nothing in it,
+                  and the form then refuses every submit without saying why (audit, 7 Dec). */}
+              {procedures.isError && <span className="field__hint" role="alert">{t("co.price.proc_load_error")}</span>}</div>
             <div className="field"><label className="field__label" htmlFor="pr-branch">{t("co.price.branch")}</label>
               <div className="select-wrap"><select className="select" id="pr-branch" value={branch || String(current?.id ?? "")} onChange={(e) => setBranch(e.target.value)}>
                 {branches.map((b) => <option key={b.id} value={b.id}>{b.code}</option>)}

@@ -177,13 +177,25 @@ export function AppointmentSettingsPage() {
   // Without the branch list there is no branch to read a week for, and a query that is disabled
   // reads as pending forever: the card sat on "جارٍ التحميل…" with nothing to retry (reviewer, 6 Dec).
   const branchesFail = useLoadFailure(branches);
-  const blocked = branchesFail.failed ? branchesFail : fail;
   const saveHours = useSaveBranchHours(branchId ?? 0);
   const saveSettings = useSaveBranchSettings(branchId ?? 0);
   const doctors = useBranchDoctors(branchId, allowed);
   const doctorRows = doctors.data ?? [];
   const doctorId = pickedDoctor ?? doctorRows[0]?.id ?? null;
   const week = useDoctorWeek(branchId, doctorId, allowed);
+  const doctorsFail = useLoadFailure(doctors);
+  const weekFail = useLoadFailure(week);
+  // The card draws one failure for every read it is built on, not the first one. The guard used to
+  // watch the branch and the schedule only, so a night when hosting failed just `/branches/1/doctors/`
+  // still printed "مفيش دكاترة على الفرع ده." - a claim about a list it had never read. The error
+  // sweep missed it because the sweep fails every call at once; one read failing is what happens.
+  const blocked = [branchesFail, fail, doctorsFail, weekFail].find((f) => f.failed) ?? fail;
+  const retryBlocked = () => {
+    if (branchesFail.failed) void branches.refetch();
+    else if (doctorsFail.failed) void doctors.refetch();
+    else if (weekFail.failed) void week.refetch();
+    else void schedule.refetch();
+  };
   const saveWeek = useSaveDoctorWeek(branchId ?? 0, doctorId ?? 0);
   const addException = useAddDoctorException(branchId ?? 0, doctorId ?? 0);
   const removeException = useRemoveDoctorException();
@@ -406,7 +418,7 @@ export function AppointmentSettingsPage() {
             <LoadError
               error={blocked.error}
               message={t("sched.load_error")}
-              onRetry={() => void (branchesFail.failed ? branches.refetch() : schedule.refetch())}
+              onRetry={retryBlocked}
               small
             />
           </div>
@@ -580,6 +592,12 @@ export function AppointmentSettingsPage() {
           // "no doctors on this branch" is a claim about the list; a failed read cannot make it,
           // and the hours card above already carries the failure.
           blocked.failed ? null : <div className="card__body muted">{t("sched.no_doctors")}</div>
+        ) : weekFail.failed ? (
+          // A failed week read drew an empty seven-row grid, which reads as "this doctor works no
+          // days" - and the save button would then write that grid back over a real week.
+          <div className="card__body">
+            <LoadError error={weekFail.error} message={t("sched.week_load_error")} onRetry={retryBlocked} small />
+          </div>
         ) : week.isPending ? (
           <div className="card__body muted">{t("common.loading")}</div>
         ) : (
