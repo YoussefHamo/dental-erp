@@ -14,15 +14,29 @@ from apps.billing.tests.helpers import egp, issued, line, open_shift, pay
 from apps.core.models import Role, RolePermission
 
 
+# What the owner or branch manager writes when closing a drawer that still owes (MONEY-RULES 17).
+OWING_CLOSE_REASON = "الفاتورة لسه عليها باقي، والمدير قافل الدرج"
+
+
 def pt(egp_text: str) -> int:
     whole, _, frac = egp_text.partition(".")
     return int(whole) * 100 + int(frac or 0)
 
 
-def close(world, shift, counted: str = "0.00", who: str = "reception"):
-    r = world["c"][who].post(
-        f"/api/v1/shifts/{shift['id']}/close/", {"counted_cash": counted, "note": ""}, format="json"
-    )
+def close(
+    world,
+    shift,
+    counted: str = "0.00",
+    who: str = "reception",
+    override_reason: str = "",
+):
+    """Close a drawer. A drawer that still owes closes only on the owner's or the branch manager's
+    written reason (MONEY-RULES 17), so the tests that close an owing drawer pass `who="manager"`
+    and a reason - the cashier's own word does not close it."""
+    body = {"counted_cash": counted, "note": ""}
+    if override_reason:
+        body["override_reason"] = override_reason
+    r = world["c"][who].post(f"/api/v1/shifts/{shift['id']}/close/", body, format="json")
     assert r.status_code == 200, r.json()
     return r.json()
 
@@ -35,15 +49,18 @@ def listed(world, who: str = "reception") -> set[int]:
 
 @pytest.fixture
 def desk(world):
-    """Yesterday's drawer, then today's: reception issues and closes, reception2 is on now.
+    """Two drawers side by side: reception's own and reception2's, both open.
 
-    Three invoices: one of reception's own (paid, closed shift), one of reception2's that still
-    owes, and one of reception2's that is paid in full - the row a cashier must not be reading.
+    Three invoices: one of reception's own (paid in full, in their own drawer), one of reception2's
+    that still owes, and one of reception2's that is paid in full - the row a cashier must not be
+    reading. reception keeps a drawer open on purpose: with no open shift a cashier's money list
+    answers nothing at all, because the list is pinned to the counter they are sitting at
+    (MONEY-RULES 38), and then this fixture would be testing the empty answer instead of the
+    narrowing it is named for.
     """
-    first = open_shift(world)
+    open_shift(world)
     mine = issued(world)
     pay(world, mine["id"], pt(mine["total"]))
-    close(world, first, counted=egp(pt(mine["total"])))
 
     open_shift(world, who="reception2")
     owing = issued(world, who="reception2")
@@ -83,6 +100,27 @@ def test_38_a_patient_file_is_whole_whatever_the_shift(world, desk):
     assert {desk["mine"]["id"], desk["owing"]["id"], desk["settled"]["id"]} <= rows
 
 
+def test_38_a_patient_file_is_whole_even_with_no_drawer_open(world):
+    """Between shifts the desk still reads the patient's file, not an empty screen.
+
+    The money list is pinned to the counter the cashier sits at, and with no open shift it answers
+    nothing at all (MONEY-RULES 38) - that is the list, and it stays that way. The patient's own
+    file is not that list: its balance is the patient's whole debt, so a file that answered no
+    invoices beside a balance counting all of them is a screen nobody can use at the desk.
+    """
+    s = open_shift(world)
+    inv = issued(world)
+    pay(world, inv["id"], pt(inv["total"]))
+    close(world, s, counted=inv["total"])  # paid in full: the cashier closes their own drawer
+
+    assert world["c"]["reception"].get("/api/v1/invoices/", {"branch": world["branch"].pk}).json() == []
+    r = world["c"]["reception"].get(
+        "/api/v1/invoices/", {"patient": world["patient"], "limit": 200}
+    )
+    assert r.status_code == 200, r.json()
+    assert inv["id"] in {row["id"] for row in r.json()}
+
+
 def test_38_the_balance_is_the_patients_whole_debt_for_everyone_who_may_see_it(world, desk):
     as_reception = world["c"]["reception"].get(f"/api/v1/patients/{world['patient']}/balance/")
     as_manager = world["c"]["manager"].get(f"/api/v1/patients/{world['patient']}/balance/")
@@ -95,7 +133,9 @@ def test_38_an_old_invoice_collected_today_lands_in_todays_drawer(world):
     """The case that matters at the desk: yesterday's debt, today's cash."""
     first = open_shift(world)
     old = issued(world)  # 850.00, issued and left unpaid in the first shift
-    close(world, first, counted="0.00")
+    # The drawer still owes, so it closes on the manager's written reason (MONEY-RULES 17). That is
+    # the known case: the bill belongs to this drawer, and the override is the way out of it.
+    close(world, first, counted="0.00", who="manager", override_reason=OWING_CLOSE_REASON)
 
     second = open_shift(world)  # a new drawer, float 0
     assert pay(world, old["id"], pt(old["total"])).status_code == 201
@@ -124,7 +164,8 @@ def test_38_the_home_money_block_counts_my_own_shift(world):
     first = open_shift(world)
     mine = issued(world)
     pay(world, mine["id"], 20_000)
-    close(world, first, counted="200.00")
+    # 200.00 of 850.00 collected: the drawer still owes, so the manager closes it on the record.
+    close(world, first, counted="200.00", who="manager", override_reason=OWING_CLOSE_REASON)
 
     open_shift(world, who="reception2")
     theirs = issued(world, who="reception2")
