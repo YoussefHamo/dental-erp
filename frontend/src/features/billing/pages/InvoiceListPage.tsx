@@ -3,31 +3,47 @@ import { Link, useSearchParams } from "react-router-dom";
 import { t, type MessageKey } from "../../../i18n";
 import { useMe } from "../../auth/hooks";
 import { useBranch } from "../../shell/branchContext";
-import { useInvoices } from "../hooks";
+import { useBranchCounters, useInvoices } from "../hooks";
 import { formatEgp } from "../money";
 import { shortDate } from "../../../lib/format";
+import type { Counter } from "../types";
+
+const counterName = (c: Counter) => (c.open_shift ? `${c.name} · ${c.open_shift.user.full_name}` : c.name);
 
 export function InvoiceListPage() {
   const { current } = useBranch();
   const me = useMe().data;
   const perms = me?.permissions ?? [];
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const shift = Number(params.get("shift")) || undefined;
   // The shift screen links here with status=draft when drafts are blocking the close, so the
   // cashier lands on the exact invoices that stand in the way.
   const status = params.get("status") || undefined;
+  const counter = Number(params.get("counter")) || undefined;
   // Youssef (6 Dec): the list is the money still to collect, not every bill ever issued. A bill
   // with nothing left to collect has no work in it; it is still reachable from the patient's file
-  // and from عرض الكل. The shift screen's own views (a shift's invoices, the drafts blocking a
-  // close) ask a different question and keep every row they were asked for.
+  // and from عرض كل الفواتير. The shift screen's own views (a shift's invoices, the drafts blocking
+  // a close) ask a different question and keep every row they were asked for.
   const askEverything = params.get("all") === "1" || Boolean(shift) || Boolean(status);
-  const q = useInvoices(current?.id, shift, status, askEverything ? 50 : 200);
-  const loaded = q.data ?? [];
-  const rows = askEverything ? loaded : loaded.filter((r) => Number(r.remaining) > 0);
-  const hidden = loaded.length - rows.length;
-  // The server answers with one page. If the page is full, older bills exist that this filter
-  // never saw, and the count below would be a lie: say so instead of quietly truncating.
-  const pageFull = !askEverything && loaded.length >= 200;
+  // A cashier's list is their own drawer whatever this screen asks for (MONEY-RULES 38), so the
+  // switcher is not theirs to use: they get the counter's name and who is sitting there.
+  const ownShift = Boolean(me?.money_own_shift);
+  const counters = useBranchCounters(current?.id);
+  const mine = ownShift ? (counters.data ?? []).find((c) => c.open_shift?.user.id === me?.id) : undefined;
+  // The server does the money filter and the counter filter: it is the one that knows which bills
+  // still owe and which counter rang them up.
+  const q = useInvoices(current?.id, { shift, status, unpaid: !askEverything, counter, limit: askEverything ? 50 : 200 });
+  const rows = q.data ?? [];
+  const setParam = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  };
+  const toggle = new URLSearchParams(params);
+  if (askEverything) toggle.delete("all");
+  else toggle.set("all", "1");
+  const toggleTo = `/invoices${toggle.toString() ? `?${toggle.toString()}` : ""}`;
   return (
     <main className="page">
       <div className="card">
@@ -41,25 +57,40 @@ export function InvoiceListPage() {
           </div>
           <div className="spacer" />
           {!shift && !status && (
-            <Link className="btn btn--ghost btn--sm" to={askEverything ? "/invoices" : "/invoices?all=1"}>
+            <Link className="btn btn--ghost btn--sm" to={toggleTo}>
               {askEverything ? t("bill.owed_only") : t("bill.show_all")}
             </Link>
           )}
           <Link className="btn btn--secondary btn--sm" to="/shift">{t("bill.nav_shift")}</Link>
           {perms.includes("invoices.write") && <Link className="btn btn--glass btn--sm" to="/invoices/new">{t("bill.new")}</Link>}
         </div>
-        {!askEverything && !q.isPending && (
-          <p className="caption muted" data-testid="owed-count">
-            {hidden > 0
-              ? t("bill.owed_count").replace("%s", String(rows.length)).replace("%d", String(hidden))
-              : t("bill.owed_all")}
+        {!shift && !status && ownShift && (
+          // The list is narrowed to what this shift can act on (MONEY-RULES 38); say which drawer,
+          // or the cashier reads an empty row as a missing invoice.
+          <p className="caption muted" data-testid="money-scope">
+            {mine ? t("bill.scope_counter").replace("%s", counterName(mine)) : t("bill.scope_own_shift")}
           </p>
         )}
-        {pageFull && <p className="caption muted" data-testid="owed-page-full">{t("bill.owed_page_full")}</p>}
-        {me?.money_own_shift && !shift && (
-          // The list is narrowed to what this shift can act on (MONEY-RULES 38); say so, or the
-          // cashier reads an empty row as a missing invoice.
-          <p className="caption muted" data-testid="money-scope">{t("bill.scope_own_shift")}</p>
+        {!shift && !status && !ownShift && (counters.data?.length ?? 0) > 0 && (
+          <div className="field field--inline">
+            <label className="field__label" htmlFor="inv-counter">{t("bill.counter")}</label>
+            <select
+              id="inv-counter"
+              className="input"
+              value={counter ? String(counter) : ""}
+              onChange={(e) => setParam("counter", e.target.value)}
+            >
+              <option value="">{t("bill.counter_all")}</option>
+              {(counters.data ?? []).map((c) => (
+                <option key={c.id} value={c.id}>{counterName(c)}</option>
+              ))}
+            </select>
+          </div>
+        )}
+        {!askEverything && !q.isPending && (
+          <p className="caption muted" data-testid="owed-count">
+            {t("bill.owed_total").replace("%s", String(rows.length))}
+          </p>
         )}
         <div className="lines-scroll">
           <table className="lines">

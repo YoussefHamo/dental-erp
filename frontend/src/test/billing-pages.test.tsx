@@ -95,23 +95,59 @@ describe("invoice list", () => {
   });
 });
 
-it("shows the bills that still owe money, and keeps the settled ones one click away", async () => {
-  const row = (id: number, number: string, remaining: string, state: string) => ({
-    id, number, status: "issued", paid_state: state, invoice_date: "2026-12-04", branch: { id: 1, code: "MI" },
-    patient: { id: 3, full_name: "نورهان سيد", file_number: "MI-000123" }, doctor: { id: 7, full_name: "د. أحمد" },
-    total: "850.00", paid: state === "paid" ? "850.00" : "0.00", remaining,
-  });
-  server.use(http.get("/api/v1/invoices/", () => HttpResponse.json([
-    row(10, "INV-MI-000010", "850.00", "unpaid"),
-    row(9, "INV-MI-000009", "0.00", "paid"),
-  ])));
+const owedRow = (id: number, number: string) => ({
+  id, number, status: "issued", paid_state: "partial", invoice_date: "2026-12-04", branch: { id: 1, code: "MI" },
+  patient: { id: 3, full_name: "نورهان سيد", file_number: "MI-000123" }, doctor: { id: 7, full_name: "د. أحمد" },
+  total: "850.00", paid: "200.00", remaining: "650.00",
+});
+
+it("asks the server for the bills that still owe money, and for everything one click away", async () => {
+  const asked: string[] = [];
+  server.use(
+    http.get("/api/v1/invoices/", ({ request }) => {
+      asked.push(new URL(request.url).search);
+      return HttpResponse.json([owedRow(10, "INV-MI-000010")]);
+    }),
+  );
   renderApp("/invoices");
   expect(await screen.findByText("INV-MI-000010")).toBeInTheDocument();
-  expect(screen.queryByText("INV-MI-000009")).toBeNull();
   expect(screen.getByTestId("owed-count")).toHaveTextContent("1");
+  await waitFor(() => expect(asked[0]).toContain("unpaid=1"));
   await userEvent.click(screen.getByRole("link", { name: ar["bill.show_all"] }));
-  expect(await screen.findByText("INV-MI-000009")).toBeInTheDocument();
-  expect(screen.getByText("INV-MI-000010")).toBeInTheDocument();
+  await waitFor(() => expect(asked.some((u) => !u.includes("unpaid=1"))).toBe(true));
+});
+
+it("narrows the list to one counter, and says who is sitting at it", async () => {
+  const asked: string[] = [];
+  server.use(
+    http.get("/api/v1/counters/", () => HttpResponse.json([
+      { id: 1, name: "كاونتر 1", open_shift: { id: 5, user: { id: 4, full_name: "منى عبد الله" } } },
+      { id: 2, name: "كاونتر 2", open_shift: null },
+    ])),
+    http.get("/api/v1/invoices/", ({ request }) => {
+      asked.push(new URL(request.url).search);
+      return HttpResponse.json([]);
+    }),
+  );
+  renderApp("/invoices");
+  const select = await screen.findByLabelText(ar["bill.counter"]);
+  expect(screen.getByRole("option", { name: "كاونتر 1 · منى عبد الله" })).toBeInTheDocument();
+  expect(screen.getByRole("option", { name: "كاونتر 2" })).toBeInTheDocument();
+  await userEvent.selectOptions(select, "1");
+  await waitFor(() => expect(asked.some((u) => u.includes("counter=1"))).toBe(true));
+});
+
+it("pins a cashier to their own counter instead of offering a choice", async () => {
+  server.use(
+    http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...me, id: 4, money_own_shift: true })),
+    http.get("/api/v1/counters/", () => HttpResponse.json([
+      { id: 1, name: "كاونتر 1", open_shift: { id: 5, user: { id: 4, full_name: "منى عبد الله" } } },
+    ])),
+    http.get("/api/v1/invoices/", () => HttpResponse.json([])),
+  );
+  renderApp("/invoices");
+  await waitFor(() => expect(screen.getByTestId("money-scope")).toHaveTextContent("كاونتر 1 · منى عبد الله"));
+  expect(screen.queryByLabelText(ar["bill.counter"])).toBeNull();
 });
 
 const err = (code: string, status = 409) => HttpResponse.json({ error: { code, message: "x", field_errors: {}, trace_id: "t" } }, { status });
