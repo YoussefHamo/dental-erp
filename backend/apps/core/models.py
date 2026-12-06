@@ -388,7 +388,6 @@ class Notification(BaseModel):
             models.Index(
                 fields=["user", "updated_at"],
                 name="notif_user_updated",
-                condition=Q(is_deleted=False),
             ),
         ]
 

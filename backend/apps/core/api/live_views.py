@@ -23,19 +23,43 @@ from rest_framework.views import APIView
 
 from apps.appointments.models import Appointment
 from apps.chart.models import ToothEntry
-from apps.core.errors import PermissionDeniedForRole
+from apps.core.errors import PermissionDeniedForRole, ValidationFailed
 from apps.core.models import Notification
 from apps.core.selectors import allowed_branch_ids
 from apps.core.throttling import LiveThrottle
 
 
 def _stamp(queryset: QuerySet) -> datetime | None:
-    """The newest `updated_at`, from the index alone. Nothing else about the rows is read."""
+    """The newest `updated_at`, from the index alone. Nothing else about the rows is read.
+
+    The queryset carries the deleted rows too (`all_objects`): a soft delete writes a newer
+    `updated_at`, so deleting the newest row of a branch moves the stamp forward, never back. A
+    stamp that could go backwards would tell a client holding the old one that nothing changed.
+    """
     return queryset.aggregate(stamp=Max("updated_at"))["stamp"]
 
 
 def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
+
+
+def _parse_since(raw: str) -> datetime | None:
+    """The `since` instant, or None when the caller sent none.
+
+    An unencoded `+00:00` arrives as a space, because a plus in a query string means a space, so
+    the space is read back as a plus before parsing. Anything that still does not parse is a 400:
+    answering without `changed` would leave the caller believing nothing had moved.
+    """
+    text = raw.strip()
+    if not text:
+        return None
+    since = parse_datetime(text) or parse_datetime(text.replace(" ", "+"))
+    if since is None:
+        raise ValidationFailed(
+            "since must be an ISO instant, for example 2026-12-06T09:00:00+02:00.",
+            code="invalid_since",
+        )
+    return since
 
 
 class LiveView(APIView):
@@ -60,7 +84,7 @@ class LiveView(APIView):
 
         # `patient` narrows the chart stamp to one file: an open chart asks for its own patient,
         # so a doctor's screen never jumps because another patient in the branch was charted.
-        chart = ToothEntry.objects.filter(branch_id=branch_id)
+        chart = ToothEntry.all_objects.filter(branch_id=branch_id)
         raw_patient = request.query_params.get("patient", "").strip()
         if raw_patient:
             try:
@@ -69,14 +93,14 @@ class LiveView(APIView):
                 raise PermissionDeniedForRole("No access to that patient.", code="patient_not_allowed")
 
         stamps = {
-            "appointments": _stamp(Appointment.objects.filter(branch_id=branch_id)),
+            "appointments": _stamp(Appointment.all_objects.filter(branch_id=branch_id)),
             "chart": _stamp(chart),
-            "notifications": _stamp(Notification.objects.filter(user=request.user)),
+            "notifications": _stamp(Notification.all_objects.filter(user=request.user)),
         }
         body = {"now": timezone.now().isoformat(), "branch": branch_id}
         body.update({name: _iso(value) for name, value in stamps.items()})
 
-        since = parse_datetime(request.query_params.get("since", "").strip())
+        since = _parse_since(request.query_params.get("since", ""))
         if since is not None:
             if timezone.is_naive(since):
                 since = timezone.make_aware(since, timezone.get_current_timezone())

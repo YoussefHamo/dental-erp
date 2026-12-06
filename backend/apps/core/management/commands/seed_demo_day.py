@@ -112,6 +112,8 @@ class Command(BaseCommand):
                 branch=branch, user=cashier, opened_at=self._at(day, 9, 0), opening_float_pt=0
             )
 
+        charted = self._chart(doctor, patients)
+
         invoices = []
         for n, (visit, (code, _quantity)) in enumerate(
             zip(visits[: len(INVOICED)], INVOICED, strict=True), start=1
@@ -125,10 +127,40 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS(
                 f"{day} {branch.code}: {len(patients)} demo patients, {len(visits)} visits, "
+                f"{charted} chart entries, "
                 f"{len(invoices)} issued invoices, {taken // 100}.{taken % 100:02d} collected "
                 f"in one cash payment."
             )
         )
+
+    def _chart(self, doctor: User, patients: list[Patient]) -> int:
+        """Two demo patients start the day with something on their chart.
+
+        Main, 6 Dec: the live signal's chart stamp had no rows behind it in a review database, so
+        the claim that it moves was untested there. These are planned entries, which need no price
+        and no plan, so a database without the price list still gets them.
+        """
+        from apps.chart.models import ProcedureType, ToothEntry
+        from apps.chart.services import record_entry
+
+        kind = ProcedureType.objects.first()
+        if kind is None:
+            return 0
+        made = 0
+        for n, patient in enumerate(patients[:2], start=1):
+            tooth = f"{21 + n:02d}"
+            if ToothEntry.all_objects.filter(patient=patient, tooth=tooth).exists():
+                continue
+            record_entry(
+                user=doctor,
+                patient=patient,
+                dentition="permanent",
+                tooth=tooth,
+                procedure_type_id=kind.pk,
+                status="planned",
+            )
+            made += 1
+        return made
 
     # ------------------------------------------------------------------ pieces
     def _at(self, day: date, hour: int, minute: int) -> datetime:

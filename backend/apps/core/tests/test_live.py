@@ -186,3 +186,65 @@ def test_the_chart_stamp_can_be_asked_for_one_patient(world, desk):
         doctor=world["doctor"],
     )
     assert live(desk, world["branch"].pk, patient=mine.pk)["chart"] is not None
+
+
+def test_deleting_the_newest_row_does_not_move_the_stamp_backwards(world, desk):
+    """The stamp carries the deleted rows too, so a delete is a change like any other.
+
+    A stamp that could go backwards would answer `changed: false` to a client holding the old one
+    (reviewer, 6 Dec). The cheapest correct fix is the one taken: the newest `updated_at` over the
+    deleted rows as well, because a soft delete writes a newer one.
+    """
+    start = timezone.now().replace(second=0, microsecond=0)
+    visit = Appointment.objects.create(
+        patient_id=world["patient"],
+        doctor=world["doctor"],
+        branch=world["branch"],
+        start=start,
+        end=start + timedelta(minutes=30),
+    )
+    before = live(desk, world["branch"].pk)["appointments"]
+    assert before is not None
+    visit.delete()
+    after = live(desk, world["branch"].pk)["appointments"]
+    assert after >= before, (before, after)
+
+
+def test_since_survives_an_unencoded_offset_and_refuses_nonsense(world, desk):
+    """An unencoded `+00:00` arrives as a space. Reading it back is right; silence is not."""
+    body = live(desk, world["branch"].pk)
+    spaced = body["now"].replace("+", " ")
+    assert live(desk, world["branch"].pk, since=spaced)["changed"] is False
+    response = desk.get(URL, {"branch": world["branch"].pk, "since": "yesterday-ish"})
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_since"
+
+
+def test_the_demo_seed_leaves_chart_entries_for_two_patients(world):
+    """The chart stamp had no rows behind it in a review database (reviewer, 6 Dec)."""
+    from apps.chart.models import ProcedureType, ToothEntry
+    from apps.core.management.commands.seed_demo_day import Command
+    from apps.patients.models import Patient
+    from apps.patients.tests.helpers import payload
+
+    ProcedureType.objects.create(
+        code="SEEDCHART",
+        name_ar="حشو",
+        color="#123456",
+        billing_procedure_id=world["procs"]["FILL"],
+    )
+    desk = world["c"]["reception"]
+    second = desk.post(
+        "/api/v1/patients/",
+        payload(full_name="سلمى حسن سيد", phone_raw="01212340111"),
+        format="json",
+    )
+    assert second.status_code == 201, second.content
+    patients = [Patient.objects.get(pk=world["patient"]), Patient.objects.get(pk=second.json()["id"])]
+    assert len(patients) == 2
+    made = Command()._chart(world["doctor"], patients)
+    assert made == 2
+    assert ToothEntry.objects.filter(patient=patients[0]).exists()
+    assert ToothEntry.objects.filter(patient=patients[1]).exists()
+    # Running it again writes nothing twice.
+    assert Command()._chart(world["doctor"], patients) == 0

@@ -309,7 +309,6 @@ class Appointment(BranchScopedModel):
             models.Index(
                 fields=["branch", "updated_at"],
                 name="appt_branch_updated",
-                condition=Q(is_deleted=False),
             ),
         ]
 
