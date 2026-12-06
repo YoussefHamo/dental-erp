@@ -120,49 +120,51 @@ export function PermissionsPage() {
         ) : roleRows.length === 0 ? (
           <div className="card__body muted">{t("perm.empty_roles")}</div>
         ) : (
-          <table className="lines perm-table">
-            <thead>
-              <tr>
-                <th>{t("perm.role")}</th>
-                <th>{t("perm.role_permissions")}</th>
-                <th>{t("perm.users_count")}</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {roleRows.map((role: RoleRow) => (
-                <tr key={role.id} aria-selected={editingRole === role.id}>
-                  <td>
-                    <b>{role.name_ar}</b>
-                  </td>
-                  <td>
-                    <span className="num">{permissionsCount(role.permissions.length)}</span>
-                    {role.all_branches && (
-                      <span className="pill pill--info perm-tag">{t("perm.all_branches_tag")}</span>
-                    )}
-                    {role.is_system && (
-                      <span className="pill pill--neutral perm-tag">{t("perm.system_role")}</span>
-                    )}
-                  </td>
-                  <td>
-                    <span className="num">{peopleCount(role.users_count)}</span>
-                  </td>
-                  <td>
-                    <button
-                      className="btn btn--secondary btn--sm"
-                      type="button"
-                      onClick={() => {
-                        setEditingStaff(null);
-                        setEditingRole(role.id);
-                      }}
-                    >
-                      {role.code === "owner" ? t("perm.view") : t("perm.edit")}
-                    </button>
-                  </td>
+          <div className="lines-scroll">
+            <table className="lines perm-table">
+              <thead>
+                <tr>
+                  <th>{t("perm.role")}</th>
+                  <th>{t("perm.role_permissions")}</th>
+                  <th>{t("perm.users_count")}</th>
+                  <th />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {roleRows.map((role: RoleRow) => (
+                  <tr key={role.id} aria-selected={editingRole === role.id}>
+                    <td>
+                      <b>{role.name_ar}</b>
+                    </td>
+                    <td>
+                      <span className="num">{permissionsCount(role.permissions.length)}</span>
+                      {role.all_branches && (
+                        <span className="pill pill--info perm-tag">{t("perm.all_branches_tag")}</span>
+                      )}
+                      {role.is_system && (
+                        <span className="pill pill--neutral perm-tag">{t("perm.system_role")}</span>
+                      )}
+                    </td>
+                    <td>
+                      <span className="num">{peopleCount(role.users_count)}</span>
+                    </td>
+                    <td>
+                      <button
+                        className="btn btn--secondary btn--sm"
+                        type="button"
+                        onClick={() => {
+                          setEditingStaff(null);
+                          setEditingRole(role.id);
+                        }}
+                      >
+                        {role.code === "owner" ? t("perm.view") : t("perm.edit")}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
       )}
@@ -194,61 +196,63 @@ export function PermissionsPage() {
         ) : staffRows.length === 0 ? (
           <div className="card__body muted">{t("perm.empty_staff")}</div>
         ) : (
-          <table className="lines perm-table">
-            <thead>
-              <tr>
-                <th>{t("perm.employee")}</th>
-                <th>{t("perm.role")}</th>
-                <th>{t("perm.branches")}</th>
-                <th>{t("perm.grade")}</th>
-                <th>{t("perm.overrides")}</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {staffRows.map((row) => (
-                <tr key={row.id} aria-selected={editingStaff === row.id}>
-                  <td>
-                    <b>{row.full_name}</b>{" "}
-                    <span className="caption muted num">{row.employee_id}</span>
-                    {row.must_change_password && (
-                      <span className="pill pill--warn perm-tag">{t("perm.must_change_tag")}</span>
-                    )}
-                  </td>
-                  <td>{row.role.name_ar}</td>
-                  <td>
-                    {roleChoices.find((r) => r.id === row.role.id)?.all_branches ? (
-                      // A role that sees every branch has no branch rows: say so, or the owner
-                      // reads "no branches" about the person who sees all of them.
-                      <span>{t("perm.all_branches_short")}</span>
-                    ) : row.branches.length === 0 ? (
-                      <span className="muted">{t("perm.no_branches")}</span>
-                    ) : (
-                      <span className="num">{row.branches.map((b) => b.code).join(" · ")}</span>
-                    )}
-                  </td>
-                  <td>
-                    {row.grade ? <span className="num">{row.grade_name || row.grade}</span> : <span className="muted">—</span>}
-                  </td>
-                  <td>
-                    <span className="num">{overridesCount(row.overrides.length)}</span>
-                  </td>
-                  <td>
-                    <button
-                      className="btn btn--secondary btn--sm"
-                      type="button"
-                      onClick={() => {
-                        setEditingRole(null);
-                        setEditingStaff(row.id);
-                      }}
-                    >
-                      {t("perm.edit")}
-                    </button>
-                  </td>
+          <div className="lines-scroll">
+            <table className="lines perm-table">
+              <thead>
+                <tr>
+                  <th>{t("perm.employee")}</th>
+                  <th>{t("perm.role")}</th>
+                  <th>{t("perm.branches")}</th>
+                  <th>{t("perm.grade")}</th>
+                  <th>{t("perm.overrides")}</th>
+                  <th />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {staffRows.map((row) => (
+                  <tr key={row.id} aria-selected={editingStaff === row.id}>
+                    <td>
+                      <b>{row.full_name}</b>{" "}
+                      <span className="caption muted num">{row.employee_id}</span>
+                      {row.must_change_password && (
+                        <span className="pill pill--warn perm-tag">{t("perm.must_change_tag")}</span>
+                      )}
+                    </td>
+                    <td>{row.role.name_ar}</td>
+                    <td>
+                      {roleChoices.find((r) => r.id === row.role.id)?.all_branches ? (
+                        // A role that sees every branch has no branch rows: say so, or the owner
+                        // reads "no branches" about the person who sees all of them.
+                        <span>{t("perm.all_branches_short")}</span>
+                      ) : row.branches.length === 0 ? (
+                        <span className="muted">{t("perm.no_branches")}</span>
+                      ) : (
+                        <span className="num">{row.branches.map((b) => b.code).join(" · ")}</span>
+                      )}
+                    </td>
+                    <td>
+                      {row.grade ? <span className="num">{row.grade_name || row.grade}</span> : <span className="muted">—</span>}
+                    </td>
+                    <td>
+                      <span className="num">{overridesCount(row.overrides.length)}</span>
+                    </td>
+                    <td>
+                      <button
+                        className="btn btn--secondary btn--sm"
+                        type="button"
+                        onClick={() => {
+                          setEditingRole(null);
+                          setEditingStaff(row.id);
+                        }}
+                      >
+                        {t("perm.edit")}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
       )}

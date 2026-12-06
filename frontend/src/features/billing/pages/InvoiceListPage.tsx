@@ -38,23 +38,25 @@ export function InvoiceListPage() {
           // cashier reads an empty row as a missing invoice.
           <p className="caption muted" data-testid="money-scope">{t("bill.scope_own_shift")}</p>
         )}
-        <table className="lines">
-          <thead><tr><th>{t("bill.number")}</th><th>{t("booking.patient")}</th><th>{t("bill.doctor")}</th><th>{t("bill.date")}</th><th className="cell-num">{t("bill.due")}</th><th className="cell-num">{t("bill.paid")}</th><th>{t("bill.status")}</th></tr></thead>
-          <tbody>
-            {rows.length === 0 && !q.isPending && <tr><td colSpan={7} className="muted">{t("bill.empty")}</td></tr>}
-            {rows.map((r) => (
-              <tr key={r.id}>
-                <td><Link className="ltr num" to={`/invoices/${r.id}`}>{r.number ?? t("bill.no_number")}</Link></td>
-                <td>{r.patient.full_name} <span className="muted num ltr">{r.patient.file_number}</span></td>
-                <td>{r.doctor.full_name}</td>
-                <td><span className="date">{shortDate(r.invoice_date)}</span></td>
-                <td className="cell-num">{formatEgp(r.total)}</td>
-                <td className="cell-num">{formatEgp(r.paid)}</td>
-                <td>{t((r.status === "draft" ? "bill.status.draft" : r.status === "void" ? "bill.status.void" : `bill.state.${r.paid_state}`) as MessageKey)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="lines-scroll">
+          <table className="lines">
+            <thead><tr><th>{t("bill.number")}</th><th>{t("booking.patient")}</th><th>{t("bill.doctor")}</th><th>{t("bill.date")}</th><th className="cell-num">{t("bill.due")}</th><th className="cell-num">{t("bill.paid")}</th><th>{t("bill.status")}</th></tr></thead>
+            <tbody>
+              {rows.length === 0 && !q.isPending && <tr><td colSpan={7} className="muted">{t("bill.empty")}</td></tr>}
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <td><Link className="ltr num" to={`/invoices/${r.id}`}>{r.number ?? t("bill.no_number")}</Link></td>
+                  <td>{r.patient.full_name} <span className="muted num ltr">{r.patient.file_number}</span></td>
+                  <td>{r.doctor.full_name}</td>
+                  <td><span className="date">{shortDate(r.invoice_date)}</span></td>
+                  <td className="cell-num">{formatEgp(r.total)}</td>
+                  <td className="cell-num">{formatEgp(r.paid)}</td>
+                  <td>{t((r.status === "draft" ? "bill.status.draft" : r.status === "void" ? "bill.status.void" : `bill.state.${r.paid_state}`) as MessageKey)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </main>
   );

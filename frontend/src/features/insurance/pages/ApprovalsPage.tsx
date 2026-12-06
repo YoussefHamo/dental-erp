@@ -344,28 +344,30 @@ export function ApprovalsPage() {
             <div className="spacer" />
             <Link className="caption" to="/claims">{t("approvals.claims_link")}</Link>
           </div>
-          <table className="lines">
-            <thead>
-              <tr>
-                <th>{t("approvals.claim_company")}</th>
-                <th>{t("approvals.claim_month")}</th>
-                <th>{t("approvals.claim_lines")}</th>
-                <th>{t("approvals.claim_amount")}</th>
-                <th>{t("approvals.claim_sent")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {waiting.map((b) => (
-                <tr key={b.id}>
-                  <td>{b.company.name}</td>
-                  <td><span className="date">{monthText(b.month)}</span></td>
-                  <td><span className="num">{b.lines_count}</span></td>
-                  <td className="cell-num"><span className="num">{formatEgp(b.claimed)}</span></td>
-                  <td><span className="date">{shortDate(b.submitted_at?.slice(0, 10))}</span></td>
+          <div className="lines-scroll">
+            <table className="lines">
+              <thead>
+                <tr>
+                  <th>{t("approvals.claim_company")}</th>
+                  <th>{t("approvals.claim_month")}</th>
+                  <th>{t("approvals.claim_lines")}</th>
+                  <th>{t("approvals.claim_amount")}</th>
+                  <th>{t("approvals.claim_sent")}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {waiting.map((b) => (
+                  <tr key={b.id}>
+                    <td>{b.company.name}</td>
+                    <td><span className="date">{monthText(b.month)}</span></td>
+                    <td><span className="num">{b.lines_count}</span></td>
+                    <td className="cell-num"><span className="num">{formatEgp(b.claimed)}</span></td>
+                    <td><span className="date">{shortDate(b.submitted_at?.slice(0, 10))}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -424,56 +426,58 @@ export function ApprovalsPage() {
         ) : rows.length === 0 ? (
           <div className="card__body muted">{t("approvals.empty")}</div>
         ) : (
-          <table className="lines">
-            <thead>
-              <tr>
-                <th>{t("approvals.patient")}</th>
-                <th>{t("approvals.company")}</th>
-                <th>{t("approvals.procedure")}</th>
-                <th>{t("approvals.tooth")}</th>
-                <th>{t("approvals.amount")}</th>
-                <th>{t("approvals.status")}</th>
-                <th>{t("approvals.sent_at")}</th>
-                <th>{t("approvals.decided_at")}</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id} aria-selected={openId === row.id}>
-                  <td>
-                    <b>{row.patient_name}</b>
-                  </td>
-                  <td>{row.company.name}</td>
-                  <td>{row.procedure}</td>
-                  <td>
-                    <span className="num">{row.tooth}</span>
-                  </td>
-                  <td>
-                    <span className="num">{row.requested_amount}</span>
-                  </td>
-                  <td>
-                    <ClaimPill status={row.status} />
-                  </td>
-                  <td>
-                    <span className="date">{day(row.sent_at)}</span>
-                  </td>
-                  <td>
-                    <span className="date">{day(row.decided_at)}</span>
-                  </td>
-                  <td>
-                    <button
-                      className="btn btn--secondary btn--sm"
-                      type="button"
-                      onClick={() => setOpenId(row.id)}
-                    >
-                      {t("perm.view")}
-                    </button>
-                  </td>
+          <div className="lines-scroll">
+            <table className="lines">
+              <thead>
+                <tr>
+                  <th>{t("approvals.patient")}</th>
+                  <th>{t("approvals.company")}</th>
+                  <th>{t("approvals.procedure")}</th>
+                  <th>{t("approvals.tooth")}</th>
+                  <th>{t("approvals.amount")}</th>
+                  <th>{t("approvals.status")}</th>
+                  <th>{t("approvals.sent_at")}</th>
+                  <th>{t("approvals.decided_at")}</th>
+                  <th />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.id} aria-selected={openId === row.id}>
+                    <td>
+                      <b>{row.patient_name}</b>
+                    </td>
+                    <td>{row.company.name}</td>
+                    <td>{row.procedure}</td>
+                    <td>
+                      <span className="num">{row.tooth}</span>
+                    </td>
+                    <td>
+                      <span className="num">{row.requested_amount}</span>
+                    </td>
+                    <td>
+                      <ClaimPill status={row.status} />
+                    </td>
+                    <td>
+                      <span className="date">{day(row.sent_at)}</span>
+                    </td>
+                    <td>
+                      <span className="date">{day(row.decided_at)}</span>
+                    </td>
+                    <td>
+                      <button
+                        className="btn btn--secondary btn--sm"
+                        type="button"
+                        onClick={() => setOpenId(row.id)}
+                      >
+                        {t("perm.view")}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 

@@ -150,3 +150,12 @@
   .home__stats { grid-template-columns: minmax(0, 1fr); }
   .home__statuses { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* One scroller on a phone: the page. A card that scrolls inside the page makes iOS jump between
+   the two when a finger drags, so the counters grow with the page and the page does the scrolling. */
+@media (max-width: 900px) {
+  .home {
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+}
