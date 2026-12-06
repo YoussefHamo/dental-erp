@@ -137,3 +137,9 @@ def test_gunicorn_workers_are_settable_for_small_instances():
     assert "ENV GUNICORN_WORKERS=3" in dockerfile
     assert 'os.environ.get("GUNICORN_WORKERS", "3")' in conf  # the conf file reads the env var
     assert "--workers" not in dockerfile  # one place for the worker count, not two
+
+
+def test_the_resolver_asks_for_ipv4_only_because_the_api_listens_on_ipv4_only():
+    text = (ROOT / "frontend" / "nginx" / "default.conf").read_text()
+    line = next(ln for ln in text.splitlines() if ln.startswith("resolver "))
+    assert "ipv6=off" in line  # an AAAA answer would be tried first and refused, then retried on IPv4
