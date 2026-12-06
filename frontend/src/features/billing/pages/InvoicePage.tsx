@@ -319,6 +319,9 @@ export function InvoicePage() {
                     <td className="cell-num">{formatEgp(p.amount)}</td>
                     <td>{p.late_collection ? t("bill.late_collection") : ""}</td>
                     <td className="cell-end">
+                      {/* The state sits on its own line above the button: beside it, it wraps and
+                          reads tight at 1280 (Main, 6 Dec). */}
+                      <div className="refund-cell">
                       {open ? (
                         <span className={open.status === "approved" ? "pill pill--warn" : "pill pill--neutral"}>
                           <span className="pill__dot" />
@@ -339,6 +342,7 @@ export function InvoicePage() {
                             } catch (e) { setError(billError(e)); }
                           }}>{t("bill.refund_pay")}</button>
                       )}
+                      </div>
                     </td>
                   </tr>
                 );

@@ -398,3 +398,7 @@
 .refund-row__note { display: flex; gap: 8px; align-items: center; padding: 0 14px 12px; }
 .refund-promise { margin-top: 2px; font-size: 11.5px; color: var(--color-warn-700, #8a5a00); }
 .section-title { font-size: 13px; font-weight: 600; margin: 18px 2px 8px; color: var(--color-text-secondary); }
+
+/* The refund state on its own line, the payout button under it (Main, 6 Dec). */
+.refund-cell { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.refund-cell .pill { white-space: nowrap; }
