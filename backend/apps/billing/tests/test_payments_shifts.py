@@ -418,20 +418,23 @@ def test_16_a_deposit_spent_on_an_invoice_is_not_counted_again(world):
 def test_17_a_closed_shift_takes_nothing_more_and_keeps_its_snapshot(world):
     s = open_shift(world)
     inv = issued(world)
-    pay(world, inv["id"], 40_000)
-    world["c"]["reception"].post(
-        f"/api/v1/shifts/{s['id']}/close/", {"counted_cash": "400.00"}, format="json"
+    # The drawer must owe nothing before it can close (Youssef, 6 Dec), so the bill is settled.
+    paid_pt = int(float(inv["total"]) * 100)
+    assert pay(world, inv["id"], paid_pt).status_code == 201
+    closed = world["c"]["reception"].post(
+        f"/api/v1/shifts/{s['id']}/close/", {"counted_cash": inv["total"]}, format="json"
     )
+    assert closed.status_code == 200, closed.json()
     r = pay(world, inv["id"], 1000)
     assert r.status_code == 409 and code_of(r) == "no_open_shift"
     assert draft(world).status_code == 409
     snap = Shift.objects.get(pk=s["id"])
-    assert snap.expected_cash_pt == 40_000 and snap.variance_pt == 0
+    assert snap.expected_cash_pt == paid_pt and snap.variance_pt == 0
     again = world["c"]["reception"].post(
         f"/api/v1/shifts/{s['id']}/close/", {"counted_cash": "1.00"}, format="json"
     )
     assert again.status_code == 409 and code_of(again) == "shift_closed"
-    assert Shift.objects.get(pk=s["id"]).counted_cash_pt == 40_000
+    assert Shift.objects.get(pk=s["id"]).counted_cash_pt == paid_pt
 
 
 def test_17_a_draft_never_blocks_a_close(world):
@@ -480,9 +483,12 @@ def test_17_the_manager_closes_an_owing_drawer_on_the_record(world):
 def test_17_after_close_the_invoice_cannot_be_voided_or_edited(world):
     s = open_shift(world, "manager")
     inv = issued(world, "manager")
-    world["c"]["manager"].post(
-        f"/api/v1/shifts/{s['id']}/close/", {"counted_cash": "0"}, format="json"
+    paid_pt = int(float(inv["total"]) * 100)
+    assert pay(world, inv["id"], paid_pt, who="manager").status_code == 201
+    closed = world["c"]["manager"].post(
+        f"/api/v1/shifts/{s['id']}/close/", {"counted_cash": inv["total"]}, format="json"
     )
+    assert closed.status_code == 200, closed.json()
     open_shift(world, "manager")
     r = world["c"]["manager"].post(
         f"/api/v1/invoices/{inv['id']}/void/", {"reason": "غلط"}, format="json"
