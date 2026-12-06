@@ -117,46 +117,50 @@ export function ShiftReviewPage() {
           )}
         </p>
 
-        <table className="lines">
-          <thead>
-            <tr>
-              <th>{t("shift.review.business_date")}</th>
-              <th>{t("shift.review.branch")}</th>
-              <th>{t("shift.review.opened_by")}</th>
-              <th>{t("shift.review.closed_by")}</th>
-              <th className="cell-num">{t("shift.expected")}</th>
-              <th className="cell-num">{t("shift.counted")}</th>
-              <th className="cell-num">{t("shift.variance")}</th>
-              <th>{t("shift.review.state")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 && !q.isPending && (
-              <tr><td colSpan={8} className="muted">{t("shift.review.empty")}</td></tr>
-            )}
-            {rows.map((s) => (
-              <tr key={s.id}>
-                <td>
-                  <Link className="date" to={`/shift/review/${s.id}`}>{shortDate(s.business_date)}</Link>
-                </td>
-                <td>{s.branch.code}</td>
-                <td>{s.cashier.full_name}</td>
-                <td>
-                  {s.closed_by?.full_name ?? "—"}
-                  {s.closed_at && <><br /><span className="caption num">{clockFromIso(s.closed_at)}</span></>}
-                </td>
-                <td className="cell-num">{formatEgp(s.expected_cash)}</td>
-                <td className="cell-num">{s.counted_cash ? formatEgp(s.counted_cash) : "—"}</td>
-                <td className={`cell-num ${varianceClass(s.variance)}`}>
-                  <span className="num" dir="ltr">{s.variance ? signed(s.variance) : "—"}</span>
-                </td>
-                <td>
-                  <span className={STATE_PILL[s.review_state]}>{t(`shift.review.state.${s.review_state}`)}</span>
-                </td>
+        <div className="lines-scroll">
+
+          <table className="lines">
+            <thead>
+              <tr>
+                <th>{t("shift.review.business_date")}</th>
+                <th>{t("shift.review.branch")}</th>
+                <th>{t("shift.review.opened_by")}</th>
+                <th>{t("shift.review.closed_by")}</th>
+                <th className="cell-num">{t("shift.expected")}</th>
+                <th className="cell-num">{t("shift.counted")}</th>
+                <th className="cell-num">{t("shift.variance")}</th>
+                <th>{t("shift.review.state")}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.length === 0 && !q.isPending && (
+                <tr><td colSpan={8} className="muted">{t("shift.review.empty")}</td></tr>
+              )}
+              {rows.map((s) => (
+                <tr key={s.id}>
+                  <td>
+                    <Link className="date" to={`/shift/review/${s.id}`}>{shortDate(s.business_date)}</Link>
+                  </td>
+                  <td>{s.branch.code}</td>
+                  <td>{s.cashier.full_name}</td>
+                  <td>
+                    {s.closed_by?.full_name ?? "—"}
+                    {s.closed_at && <><br /><span className="caption num">{clockFromIso(s.closed_at)}</span></>}
+                  </td>
+                  <td className="cell-num">{formatEgp(s.expected_cash)}</td>
+                  <td className="cell-num">{s.counted_cash ? formatEgp(s.counted_cash) : "—"}</td>
+                  <td className={`cell-num ${varianceClass(s.variance)}`}>
+                    <span className="num" dir="ltr">{s.variance ? signed(s.variance) : "—"}</span>
+                  </td>
+                  <td>
+                    <span className={STATE_PILL[s.review_state]}>{t(`shift.review.state.${s.review_state}`)}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+        </div>
       </div>
     </main>
   );

@@ -491,7 +491,16 @@
   .branch-switch__meta { display: none; }
   .branch-switch__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  /* The day view asks for a scrolling page: its head, counters and chips are taller than the
-     room left for the calendar. Every other screen keeps the fixed frame it was drawn for. */
-  .page--scroll { overflow-y: auto; overflow-x: hidden; padding: var(--space-3); }
+  /* Every screen on a phone is taller than the phone: a head, a toolbar and a table do not fit
+     in 844px, and a frame that clips what it cannot show hides half the screen with no way to
+     reach it. The page scrolls inside the shell, which stays put. */
+  .page { overflow-y: auto; overflow-x: hidden; padding: var(--space-3); }
+
+  /* A page head is a title with a row of filters beside it. On a desk that row is one line; at 390
+     it is wider than the screen, so the head takes the lines it needs instead of drawing the title
+     over the filters. */
+  .page-head { flex-wrap: wrap; align-items: flex-start; row-gap: var(--space-2); }
+  .page-head__title { flex-wrap: wrap; gap: var(--space-2); }
+  .page-head__actions { flex-wrap: wrap; min-width: 0; }
+
 }
