@@ -1,0 +1,58 @@
+import { t } from "../../../i18n";
+import { appointmentsCount } from "../../../lib/plural";
+import type { DaySchedule } from "../types";
+
+interface Props {
+  data: DaySchedule;
+  onPick: (counterId: number) => void;
+}
+
+/** كل العيادات, as a summary rather than eighteen columns.
+ *
+ * One row per clinic with the day's count, and a press opens the counter that clinic sits in -
+ * which is the grid a person can read. A clinic with doctors but no bookings still gets its row,
+ * because "nothing today" is information.
+ */
+export function ClinicSummary({ data, onPick }: Props) {
+  const rows = new Map<string, { clinicId: number | null; name: string; count: number; doctors: number }>();
+  for (const doctor of data.doctors) {
+    const name = doctor.hours?.clinic_name ?? t("sched.no_clinic");
+    const row = rows.get(name) ?? { clinicId: doctor.hours?.clinic ?? null, name, count: 0, doctors: 0 };
+    row.doctors += 1;
+    rows.set(name, row);
+  }
+  for (const appointment of data.appointments) {
+    const doctor = data.doctors.find((d) => d.id === appointment.doctor.id);
+    const name = doctor?.hours?.clinic_name ?? t("sched.no_clinic");
+    const row = rows.get(name);
+    if (row) row.count += 1;
+  }
+  const counterFor = (clinicId: number | null) =>
+    data.counters.find((c) => clinicId !== null && c.clinic_ids.includes(clinicId));
+
+  return (
+    <section className="clinics" aria-label={t("booking.all_clinics")}>
+      <ul className="clinics__rows">
+        {[...rows.values()].map((row) => {
+          const counter = counterFor(row.clinicId);
+          return (
+            <li key={row.name}>
+              <button
+                className="clinics__row"
+                type="button"
+                disabled={!counter}
+                onClick={() => counter && onPick(counter.id)}
+              >
+                <span className="clinics__name">{row.name}</span>
+                <span className="clinics__count num">{row.count}</span>
+                <span className="clinics__meta">
+                  {appointmentsCount(row.count)} · {counter ? counter.name : t("sched.no_clinic")}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}

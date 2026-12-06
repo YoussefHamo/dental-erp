@@ -149,6 +149,7 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
 
   return (
     <section className="cal" aria-label={t("booking.day_view")} style={style}>
+      <div className="cal__scroll">
       <div className="cal__head">
         <div className="cal__head-gutter">{t("booking.time")}</div>
         {doctors.map((d) => {
@@ -161,7 +162,7 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
               <div className="doc-head__top">
                 <span className="avatar avatar--sm">{initials(d.full_name)}</span>
                 <div className="doc-head__id">
-                  <div className="doc-head__name">{d.full_name}</div>
+                  <div className="doc-head__name" title={d.full_name}>{d.full_name}</div>
                   <div className="doc-head__spec">
                     {d.hours
                       ? `${clinicLabel(d.hours)} · ${rangeText(clockText(parseHhmm(d.hours.start)), clockText(parseHhmm(d.hours.end)))}`
@@ -263,6 +264,7 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
             <span className="now-flag">{clockText(nowCairo)}</span>
           </div>
         )}
+      </div>
       </div>
     </section>
   );
