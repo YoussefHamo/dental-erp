@@ -147,7 +147,14 @@ REST_FRAMEWORK = {
         "apps.core.throttling.AnonThrottle",
         "apps.core.throttling.UserThrottle",
     ],
-    "DEFAULT_THROTTLE_RATES": {"anon": "100/min", "user": "100/min", "auth": "10/min"},
+    # live: one check per open screen every five seconds. A person with four tabs open on the
+    # day view, the bell and a chart asks about 48 a minute, so the ceiling is well above that.
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": "100/min",
+        "user": "100/min",
+        "auth": "10/min",
+        "live": "300/min",
+    },
     "NUM_PROXIES": int(env("NUM_PROXIES", "0")),
 }
 

@@ -382,7 +382,15 @@ class Notification(BaseModel):
 
     class Meta:
         ordering = ["-created_at", "-pk"]
-        indexes = [models.Index(fields=["user", "read_at"], name="notif_user_unread")]
+        indexes = [
+            models.Index(fields=["user", "read_at"], name="notif_user_unread"),
+            # The live signal's notification stamp: one person's newest notice, index alone.
+            models.Index(
+                fields=["user", "updated_at"],
+                name="notif_user_updated",
+                condition=Q(is_deleted=False),
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.user_id}:{self.kind}"

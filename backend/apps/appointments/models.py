@@ -305,6 +305,12 @@ class Appointment(BranchScopedModel):
         indexes = [
             models.Index(fields=["branch", "start"], name="appt_branch_start"),
             models.Index(fields=["doctor", "start"], name="appt_doctor_start"),
+            # The live signal's one read: the newest change in a branch, from the index alone.
+            models.Index(
+                fields=["branch", "updated_at"],
+                name="appt_branch_updated",
+                condition=Q(is_deleted=False),
+            ),
         ]
 
 

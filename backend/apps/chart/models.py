@@ -219,7 +219,15 @@ class ToothEntry(BranchScopedModel):
         return self._latest_undo
 
     class Meta:
-        indexes = [models.Index(fields=["patient", "dentition"], name="tooth_patient_set")]
+        indexes = [
+            models.Index(fields=["patient", "dentition"], name="tooth_patient_set"),
+            # The live signal's chart stamp for a branch, read from the index alone.
+            models.Index(
+                fields=["branch", "updated_at"],
+                name="tooth_branch_updated",
+                condition=models.Q(is_deleted=False),
+            ),
+        ]
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(patient_share_pt__gte=0) & models.Q(company_share_pt__gte=0),

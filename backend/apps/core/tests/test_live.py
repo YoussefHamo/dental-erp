@@ -1,0 +1,146 @@
+"""The live signal: one cheap question every open screen asks on the same five-second beat.
+
+Main, 6 Dec: the answer has to cost one indexed read per thing and nothing else, because the
+whole design rests on it being cheap. These tests pin the shape of the answer, that a write moves
+the right stamp, and that a branch the caller cannot see is refused rather than answered.
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
+
+from apps.appointments.models import Appointment
+from apps.billing.tests import conftest as billing_world
+from apps.chart.models import ProcedureType, ToothEntry
+from apps.core.models import Notification
+from apps.core.tests.helpers import logged_in_client
+
+world = billing_world.world
+
+pytestmark = pytest.mark.django_db
+
+URL = "/api/v1/live/"
+
+
+@pytest.fixture
+def desk(world):
+    return world["c"]["reception"]
+
+
+def live(client, branch_id, **params):
+    response = client.get(URL, {"branch": branch_id, **params})
+    assert response.status_code == 200, response.content
+    return response.json()
+
+
+def test_the_answer_is_the_three_stamps(world, desk):
+    body = live(desk, world["branch"].pk)
+    assert body["branch"] == world["branch"].pk
+    assert set(body) == {"now", "branch", "appointments", "chart", "notifications"}
+    assert body["appointments"] is None and body["chart"] is None
+    assert body["notifications"] is None
+
+
+def test_a_booking_moves_the_appointment_stamp(world, desk):
+    before = live(desk, world["branch"].pk)["appointments"]
+    start = timezone.now().replace(second=0, microsecond=0)
+    Appointment.objects.create(
+        patient_id=world["patient"],
+        doctor=world["doctor"],
+        branch=world["branch"],
+        start=start,
+        end=start + timedelta(minutes=30),
+    )
+    after = live(desk, world["branch"].pk)["appointments"]
+    assert after is not None and (before is None or after > before)
+
+
+def test_a_chart_entry_moves_the_chart_stamp(world, desk):
+    kind = ProcedureType.objects.create(
+        code="LIVEFILL",
+        name_ar="حشو",
+        color="#123456",
+        billing_procedure_id=world["procs"]["FILL"],
+    )
+    before = live(desk, world["branch"].pk)["chart"]
+    ToothEntry.objects.create(
+        patient_id=world["patient"],
+        branch=world["branch"],
+        dentition="permanent",
+        tooth="16",
+        procedure_type=kind,
+        doctor=world["doctor"],
+    )
+    after = live(desk, world["branch"].pk)["chart"]
+    assert after is not None and (before is None or after > before)
+
+
+def test_a_notification_moves_the_notification_stamp(world, desk):
+    user = world["users"]["reception"]
+    before = live(desk, world["branch"].pk)["notifications"]
+    Notification.objects.create(user=user, kind="test", title_ar="إشعار", body_ar="")
+    after = live(desk, world["branch"].pk)["notifications"]
+    assert after is not None and (before is None or after > before)
+
+
+def test_since_answers_changed_in_one_word(world, desk):
+    body = live(desk, world["branch"].pk)
+    assert live(desk, world["branch"].pk, since=body["now"])["changed"] is False
+    Notification.objects.create(
+        user=world["users"]["reception"], kind="test", title_ar="إشعار", body_ar=""
+    )
+    assert live(desk, world["branch"].pk, since=body["now"])["changed"] is True
+
+
+def test_a_branch_outside_the_callers_scope_is_refused(world, desk):
+    from apps.core.models import Branch
+
+    other = Branch.objects.exclude(pk=world["branch"].pk).first()
+    response = desk.get(URL, {"branch": other.pk})
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "branch_not_allowed"
+    assert desk.get(URL, {"branch": "not-a-number"}).status_code == 403
+
+
+def test_the_answer_costs_one_read_per_thing(world, desk):
+    """Auth plus three indexed aggregates, and nothing else: no rows are fetched to build it."""
+    with CaptureQueriesContext(connection) as caught:
+        live(desk, world["branch"].pk)
+    stamps = [
+        q["sql"]
+        for q in caught.captured_queries
+        if "MAX(" in q["sql"].upper() and "updated_at" in q["sql"]
+    ]
+    assert len(stamps) == 3, caught.captured_queries
+    for sql in stamps:
+        assert "LIMIT" not in sql.upper()  # an aggregate over an index, not a page of rows
+    # The rest is the session, the user and the role's permissions: the answer itself adds three.
+    assert len(caught.captured_queries) <= 12, caught.captured_queries
+
+
+def test_an_owner_with_no_branch_of_their_own_still_asks_by_branch(world):
+    """The owner sees every branch, so the question is still scoped by the branch the screen shows."""
+    owner = logged_in_client(world["users"]["owner"])
+    assert live(owner, world["branch"].pk)["branch"] == world["branch"].pk
+
+
+def test_the_poll_has_its_own_throttle_scope():
+    """Five seconds a screen is twelve a minute a tab; the app's ordinary 100 a minute would
+    throttle the poll itself for anyone with a few tabs open."""
+    from config.settings import base as base_settings
+
+    from apps.core.api.live_views import LiveView
+
+    # The deployed rates, not the test ones: the test settings raise every scope to 100000.
+    rates = base_settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]
+    scope = LiveView.throttle_classes[0].scope
+    assert scope == "live"
+    live = int(rates["live"].split("/")[0])
+    ordinary = int(rates["user"].split("/")[0])
+    assert live >= ordinary * 2
+    assert live >= 240  # twenty tabs on the five-second beat
