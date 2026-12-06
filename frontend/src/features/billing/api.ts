@@ -5,9 +5,9 @@ export const catalogue = (branch: number, doctor: number, patient?: number) =>
   http.get<CatalogueItem[]>(`/billing/procedures/?branch=${branch}&doctor=${doctor}${patient ? `&patient=${patient}` : ""}`);
 /** Every procedure with no price: for pickers (the owner adding a company price). */
 export const catalogueAll = (branch: number) => http.get<CatalogueItem[]>(`/billing/procedures/?branch=${branch}`);
-export const listInvoices = (branch: number, shift?: number, status?: string) =>
+export const listInvoices = (branch: number, shift?: number, status?: string, limit = 50) =>
   http.get<InvoiceRow[]>(
-    `/invoices/?branch=${branch}${shift ? `&shift=${shift}` : ""}${status ? `&status=${status}` : ""}`,
+    `/invoices/?branch=${branch}${shift ? `&shift=${shift}` : ""}${status ? `&status=${status}` : ""}&limit=${limit}`,
   );
 export const listPatientInvoices = (patient: number) => http.get<InvoiceRow[]>(`/invoices/?patient=${patient}&limit=200`);
 export const getInvoice = (id: number) => http.get<Invoice>(`/invoices/${id}/`);
