@@ -48,6 +48,13 @@ def paid_toward(invoice_id: int) -> int:
     return net_paid(invoice_id) + advances_applied_pt(invoice_id)
 
 
+def branch_has_counters(branch_id: int) -> bool:
+    """Whether this branch keeps named drawers at all. The counter rule only bites when it does."""
+    from apps.appointments.models import Counter
+
+    return Counter.objects.filter(branch_id=branch_id).exists()
+
+
 def first_counter_id(branch) -> int | None:
     """The counter a seed opens a drawer on: the branch's first, or None in a branch with none."""
     from apps.appointments.models import Counter
