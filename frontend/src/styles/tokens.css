@@ -109,6 +109,20 @@
   --glass-blur: 14px;
   --glass-fallback: #013334;
 
+  /* ---- Glass surfaces for reading (الإشعارات) ------------------------- */
+  /* Cards of a list, not buttons: the fill stays mostly opaque so text never sits on a moving
+     backdrop. Contrast is computed on the worst case, the fill over the darkest ground stop
+     (#BDEBEA): read card (#F7FEFE at 0.72) = #E7F9F8, primary text 12.66:1, secondary 6.72:1,
+     muted 5.24:1, accent 5.56:1; unread card (#FFFFFF at 0.88) = #F7FDFC, primary 13.39:1,
+     muted 5.54:1. The solid fallback is surface-1 / white, which is lighter still. */
+  --glass-ground-a: #BDEBEA;
+  --glass-ground-b: #E4F7F7;
+  --glass-card-fill: rgba(247, 254, 254, 0.72);
+  --glass-card-fill-unread: rgba(255, 255, 255, 0.88);
+  --glass-card-edge: rgba(255, 255, 255, 0.8);
+  --glass-card-shadow: 0 4px 16px rgba(1, 51, 52, 0.08);
+  --glass-card-blur: 12px;
+
   /* ---- Density -------------------------------------------------------- */
   --row-height: 40px;      /* table rows, list rows */
   --field-height: 40px;    /* inputs, selects */
