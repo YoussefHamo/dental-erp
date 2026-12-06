@@ -86,6 +86,14 @@ export function ShiftPage() {
               {s.counter && (
                 <div className="totals__row"><span>{t("shift.counter")}</span><span className="v">{s.counter.name}</span></div>
               )}
+              {/* A drawer with no counter is not an empty drawer: it is a drawer that cannot see
+                  its own bills. Say so here, where the counter would be, not on the invoice list
+                  as "nothing owed" (reviewer, 6 Dec). */}
+              {s.needs_counter && (
+                <p className="lock-note" role="status" data-testid="shift-needs-counter">
+                  {t("shift.needs_counter")}
+                </p>
+              )}
               <div className="totals__row"><span>{t("shift.float")}</span><span className="v">{formatEgp(s.opening_float)}</span></div>
               <div className="totals__row"><span>{t("shift.cash_collected")}</span><span className="v">{formatEgp(s.cash_collected)}</span></div>
               <div className="totals__row"><span>{t("shift.cash_refunded")}</span><span className="v">{formatEgp(s.cash_refunded)}</span></div>

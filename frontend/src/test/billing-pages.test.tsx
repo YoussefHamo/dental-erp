@@ -10,7 +10,7 @@ const me = { ...receptionMe, permissions: ["invoices.read", "invoices.write", "p
 const zero = { payments: "0.00", refunds: "0.00", net: "0.00", deposits: "0.00" };
 const shift: Shift = {
   id: 5, branch: { id: 1, code: "MI" }, cashier: { id: 1, full_name: "منى عبد الله" }, opened_at: "2026-12-04T07:00:00Z", closed_at: null,
-  counter: null,
+  counter: null, needs_counter: false,
   is_open: true, opening_float: "500.00", cash_collected: "2000.00", cash_refunded: "0.00", cash_deposits: "500.00",
   deposits: { count: 1, total: "500.00" }, expected_cash: "3000.00", counted_cash: null, variance: null,
   by_method: { cash: { ...zero, deposits: "500.00" }, card: zero, vodafone_cash: zero, instapay: zero, orange_cash: zero }, late_collections: { count: 0, total: "0.00" }, late_refunds: { count: 0, total: "0.00" },
@@ -59,10 +59,20 @@ describe("shift close screen", () => {
     await userEvent.click(screen.getByRole("button", { name: ar["shift.close"] }));
     expect(await screen.findByRole("alert")).toHaveTextContent(ar["shift.err.shift_has_drafts"]);
   });
+
+  it("says the drawer has no counter, where the counter would be", async () => {
+    server.use(
+      http.get("/api/v1/shifts/current/", () => HttpResponse.json({ ...shift, needs_counter: true })),
+      http.get("/api/v1/counters/", () => HttpResponse.json([])),
+    );
+    renderApp("/shift");
+    expect(await screen.findByTestId("shift-needs-counter")).toHaveTextContent(ar["shift.needs_counter"]);
+  });
 });
 
 describe("invoice list", () => {
   it("lists invoices with server totals", async () => {
+    server.use(http.get("/api/v1/shifts/current/", () => HttpResponse.json(shift)));
     server.use(http.get("/api/v1/invoices/", () => HttpResponse.json([{
       id: 9, number: "INV-MI-000009", status: "issued", paid_state: "partial", invoice_date: "2026-12-04", branch: { id: 1, code: "MI" },
       patient: { id: 3, full_name: "نورهان سيد", file_number: "MI-000123" }, doctor: { id: 7, full_name: "د. أحمد" }, total: "5800.00", paid: "2000.00", remaining: "3800.00",
@@ -71,6 +81,17 @@ describe("invoice list", () => {
     expect(await screen.findByText("INV-MI-000009")).toBeInTheDocument();
     expect(screen.getByText("5,800.00")).toBeInTheDocument();
     expect(screen.getByText(ar["bill.state.partial"])).toBeInTheDocument();
+  });
+
+  it("says why the list is empty when the drawer has no counter, instead of nothing owed", async () => {
+    server.use(
+      http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...me, money_own_shift: true })),
+      http.get("/api/v1/shifts/current/", () => HttpResponse.json({ ...shift, needs_counter: true })),
+      http.get("/api/v1/invoices/", () => HttpResponse.json([])),
+    );
+    renderApp("/invoices");
+    expect(await screen.findByTestId("bill-empty-needs-counter")).toHaveTextContent(ar["bill.empty_needs_counter"]);
+    expect(screen.queryByText(ar["bill.empty"])).toBeNull();
   });
 });
 
