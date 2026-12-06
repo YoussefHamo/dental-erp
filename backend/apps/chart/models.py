@@ -227,6 +227,13 @@ class ToothEntry(BranchScopedModel):
                 name="tooth_branch_updated",
                 condition=models.Q(is_deleted=False),
             ),
+            # The same stamp for one patient, which is what an open chart asks for: a doctor's
+            # screen must never jump because another patient in the branch was charted.
+            models.Index(
+                fields=["patient", "updated_at"],
+                name="tooth_patient_updated",
+                condition=models.Q(is_deleted=False),
+            ),
         ]
         constraints = [
             models.CheckConstraint(

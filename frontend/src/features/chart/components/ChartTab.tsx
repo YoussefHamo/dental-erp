@@ -1,8 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { t } from "../../../i18n";
 import { clockFromIso } from "../../../lib/clock";
 import { shortDate } from "../../../lib/format";
+import { useLiveSignal } from "../../../lib/live";
 import { billError } from "../../billing/errors";
 import { useMe } from "../../auth/hooks";
 import type { Patient } from "../../patients/types";
@@ -60,6 +62,13 @@ export function ChartTab({ patient, appointment }: { patient: Patient; appointme
   const priorApproval = usePriorApproval(patient.id);
 
   const q = useChart(patient.id, dentition, canRead);
+  // This file's own chart stamp: when another screen writes to this patient's chart, this one
+  // refetches. Another patient's chart never moves it.
+  const live = useLiveSignal(patient.branch.id, patient.id);
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (live.chart > 0) void qc.invalidateQueries({ queryKey: ["chart", patient.id] });
+  }, [live.chart, patient.id, qc]);
   const canReadPlans = me?.permissions.includes("plans.read") ?? false;
   const canRequest = me?.permissions.includes("approvals.request") ?? false;
   const canUndo = me?.permissions.includes("chart.undo_request") ?? false;

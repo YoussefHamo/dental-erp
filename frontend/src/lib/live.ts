@@ -30,12 +30,18 @@ interface LiveBody extends LiveStamps {
   branch: number;
 }
 
-export function useLiveSignal(branch: number | null | undefined): LiveMoved {
+export function useLiveSignal(
+  branch: number | null | undefined,
+  patient?: number | null,
+): LiveMoved {
   const [moved, setMoved] = useState<LiveMoved>(NONE);
   const seen = useRef<LiveStamps | null>(null);
   const query = useQuery<LiveBody, ApiError, LiveStamps>({
-    queryKey: ["live", branch ?? 0],
-    queryFn: () => http.get<LiveBody>(`/live/?branch=${branch}`),
+    queryKey: ["live", branch ?? 0, patient ?? 0],
+    // With a patient the chart stamp is that file's, so an open chart never jumps for another
+    // patient's work.
+    queryFn: () =>
+      http.get<LiveBody>(`/live/?branch=${branch}${patient ? `&patient=${patient}` : ""}`),
     enabled: branch != null,
     refetchInterval: LIVE_INTERVAL_MS,
     // A hidden tab asks nothing; coming back runs one check at once.

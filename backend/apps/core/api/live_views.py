@@ -58,9 +58,19 @@ class LiveView(APIView):
         if branch_id not in allowed_branch_ids(request.user):
             raise PermissionDeniedForRole("No access to that branch.", code="branch_not_allowed")
 
+        # `patient` narrows the chart stamp to one file: an open chart asks for its own patient,
+        # so a doctor's screen never jumps because another patient in the branch was charted.
+        chart = ToothEntry.objects.filter(branch_id=branch_id)
+        raw_patient = request.query_params.get("patient", "").strip()
+        if raw_patient:
+            try:
+                chart = chart.filter(patient_id=int(raw_patient))
+            except ValueError:
+                raise PermissionDeniedForRole("No access to that patient.", code="patient_not_allowed")
+
         stamps = {
             "appointments": _stamp(Appointment.objects.filter(branch_id=branch_id)),
-            "chart": _stamp(ToothEntry.objects.filter(branch_id=branch_id)),
+            "chart": _stamp(chart),
             "notifications": _stamp(Notification.objects.filter(user=request.user)),
         }
         body = {"now": timezone.now().isoformat(), "branch": branch_id}

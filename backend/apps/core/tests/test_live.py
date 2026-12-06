@@ -144,3 +144,45 @@ def test_the_poll_has_its_own_throttle_scope():
     ordinary = int(rates["user"].split("/")[0])
     assert live >= ordinary * 2
     assert live >= 240  # twenty tabs on the five-second beat
+
+
+def test_the_chart_stamp_can_be_asked_for_one_patient(world, desk):
+    """A doctor's open chart asks about its own file: another patient's entry must not move it."""
+    from apps.patients.models import Patient
+    from apps.patients.tests.helpers import payload
+
+    kind = ProcedureType.objects.create(
+        code="LIVEPAT",
+        name_ar="حشو",
+        color="#123456",
+        billing_procedure_id=world["procs"]["FILL"],
+    )
+    made = desk.post(
+        "/api/v1/patients/",
+        payload(full_name="سلمى حسن اختبار", phone_raw="01212340099"),
+        format="json",
+    )
+    assert made.status_code == 201, made.content
+    other = Patient.objects.get(pk=made.json()["id"])
+    mine = Patient.objects.get(pk=world["patient"])
+    before = live(desk, world["branch"].pk, patient=mine.pk)["chart"]
+    ToothEntry.objects.create(
+        patient=other,
+        branch=world["branch"],
+        dentition="permanent",
+        tooth="26",
+        procedure_type=kind,
+        doctor=world["doctor"],
+    )
+    assert live(desk, world["branch"].pk, patient=mine.pk)["chart"] == before
+    assert live(desk, world["branch"].pk)["chart"] is not None  # the branch still sees it
+
+    ToothEntry.objects.create(
+        patient=mine,
+        branch=world["branch"],
+        dentition="permanent",
+        tooth="16",
+        procedure_type=kind,
+        doctor=world["doctor"],
+    )
+    assert live(desk, world["branch"].pk, patient=mine.pk)["chart"] is not None
