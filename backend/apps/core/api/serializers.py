@@ -33,6 +33,7 @@ class MeOutSerializer(serializers.ModelSerializer):
     default_branch_id = serializers.SerializerMethodField()
     money_own_shift = serializers.SerializerMethodField()
     can_edit_money = serializers.SerializerMethodField()
+    can_override_close = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -47,6 +48,7 @@ class MeOutSerializer(serializers.ModelSerializer):
             "default_branch_id",
             "money_own_shift",
             "can_edit_money",
+            "can_override_close",
             "must_change_password",
         ]
         read_only_fields = fields
@@ -63,6 +65,15 @@ class MeOutSerializer(serializers.ModelSerializer):
         from apps.billing.selectors import scoped_to_own_shifts
 
         return scoped_to_own_shifts(user)
+
+    def get_can_override_close(self, user: User) -> bool:
+        """Whether this person may close a drawer that still owes money, with a written reason.
+
+        The same answer the shift carries, from one place: the screen shows the reason box or the
+        "ask a manager" line, never a guess from a role code."""
+        from apps.billing.services.shifts import can_override_close
+
+        return can_override_close(user)
 
     def get_can_edit_money(self, user: User) -> bool:
         """Whether this person may change a money amount; the screens show the rest read-only."""

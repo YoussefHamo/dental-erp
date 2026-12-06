@@ -104,8 +104,8 @@ def test_voiding_the_bill_leaves_the_work_owing(world, patient_obj, type_for):
     # and a period asked for on the wrong day answers zero (found 6 Dec).
     day = today_cairo()
     balance_before = patient_balance_pt(owner, patient_obj.pk)
-    unissued_before = invoice_bridge(owner, day, day)["completed_unissued_pt"]
-    assert unissued_before > 0  # the draft is counted while it holds the work
+    # Issued, so the report counts it as billed work with nothing unissued behind it.
+    assert invoice_bridge(owner, day, day)["completed_unissued_pt"] == 0
 
     invoice = Invoice.objects.get(pk=entry.invoice_line.invoice_id)
     void(user=world["users"]["owner"], invoice_id=invoice.pk, reason="wrong procedure")
@@ -117,7 +117,7 @@ def test_voiding_the_bill_leaves_the_work_owing(world, patient_obj, type_for):
     # rather than dropping to zero: money is still owed (Youssef, 5 Dec).
     bridge = invoice_bridge(owner, day, day)
     assert bridge["completed_unissued"] == 1
-    assert bridge["completed_unissued_pt"] == unissued_before
+    assert bridge["completed_unissued_pt"] == entry.patient_share_pt
     assert patient_balance_pt(owner, patient_obj.pk) == balance_before
 
 
@@ -179,8 +179,8 @@ def test_the_same_tooth_completed_twice_refuses_a_second_charge(world, patient_o
             status="completed",
         )
     assert exc.value.code == "entry_already_completed"
-    draft = Invoice.objects.get(patient=patient_obj, status=InvoiceStatus.DRAFT, is_deleted=False)
-    assert draft.lines.filter(is_deleted=False).count() == 1
+    bill = Invoice.objects.get(patient=patient_obj, status=InvoiceStatus.ISSUED, is_deleted=False)
+    assert bill.lines.filter(is_deleted=False).count() == 1
 
 
 def test_an_old_unbilled_completion_is_never_swept_into_a_new_bill(world, patient_obj, type_for):
@@ -195,8 +195,13 @@ def test_an_old_unbilled_completion_is_never_swept_into_a_new_bill(world, patien
         procedure_type_id=kind.pk,
         status="completed",
     )
-    # An undo leaves the work owing with no bill, the way a released line does.
-    release_completion_line(first, actor=world["users"]["doctor"])
+    # Voided, the work owes again with no bill behind it.
+    first.refresh_from_db()
+    void(
+        user=world["users"]["owner"],
+        invoice_id=first.invoice_line.invoice_id,
+        reason="اتلغت عشان تتكتب تاني",
+    )
     first.refresh_from_db()
     assert first.invoice_line_id is None
     open_shift(world)
@@ -260,8 +265,6 @@ def _visit(world, patient_obj, day_offset: int = 0):
 
 def test_the_same_tooth_may_be_completed_again_in_a_later_visit(world, patient_obj, type_for):
     """A filling three months ago must not block a real one today (Youssef, 5 Dec)."""
-    from apps.billing.services.invoices import issue
-
     open_shift(world)
     kind = type_for("FILLINGV", "FILL")
     first_visit = _visit(world, patient_obj, day_offset=-30)
@@ -287,8 +290,8 @@ def test_the_same_tooth_may_be_completed_again_in_a_later_visit(world, patient_o
         completed_on=old_day,
         completed_at=datetime.combine(old_day, time(11, 0), tzinfo=CAIRO),
     )
-    first_draft = Invoice.objects.get(patient=patient_obj, status=InvoiceStatus.DRAFT)
-    issue(user=world["users"]["reception"], invoice_id=first_draft.pk)
+    first_bill = Invoice.objects.get(pk=first.invoice_line.invoice_id)
+    assert first_bill.status == InvoiceStatus.ISSUED
 
     second = record_entry(
         user=world["doctor"],
@@ -300,12 +303,12 @@ def test_the_same_tooth_may_be_completed_again_in_a_later_visit(world, patient_o
         appointment_id=second_visit.pk,
     )
     assert first.pk != second.pk
-    # Each visit keeps its own draft, and the later one carries only today's work.
-    second_draft = Invoice.objects.get(patient=patient_obj, status=InvoiceStatus.DRAFT)
-    assert second_draft.pk != first_draft.pk
-    assert second_draft.lines.filter(is_deleted=False).count() == 1
+    # Each visit keeps its own bill, and the later one carries only today's work.
     second.refresh_from_db()
-    assert second.invoice_line.invoice_id == second_draft.pk
+    second_bill = Invoice.objects.get(pk=second.invoice_line.invoice_id)
+    assert second_bill.pk != first_bill.pk
+    assert second_bill.lines.filter(is_deleted=False).count() == 1
+    assert second_bill.status == InvoiceStatus.ISSUED
 
 
 def test_the_same_tooth_twice_in_one_visit_is_refused(world, patient_obj, type_for):
@@ -407,11 +410,20 @@ def test_taking_a_completion_back_does_not_crash_the_next_line(world, patient_ob
         status="planned",
     )
     set_entry_status(user=world["doctor"], entry=first, status="completed")
+    # A numbered bill does not lose a line: the completion comes back only after the bill is voided.
+    first.refresh_from_db()
+    void(
+        user=world["users"]["owner"],
+        invoice_id=first.invoice_line.invoice_id,
+        reason="الشغل اتلغى في نفس اليوم",
+    )
+    first.refresh_from_db()
     set_entry_status(user=world["doctor"], entry=first, status="planned")
     set_entry_status(user=world["doctor"], entry=second, status="completed")
 
-    draft = Invoice.objects.get(patient=patient_obj, status=InvoiceStatus.DRAFT)
-    live = InvoiceLine.objects.filter(invoice=draft)
+    second.refresh_from_db()
+    bill = Invoice.objects.get(pk=second.invoice_line.invoice_id)
+    live = InvoiceLine.objects.filter(invoice=bill)
     positions = sorted(ln.position for ln in live)
     assert len(positions) == len(set(positions))
     assert second.refresh_from_db() is None  # the second completion stands, with its line
@@ -484,6 +496,13 @@ def test_completing_again_after_an_undo_stamps_today(world, patient_obj, type_fo
     )
     entry.refresh_from_db()
 
+    # The bill is voided first: a numbered bill cannot lose a line under it.
+    void(
+        user=world["users"]["owner"],
+        invoice_id=entry.invoice_line.invoice_id,
+        reason="اتاخدت تاني للاختبار",
+    )
+    entry.refresh_from_db()
     set_entry_status(user=world["doctor"], entry=entry, status="planned")
     entry.refresh_from_db()
     # Taking it back leaves the record of when the work was done alone.

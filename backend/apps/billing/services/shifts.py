@@ -15,12 +15,23 @@ from apps.billing.models import (
     PaymentMethod,
     Shift,
 )
+from apps.billing.money import fmt_egp
 from apps.billing.services.common import not_found
 from apps.appointments.models import Counter
 from apps.core.errors import InvariantViolation, PermissionDeniedForRole, ValidationFailed
 from apps.core.models import AuditAction, Branch, User
+from apps.core.permissions_registry import RoleCode
 from apps.core.selectors import allowed_branch_ids, for_user
 from apps.core.services.audit import record_audit
+
+
+def can_override_close(user: User) -> bool:
+    """Whether this person may close a drawer that still owes money, on the record.
+
+    Owner or branch manager only: the desk cannot write off a patient's debt by closing its drawer.
+    The screens read this answer from the payload instead of inferring it from a role code
+    (Youssef, 6 Dec)."""
+    return user.role.code in {RoleCode.OWNER.value, RoleCode.BRANCH_MANAGER.value}
 
 
 def shift_totals(shift: Shift) -> dict:
@@ -127,15 +138,28 @@ def open_shift(
 
 @transaction.atomic
 def close_shift(
-    *, user: User, shift_id: int, counted_cash_pt: int, note: str = "", ip=None
+    *,
+    user: User,
+    shift_id: int,
+    counted_cash_pt: int,
+    note: str = "",
+    override_reason: str = "",
+    ip=None,
 ) -> Shift:
     shift = (
         for_user(Shift.objects.select_for_update(of=("self",)), user).filter(pk=shift_id).first()
     )
     if shift is None:
         raise not_found()
-    if shift.user_id != user.pk:
-        raise PermissionDeniedForRole("Only the cashier closes their own shift.")
+    if shift.user_id != user.pk and not (can_override_close(user) and override_reason.strip()):
+        # The cashier closes their own drawer. The owner or the branch manager can close it for
+        # them, but only on the record: the reason is the difference between an override and
+        # someone quietly closing another person's cash (Youssef, 6 Dec).
+        raise PermissionDeniedForRole(
+            "Only the cashier closes their own shift, or the owner or branch manager with a "
+            "written reason.",
+            code="shift_other_cashier",
+        )
     if shift.closed_at is not None:
         raise InvariantViolation("This shift is already closed.", code="shift_closed")
     if counted_cash_pt < 0:
@@ -146,26 +170,35 @@ def close_shift(
     # be able to stop a cashier closing a drawer they never touched (Youssef, 6 Dec). A bill that
     # still owes money is different - closing with it unpaid is the manager's call, on the record.
     from apps.billing import selectors
-    from apps.core.permissions_registry import RoleCode
 
-    owing = (
+    owing = list(
         Invoice.objects.filter(shift=shift, status=InvoiceStatus.ISSUED)
         .annotate(received_pt=selectors._received_pt())
         .filter(total_pt__gt=F("received_pt"))
-        .count()
+        .select_related("patient")
+        .order_by("pk")
     )
-    if owing:
-        closing_as_manager = user.role.code in {
-            RoleCode.OWNER.value,
-            RoleCode.BRANCH_MANAGER.value,
-        }
-        if not (closing_as_manager and note.strip()):
-            raise InvariantViolation(
-                f"فيه {owing} فاتورة لسه عليها فلوس. القفل ده محتاج مدير أو صاحب العيادة "
-                "ومكتوب السبب.",
-                code="shift_has_debt",
-                details={"invoices_owing": owing},
-            )
+    if owing and not (can_override_close(user) and override_reason.strip()):
+        # The screen draws this list: the patient, the bill to open and what it still owes. The
+        # same refusal serves the desk (ask a manager) and the manager (write why and close).
+        raise InvariantViolation(
+            "الدرج ده لسه عليه فواتير عليها فلوس. تتحصل الأول، أو يقفله المدير أو صاحب العيادة "
+            "بسبب مكتوب.",
+            code="shift_unpaid_patients",
+            details={
+                "patients": [
+                    {
+                        "id": inv.patient_id,
+                        "name": inv.patient.full_name,
+                        "invoice_id": inv.pk,
+                        "invoice_number": inv.number or "",
+                        "owed": fmt_egp(inv.total_pt - inv.received_pt),
+                    }
+                    for inv in owing
+                ],
+                "can_override_close": can_override_close(user),
+            },
+        )
     totals = shift_totals(shift)
     shift.expected_cash_pt = totals["expected_cash_pt"]
     shift.counted_cash_pt = counted_cash_pt
@@ -188,8 +221,10 @@ def close_shift(
             "expected_cash_pt": shift.expected_cash_pt,
             "counted_cash_pt": counted_cash_pt,
             "variance_pt": shift.variance_pt,
+            "override_reason": override_reason.strip(),
+            "unpaid_patients": len(owing),
         },
-        reason=shift.note,
+        reason=override_reason.strip() or shift.note,
         ip=ip,
     )
     return shift

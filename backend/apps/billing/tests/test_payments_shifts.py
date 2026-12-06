@@ -434,20 +434,47 @@ def test_17_a_closed_shift_takes_nothing_more_and_keeps_its_snapshot(world):
     assert Shift.objects.get(pk=s["id"]).counted_cash_pt == 40_000
 
 
-def test_17_close_is_refused_while_a_draft_is_in_the_shift(world):
+def test_17_a_draft_never_blocks_a_close(world):
+    """An unissued draft holds no cash, so it is not the drawer's business (Youssef, 6 Dec)."""
     s = open_shift(world)
-    d = draft(world).json()
+    draft(world)
     r = world["c"]["reception"].post(
         f"/api/v1/shifts/{s['id']}/close/", {"counted_cash": "0"}, format="json"
     )
-    assert r.status_code == 409 and code_of(r) == "shift_has_drafts"
-    world["c"]["reception"].post(f"/api/v1/invoices/{d['id']}/issue/")
-    assert (
-        world["c"]["reception"]
-        .post(f"/api/v1/shifts/{s['id']}/close/", {"counted_cash": "0"}, format="json")
-        .status_code
-        == 200
+    assert r.status_code == 200, r.json()
+    assert r.json()["drafts"] == 1 and r.json()["is_open"] is False
+
+
+def test_17_a_drawer_that_still_owes_names_the_patients_and_the_desk_cannot_close_it(world):
+    s = open_shift(world)
+    inv = issued(world)
+    r = world["c"]["reception"].post(
+        f"/api/v1/shifts/{s['id']}/close/", {"counted_cash": "0"}, format="json"
     )
+    assert r.status_code == 409 and code_of(r) == "shift_unpaid_patients"
+    details = r.json()["error"]["details"]
+    assert details["can_override_close"] is False
+    row = details["patients"][0]
+    assert row["invoice_id"] == inv["id"] and row["invoice_number"] == inv["number"]
+    assert row["owed"] == inv["total"] and row["name"]
+    assert Shift.objects.get(pk=s["id"]).closed_at is None
+
+
+def test_17_the_manager_closes_an_owing_drawer_on_the_record(world):
+    s = open_shift(world)
+    issued(world)
+    body = {"counted_cash": "0", "override_reason": "المريض مشي وهو مش دافع، والمدير عارف"}
+    # The cashier's own drawer, and it owes: her override reason buys her nothing.
+    mine = world["c"]["reception"].post(f"/api/v1/shifts/{s['id']}/close/", body, format="json")
+    assert mine.status_code == 409 and code_of(mine) == "shift_unpaid_patients"
+    ok = world["c"]["manager"].post(f"/api/v1/shifts/{s['id']}/close/", body, format="json")
+    assert ok.status_code == 200, ok.json()
+    assert ok.json()["is_open"] is False
+    from apps.core.models import AuditLog
+
+    row = AuditLog.objects.filter(object_type="shift", object_id=s["id"]).order_by("-pk").first()
+    assert row.reason.startswith("المريض مشي")
+    assert row.after["override_reason"].startswith("المريض مشي")
 
 
 def test_17_after_close_the_invoice_cannot_be_voided_or_edited(world):
