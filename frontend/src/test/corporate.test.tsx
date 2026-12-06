@@ -120,6 +120,19 @@ describe("Settings > Companies", () => {
     expect(screen.queryByRole("button", { name: ar["co.price.add"] })).toBeNull();
   });
 
+  it("does not say a company has no prices when the price read failed", async () => {
+    // One call failed and the card printed "no prices for this company" - a claim about a list it
+    // had not read (audit, 7 Dec).
+    server.use(signedIn(owner), http.get("/api/v1/companies/", () => HttpResponse.json(full)),
+      http.get("/api/v1/companies/3/prices/", () =>
+        HttpResponse.json({ error: { code: "server_error", message: "x", field_errors: {}, trace_id: "t" } }, { status: 500 })),
+      http.get("/api/v1/billing/procedures/", () => HttpResponse.json([])));
+    renderApp("/settings/companies");
+    await userEvent.click(await screen.findByRole("button", { name: ar["co.edit"] }));
+    expect(await screen.findByText(ar["co.prices_load_error"])).toBeInTheDocument();
+    expect(screen.queryByText(ar["co.prices_empty"])).toBeNull();
+  });
+
   it("shows prices read-only without pricing.manage", async () => {
     const acct = { ...owner, permissions: ["companies.read", "companies.pick", "branches.read"] };
     server.use(signedIn(acct), http.get("/api/v1/companies/", () => HttpResponse.json(full)),

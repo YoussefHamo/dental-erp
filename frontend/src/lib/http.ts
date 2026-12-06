@@ -51,6 +51,23 @@ async function toError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, body);
 }
 
+/** Read a successful body, and treat an empty one as the answer it is.
+ *
+ *  `/api/v1/shifts/current/` says "no shift is open" by answering 200 with nothing in the body.
+ *  `res.json()` threw on that empty string, the query went to error, and the guard then hid the
+ *  open-shift form behind a load failure - a legitimate "nothing open" read as a broken read (deploy
+ *  rollback, 7 Dec). A 204 has no body by definition; an empty 200 is the same answer in a sloppier
+ *  envelope, so both come back as null and no screen has to know which one it got.
+ *
+ *  Null and not `undefined`: React Query refuses `undefined` as query data and turns the query into
+ *  an error, so returning `undefined` here would move the same bug one layer down (measured, 7 Dec).
+ */
+async function readBody<T>(res: Response): Promise<T> {
+  const text = await res.text();
+  if (text.trim() === "") return null as T;
+  return JSON.parse(text) as T;
+}
+
 /** A multipart write: the browser sets the boundary, so no Content-Type header here. */
 export async function upload<T>(path: string, form: FormData): Promise<T> {
   let res: Response;
@@ -65,7 +82,7 @@ export async function upload<T>(path: string, form: FormData): Promise<T> {
     throw new ApiError(0, { code: "network_error", message: "Network error" });
   }
   if (!res.ok) throw await toError(res);
-  return (await res.json()) as T;
+  return readBody<T>(res);
 }
 
 export async function request<T>(
@@ -92,8 +109,8 @@ export async function request<T>(
     throw new ApiError(0, { code: "network_error", message: "Network error" });
   }
   if (!res.ok) throw await toError(res);
-  if (res.status === 204) return undefined as T;
-  return (await res.json()) as T;
+  if (res.status === 204) return null as T;
+  return readBody<T>(res);
 }
 
 export const http = {

@@ -513,6 +513,33 @@ it("says older bills exist only when the server sent more than a page", async ()
   short.unmount();
 });
 
+it("offers to open a shift when the server answers 200 with an empty body", async () => {
+  // The live server says "no shift is open" by answering 200 with nothing in the body, not by 204.
+  // The client threw on that empty body, the read went to error, and the guard hid the open form -
+  // the deploy of the error sweep was rolled back for exactly this (7 Dec).
+  server.use(
+    http.get("/api/v1/shifts/current/", () => HttpResponse.text("", { status: 200 })),
+    http.get("/api/v1/counters/", () => HttpResponse.json([])),
+  );
+  renderApp("/shift");
+  expect(await screen.findByRole("button", { name: ar["shift.open"] })).toBeInTheDocument();
+  expect(screen.queryByTestId("shift-load-error")).toBeNull();
+});
+
+it("opens the shift form when the server answers 204 for the current shift", async () => {
+  // The endpoint's own way of saying "no shift is open" is 204 with no body. React Query v5 refuses
+  // a query function that resolves to undefined, so a 204 that came back as undefined put the query
+  // in error and hid the money door - the reviewer reproduced it live (7 Dec). A mocked 200 with a
+  // null body cannot catch this, which is why no test did.
+  server.use(
+    http.get("/api/v1/shifts/current/", () => new HttpResponse(null, { status: 204 })),
+    http.get("/api/v1/counters/", () => HttpResponse.json([])),
+  );
+  renderApp("/shift");
+  expect(await screen.findByRole("button", { name: ar["shift.open"] })).toBeInTheDocument();
+  expect(screen.queryByTestId("shift-load-error")).toBeNull();
+});
+
 it("never offers to open a shift when it could not find out whether one is open", async () => {
   server.use(http.get("/api/v1/shifts/current/", () => err("server_error", 500)));
   renderApp("/shift");

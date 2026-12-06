@@ -341,3 +341,35 @@ describe("the confirmation reads like a sentence", () => {
     ).toEqual([]);
   });
 });
+
+describe("settings → appointments: one read failing out of several", () => {
+  const fail = () =>
+    HttpResponse.json(
+      { error: { code: "server_error", message: "x", field_errors: {}, trace_id: "t" } },
+      { status: 500 },
+    );
+
+  it("does not claim there are no doctors when only the doctors read failed", async () => {
+    // Hosting failed only this one call, and the page still printed "مفيش دكاترة على الفرع ده." -
+    // a claim about a list it had never read. The sweep passes because it fails everything at once;
+    // one read failing is the case that happens (Main, 7 Dec).
+    mockSchedule();
+    server.use(http.get("/api/v1/settings/branches/1/doctors/", fail));
+    renderApp("/settings/appointments");
+    expect(await screen.findByText(ar["sched.load_error"])).toBeInTheDocument();
+    expect(screen.queryByText(ar["sched.no_doctors"])).toBeNull();
+    // And the doctor picker does not offer the same sentence as a choice either.
+    expect(screen.queryByRole("option", { name: ar["sched.no_doctors"] })).toBeNull();
+  });
+
+  it("does not draw an empty week when the doctor's week failed to load", async () => {
+    // An empty seven-row grid reads as "this doctor works no days", and the save button would write
+    // that grid back over a real week.
+    mockSchedule();
+    server.use(http.get("/api/v1/settings/branches/1/doctors/5/", fail));
+    renderApp("/settings/appointments");
+    expect(await screen.findByText(ar["sched.week_load_error"])).toBeInTheDocument();
+    // No row of the week grid is drawn: nothing to tick, and nothing to save back.
+    expect(screen.queryAllByLabelText(new RegExp(ar["sched.works"]))).toHaveLength(0);
+  });
+});
