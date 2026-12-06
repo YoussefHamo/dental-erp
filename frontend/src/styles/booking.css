@@ -537,3 +537,37 @@
 .pick__item { display: flex; width: 100%; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-3); background: none; border: 0; font: inherit; cursor: pointer; text-align: start; }
 .pick__item:hover, .pick__item[aria-pressed="true"] { background: var(--color-brand-mint); }
 .err-banner { padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--color-danger-bg); color: var(--color-danger); font-size: var(--text-small); }
+
+/* The counter row above the day: كل العيادات and one button per counter. It wraps rather than
+   hiding a counter behind a dropdown, so every counter is one press away (Youssef, 6 Dec). */
+.counter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block-end: 8px;
+}
+.counter-bar .filter-chip { flex: 0 0 auto; }
+
+.counter-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.counter-list__row { display: flex; align-items: center; gap: var(--space-2); }
+/* The name sits in the box and stays centred in it: a fixed height with a small line-height
+   draws the text at the top and reads as an empty field with a label above it. */
+.counter-list__row .input, .counter-add .input {
+  flex: 0 1 340px;
+  min-width: 0;
+  max-width: 340px;
+  height: 40px;
+  line-height: 38px;
+  border-color: var(--color-border-strong, var(--color-border));
+}
+.counter-list__card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  display: grid;
+  gap: var(--space-2);
+}
+.counter-list__clinics { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+.counter-add { display: flex; align-items: center; gap: var(--space-2); margin-block-start: var(--space-3); }
+.counter-add .input { flex: 1 1 auto; min-width: 0; }
+.flip-v { transform: rotate(180deg); }

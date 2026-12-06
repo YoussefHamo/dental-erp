@@ -81,6 +81,75 @@ TRANSITIONS: dict[str, frozenset[str]] = {
 CLINICAL_STATUSES = frozenset({Status.PROGRESS, Status.DONE})
 
 
+class Clinic(BranchScopedModel):
+    """One clinic in one branch (spec 05, and the counters the owner groups them into).
+
+    A clinic used to be nothing but the number on a doctor's hours row. It is a row of its own now
+    because two clinics can share a number and only their names tell them apart: "عيادة 1 بيدو" and
+    "عيادة 1 كبار" are different places. The name is unique inside a branch so nobody creates the
+    same clinic twice; `sort_order` is the order the branch lists them in.
+    """
+
+    name_ar = models.CharField(max_length=60)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["branch", "name_ar"],
+                condition=Q(is_deleted=False),
+                name="uniq_live_clinic_name",
+            ),
+        ]
+        ordering = ["sort_order", "id"]
+
+    def __str__(self) -> str:
+        return self.name_ar
+
+
+class Counter(BranchScopedModel):
+    """A named group of clinics in one branch: where a person sits, and what the day view opens on.
+
+    The list is a list of clinics, never a range: one clinic can sit in several counters (clinics 1
+    and 2 are in the pedo counter and in counter 1), and a clinic may sit in none. A branch with no
+    counters is a normal centre and every screen behaves as it did before counters existed.
+    """
+
+    name_ar = models.CharField(max_length=60)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+    clinics = models.ManyToManyField(Clinic, through="CounterClinic", related_name="counters")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["branch", "name_ar"],
+                condition=Q(is_deleted=False),
+                name="uniq_live_counter_name",
+            ),
+        ]
+        ordering = ["sort_order", "id"]
+
+    def __str__(self) -> str:
+        return self.name_ar
+
+
+class CounterClinic(models.Model):
+    """One clinic in one counter, in the order the counter lists it. A join row, not a record."""
+
+    counter = models.ForeignKey(Counter, on_delete=models.CASCADE, related_name="rows")
+    clinic = models.ForeignKey(Clinic, on_delete=models.PROTECT, related_name="+")
+    position = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["counter", "clinic"], name="uniq_counter_clinic"),
+        ]
+        ordering = ["position", "id"]
+
+    def __str__(self) -> str:
+        return f"{self.counter_id}:{self.clinic_id}"
+
+
 class DoctorHours(BranchScopedModel):
     """A doctor's usual hours in one branch on one weekday (0 = Monday ... 6 = Sunday)."""
 
@@ -90,7 +159,12 @@ class DoctorHours(BranchScopedModel):
     end_time = models.TimeField()
     break_start = models.TimeField(null=True, blank=True)
     break_end = models.TimeField(null=True, blank=True)
+    # The number is kept as it was: every screen and every saved week still speaks it, and a
+    # branch that never names its clinics sees no change. The row is what a counter groups.
     clinic_number = models.PositiveSmallIntegerField(null=True, blank=True)
+    clinic = models.ForeignKey(
+        Clinic, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
 
     class Meta:
         constraints = [

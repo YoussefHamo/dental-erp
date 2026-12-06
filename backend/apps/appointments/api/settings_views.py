@@ -13,6 +13,7 @@ from rest_framework.views import APIView
 
 from apps.appointments.api import settings_serializers as s
 from apps.appointments.models import ALLOWED_DURATIONS, LIVE, RELEASING, TRANSITIONS, Status
+from apps.appointments.services import counters as counters_service
 from apps.appointments.services import settings as service
 from apps.core.api.exception_handler import client_ip
 from apps.core.permissions import RolePermission
@@ -50,6 +51,16 @@ def branch_payload(branch_id: int) -> dict:
         "clinics_count": conf.clinics_count,
         "slot_durations": list(conf.slot_durations),
         "allowed_durations": list(ALLOWED_DURATIONS),
+        # The clinics as rows, and the counters grouping them. Both empty on a branch that has not
+        # touched them yet, which is every branch until someone names a clinic.
+        "clinics": [
+            counters_service.clinic_out(row)
+            for row in counters_service.clinics_in_branch(branch_id)
+        ],
+        "counters": [
+            counters_service.counter_out(row)
+            for row in counters_service.counters_in_branch(branch_id)
+        ],
     }
 
 
@@ -242,3 +253,125 @@ class StatusListView(APIView):
                 for code, label in Status.choices
             ]
         )
+
+
+class BranchClinicsView(GenericAPIView):
+    """The branch's clinics as rows: read them, or add one."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.SCHEDULE_MANAGE, "POST": P.SCHEDULE_MANAGE}
+    serializer_class = s.ClinicWriteSerializer
+
+    def get(self, request, branch_id):
+        service._branch_for(request.user, branch_id)  # 404 outside the caller's branches
+        return Response(
+            [counters_service.clinic_out(row) for row in counters_service.clinics_in_branch(branch_id)]
+        )
+
+    def post(self, request, branch_id):
+        data = self.get_serializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        row = counters_service.create_clinic(
+            user=request.user,
+            branch_id=branch_id,
+            name_ar=data.validated_data["name"],
+            ip=client_ip(request),
+        )
+        return Response(counters_service.clinic_out(row), status=http.HTTP_201_CREATED)
+
+
+class ClinicDetailView(GenericAPIView):
+    """Rename a clinic, or delete one nothing points at."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"PATCH": P.SCHEDULE_MANAGE, "DELETE": P.SCHEDULE_MANAGE}
+    serializer_class = s.ClinicWriteSerializer
+
+    def patch(self, request, pk):
+        data = self.get_serializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        row = counters_service.rename_clinic(
+            user=request.user, clinic_id=pk, name_ar=data.validated_data["name"], ip=client_ip(request)
+        )
+        return Response(counters_service.clinic_out(row))
+
+    def delete(self, request, pk):
+        counters_service.delete_clinic(user=request.user, clinic_id=pk, ip=client_ip(request))
+        return Response(status=http.HTTP_204_NO_CONTENT)
+
+
+class BranchCountersView(GenericAPIView):
+    """The branch's counters: read them, add one, or put them in a new order."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.SCHEDULE_MANAGE, "POST": P.SCHEDULE_MANAGE, "PUT": P.SCHEDULE_MANAGE}
+    serializer_class = s.CounterWriteSerializer
+
+    def get(self, request, branch_id):
+        service._branch_for(request.user, branch_id)
+        return Response(
+            [
+                counters_service.counter_out(row)
+                for row in counters_service.counters_in_branch(branch_id)
+            ]
+        )
+
+    def post(self, request, branch_id):
+        data = self.get_serializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        row = counters_service.create_counter(
+            user=request.user,
+            branch_id=branch_id,
+            name_ar=data.validated_data["name"],
+            clinic_ids=data.validated_data.get("clinic_ids") or [],
+            ip=client_ip(request),
+        )
+        return Response(counters_service.counter_out(row), status=http.HTTP_201_CREATED)
+
+    def put(self, request, branch_id):
+        data = s.CounterOrderWriteSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        rows = counters_service.reorder_counters(
+            user=request.user,
+            branch_id=branch_id,
+            counter_ids=data.validated_data["counter_ids"],
+            ip=client_ip(request),
+        )
+        return Response([counters_service.counter_out(row) for row in rows])
+
+
+class CounterDetailView(GenericAPIView):
+    permission_classes = [RolePermission]
+    permission_map = {"PATCH": P.SCHEDULE_MANAGE, "DELETE": P.SCHEDULE_MANAGE}
+    serializer_class = s.CounterWriteSerializer
+
+    def patch(self, request, pk):
+        data = self.get_serializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        row = counters_service.rename_counter(
+            user=request.user, counter_id=pk, name_ar=data.validated_data["name"], ip=client_ip(request)
+        )
+        return Response(counters_service.counter_out(row))
+
+    def delete(self, request, pk):
+        counters_service.delete_counter(user=request.user, counter_id=pk, ip=client_ip(request))
+        return Response(status=http.HTTP_204_NO_CONTENT)
+
+
+class CounterClinicsView(GenericAPIView):
+    """The clinics in one counter, in the order given. The list replaces what was there."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"PUT": P.SCHEDULE_MANAGE}
+    serializer_class = s.CounterClinicsWriteSerializer
+
+    def put(self, request, pk):
+        data = self.get_serializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        row = counters_service.set_counter_clinics(
+            user=request.user,
+            counter_id=pk,
+            clinic_ids=data.validated_data["clinic_ids"],
+            ip=client_ip(request),
+        )
+        return Response(counters_service.counter_out(row))

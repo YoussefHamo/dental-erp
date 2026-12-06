@@ -523,6 +523,7 @@ class ShiftListCreateView(GenericAPIView):
             user=request.user,
             branch_id=d.validated_data["branch"],
             opening_float_pt=d.validated_data["opening_float"],
+            counter_id=d.validated_data.get("counter"),
             ip=client_ip(request),
         )
         return Response(

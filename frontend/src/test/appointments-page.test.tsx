@@ -20,6 +20,9 @@ beforeEach(() => {
     doctors: [{ id: 10, full_name: "د. أحمد", hours }],
     appointments: [appt(1, "booked", "2026-12-07T07:00:00Z", "2026-12-07T07:30:00Z")],
     waiting_count: 3,
+    counter: null,
+    counters: [],
+    my_counter_id: null,
     waiting: [1, 2, 3].map((n) => ({ id: n, position: n, patient: person(20 + n, `منتظر ${n}`), preferred_doctor: null, note: "", since: "2026-12-07T08:00:00Z" })),
   };
   server.use(

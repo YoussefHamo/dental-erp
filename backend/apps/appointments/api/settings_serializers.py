@@ -41,3 +41,24 @@ class DoctorExceptionWriteSerializer(serializers.Serializer):
     start_time = serializers.TimeField(required=False, allow_null=True)
     end_time = serializers.TimeField(required=False, allow_null=True)
     note = serializers.CharField(required=False, allow_blank=True, max_length=200)
+
+
+class ClinicWriteSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=60)
+
+
+class CounterWriteSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=60)
+    clinic_ids = serializers.ListField(
+        child=serializers.IntegerField(), required=False, default=list
+    )
+
+
+class CounterClinicsWriteSerializer(serializers.Serializer):
+    clinic_ids = serializers.ListField(
+        child=serializers.IntegerField(), allow_empty=False
+    )
+
+
+class CounterOrderWriteSerializer(serializers.Serializer):
+    counter_ids = serializers.ListField(child=serializers.IntegerField(), allow_empty=False)

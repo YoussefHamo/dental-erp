@@ -6,7 +6,7 @@ import { ApiError } from "../../../lib/http";
 import { t, type MessageKey } from "../../../i18n";
 import { useBranch } from "../../shell/branchContext";
 import { billError } from "../errors";
-import { useCurrentShift, useShiftActions } from "../hooks";
+import { useBranchCounters, useCurrentShift, useShiftActions } from "../hooks";
 import { formatEgp, fromPiasters, parseAmountInput, toPiasters } from "../money";
 import { METHODS } from "../types";
 
@@ -18,7 +18,9 @@ export function ShiftPage() {
   const { current } = useBranch();
   const shift = useCurrentShift(current?.id);
   const { open, close } = useShiftActions(current?.id ?? 0);
+  const counters = useBranchCounters(current?.id);
   const [float, setFloat] = useState("");
+  const [counter, setCounter] = useState<string>("");
   const [counted, setCounted] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
@@ -49,12 +51,31 @@ export function ShiftPage() {
         )}
         {!s && !shift.isPending && (
           <div className="pay__body">
+            {(counters.data?.length ?? 0) > 0 && (
+              <div className="field">
+                <label className="field__label" htmlFor="shift-counter">{t("shift.counter")}</label>
+                <div className="select-wrap">
+                  <select
+                    className="select"
+                    id="shift-counter"
+                    value={counter}
+                    onChange={(e) => setCounter(e.target.value)}
+                  >
+                    <option value="">{t("shift.no_counter")}</option>
+                    {(counters.data ?? []).map((row) => (
+                      <option key={row.id} value={String(row.id)}>{row.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <span className="field__hint">{t("shift.counter_hint")}</span>
+              </div>
+            )}
             <div className="field">
               <label className="field__label" htmlFor="shift-float">{t("shift.float")}</label>
               <div className="input-group"><input id="shift-float" className="input input--num" inputMode="decimal" value={float} onChange={(e) => setFloat(e.target.value)} /><span className="input-group__suffix">EGP</span></div>
             </div>
             <button className="btn btn--glass" type="button" disabled={open.isPending}
-              onClick={() => { const v = parseAmountInput(float || "0"); if (!v) return setError(t("bill.bad_amount")); setError(""); open.mutate(v, { onError: (e) => setError(billError(e)) }); }}>{t("shift.open")}</button>
+              onClick={() => { const v = parseAmountInput(float || "0"); if (!v) return setError(t("bill.bad_amount")); setError(""); open.mutate({ opening_float: v, counter: counter ? Number(counter) : null }, { onError: (e) => setError(billError(e)) }); }}>{t("shift.open")}</button>
             <p className="muted">{t("shift.none")}</p>
           </div>
         )}
@@ -62,6 +83,9 @@ export function ShiftPage() {
           <div className="pay__body">
             <div className="pay__col">
               <div className="totals__row"><span>{t("shift.cashier")}</span><span className="v">{s.cashier.full_name}</span></div>
+              {s.counter && (
+                <div className="totals__row"><span>{t("shift.counter")}</span><span className="v">{s.counter.name}</span></div>
+              )}
               <div className="totals__row"><span>{t("shift.float")}</span><span className="v">{formatEgp(s.opening_float)}</span></div>
               <div className="totals__row"><span>{t("shift.cash_collected")}</span><span className="v">{formatEgp(s.cash_collected)}</span></div>
               <div className="totals__row"><span>{t("shift.cash_refunded")}</span><span className="v">{formatEgp(s.cash_refunded)}</span></div>

@@ -43,7 +43,12 @@ export const getReceipt = (id: number, payment?: number) =>
   http.get<Receipt>(`/invoices/${id}/receipt/${payment ? `?payment=${payment}` : ""}`);
 export const currentShift = (branch: number) => http.get<Shift | null>(`/shifts/current/?branch=${branch}`);
 export const getShift = (id: number) => http.get<Shift>(`/shifts/${id}/`);
-export const openShift = (b: { branch: number; opening_float: string }) => http.post<Shift>("/shifts/", b);
+export const openShift = (b: { branch: number; opening_float: string; counter?: number | null }) =>
+  http.post<Shift>("/shifts/", b);
+
+/** The branch's counters, for the "where are you sitting" picker when a shift is opened. */
+export const branchCounters = (branch: number) =>
+  http.get<{ id: number; name: string }[]>(`/counters/?branch=${branch}`);
 export const closeShift = (id: number, b: { counted_cash: string; note: string }) =>
   http.post<Shift>(`/shifts/${id}/close/`, b);
 export interface ShiftQuery { branch?: number; date_from?: string; date_to?: string; state?: "open" | "pending" | "reviewed"; limit?: number }

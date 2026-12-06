@@ -1,10 +1,15 @@
 import { http } from "../../lib/http";
 import type { Appointment, BookingSource, DaySchedule, SlotBody, Status } from "./types";
 
-export const scheduleKey = (branch: number, day: string) => ["schedule", branch, day] as const;
+/** The view is part of the key: the same day narrowed to a counter is a different day's columns. */
+export const scheduleKey = (branch: number, day: string, counter?: string | null) =>
+  ["schedule", branch, day, counter ?? "shift"] as const;
 
-export const fetchSchedule = (branch: number, day: string) =>
-  http.get<DaySchedule>(`/schedule/?date=${day}&branch=${branch}`);
+/** `counter` is a counter id or "all"; left out, the server uses the counter on the person's shift. */
+export const fetchSchedule = (branch: number, day: string, counter?: string | null) =>
+  http.get<DaySchedule>(
+    `/schedule/?date=${day}&branch=${branch}${counter ? `&counter=${encodeURIComponent(counter)}` : ""}`,
+  );
 export const fetchPatientAppointments = (patient: number) =>
   http.get<{ count: number; limit: number; results: Appointment[] }>(`/patients/${patient}/appointments/`);
 export const createAppointment = (b: SlotBody & { patient: number; reason: string; notes?: string; source?: BookingSource }) =>

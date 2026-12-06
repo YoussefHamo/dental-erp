@@ -9,6 +9,9 @@ from apps.core.api.base import StrictSerializer
 class ScheduleQuerySerializer(StrictSerializer):
     date = serializers.DateField()
     branch = serializers.IntegerField(required=False)
+    # The counter whose clinics the day view draws, or "all". Left out means the person's own
+    # shift decides, and the server answers with the counter it applied.
+    counter = serializers.CharField(required=False, allow_blank=True)
 
 
 class AppointmentCreateSerializer(StrictSerializer):
@@ -96,7 +99,7 @@ def waitlist_out(e, position: int) -> dict:
     }
 
 
-def schedule_out(branch, day, data: dict) -> dict:
+def schedule_out(branch, day, data: dict, counters=None, my_counter_id=None) -> dict:
     window = data["window"]
     return {
         "date": day.isoformat(),
@@ -122,10 +125,18 @@ def schedule_out(branch, day, data: dict) -> dict:
                     "break_start": hhmm(h["break_start"]),
                     "break_end": hhmm(h["break_end"]),
                     "clinic_number": h["clinic_number"],
+                    "clinic": h.get("clinic"),
                 },
             }
             for d, h in data["doctors"]
         ],
+        # The counter the view is drawn on, and the ones this branch has. A branch with no
+        # counters sends an empty list and the view is the whole branch, exactly as before.
+        "counter": None
+        if data.get("counter") is None
+        else {"id": data["counter"].pk, "name": data["counter"].name_ar},
+        "counters": counters or [],
+        "my_counter_id": my_counter_id,
         # The lengths this branch books: the calendar offers these and nothing else.
         "durations": data["durations"],
         "appointments": [appointment_out(a) for a in data["appointments"]],

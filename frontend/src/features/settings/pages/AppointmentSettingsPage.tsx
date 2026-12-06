@@ -19,6 +19,7 @@ import {
   useStatuses,
 } from "../hooks";
 import { clinicsCount, clinicsUnit } from "../../../lib/plural";
+import { CounterSettings } from "../components/CounterSettings";
 import { TimeSelect } from "../components/TimeSelect";
 import { parseHhmm } from "../../appointments/time";
 import type { DoctorDay, HoursBody, ScheduleDay } from "../types";
@@ -502,6 +503,14 @@ export function AppointmentSettingsPage() {
           </div>
         </div>
       </div>
+
+      {branchId !== null && (
+        <CounterSettings
+          branchId={branchId}
+          clinics={data?.clinics ?? []}
+          counters={data?.counters ?? []}
+        />
+      )}
 
       <div className="card">
         <div className="card__head">

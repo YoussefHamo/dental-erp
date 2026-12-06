@@ -18,7 +18,13 @@ export interface Appointment {
 }
 export interface DoctorHours {
   start: string; end: string; break_start: string | null; break_end: string | null; clinic_number: number | null;
+  /** The clinic row this week sits in. Null only on a week saved before clinics were rows. */
+  clinic: number | null;
 }
+/** A clinic as a row: the name is its identity, never the number. */
+export interface ClinicRef { id: number; name: string }
+/** A counter: a named group of clinics in one branch. Display organisation, never a booking rule. */
+export interface CounterRow { id: number; name: string; sort_order: number; clinic_ids: number[] }
 export interface DoctorColumn { id: number; full_name: string; hours: DoctorHours | null }
 export interface WaitEntry {
   id: number; position: number; patient: PatientRef; preferred_doctor: number | null; note: string; since: string;
@@ -32,6 +38,12 @@ export interface DaySchedule {
   /** The lengths this branch books. The calendar offers these and nothing else. */
   durations: number[];
   doctors: DoctorColumn[];
+  /** The counter the view is drawn on, or null for the whole branch. */
+  counter: ClinicRef | null;
+  /** Every counter in the branch, in their order, for the row of buttons. */
+  counters: CounterRow[];
+  /** The counter on this person's open shift, if any: what the screen opens on. */
+  my_counter_id: number | null;
   appointments: Appointment[];
   waiting_count: number;
   waiting: WaitEntry[];

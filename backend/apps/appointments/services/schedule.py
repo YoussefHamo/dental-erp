@@ -103,6 +103,7 @@ def hours_on(doctor_id: int, branch_id: int, day: date) -> dict | None:
             "break_start": None,
             "break_end": None,
             "clinic_number": None,
+            "clinic": None,
             "exception": exc.note or "extra",
         }
     usual = DoctorHours.objects.filter(
@@ -116,6 +117,9 @@ def hours_on(doctor_id: int, branch_id: int, day: date) -> dict | None:
         "break_start": usual.break_start,
         "break_end": usual.break_end,
         "clinic_number": usual.clinic_number,
+        # The row a counter groups. Null on a week saved before clinics were rows, which the
+        # backfill filled in; the number is still what every screen reads.
+        "clinic": usual.clinic_id,
     }
 
 

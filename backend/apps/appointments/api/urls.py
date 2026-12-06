@@ -59,6 +59,26 @@ urlpatterns = [
         settings_views.DoctorExceptionDetailView.as_view(),
         name="doctor-exception-detail",
     ),
+    path("counters/", views.CounterPickerView.as_view(), name="counter-picker"),
+    path(
+        "settings/branches/<int:branch_id>/clinics/",
+        settings_views.BranchClinicsView.as_view(),
+        name="branch-clinics",
+    ),
+    path("settings/clinics/<int:pk>/", settings_views.ClinicDetailView.as_view(), name="clinic-detail"),
+    path(
+        "settings/branches/<int:branch_id>/counters/",
+        settings_views.BranchCountersView.as_view(),
+        name="branch-counters",
+    ),
+    path(
+        "settings/counters/<int:pk>/", settings_views.CounterDetailView.as_view(), name="counter-detail"
+    ),
+    path(
+        "settings/counters/<int:pk>/clinics/",
+        settings_views.CounterClinicsView.as_view(),
+        name="counter-clinics",
+    ),
     path("waitlist/", views.WaitlistCreateView.as_view(), name="waitlist-create"),
     path("waitlist/<int:pk>/", views.WaitlistDetailView.as_view(), name="waitlist-detail"),
     path(

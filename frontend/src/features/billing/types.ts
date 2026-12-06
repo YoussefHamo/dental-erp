@@ -74,6 +74,8 @@ export interface MethodTotals { payments: Egp; refunds: Egp; net: Egp; deposits:
 export interface Shift {
   id: number; branch: { id: number; code: string }; cashier: { id: number; full_name: string }; closed_by?: { id: number; full_name: string } | null;
   opened_at: string; closed_at: string | null; is_open: boolean; opening_float: Egp;
+  /** The counter this person is sitting at for this shift, when the branch runs counters. */
+  counter: { id: number; name: string } | null;
   cash_collected: Egp; cash_refunded: Egp; cash_deposits: Egp; deposits: { count: number; total: Egp };
   expected_cash: Egp; counted_cash: Egp | null;
   variance: Egp | null; by_method: Record<Method, MethodTotals>;

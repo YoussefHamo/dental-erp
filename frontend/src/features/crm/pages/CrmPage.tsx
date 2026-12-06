@@ -70,7 +70,8 @@ export function CrmPage() {
   // A booking made from a contact opens the normal booking dialog and carries its source. The
   // contact is written once the visit exists, so it can point at it.
   const canBook = permissions.includes("appointments.write") && (canCall || canModeration);
-  const sched = useSchedule(current?.id, day, canBook);
+  // The CRM books for the whole branch: a call is not a counter, so the view is never narrowed.
+  const sched = useSchedule(current?.id, day, "all", canBook);
   const [pending, setPending] = useState<{
     patient: PatientRow;
     source: BookingSource;

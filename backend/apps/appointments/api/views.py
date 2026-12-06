@@ -16,7 +16,7 @@ from apps.appointments.api.serializers import (
     schedule_out,
     waitlist_out,
 )
-from apps.appointments.services import booking, waitlist
+from apps.appointments.services import booking, counters, waitlist
 from apps.core.api.exception_handler import client_ip
 from apps.core.errors import NotFoundInBranch, PermissionDeniedForRole, ValidationFailed
 from apps.core.permissions import RolePermission
@@ -36,8 +36,43 @@ class ScheduleView(GenericAPIView):
         branch = selectors.branch_for_schedule(request.user, query.validated_data.get("branch"))
         if branch is None:
             raise NotFoundInBranch("Not found.")
+        counter = counters.resolve_counter(
+            request.user, branch.pk, query.validated_data.get("counter")
+        )
+        data = selectors.day_schedule(request.user, branch, day, counter)
         return Response(
-            schedule_out(branch, day, selectors.day_schedule(request.user, branch, day))
+            schedule_out(
+                branch,
+                day,
+                data,
+                counters=[counters.counter_out(row) for row in counters.counters_in_branch(branch.pk)],
+                my_counter_id=counters.shift_counter_id(request.user, branch.pk),
+            )
+        )
+
+
+class CounterPickerView(GenericAPIView):
+    """The branch's counters, names only, for the shift screen.
+
+    Anyone who can read the day view may see them: the counter is where a person says they are
+    sitting when they open a shift, and it grants nothing.
+    """
+
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.APPOINTMENTS_READ}
+
+    def get(self, request):
+        raw = request.query_params.get("branch")
+        branch = selectors.branch_for_schedule(
+            request.user, int(raw) if raw and raw.isdigit() else None
+        )
+        if branch is None:
+            raise NotFoundInBranch("Not found.")
+        return Response(
+            [
+                {"id": row.pk, "name": row.name_ar}
+                for row in counters.counters_in_branch(branch.pk)
+            ]
         )
 
 

@@ -22,6 +22,8 @@ import type {
   StaffCreateBody,
   StaffRow,
   StatusRow,
+  ClinicRow,
+  CounterRow,
 } from "./types";
 
 export const settingsKeys = {
@@ -102,6 +104,28 @@ export const saveBranchSettings = (
   branchId: number,
   body: { clinics_count: number; slot_durations: number[] },
 ) => http.put<BranchSchedule>(`/settings/branches/${branchId}/appointments/`, body);
+
+export const createClinic = (branchId: number, name: string) =>
+  http.post<ClinicRow>(`/settings/branches/${branchId}/clinics/`, { name });
+
+export const renameClinic = (id: number, name: string) =>
+  http.patch<ClinicRow>(`/settings/clinics/${id}/`, { name });
+
+export const deleteClinic = (id: number) => http.delete<void>(`/settings/clinics/${id}/`);
+
+export const createCounter = (branchId: number, name: string, clinic_ids: number[]) =>
+  http.post<CounterRow>(`/settings/branches/${branchId}/counters/`, { name, clinic_ids });
+
+export const renameCounter = (id: number, name: string) =>
+  http.patch<CounterRow>(`/settings/counters/${id}/`, { name });
+
+export const deleteCounter = (id: number) => http.delete<void>(`/settings/counters/${id}/`);
+
+export const setCounterClinics = (id: number, clinic_ids: number[]) =>
+  http.put<CounterRow>(`/settings/counters/${id}/clinics/`, { clinic_ids });
+
+export const reorderCounters = (branchId: number, counter_ids: number[]) =>
+  http.put<CounterRow[]>(`/settings/branches/${branchId}/counters/`, { counter_ids });
 
 export const fetchDoctorWeek = (branchId: number, doctorId: number) =>
   http.get<DoctorWeek>(`/settings/branches/${branchId}/doctors/${doctorId}/`);

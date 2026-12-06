@@ -7,10 +7,15 @@ import type { Appointment, BookingSource, DaySchedule, SlotBody, Status } from "
 export const usePatientAppointments = (patient: number, enabled: boolean) =>
   useQuery({ queryKey: ["patient-appointments", patient], queryFn: () => api.fetchPatientAppointments(patient), enabled, retry: false });
 
-export function useSchedule(branch: number | undefined, day: string, enabled = true) {
+export function useSchedule(
+  branch: number | undefined,
+  day: string,
+  counter?: string | null,
+  enabled = true,
+) {
   return useQuery<DaySchedule, ApiError>({
-    queryKey: api.scheduleKey(branch ?? 0, day),
-    queryFn: () => api.fetchSchedule(branch as number, day),
+    queryKey: api.scheduleKey(branch ?? 0, day, counter),
+    queryFn: () => api.fetchSchedule(branch as number, day, counter),
     enabled: branch !== undefined && enabled,
     refetchInterval: 60_000,
   });
@@ -29,9 +34,9 @@ export const useBook = () => {
 };
 
 /** Moves are optimistic: the block jumps at once and snaps back if the server says no. */
-export function useMove(branch: number, day: string) {
+export function useMove(branch: number, day: string, counter?: string | null) {
   const qc = useQueryClient();
-  const key = api.scheduleKey(branch, day);
+  const key = api.scheduleKey(branch, day, counter);
   return useMutation<Appointment, ApiError, { id: number } & Partial<SlotBody>, { prev?: DaySchedule }>({
     mutationFn: ({ id, ...body }) => api.updateAppointment(id, body),
     onMutate: async ({ id, doctor, start, end }) => {

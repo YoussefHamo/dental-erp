@@ -10,7 +10,7 @@ class TestPointerEvent extends MouseEvent {
 }
 (globalThis as unknown as { PointerEvent: typeof TestPointerEvent }).PointerEvent = TestPointerEvent;
 
-const hours = { start: "09:00", end: "17:00", break_start: "13:00", break_end: "14:00", clinic_number: 12 };
+const hours = { start: "09:00", end: "17:00", break_start: "13:00", break_end: "14:00", clinic_number: 12, clinic: 3 };
 const doctors: DoctorColumn[] = [
   { id: 10, full_name: "د. أحمد", hours },
   { id: 11, full_name: "د. سلمى", hours },

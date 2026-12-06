@@ -184,12 +184,30 @@ export interface ScheduleDay {
   is_default: boolean;
 }
 
+/** A clinic as a row: the name is its identity, never the number (Youssef, 6 Dec). */
+export interface ClinicRow {
+  id: number;
+  name: string;
+  sort_order: number;
+}
+
+/** A counter: a named group of clinics in one branch, in the order it lists them. */
+export interface CounterRow {
+  id: number;
+  name: string;
+  sort_order: number;
+  clinic_ids: number[];
+}
+
 export interface BranchSchedule {
   branch_id: number;
   hours: ScheduleDay[];
   clinics_count: number;
   slot_durations: number[];
   allowed_durations: number[];
+  /** The branch's clinics as rows, and the counters grouping them. Both empty until someone makes them. */
+  clinics: ClinicRow[];
+  counters: CounterRow[];
 }
 
 export interface HoursBody {

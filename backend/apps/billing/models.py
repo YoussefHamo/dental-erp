@@ -143,6 +143,12 @@ class Shift(BranchScopedModel):
     reviewed_at = models.DateTimeField(null=True, blank=True)
     # Why the counted cash differs from the expected cash, when it does (MONEY-RULES 18).
     review_note = models.CharField(max_length=500, blank=True, default="")
+    # The counter this person is sitting at for this shift, when the branch has counters. Nullable:
+    # every shift opened before counters existed has none, and a person with no shift open at all
+    # still gets a working day view. Display only - it never restricts what can be booked.
+    counter = models.ForeignKey(
+        "appointments.Counter", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
 
     class Meta:
         constraints = [

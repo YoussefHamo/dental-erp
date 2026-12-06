@@ -32,11 +32,14 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
   const today = cairoToday(tick);
   const [day, setDay] = useState(today);
   const [filter, setFilter] = useState<Status | "all">("all");
+  // Which counter's clinics the view draws: null means "whatever the person's shift says", and the
+  // server answers with the counter it applied. Looking at another counter writes nothing.
+  const [counter, setCounter] = useState<string | null>(null);
   const [booking, setBooking] = useState<SlotValue | null>(null);
   const [open, setOpen] = useState<number | null>(null);
   const [moveError, setMoveError] = useState("");
-  const q = useSchedule(current?.id, day);
-  const move = useMove(current?.id ?? 0, day);
+  const q = useSchedule(current?.id, day, counter);
+  const move = useMove(current?.id ?? 0, day, counter);
   const data = q.data;
 
   const counts = useMemo(() => {
@@ -92,6 +95,33 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
           )}
         </div>
       </div>
+
+      {data && (data.counters ?? []).length > 0 && (
+        // One press per counter, next to كل العيادات: a receptionist books into another counter's
+        // clinics without leaving the screen. This only changes what is drawn - the shift keeps
+        // the counter it was opened on, and looking at another one writes nothing.
+        <div className="counter-bar" role="group" aria-label={t("booking.counters")}>
+          <button
+            className="filter-chip"
+            type="button"
+            aria-pressed={data.counter === null}
+            onClick={() => setCounter("all")}
+          >
+            {t("booking.all_clinics")}
+          </button>
+          {(data.counters ?? []).map((row) => (
+            <button
+              key={row.id}
+              className="filter-chip"
+              type="button"
+              aria-pressed={data.counter?.id === row.id}
+              onClick={() => setCounter(String(row.id))}
+            >
+              {row.name}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="toolbar" role="group" aria-label={t("booking.legend")}>
         <button className="filter-chip" type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>{t("booking.all")} <span className="num">{counts.all}</span></button>

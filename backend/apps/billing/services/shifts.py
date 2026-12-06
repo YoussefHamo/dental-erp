@@ -16,6 +16,7 @@ from apps.billing.models import (
     Shift,
 )
 from apps.billing.services.common import not_found
+from apps.appointments.models import Counter
 from apps.core.errors import InvariantViolation, PermissionDeniedForRole, ValidationFailed
 from apps.core.models import AuditAction, Branch, User
 from apps.core.selectors import allowed_branch_ids, for_user
@@ -71,12 +72,23 @@ def shift_totals(shift: Shift) -> dict:
 
 
 @transaction.atomic
-def open_shift(*, user: User, branch_id: int, opening_float_pt: int, ip=None) -> Shift:
+def open_shift(
+    *, user: User, branch_id: int, opening_float_pt: int, counter_id: int | None = None, ip=None
+) -> Shift:
     if branch_id not in allowed_branch_ids(user):
         raise not_found()
     branch = Branch.objects.get(pk=branch_id)
     if opening_float_pt < 0:
         raise ValidationFailed("Float cannot be negative.")
+    counter = None
+    if counter_id is not None:
+        # Display only: the counter says where the person is sitting. It never decides what can be
+        # booked, and a shift without one is a normal shift.
+        counter = Counter.objects.filter(pk=counter_id, branch_id=branch.pk).first()
+        if counter is None:
+            raise ValidationFailed(
+                "الكونتر ده مش في الفرع.", code="counter_not_in_branch", field_errors={"counter": [str(counter_id)]}
+            )
     try:
         with transaction.atomic():
             shift = Shift.objects.create(
@@ -84,6 +96,7 @@ def open_shift(*, user: User, branch_id: int, opening_float_pt: int, ip=None) ->
                 user=user,
                 opened_at=timezone.now(),
                 opening_float_pt=opening_float_pt,
+                counter=counter,
                 created_by=user,
             )
     except IntegrityError as exc:
@@ -96,7 +109,7 @@ def open_shift(*, user: User, branch_id: int, opening_float_pt: int, ip=None) ->
         branch=branch,
         object_type="shift",
         object_id=shift.pk,
-        after={"opening_float_pt": opening_float_pt},
+        after={"opening_float_pt": opening_float_pt, "counter_id": counter_id},
         ip=ip,
     )
     return shift

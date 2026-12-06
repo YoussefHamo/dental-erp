@@ -41,12 +41,17 @@ export function useReviewShift() {
 export function useShiftActions(branch: number) {
   const qc = useQueryClient();
   const done = () => qc.invalidateQueries({ queryKey: ["shift"] });
-  const open = useMutation<Shift, ApiError, string>({ mutationFn: (opening_float) => api.openShift({ branch, opening_float }), onSettled: done });
+  const open = useMutation<Shift, ApiError, { opening_float: string; counter?: number | null }>({
+    mutationFn: (b) => api.openShift({ branch, ...b }), onSettled: done,
+  });
   const close = useMutation<Shift, ApiError, { id: number; counted_cash: string; note: string }>({
     mutationFn: ({ id, ...b }) => api.closeShift(id, b), onSettled: done,
   });
   return { open, close };
 }
+export const useBranchCounters = (branch: number | undefined) =>
+  useQuery({ queryKey: ["counters", branch ?? 0], queryFn: () => api.branchCounters(branch as number), enabled: branch !== undefined, retry: false });
+
 export const useBillable = (patient: number, enabled: boolean) =>
   useQuery({ queryKey: ["billable", patient], queryFn: () => api.billable(patient), enabled, retry: false });
 export const useAdvances = (patient: number, enabled: boolean) =>

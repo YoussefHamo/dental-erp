@@ -27,11 +27,21 @@ import {
   fetchStaff,
   saveOverrides,
   settingsKeys,
+  createClinic,
+  renameClinic,
+  deleteClinic,
+  createCounter,
+  renameCounter,
+  deleteCounter,
+  setCounterClinics,
+  reorderCounters,
   updateBranch,
   updateRole,
   updateStaff,
 } from "./api";
 import type {
+  ClinicRow,
+  CounterRow,
   BranchSchedule,
   DoctorOption,
   CatalogueModule,
@@ -294,3 +304,40 @@ export const useBranchDoctors = (branchId: number | null, enabled = true) =>
     retry: false,
     enabled: enabled && !!branchId,
   });
+
+
+/** Clinics and counters: every write reloads the branch's settings panel. */
+export function useCounterActions(branchId: number) {
+  const qc = useQueryClient();
+  const done = () => {
+    void qc.invalidateQueries({ queryKey: [...settingsKeys.schedule, branchId] });
+    void qc.invalidateQueries({ queryKey: settingsKeys.doctorWeek });
+    void qc.invalidateQueries({ queryKey: ["schedule"] });
+  };
+  return {
+    addClinic: useMutation<ClinicRow, ApiError, string>({
+      mutationFn: (name) => createClinic(branchId, name), onSettled: done,
+    }),
+    renameClinic: useMutation<ClinicRow, ApiError, { id: number; name: string }>({
+      mutationFn: ({ id, name }) => renameClinic(id, name), onSettled: done,
+    }),
+    removeClinic: useMutation<void, ApiError, number>({
+      mutationFn: (id) => deleteClinic(id), onSettled: done,
+    }),
+    addCounter: useMutation<CounterRow, ApiError, { name: string; clinic_ids: number[] }>({
+      mutationFn: ({ name, clinic_ids }) => createCounter(branchId, name, clinic_ids), onSettled: done,
+    }),
+    renameCounter: useMutation<CounterRow, ApiError, { id: number; name: string }>({
+      mutationFn: ({ id, name }) => renameCounter(id, name), onSettled: done,
+    }),
+    removeCounter: useMutation<void, ApiError, number>({
+      mutationFn: (id) => deleteCounter(id), onSettled: done,
+    }),
+    setClinics: useMutation<CounterRow, ApiError, { id: number; clinic_ids: number[] }>({
+      mutationFn: ({ id, clinic_ids }) => setCounterClinics(id, clinic_ids), onSettled: done,
+    }),
+    reorder: useMutation<CounterRow[], ApiError, number[]>({
+      mutationFn: (ids) => reorderCounters(branchId, ids), onSettled: done,
+    }),
+  };
+}

@@ -127,6 +127,9 @@ class PlanSerializer(StrictSerializer):
 class ShiftOpenSerializer(StrictSerializer):
     branch = serializers.IntegerField()
     opening_float = EgpField(required=False, default=0)
+    # The counter this person is sitting at, when the branch runs counters. Optional: a branch with
+    # none, or a person who does not sit at one, opens a shift without it.
+    counter = serializers.IntegerField(required=False, allow_null=True)
 
 
 class ShiftCloseSerializer(StrictSerializer):
@@ -405,6 +408,9 @@ def shift_out(shift: Shift, totals: dict | None = None) -> dict:
         ),
         "is_open": shift.closed_at is None,
         "opening_float": fmt_egp(shift.opening_float_pt),
+        "counter": (
+            {"id": shift.counter_id, "name": shift.counter.name_ar} if shift.counter_id else None
+        ),
         "cash_collected": fmt_egp(t["cash_collected_pt"]),
         "cash_refunded": fmt_egp(t["cash_refunded_pt"]),
         # Deposits taken in this shift: their cash is in this drawer (MONEY-RULES 16, 31). Read with

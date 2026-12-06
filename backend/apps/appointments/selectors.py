@@ -55,7 +55,13 @@ def doctors_of(branch: Branch, user: User) -> QuerySet[User]:
     return qs
 
 
-def day_schedule(user: User, branch: Branch, day: date) -> dict:
+def day_schedule(user: User, branch: Branch, day: date, counter=None) -> dict:
+    """One day in one branch, narrowed to a counter's clinics when one is given.
+
+    A counter is display organisation: it decides which columns the day view draws, never what can
+    be booked. A doctor whose clinic that day is not in the counter is not in the view, and neither
+    are the visits of the doctors left out, so the counts match the columns on screen.
+    """
     start, end = day_bounds(day)
     doctors = list(doctors_of(branch, user))
     appts = list(
@@ -68,6 +74,12 @@ def day_schedule(user: User, branch: Branch, day: date) -> dict:
         .filter(branch=branch, date=day, status=WaitlistStatus.WAITING)
         .order_by("created_at", "id")
     )
+    pairs = [(d, hours_on(d.pk, branch.pk, day)) for d in doctors]
+    if counter is not None:
+        wanted = set(counter.rows.values_list("clinic_id", flat=True))
+        pairs = [(d, h) for d, h in pairs if h is not None and h.get("clinic") in wanted]
+        visible = {d.pk for d, _ in pairs}
+        appts = [a for a in appts if a.doctor_id in visible]
     can_see_list = user.has_permission_code(P.APPOINTMENTS_WRITE)
     return {
         # The hours the branch itself trades on that weekday: the calendar draws the day from
@@ -77,7 +89,8 @@ def day_schedule(user: User, branch: Branch, day: date) -> dict:
             branch_id=branch.pk, is_deleted=False
         ).exists(),
         "durations": enabled_durations(branch.pk),
-        "doctors": [(d, hours_on(d.pk, branch.pk, day)) for d in doctors],
+        "doctors": pairs,
+        "counter": counter,
         "appointments": appts,
         "waiting_count": waiting.count(),
         "waiting": list(waiting) if can_see_list else [],
