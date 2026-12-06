@@ -39,6 +39,31 @@ def refresh(client, value):
     return client.post("/api/v1/auth/token/refresh/", {"refresh": value}, format="json")
 
 
+# --- a branch opening at nine -----------------------------------------------------------------
+def test_thirty_staff_sign_in_at_once_from_one_address(make_user):
+    """Thirty people, one router, one address, all at nine o'clock.
+
+    The address ceiling used to be ten a minute, so a shift change was refused with 429 before a
+    single person got in (found in the 600-patient load run, 6 Dec). It is 120 a minute now: four
+    times this burst and still a ceiling. The guessing defences do not depend on it - five wrong
+    passwords on one account still lock that account, and twenty failures from one address still
+    spend that address's hour.
+    """
+    staff = [make_user("doctor", ["MI"]) for _ in range(30)]
+    clients = [web_client() for _ in staff]
+    for client, user in zip(clients, staff, strict=True):
+        response = login(client, user)
+        assert response.status_code == 200, response.json()
+    # And the per-account lockout still bites, from that same address.
+    victim = staff[0]
+    fresh = web_client()
+    for _ in range(5):
+        post_login(fresh, victim.employee_id, REMOTE_ADDR="10.0.0.7")
+    locked = post_login(fresh, victim.employee_id, TEST_PASSWORD, REMOTE_ADDR="10.0.0.7")
+    assert locked.status_code == 401
+    assert locked.json()["error"]["code"] == "invalid_credentials"
+
+
 # --- 20 failures per IP per hour (SECURITY.md s3) ---------------------------------------------
 def test_twenty_failures_from_one_ip_throttle_even_the_right_password(make_user):
     user = make_user("reception", ["MI"])

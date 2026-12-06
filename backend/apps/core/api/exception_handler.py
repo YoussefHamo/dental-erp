@@ -61,7 +61,15 @@ def api_exception_handler(exc, context):
             status=400,
         )
     if isinstance(exc, drf.Throttled):
-        response = Response(_body(http_request, "rate_limited", "Too many requests."), status=429)
+        # Arabic and actionable: the person reading it is at the desk, not a developer.
+        response = Response(
+            _body(
+                http_request,
+                "rate_limited",
+                "محاولات كتير في وقت قصير. استنى دقيقة وجرّب تاني.",
+            ),
+            status=429,
+        )
         if exc.wait is not None:
             response["Retry-After"] = str(int(exc.wait))
         return response
