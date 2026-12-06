@@ -66,8 +66,12 @@ export function InvoicePage() {
   const [refundAmount, setRefundAmount] = useState("");
   const refunds = useRefundActions();
 
+  // The doctor a bill is collected on is the bill's own fact, not a question asked again at the
+  // counter: an issued bill already carries it, and there is no field left to answer it in, so
+  // asking made paying a second instalment impossible ("اختار الطبيب" with nowhere to choose).
+  const billDoctor = inv?.doctor?.id ?? doctor;
   const draft = !inv || inv.status === "draft";
-  const catalogue = useCatalogue(branchId, doctor, inv ? inv.patient.id : patient?.id);
+  const catalogue = useCatalogue(branchId, billDoctor, inv ? inv.patient.id : patient?.id);
   const receipt = useReceipt(inv && inv.status !== "draft" ? inv.id : undefined, receiptPayment);
 
   const [hydrated, setHydrated] = useState<number | null>(null);
@@ -99,15 +103,18 @@ export function InvoicePage() {
   const patchLine = (key: number, patch: Partial<LineDraft>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
   const body = (): InvoiceBody => ({
-    doctor: doctor as number,
+    doctor: billDoctor as number,
     lines: lines.map((l) => ({ procedure: l.procedure, quantity: l.quantity, tooth: l.tooth, discount: parseAmountInput(l.discount) ?? "0.00", discount_reason: l.discount_reason })),
     invoice_discount: parseAmountInput(invDiscount) ?? "0.00", discount_reason: discReason, notes: pay.note,
   });
 
   const validate = (): string => {
     if (!inv && !patient) return t("bill.need_patient");
-    if (!doctor) return t("bill.need_doctor");
-    if (lines.length === 0) return t("bill.need_lines");
+    if (inv && !billDoctor) return t("bill.no_doctor");
+    if (!billDoctor) return t("bill.need_doctor");
+    // The lines check is a draft's check: an issued bill keeps its lines on the server, so its
+    // own draft state is empty here and asking it for lines refused every later payment.
+    if (draft && lines.length === 0) return t("bill.need_lines");
     if (pay.amount.trim() && parseAmountInput(pay.amount) === null) return t("bill.bad_amount");
     if (amountPt > remainingPt) return t("bill.err.over_remaining");
     if (pay.method !== "cash" && amountPt > 0 && !pay.reference.trim()) return t("bill.err.invalid");
@@ -217,13 +224,13 @@ export function InvoicePage() {
         <div className="inv-banner__facts">
           {inv && <div className="inv-fact"><span className="inv-fact__k">{t("bill.number")}</span><span className="inv-fact__v ltr">{inv.number ?? t("bill.no_number")}</span></div>}
           <div className="inv-fact">
-            <span className="inv-fact__k"><label htmlFor="inv-doctor">{t("bill.doctor")}</label></span>
+            <span className="inv-fact__k"><label htmlFor={draft ? "inv-doctor" : undefined}>{t("bill.doctor")}</label></span>
             {draft ? (
               <select id="inv-doctor" className="select" value={doctor ?? ""} onChange={(e) => { setDoctor(Number(e.target.value) || undefined); setLines([]); }}>
                 <option value="">—</option>
                 {doctors.map((d) => <option key={d.id} value={d.id}>{d.full_name}</option>)}
               </select>
-            ) : <span className="inv-fact__v">{inv?.doctor.full_name}</span>}
+            ) : <span className="inv-fact__v">{inv?.doctor?.full_name ?? t("bill.doctor_missing_short")}</span>}
           </div>
           {pId !== undefined && <div className="inv-fact"><span className="inv-fact__k">{t("bill.patient_balance")}</span><span className="inv-fact__v"><Balance patientId={pId} /></span></div>}
         </div>
@@ -293,6 +300,7 @@ export function InvoicePage() {
             </div>
           ) : (
             <PaymentPanel value={pay} onChange={setPay} remainingPt={remainingPt}>
+              {inv && !billDoctor && <p className="lock-note" role="alert"><Icon name="alert" /><span>{t("bill.no_doctor")}</span></p>}
               <div className="pay__label"><Icon name="lock" className="u-11" /> {t("bill.invoice_discount")}</div>
               <div className="input-group">
                 <input className="input input--num" type="text" aria-label={t("bill.invoice_discount")} value={invDiscount} disabled={!canDiscount || !draft} onChange={(e) => setInvDiscount(e.target.value)} />
@@ -378,7 +386,7 @@ export function InvoicePage() {
             {error && !reasonFor && <p className="field__error" role="alert">{error}</p>}
             {canPay && inv?.status !== "void" && (
               <div className="totals__cta">
-                <button className="btn btn--glass btn--lg btn--block" type="button" disabled={busy || !open || (inv?.status === "issued" && remainingPt <= 0)} onClick={collect}><Icon name="check" /><span>{t("bill.collect")}</span></button>
+                <button className="btn btn--glass btn--lg btn--block" type="button" disabled={busy || !open || (inv?.status === "issued" && remainingPt <= 0) || (Boolean(inv) && !billDoctor)} onClick={collect}><Icon name="check" /><span>{draft ? t("bill.collect_draft") : t("bill.collect")}</span></button>
                 {draft && <button className="btn btn--secondary btn--block" type="button" disabled={busy || !open} onClick={onDraft}>{t("bill.save_draft")}</button>}
               </div>
             )}
