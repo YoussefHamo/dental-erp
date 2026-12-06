@@ -95,6 +95,67 @@ describe("invoice list", () => {
   });
 });
 
+const owedRow = (id: number, number: string) => ({
+  id, number, status: "issued", paid_state: "partial", invoice_date: "2026-12-04", branch: { id: 1, code: "MI" },
+  patient: { id: 3, full_name: "نورهان سيد", file_number: "MI-000123" }, doctor: { id: 7, full_name: "د. أحمد" },
+  total: "850.00", paid: "200.00", remaining: "650.00",
+});
+
+it("asks the server for the bills that still owe money, and for everything one click away", async () => {
+  const asked: string[] = [];
+  server.use(
+    http.get("/api/v1/invoices/", ({ request }) => {
+      asked.push(new URL(request.url).search);
+      return HttpResponse.json([owedRow(10, "INV-MI-000010")]);
+    }),
+  );
+  renderApp("/invoices");
+  expect(await screen.findByText("INV-MI-000010")).toBeInTheDocument();
+  // The row says what is still owed, so nobody subtracts المدفوع from المطلوب in their head.
+  expect(screen.getByRole("columnheader", { name: ar["bill.remaining_short"] })).toBeInTheDocument();
+  expect(screen.getByText("650.00")).toBeInTheDocument();
+  expect(screen.getByTestId("owed-count")).toHaveTextContent("1");
+  await waitFor(() => expect(asked[0]).toContain("unpaid=1"));
+  await userEvent.click(screen.getByRole("link", { name: ar["bill.show_all"] }));
+  await waitFor(() => expect(asked.some((u) => !u.includes("unpaid=1"))).toBe(true));
+  // Same page size in both views: a smaller page on one of them hides bills the other showed.
+  const limits = asked.map((u) => new URLSearchParams(u).get("limit"));
+  expect(limits.length).toBeGreaterThan(1);
+  expect(new Set(limits).size).toBe(1);
+  expect(limits[0]).toBe("200");
+});
+
+it("narrows the list to one counter, and says who is sitting at it", async () => {
+  const asked: string[] = [];
+  server.use(
+    http.get("/api/v1/counters/", () => HttpResponse.json([
+      { id: 1, name: "كاونتر 1", open_shift: { id: 5, user: { id: 4, full_name: "منى عبد الله" } } },
+      { id: 2, name: "كاونتر 2", open_shift: null },
+    ])),
+    http.get("/api/v1/invoices/", ({ request }) => {
+      asked.push(new URL(request.url).search);
+      return HttpResponse.json([]);
+    }),
+  );
+  renderApp("/invoices");
+  const select = await screen.findByLabelText(ar["bill.counter"]);
+  expect(screen.getByRole("option", { name: "كاونتر 1 · منى عبد الله" })).toBeInTheDocument();
+  expect(screen.getByRole("option", { name: "كاونتر 2" })).toBeInTheDocument();
+  await userEvent.selectOptions(select, "1");
+  await waitFor(() => expect(asked.some((u) => u.includes("counter=1"))).toBe(true));
+});
+
+it("pins a cashier to their own counter instead of offering a choice", async () => {
+  server.use(
+    http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...me, id: 4, money_own_shift: true })),
+    http.get("/api/v1/shifts/current/", () => HttpResponse.json({ ...shift, counter: { id: 1, name: "كونتر 1" } })),
+    http.get("/api/v1/invoices/", () => HttpResponse.json([])),
+  );
+  renderApp("/invoices");
+  await waitFor(() => expect(screen.getByTestId("money-scope")).toHaveTextContent("كونتر 1"));
+  expect(screen.queryByLabelText(ar["bill.counter"])).toBeNull();
+});
+
 const err = (code: string, status = 409) => HttpResponse.json({ error: { code, message: "x", field_errors: {}, trace_id: "t" } }, { status });
 const invoiceBase = {
   id: 9, number: null, status: "draft", paid_state: "unpaid", invoice_date: "2026-12-04", branch: { id: 1, code: "MI" },
@@ -310,4 +371,31 @@ describe("the refund queue", () => {
     expect(line).toHaveTextContent("منى عبد الله"); // the original
     expect(line).toHaveTextContent("2");
   });
+});
+
+it("says nothing about owing when the branch has no invoices at all", async () => {
+  server.use(http.get("/api/v1/invoices/", () => HttpResponse.json([])));
+  renderApp("/invoices");
+  expect(await screen.findByText(ar["bill.empty_owed"])).toBeInTheDocument();
+  expect(screen.queryByTestId("owed-count")).toBeNull();
+});
+
+it("says the list could not be loaded instead of pretending nothing owes money", async () => {
+  server.use(http.get("/api/v1/invoices/", () => HttpResponse.json({ error: { code: "boom", message: "x", field_errors: {}, trace_id: "t" } }, { status: 500 })));
+  renderApp("/invoices");
+  expect(await screen.findByTestId("list-error")).toHaveTextContent(ar["bill.err.list_failed"]);
+  expect(screen.queryByText(ar["bill.empty_owed"])).toBeNull();
+});
+
+it("says older bills exist when the page comes back full, and stays quiet when it does not", async () => {
+  const many = Array.from({ length: 200 }, (_, i) => owedRow(1000 + i, `INV-MI-00${1000 + i}`));
+  server.use(http.get("/api/v1/invoices/", () => HttpResponse.json(many)));
+  const first = renderApp("/invoices");
+  expect(await screen.findByTestId("list-more")).toHaveTextContent(ar["bill.list_more"]);
+  first.unmount();
+
+  server.use(http.get("/api/v1/invoices/", () => HttpResponse.json([owedRow(10, "INV-MI-000010")])));
+  renderApp("/invoices");
+  expect(await screen.findByText("INV-MI-000010")).toBeInTheDocument();
+  expect(screen.queryByTestId("list-more")).toBeNull();
 });

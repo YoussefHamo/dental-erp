@@ -3,26 +3,62 @@ import { Link, useSearchParams } from "react-router-dom";
 import { t, type MessageKey } from "../../../i18n";
 import { useMe } from "../../auth/hooks";
 import { useBranch } from "../../shell/branchContext";
-import { useCurrentShift, useInvoices } from "../hooks";
+import { useBranchCounters, useCurrentShift, useInvoices } from "../hooks";
 import { formatEgp } from "../money";
 import { shortDate } from "../../../lib/format";
+import type { Counter } from "../types";
+
+/** One page of the list. A full page means older bills exist that this screen never saw. */
+const LIST_PAGE = 200;
+
+const counterName = (c: Counter) => (c.open_shift ? `${c.name} · ${c.open_shift.user.full_name}` : c.name);
 
 export function InvoiceListPage() {
   const { current } = useBranch();
   const me = useMe().data;
   const perms = me?.permissions ?? [];
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const shift = Number(params.get("shift")) || undefined;
   // The shift screen links here with status=draft when drafts are blocking the close, so the
   // cashier lands on the exact invoices that stand in the way.
   const status = params.get("status") || undefined;
-  const q = useInvoices(current?.id, shift, status);
-  const rows = q.data ?? [];
-  const own = useCurrentShift(current?.id);
-  // An empty list is two different facts: nothing is owed, or this drawer has no counter to see
-  // its bills from. The second one is not the cashier's fault and must not read as the first
+  const counter = Number(params.get("counter")) || undefined;
+  // Youssef (6 Dec): the list is the money still to collect, not every bill ever issued. A bill
+  // with nothing left to collect has no work in it; it is still reachable from the patient's file
+  // and from عرض كل الفواتير. The shift screen's own views (a shift's invoices, the drafts blocking
+  // a close) ask a different question and keep every row they were asked for.
+  const askEverything = params.get("all") === "1" || Boolean(shift) || Boolean(status);
+  // A cashier's list is their own drawer whatever this screen asks for (MONEY-RULES 38), so the
+  // switcher is not theirs to use: they get the counter's name and who is sitting there.
+  const ownShift = Boolean(me?.money_own_shift);
+  // The cashier's own drawer comes from their open shift, not from the counter list: two people
+  // can be open on one counter, and the list only keeps the first of them.
+  const myShift = useCurrentShift(ownShift ? current?.id : undefined);
+  const mine = ownShift ? (myShift.data?.counter ?? null) : null;
+  // An empty list is two different facts: nothing is owed, or this drawer has no counter to see its
+  // bills from. The second one is not the cashier's fault and must not read as the first. This is
+  // needs-counter's rule, kept through the rebase rather than dropped for the newer file
   // (reviewer, 6 Dec).
-  const needsCounter = Boolean(me?.money_own_shift && !shift && own.data?.needs_counter);
+  const needsCounter = Boolean(ownShift && !shift && myShift.data?.needs_counter);
+  const counters = useBranchCounters(ownShift ? undefined : current?.id);
+  // The server does the money filter and the counter filter: it is the one that knows which bills
+  // still owe and which counter rang them up.
+  // One page size for every view of this list. The owed view and عرض كل الفواتير ask the same
+  // question of the same endpoint, so a smaller page on one of them would silently hide bills that
+  // the other showed (reviewer, 6 Dec: 138 owing, then 50 on the all view).
+  const q = useInvoices(current?.id, { shift, status, unpaid: !askEverything, counter, limit: LIST_PAGE });
+  const rows = q.data ?? [];
+  const pageFull = rows.length >= LIST_PAGE;
+  const setParam = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  };
+  const toggle = new URLSearchParams(params);
+  if (askEverything) toggle.delete("all");
+  else toggle.set("all", "1");
+  const toggleTo = `/invoices${toggle.toString() ? `?${toggle.toString()}` : ""}`;
   return (
     <main className="page">
       <div className="card">
@@ -35,21 +71,59 @@ export function InvoiceListPage() {
                 : t("bill.list")}
           </div>
           <div className="spacer" />
+          {!shift && !status && (
+            <Link className="btn btn--ghost btn--sm" to={toggleTo}>
+              {askEverything ? t("bill.owed_only") : t("bill.show_all")}
+            </Link>
+          )}
           <Link className="btn btn--secondary btn--sm" to="/shift">{t("bill.nav_shift")}</Link>
           {perms.includes("invoices.write") && <Link className="btn btn--glass btn--sm" to="/invoices/new">{t("bill.new")}</Link>}
         </div>
-        {me?.money_own_shift && !shift && (
-          // The list is narrowed to what this shift can act on (MONEY-RULES 38); say so, or the
-          // cashier reads an empty row as a missing invoice.
-          <p className="caption muted" data-testid="money-scope">{t("bill.scope_own_shift")}</p>
+        {!shift && !status && ownShift && (
+          // The list is narrowed to what this shift can act on (MONEY-RULES 38); say which drawer,
+          // or the cashier reads an empty row as a missing invoice.
+          <p className="caption muted" data-testid="money-scope">
+            {mine ? t("bill.scope_counter").replace("%s", mine.name) : t("bill.scope_own_shift")}
+          </p>
+        )}
+        {!shift && !status && !ownShift && (counters.data?.length ?? 0) > 0 && (
+          <div className="field field--inline inv-counter">
+            <label className="field__label" htmlFor="inv-counter">{t("bill.counter")}</label>
+            <select
+              id="inv-counter"
+              className="input"
+              value={counter ? String(counter) : ""}
+              onChange={(e) => setParam("counter", e.target.value)}
+            >
+              <option value="">{t("bill.counter_all")}</option>
+              {(counters.data ?? []).map((c) => (
+                <option key={c.id} value={c.id}>{counterName(c)}</option>
+              ))}
+            </select>
+          </div>
+        )}
+        {q.isError && (
+          // A refused list is not an empty branch: saying "nothing owes money" here would be a lie
+          // the cashier could act on (found while screenshotting against the new API, 6 Dec).
+          <p className="caption" role="alert" data-testid="list-error">{t("bill.err.list_failed")}</p>
+        )}
+        {!askEverything && !q.isPending && !q.isError && rows.length > 0 && (
+          <p className="caption muted" data-testid="owed-count">
+            {t("bill.owed_total").replace("%s", String(rows.length))}
+          </p>
+        )}
+        {pageFull && (
+          // A full page is not the whole set. Saying so is the only thing that stops 200 of 230
+          // from reading as a settled branch (reviewer, 6 Dec).
+          <p className="caption muted" data-testid="list-more">{t("bill.list_more")}</p>
         )}
         <div className="lines-scroll">
           <table className="lines">
-            <thead><tr><th>{t("bill.number")}</th><th>{t("booking.patient")}</th><th>{t("bill.doctor")}</th><th>{t("bill.date")}</th><th className="cell-num">{t("bill.due")}</th><th className="cell-num">{t("bill.paid")}</th><th>{t("bill.status")}</th></tr></thead>
+            <thead><tr><th>{t("bill.number")}</th><th>{t("booking.patient")}</th><th>{t("bill.doctor")}</th><th>{t("bill.date")}</th><th className="cell-num">{t("bill.due")}</th><th className="cell-num">{t("bill.paid")}</th><th className="cell-num">{t("bill.remaining_short")}</th><th>{t("bill.status")}</th></tr></thead>
             <tbody>
-              {rows.length === 0 && !q.isPending && (
-                <tr><td colSpan={7} className="muted" data-testid={needsCounter ? "bill-empty-needs-counter" : "bill-empty"}>
-                  {needsCounter ? t("bill.empty_needs_counter") : t("bill.empty")}
+              {rows.length === 0 && !q.isPending && !q.isError && (
+                <tr><td colSpan={8} className="muted" data-testid={needsCounter ? "bill-empty-needs-counter" : "bill-empty"}>
+                  {needsCounter ? t("bill.empty_needs_counter") : askEverything ? t("bill.empty") : t("bill.empty_owed")}
                 </td></tr>
               )}
               {rows.map((r) => (
@@ -60,6 +134,9 @@ export function InvoiceListPage() {
                   <td><span className="date">{shortDate(r.invoice_date)}</span></td>
                   <td className="cell-num">{formatEgp(r.total)}</td>
                   <td className="cell-num">{formatEgp(r.paid)}</td>
+                  {/* The page is about the money still to collect, so the row says it outright
+                      instead of leaving the cashier to subtract (reviewer, 6 Dec). */}
+                  <td className="cell-num">{formatEgp(r.remaining)}</td>
                   <td>{t((r.status === "draft" ? "bill.status.draft" : r.status === "void" ? "bill.status.void" : `bill.state.${r.paid_state}`) as MessageKey)}</td>
                 </tr>
               ))}
