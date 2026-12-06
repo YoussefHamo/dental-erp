@@ -473,3 +473,29 @@ def test_an_answer_and_a_split_that_disagree_are_refused(world, priced_type, rev
     same = decide(reviewer, request_id, status="partial", company_percent="60")
     assert same.status_code == 200, same.json()
     assert same.json()["approved_percent"] == "60.00"
+
+
+def test_the_reviewer_is_told_of_a_new_request_with_who_patient_and_procedure(
+    world, priced_type, make_user
+):
+    from apps.core.models import Notification
+
+    auditor = make_user("insurance_auditor", ["MI"])
+    other_branch_auditor = make_user("insurance_auditor", ["SM"])
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    assert ask(world, entry).status_code == 201
+    row = Notification.objects.get(user=auditor, kind="approval_requested")
+    requester = world["users"]["reception"]
+    assert requester.full_name in row.body_ar
+    assert entry.patient.full_name in row.body_ar
+    assert entry.procedure_type.name_ar in row.body_ar
+    assert row.object_type == "approval"
+    assert row.object_id.isdigit()
+    # Only the branch reviewer hears it: not the requester, another branch, or the owner.
+    assert not Notification.objects.filter(
+        kind="approval_requested", user__in=[requester, other_branch_auditor]
+    ).exists()
+    assert not Notification.objects.filter(
+        kind="approval_requested", user=world["users"]["owner"]
+    ).exists()
