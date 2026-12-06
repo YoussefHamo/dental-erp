@@ -149,11 +149,16 @@ REST_FRAMEWORK = {
     ],
     # live: one check per open screen every five seconds. A person with four tabs open on the
     # day view, the bell and a chart asks about 48 a minute, so the ceiling is well above that.
+    # search: one request per pause of 250 ms while typing, so up to four a second for a fast
+    # typist - 240 a minute a tab. Fifteen a second covers three counters typing flat out at the
+    # same moment (reviewer, 6 Dec: 600 fitted two tabs, and three is Youssef's shape), and is
+    # still a real ceiling for a client gone wrong. Every other endpoint keeps its hundred.
     "DEFAULT_THROTTLE_RATES": {
         "anon": "100/min",
         "user": "100/min",
         "auth": "10/min",
         "live": "300/min",
+        "search": "900/min",
     },
     "NUM_PROXIES": int(env("NUM_PROXIES", "0")),
 }

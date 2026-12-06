@@ -160,3 +160,32 @@ def test_a_search_page_is_twenty_rows_and_carries_no_count(mi):
     body = mi.get(URL, {"q": "سلمى", "page_size": 100}).json()
     assert len(body["results"]) == 20
     assert body["next"] and "count" not in body
+
+
+def test_search_has_its_own_throttle_scope_and_nothing_else_moved():
+    """A receptionist types faster than a person clicks (Main, 6 Dec): the search endpoint gets its
+    own scope, and every other endpoint keeps the ordinary one it had."""
+    from config.settings import base as base_settings
+
+    from apps.core.throttling import AnonThrottle, SearchThrottle, UserThrottle
+    from apps.patients.api.views import PatientListCreateView
+
+    rates = base_settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]
+    ordinary = int(rates["user"].split("/")[0])
+    assert ordinary == 100  # the rest of the app did not move
+    assert rates["anon"].split("/")[0] == "100"
+    assert rates["auth"].split("/")[0] == "10"
+    search = int(rates["search"].split("/")[0])
+    assert search >= 400 and search > ordinary * 3
+    assert SearchThrottle.scope == "search"
+
+    # The scope applies to a search, and listing without a text keeps the ordinary throttles.
+    class _Req:
+        def __init__(self, params):
+            self.query_params = params
+
+    view = PatientListCreateView()
+    view.request = _Req({"q": "نورهان"})
+    assert [type(t) for t in view.get_throttles()] == [SearchThrottle]
+    view.request = _Req({})
+    assert [type(t) for t in view.get_throttles()] == [AnonThrottle, UserThrottle]

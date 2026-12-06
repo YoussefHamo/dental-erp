@@ -7,6 +7,7 @@ from apps.core.api.base import DefaultPagination
 from apps.core.api.exception_handler import client_ip
 from apps.core.permissions import BranchScopedPermission, RolePermission
 from apps.core.permissions_registry import P
+from apps.core.throttling import SearchThrottle
 from apps.insurance.api.serializers import percent_to_bp
 from apps.patients import selectors
 from apps.patients.api.serializers import (
@@ -34,6 +35,13 @@ class PatientListCreateView(GenericAPIView):
     permission_map = {"GET": P.PATIENTS_READ, "POST": P.PATIENTS_WRITE}
     pagination_class = DefaultPagination
     serializer_class = PatientCreateSerializer
+
+    def get_throttles(self):
+        """A search is typing, not a click: it gets its own scope. Listing without a text keeps
+        the ordinary one, so nothing else on this endpoint moved."""
+        if self.request.query_params.get("q", "").strip():
+            return [SearchThrottle()]
+        return super().get_throttles()
 
     def get(self, request):
         q = request.query_params.get("q", "").strip()[:80]

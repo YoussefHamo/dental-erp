@@ -28,6 +28,17 @@ class LiveThrottle(_ValidatedIdent, UserRateThrottle):
     scope = "live"
 
 
+class SearchThrottle(_ValidatedIdent, UserRateThrottle):
+    """Patient search: the receptionist's own typing, not one click.
+
+    A search fires on each pause of 250 ms, so a fast typist or a held key asks a few times a
+    second, and the ordinary 100 a minute would answer 429 before the server cost ever showed. The
+    query is cheap by design (twenty rows, an index), so the ceiling is set well above typing
+    speed and still keeps a runaway client bounded."""
+
+    scope = "search"
+
+
 class AuthRateThrottle(_ValidatedIdent, AnonRateThrottle):
     """Login and token endpoints: 10 requests a minute per IP (SECURITY.md s3)."""
 

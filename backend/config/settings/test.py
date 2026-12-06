@@ -17,5 +17,6 @@ REST_FRAMEWORK = {  # noqa: F405
         "user": "100000/min",
         "auth": "100000/min",
         "live": "100000/min",
+        "search": "100000/min",
     },
 }
