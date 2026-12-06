@@ -265,8 +265,18 @@
   flex-direction: column;
   padding: var(--space-3) var(--space-4);
   gap: var(--space-3);
-  overflow: hidden;
+  /* The page is the vertical scroller on a desk too. It used to be clipped, so any screen taller
+     than the window (the patients list, the reports, a long form) lost its bottom with no way to
+     reach it: a wheel did nothing and no scrollbar was drawn. Screens that own an inner scroller
+     keep it, because a child with min-height 0 shrinks to the frame before the page has to move. */
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
 }
+
+/* The day view is a fixed frame: the calendar and the day list scroll inside it, and a second
+   vertical scroller around them would make the two fight under the wheel. */
+.page--scroll { overflow: hidden; }
 
 .page-head {
   flex: none;
