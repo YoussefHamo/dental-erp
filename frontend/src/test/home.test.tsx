@@ -87,7 +87,7 @@ describe("the home screen", () => {
     expect(screen.getAllByText("2:15 PM").length).toBeGreaterThan(0);
     expect(screen.getByText(ar["home.doctor.list"])).toBeInTheDocument();
     // The scope line says whose branches it is listing: a bare pair of names reads as a filter.
-    expect(screen.getByText(`${ar["home.scope.mine"]}: ميامي`)).toBeInTheDocument();
+    expect(screen.getAllByText(`${ar["shell.branch_label"]} ميامي`).length).toBeGreaterThan(0);
     // فاضل counts only what is still ahead; the visit whose hour has passed is متأخر, in the card
     // and on its own row.
     // One متأخر on the card and one on the row whose hour has passed.
@@ -97,6 +97,31 @@ describe("the home screen", () => {
     expect(screen.queryByText(ar["home.kpi.collected"])).not.toBeInTheDocument();
     expect(screen.queryByText(ar["home.kpi.outstanding"])).not.toBeInTheDocument();
     expect(screen.queryByText(ar["home.col.branch"])).not.toBeInTheDocument();
+  });
+
+  it("asks for the branch the shell shows, and redraws when the branch changes", async () => {
+    window.sessionStorage.clear();
+    const asked: (string | null)[] = [];
+    const day = (total: number): Home => ({
+      ...teamDay,
+      appointments: { ...teamDay.appointments!, total, pending: 0, upcoming: 0, overdue: 0, next: [], by_status: { ...teamDay.appointments!.by_status, done: total, booked: 0, confirmed: 0, arrived: 0, progress: 0, noshow: 0, cancelled: 0 } },
+      money: { ...teamDay.money!, collected: total === 0 ? "0.00" : "777.00" },
+    });
+    server.use(
+      asManager(),
+      http.get("/api/v1/home/", ({ request }) => {
+        const b = new URL(request.url).searchParams.get("branch");
+        asked.push(b);
+        return HttpResponse.json(b === "3" ? day(0) : day(37));
+      }),
+    );
+    renderApp("/");
+    await screen.findAllByText("777.00", { exact: false });
+    expect(asked[0]).toBe("2");
+    await userEvent.click(screen.getByRole("button", { name: ar["shell.branch_switch"] }));
+    await userEvent.click(await screen.findByRole("button", { name: /نادي سموحة/ }));
+    await waitFor(() => expect(asked).toContain("3"));
+    await waitFor(() => expect(screen.queryAllByText("777.00", { exact: false })).toHaveLength(0));
   });
 
   it("asks for the day the arrows move to", async () => {
