@@ -274,63 +274,65 @@ export function BranchesPage() {
         )}
         {list.isPending && <p className="card__body caption muted">{t("common.loading")}</p>}
         {!list.isPending && !list.isError && (
-          <table className="lines">
-            <thead>
-              <tr>
-                <th>{t("br.code")}</th>
-                <th>{t("br.name")}</th>
-                <th>{t("br.address")}</th>
-                <th>{t("br.phone")}</th>
-                <th>{t("br.status")}</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {branches.length === 0 && (
+          <div className="lines-scroll">
+            <table className="lines">
+              <thead>
                 <tr>
-                  <td colSpan={6} className="muted">
-                    {t("br.empty")}
-                  </td>
+                  <th>{t("br.code")}</th>
+                  <th>{t("br.name")}</th>
+                  <th>{t("br.address")}</th>
+                  <th>{t("br.phone")}</th>
+                  <th>{t("br.status")}</th>
+                  <th />
                 </tr>
-              )}
-              {branches.map((b) => (
-                <tr key={b.id} aria-selected={selected === b.id}>
-                  <td>
-                    <span className="num ltr">{b.code}</span>
-                  </td>
-                  <td>
-                    <b>{b.name_ar}</b>
-                    {b.name_en && (
-                      <div className="caption muted">
-                        <span className="ltr">{b.name_en}</span>
-                      </div>
-                    )}
-                  </td>
-                  <td>{b.address || "—"}</td>
-                  <td>
-                    <span className="num">{b.phone ? formatPhone(b.phone) : "—"}</span>
-                  </td>
-                  <td>
-                    <span className={`pill ${b.is_active ? "pill--success" : "pill--neutral"}`}>
-                      <span className="pill__dot" />
-                      {b.is_active ? t("br.active") : t("br.inactive")}
-                    </span>
-                  </td>
-                  <td>
-                    {canManage && (
-                      <button
-                        className="btn btn--secondary btn--sm"
-                        type="button"
-                        onClick={() => setSelected(b.id)}
-                      >
-                        {t("br.edit")}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {branches.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="muted">
+                      {t("br.empty")}
+                    </td>
+                  </tr>
+                )}
+                {branches.map((b) => (
+                  <tr key={b.id} aria-selected={selected === b.id}>
+                    <td>
+                      <span className="num ltr">{b.code}</span>
+                    </td>
+                    <td>
+                      <b>{b.name_ar}</b>
+                      {b.name_en && (
+                        <div className="caption muted">
+                          <span className="ltr">{b.name_en}</span>
+                        </div>
+                      )}
+                    </td>
+                    <td>{b.address || "—"}</td>
+                    <td>
+                      <span className="num">{b.phone ? formatPhone(b.phone) : "—"}</span>
+                    </td>
+                    <td>
+                      <span className={`pill ${b.is_active ? "pill--success" : "pill--neutral"}`}>
+                        <span className="pill__dot" />
+                        {b.is_active ? t("br.active") : t("br.inactive")}
+                      </span>
+                    </td>
+                    <td>
+                      {canManage && (
+                        <button
+                          className="btn btn--secondary btn--sm"
+                          type="button"
+                          onClick={() => setSelected(b.id)}
+                        >
+                          {t("br.edit")}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
