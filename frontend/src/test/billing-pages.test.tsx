@@ -173,7 +173,7 @@ it("asks the server for the bills that still owe money, and for everything one c
   const limits = asked.map((u) => new URLSearchParams(u).get("limit"));
   expect(limits.length).toBeGreaterThan(1);
   expect(new Set(limits).size).toBe(1);
-  expect(limits[0]).toBe("200");
+  expect(limits[0]).toBe("201"); // a page of 200 plus the one row that proves there is more
 });
 
 it("narrows the list to one counter, and says who is sitting at it", async () => {
@@ -438,15 +438,36 @@ it("says the list could not be loaded instead of pretending nothing owes money",
   expect(screen.queryByText(ar["bill.empty_owed"])).toBeNull();
 });
 
-it("says older bills exist when the page comes back full, and stays quiet when it does not", async () => {
-  const many = Array.from({ length: 200 }, (_, i) => owedRow(1000 + i, `INV-MI-00${1000 + i}`));
-  server.use(http.get("/api/v1/invoices/", () => HttpResponse.json(many)));
-  const first = renderApp("/invoices");
-  expect(await screen.findByTestId("list-more")).toHaveTextContent(ar["bill.list_more"]);
-  first.unmount();
+it("says older bills exist only when the server sent more than a page", async () => {
+  const page = (n: number) => Array.from({ length: n }, (_, i) => owedRow(1000 + i, `INV-MI-00${1000 + i}`));
+  const asked = { limit: "" };
+  const answer = (n: number) =>
+    http.get("/api/v1/invoices/", ({ request }) => {
+      asked.limit = new URL(request.url).searchParams.get("limit") ?? "";
+      return HttpResponse.json(page(n));
+    });
 
-  server.use(http.get("/api/v1/invoices/", () => HttpResponse.json([owedRow(10, "INV-MI-000010")])));
-  renderApp("/invoices");
-  expect(await screen.findByText("INV-MI-000010")).toBeInTheDocument();
+  // Exactly a page: nothing is hidden, so the line must stay quiet. This is the case that made
+  // the line lie, and it is why the list asks for one row more than a page (Youssef, 6 Dec).
+  server.use(answer(200));
+  const exact = renderApp("/invoices");
+  expect(await screen.findByText("INV-MI-001000")).toBeInTheDocument();
   expect(screen.queryByTestId("list-more")).toBeNull();
+  expect(asked.limit).toBe("201");
+  exact.unmount();
+
+  // A page and one more: the server had an older bill, so the line speaks, and the extra row is
+  // only the tell - it is not shown as a bill.
+  server.use(answer(201));
+  const full = renderApp("/invoices");
+  expect(await screen.findByTestId("list-more")).toHaveTextContent(ar["bill.list_more"]);
+  expect(screen.queryByText("INV-MI-001200")).toBeNull();
+  full.unmount();
+
+  // A short list says nothing either.
+  server.use(answer(3));
+  const short = renderApp("/invoices");
+  expect(await screen.findByText("INV-MI-001000")).toBeInTheDocument();
+  expect(screen.queryByTestId("list-more")).toBeNull();
+  short.unmount();
 });

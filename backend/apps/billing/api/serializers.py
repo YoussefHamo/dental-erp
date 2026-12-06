@@ -191,7 +191,10 @@ class ListQuerySerializer(StrictSerializer):
     # The unpaid-only list and the counter switcher (Youssef, 6 Dec).
     unpaid = serializers.BooleanField(required=False)
     counter = serializers.IntegerField(required=False)
-    limit = serializers.IntegerField(required=False, min_value=1, max_value=200, default=50)
+    # 201 is one row more than a page: the list asks for it so a full page and a branch that
+    # holds exactly a page can be told apart (Youssef, 6 Dec). Anything larger is refused, not
+    # clamped, so a caller never believes it saw more than the server sent.
+    limit = serializers.IntegerField(required=False, min_value=1, max_value=201, default=50)
 
 
 def _iso(dt):
