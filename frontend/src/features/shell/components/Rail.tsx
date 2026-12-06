@@ -49,7 +49,7 @@ const GROUPS: { label: MessageKey; items: Item[] }[] = [
   ] },
 ];
 
-export function Rail() {
+export function Rail({ open = false, onNavigate }: { open?: boolean; onNavigate?: () => void }) {
   const permissions = useMe().data?.permissions ?? [];
   const { current } = useBranch();
   // A closed shift still waiting for a manager is visible from anywhere in the app.
@@ -75,7 +75,7 @@ export function Rail() {
   const refunds = useRefundQueue(permissions.includes("payments.refund_approve"));
   const refundCount = (refunds.data?.results ?? []).filter((r) => r.can_decide).length;
   return (
-    <aside className="rail">
+    <aside id="app-rail" className={open ? "rail is-open" : "rail"}>
       <div className="rail__brand">
         <img className="rail__mark" src={logoUrl} width={36} height={36} alt="" />
         <div className="rail__brand-text">
@@ -91,7 +91,7 @@ export function Rail() {
               i.to &&
               (!i.needs || permissions.includes(i.needs)) &&
               (!i.anyOf || i.anyOf.some((p) => permissions.includes(p))) ? (
-                <NavLink key={i.label} className="nav-item" to={i.to} end={i.to === "/"}>
+                <NavLink key={i.label} className="nav-item" to={i.to} end={i.to === "/"} onClick={onNavigate}>
                   <Icon name={i.icon} />
                   <span>{t(i.label)}</span>
                   {i.to === "/shift/review" && unreviewed > 0 && (

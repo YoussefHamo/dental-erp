@@ -29,6 +29,8 @@ export const ar = {
   "login.ad_alt": "إعلان الجوهرة للأسنان — Excellence Inside Every Smile.",
   "login.brand_foot": "© 2026 الجوهرة لطب الأسنان",
   "nav.main": "التنقل الرئيسي",
+  "nav.open": "القائمة",
+  "nav.close": "إغلاق القائمة",
   "nav.group.daily": "العمل اليومي",
   "nav.group.accounts": "الحسابات",
   "nav.group.admin": "الإدارة",

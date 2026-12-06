@@ -11,7 +11,7 @@ function initials(name: string): string {
   return name.trim().split(/\s+/).slice(0, 2).map((p) => p.charAt(0)).join("");
 }
 
-export function TopBar() {
+export function TopBar({ navOpen = false, onOpenNav }: { navOpen?: boolean; onOpenNav?: () => void }) {
   const me = useMe().data;
   const logout = useLogout();
   const navigate = useNavigate();
@@ -23,6 +23,18 @@ export function TopBar() {
   };
   return (
     <header className="topbar">
+      {/* A phone has no room for the rail, so it opens from here. Hidden above 900px, where the
+          rail is already on the screen. */}
+      <button
+        className="icon-btn topbar__menu"
+        type="button"
+        aria-label={t("nav.open")}
+        aria-expanded={navOpen}
+        aria-controls="app-rail"
+        onClick={onOpenNav}
+      >
+        <Icon name="menu" />
+      </button>
       <BranchSwitcher />
       {canSearch && (
         <form className="topbar__search input-group" role="search" onSubmit={search}>
