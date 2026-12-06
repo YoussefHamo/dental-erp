@@ -8,6 +8,9 @@ import { formatEgp } from "../money";
 import { shortDate } from "../../../lib/format";
 import type { Counter } from "../types";
 
+/** One page of the list. A full page means older bills exist that this screen never saw. */
+const LIST_PAGE = 200;
+
 const counterName = (c: Counter) => (c.open_shift ? `${c.name} · ${c.open_shift.user.full_name}` : c.name);
 
 export function InvoiceListPage() {
@@ -38,8 +41,9 @@ export function InvoiceListPage() {
   // One page size for every view of this list. The owed view and عرض كل الفواتير ask the same
   // question of the same endpoint, so a smaller page on one of them would silently hide bills that
   // the other showed (reviewer, 6 Dec: 138 owing, then 50 on the all view).
-  const q = useInvoices(current?.id, { shift, status, unpaid: !askEverything, counter, limit: 200 });
+  const q = useInvoices(current?.id, { shift, status, unpaid: !askEverything, counter, limit: LIST_PAGE });
   const rows = q.data ?? [];
+  const pageFull = rows.length >= LIST_PAGE;
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
@@ -102,6 +106,11 @@ export function InvoiceListPage() {
           <p className="caption muted" data-testid="owed-count">
             {t("bill.owed_total").replace("%s", String(rows.length))}
           </p>
+        )}
+        {pageFull && (
+          // A full page is not the whole set. Saying so is the only thing that stops 200 of 230
+          // from reading as a settled branch (reviewer, 6 Dec).
+          <p className="caption muted" data-testid="list-more">{t("bill.list_more")}</p>
         )}
         <div className="lines-scroll">
           <table className="lines">

@@ -386,3 +386,16 @@ it("says the list could not be loaded instead of pretending nothing owes money",
   expect(await screen.findByTestId("list-error")).toHaveTextContent(ar["bill.err.list_failed"]);
   expect(screen.queryByText(ar["bill.empty_owed"])).toBeNull();
 });
+
+it("says older bills exist when the page comes back full, and stays quiet when it does not", async () => {
+  const many = Array.from({ length: 200 }, (_, i) => owedRow(1000 + i, `INV-MI-00${1000 + i}`));
+  server.use(http.get("/api/v1/invoices/", () => HttpResponse.json(many)));
+  const first = renderApp("/invoices");
+  expect(await screen.findByTestId("list-more")).toHaveTextContent(ar["bill.list_more"]);
+  first.unmount();
+
+  server.use(http.get("/api/v1/invoices/", () => HttpResponse.json([owedRow(10, "INV-MI-000010")])));
+  renderApp("/invoices");
+  expect(await screen.findByText("INV-MI-000010")).toBeInTheDocument();
+  expect(screen.queryByTestId("list-more")).toBeNull();
+});
