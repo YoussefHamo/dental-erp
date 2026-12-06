@@ -113,7 +113,7 @@ def test_nginx_upstream_is_the_env_var_so_a_paas_can_point_it_at_its_private_hos
     assert "ENV API_PROXY_TARGET=http://api:8000" in dockerfile
     # Unfiltered envsubst would blank nginx's own $variables; only our one variable may render.
     assert "NGINX_ENVSUBST_FILTER=^(API_PROXY_TARGET|NGINX_LOCAL_RESOLVERS)$" in dockerfile
-    assert "resolver ${NGINX_LOCAL_RESOLVERS} valid=5s;" in template
+    assert "resolver ${NGINX_LOCAL_RESOLVERS} ipv6=off valid=5s;" in template
 
 
 def test_the_api_logs_the_path_and_not_the_query_string():
@@ -147,3 +147,9 @@ def test_gunicorn_workers_are_settable_for_small_instances():
     assert "ENV GUNICORN_WORKERS=3" in dockerfile
     assert 'os.environ.get("GUNICORN_WORKERS", "3")' in conf  # the conf file reads the env var
     assert "--workers" not in dockerfile  # one place for the worker count, not two
+
+
+def test_the_resolver_asks_for_ipv4_only_because_the_api_listens_on_ipv4_only():
+    text = (ROOT / "frontend" / "nginx" / "default.conf.template").read_text()
+    line = next(ln for ln in text.splitlines() if ln.startswith("resolver "))
+    assert "ipv6=off" in line  # an AAAA answer would be tried first and refused, then retried on IPv4

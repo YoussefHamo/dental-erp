@@ -11,7 +11,7 @@ map $http_x_forwarded_proto $fwd_proto {
 # redeployed api is found without restarting this nginx. The upstream is named once, here: envsubst
 # renders API_PROXY_TARGET (an `http://host:port` with no path), and the variable below carries it
 # to proxy_pass so it is resolved per request instead of once at boot.
-resolver ${NGINX_LOCAL_RESOLVERS} valid=5s;
+resolver ${NGINX_LOCAL_RESOLVERS} ipv6=off valid=5s;
 resolver_timeout 3s;
 map $host $api_upstream {
   default ${API_PROXY_TARGET};
