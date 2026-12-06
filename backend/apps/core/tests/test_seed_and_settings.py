@@ -114,6 +114,12 @@ def test_seed_demo_builds_a_full_demo_and_is_repeatable(seeded, monkeypatch):
     call_command("seed_demo")
     assert Patient.objects.count() == 7  # 6 cash + 1 corporate
     assert Invoice.objects.count() == 2 and not Invoice.objects.filter(number=None).exists()
+    # Both invoices sit on the demo's own day, not on the day the command ran: two seeded days
+    # compared side by side must not show one day's money on another day's screen.
+    from apps.billing.management.commands.seed_demo import BASE_DAY
+
+    assert set(Invoice.objects.values_list("invoice_date", flat=True)) == {BASE_DAY}
+    assert all(inv.issued_at.date() == BASE_DAY for inv in Invoice.objects.all())
     corporate = Invoice.objects.get(company__isnull=False)
     assert corporate.medical_card_number == "NC-2026-0042" and corporate.total_pt > 0
     from apps.insurance.models import Company

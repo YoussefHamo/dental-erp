@@ -4,15 +4,15 @@ production-like setup, which seed_demo_users enforces). Safe to run twice."""
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, time
 
 from django.core.management import call_command
 from django.core.management.base import BaseCommand
 
 from apps.billing.management.commands.seed_demo_billing import CATALOGUE
-from apps.billing.models import DoctorGrade, Invoice, Procedure, ProcedurePrice
+from apps.billing.models import DoctorGrade, Invoice, Payment, Procedure, ProcedurePrice
 from apps.billing.services import invoices, payments, shifts
-from apps.billing.services.common import open_shift_of
+from apps.billing.services.common import CAIRO, open_shift_of
 from apps.core.management.commands.seed_demo_users import check_demo_allowed
 from apps.core.models import Branch, User
 from apps.insurance.models import Company
@@ -34,6 +34,11 @@ PATIENTS = [
 # Company name, and the company price as a percent of the cash price (EGP x percent = piasters).
 COMPANIES = [("شركة النيل للتأمين الطبي", 80), ("مجموعة الدلتا الصحية", 65)]
 DEMO_CARD = "NC-2026-0042"
+# The demo's own day, in the past so today is free for a seeded peak day. Its invoices are dated
+# with it: the services stamp today, which is right in the clinic and wrong here, because an
+# invoice dated today would land in the peak day's money beside a day built by seed_demo_day and
+# show a different total for the same inputs.
+BASE_DAY = date(2026, 12, 5)
 
 
 class Command(BaseCommand):
@@ -59,7 +64,7 @@ class Command(BaseCommand):
                 )
         # The base demo day sits in the past, so today is free for a seeded peak day. Without this
         # a fresh database cannot hold a 600-patient day on today's date at all.
-        call_command("seed_demo_schedule", date="2026-12-05")
+        call_command("seed_demo_schedule", date=BASE_DAY.isoformat())
         call_command("seed_demo_billing")
         if open_shift_of(reception, branch.pk) is None:
             shifts.open_shift(user=reception, branch_id=branch.pk, opening_float_pt=50_000)
@@ -77,6 +82,7 @@ class Command(BaseCommand):
                 ],
             )
             inv = invoices.issue(user=reception, invoice_id=draft.pk)
+            self._stamp_day(inv)
             payments.take_payment(
                 user=reception,
                 invoice_id=inv.pk,
@@ -92,6 +98,18 @@ class Command(BaseCommand):
             "demo ready: EMP-1042 reception, EMP-2001 manager, EMP-3001 accountant, "
             "EMP-4001 doctor, EMP-9001 owner (password: DEMO_USER_PASSWORD)"
         )
+
+    def _stamp_day(self, invoice: Invoice) -> None:
+        """Put the invoice, and any payment against it, on the demo's own day.
+
+        Written the same way seed_demo_day dates its invoices: the services stamp the moment they
+        run, and the day this data belongs to is BASE_DAY.
+        """
+        stamp = datetime.combine(BASE_DAY, time(13, 0), tzinfo=CAIRO)
+        Invoice.objects.filter(pk=invoice.pk).update(invoice_date=BASE_DAY, issued_at=stamp)
+        Payment.objects.filter(invoice=invoice).update(received_at=stamp)
+        invoice.invoice_date = BASE_DAY
+        invoice.issued_at = stamp
 
     def _corporate(self, reception: User, branch: Branch) -> None:
         """Two contracted companies with different price lists, one corporate patient and one
@@ -143,4 +161,4 @@ class Command(BaseCommand):
                 invoices.LineIn(procedure_id=procs["SCALE"]),
             ],
         )
-        invoices.issue(user=reception, invoice_id=draft.pk)
+        self._stamp_day(invoices.issue(user=reception, invoice_id=draft.pk))
