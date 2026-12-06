@@ -9,6 +9,7 @@ import { act, renderHook, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 
+import { notificationLink } from "../features/notifications/notice";
 import { useNotifications } from "../features/notifications/hooks";
 
 import { HttpResponse, http, receptionMe, server } from "./server";
@@ -159,4 +160,16 @@ it("the sixty-second poll brings a notice even when the live stamp never moves",
   } finally {
     vi.useRealTimers();
   }
+});
+
+/** A notice that points nowhere still marks itself read, so a new kind must add its link. */
+it("sends every notice kind the backend emits to its screen", () => {
+  const row = (object_type: string, object_id = "7") =>
+    ({ object_type, object_id }) as Parameters<typeof notificationLink>[0];
+  expect(notificationLink(row("approval"))).toBe("/approvals");
+  expect(notificationLink(row("chart.UndoRequest"))).toBe("/undos");
+  expect(notificationLink(row("appointment"))).toBe("/appointments");
+  expect(notificationLink(row("patient"))).toBe("/patients/7");
+  expect(notificationLink(row("invoice"))).toBe("/invoices/7");
+  expect(notificationLink(row(""))).toBeNull();
 });

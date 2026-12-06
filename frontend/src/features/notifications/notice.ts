@@ -34,6 +34,7 @@ export function notificationLink(row: NotificationRow): string | null {
   if (row.object_type === "appointment") return "/appointments";
   if (row.object_type === "patient") return `/patients/${row.object_id}`;
   if (row.object_type === "invoice") return `/invoices/${row.object_id}`;
+  if (row.object_type === "approval") return "/approvals";
   return null;
 }
 
