@@ -36,6 +36,10 @@ export const server = setupServer(
   http.get("/api/v1/claims/", () => HttpResponse.json([])),
   // The rail badge asks for the undo queue on every signed-in screen; empty by default.
   http.get("/api/v1/chart/undo-requests/", () => HttpResponse.json({ results: [] })),
+  // Every open screen asks the branch whether anything moved; by default nothing has.
+  http.get("/api/v1/live/", () =>
+    HttpResponse.json({ now: "", branch: 1, appointments: null, chart: null, notifications: null }),
+  ),
   // The reports screen: an empty current month by default, so a test that lands there never hangs.
   http.get("/api/v1/reports/", () =>
     HttpResponse.json({

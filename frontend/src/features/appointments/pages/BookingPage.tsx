@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 
 import { Icon } from "../../../design-system/Icon";
 import { t, type MessageKey } from "../../../i18n";
 import { appointmentsCount, doctorsCount } from "../../../lib/plural";
 import { shortDate } from "../../../lib/format";
+import { useLiveSignal } from "../../../lib/live";
 import { useMe } from "../../auth/hooks";
 import { useBranch } from "../../shell/branchContext";
 import { AppointmentDialog } from "../components/AppointmentDialog";
@@ -53,6 +55,13 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
   const [open, setOpen] = useState<number | null>(null);
   const [moveError, setMoveError] = useState("");
   const q = useSchedule(current?.id, day, counter);
+  // The live signal: the branch says when something in it moved, and only then does this screen
+  // refetch. The sixty-second poll on the query above stays as the net.
+  const live = useLiveSignal(current?.id);
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (live.appointments > 0) void qc.invalidateQueries({ queryKey: ["schedule"] });
+  }, [live.appointments, qc]);
   const move = useMove(current?.id ?? 0, day, counter);
   const data = q.data;
 
