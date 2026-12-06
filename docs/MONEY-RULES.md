@@ -407,4 +407,6 @@ numbers on the receipt, credit notes for invoices in a closed shift.
     billing model), and every money row the API returns carries the same four keys -
     `created_by {id, full_name}`, `created_at`, `updated_by`, `updated_at` - so no invoice, payment,
     deposit, refund request, credit or shift is anonymous on screen. The audit log stays the
-    detailed record (rule 20); these four are the stamp on the row.
+    detailed record (rule 20); these four are the stamp on the row. Rows written before this
+    release keep a null `updated_by` until their next write: the stamp is true of every write from
+    here on, and it does not reach back over the book that already exists.
