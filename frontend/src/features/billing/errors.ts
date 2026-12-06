@@ -25,6 +25,7 @@ const KNOWN: Record<string, MessageKey> = {
   nothing_due: "bill.err.nothing_due",
   permission_denied: "bill.err.forbidden",
   shift_has_drafts: "shift.err.shift_has_drafts",
+  shift_unpaid_patients: "shift.err.unpaid_patients",
   shift_open: "shift.err.shift_open",
   shift_already_reviewed: "shift.err.shift_already_reviewed",
   review_note_required: "shift.err.review_note_required",
@@ -38,6 +39,7 @@ const KNOWN: Record<string, MessageKey> = {
   percent_company_has_no_price_list: "bill.err.percent_company_has_no_price_list",
   no_entries: "bill.err.no_entries",
   shift_already_open: "shift.err.shift_already_open",
+  shift_other_cashier: "shift.err.shift_other_cashier",
 };
 
 /** A refused money action says why, in words the cashier can act on. */

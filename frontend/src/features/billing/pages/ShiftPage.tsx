@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
-import { ApiError } from "../../../lib/http";
-
 import { t, type MessageKey } from "../../../i18n";
 import { useBranch } from "../../shell/branchContext";
 import { billError } from "../errors";
+import { CloseDrawer } from "../components/CloseDrawer";
 import { useBranchCounters, useCurrentShift, useShiftActions } from "../hooks";
-import { formatEgp, fromPiasters, parseAmountInput, toPiasters } from "../money";
+import { formatEgp, parseAmountInput, toPiasters } from "../money";
 import { METHODS } from "../types";
 
 export function varianceLabel(variancePt: number): MessageKey {
@@ -17,38 +16,19 @@ export function varianceLabel(variancePt: number): MessageKey {
 export function ShiftPage() {
   const { current } = useBranch();
   const shift = useCurrentShift(current?.id);
-  const { open, close } = useShiftActions(current?.id ?? 0);
+  const { open } = useShiftActions(current?.id ?? 0);
   const counters = useBranchCounters(current?.id);
   const [float, setFloat] = useState("");
   const [counter, setCounter] = useState<string>("");
-  const [counted, setCounted] = useState("");
-  const [note, setNote] = useState("");
   const [error, setError] = useState("");
-  const [blocked, setBlocked] = useState(false);
+  const [done, setDone] = useState<{ variance: string | null } | null>(null);
   const s = shift.data;
-  const countedOk = parseAmountInput(counted);
-  const variancePt = s && countedOk ? toPiasters(countedOk) - toPiasters(s.expected_cash) : null;
-  const done = close.data;
 
   return (
     <main className="page">
       <div className="card">
         <div className="card__head"><div className="card__title">{s ? t("shift.title") : t("shift.open_title")}</div></div>
-        {error && (
-          <p className="field__error" role="alert">
-            {error}
-            {blocked && s && (
-              <>
-                {" "}
-                {/* The block is the feature: name what stands in the way and put the cashier on it. */}
-                <Link to={`/invoices?shift=${s.id}&status=draft`} data-testid="blocked-drafts">
-                  {t("shift.open_drafts")}
-                  {s.drafts > 0 ? ` (${s.drafts})` : ""}
-                </Link>
-              </>
-            )}
-          </p>
-        )}
+        {error && <p className="field__error" role="alert">{error}</p>}
         {!s && !shift.isPending && (
           <div className="pay__body">
             {(counters.data?.length ?? 0) > 0 && (
@@ -128,30 +108,7 @@ export function ShiftPage() {
               </div>
             </div>
             <div className="pay__col">
-              <div className="field">
-                <label className="field__label" htmlFor="shift-counted">{t("shift.counted")}</label>
-                <div className="input-group"><input id="shift-counted" className="input input--num" inputMode="decimal" value={counted} onChange={(e) => setCounted(e.target.value)} /><span className="input-group__suffix">EGP</span></div>
-              </div>
-              {variancePt !== null && <p role="status" data-testid="variance">{t("shift.variance")}: <b className="num">{formatEgp(fromPiasters(variancePt))}</b> ({t(varianceLabel(variancePt))})</p>}
-              <div className="field">
-                <label className="field__label" htmlFor="shift-note">{t("shift.note")}</label>
-                <input id="shift-note" className="input" value={note} onChange={(e) => setNote(e.target.value)} />
-              </div>
-              <p className="lock-note">{t("shift.close_note")}</p>
-              <button className="btn btn--glass" type="button" disabled={close.isPending || !countedOk}
-                onClick={() => {
-                  setError("");
-                  setBlocked(false);
-                  close.mutate(
-                    { id: s.id, counted_cash: countedOk as string, note },
-                    {
-                      onError: (e) => {
-                        setBlocked(e instanceof ApiError && e.code === "shift_has_drafts");
-                        setError(billError(e));
-                      },
-                    },
-                  );
-                }}>{t("shift.close")}</button>
+              <CloseDrawer shift={s} onClosed={(closed) => setDone({ variance: closed.variance })} />
             </div>
           </div>
         )}
