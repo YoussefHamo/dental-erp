@@ -114,6 +114,30 @@ Recipe (tokens, not literals):
   text); a translucent disabled button reads as active.
 - One glass-primary per view. Secondary actions use ghost or solid secondary styles.
 
+### 4.1 The one glass reading surface: the notice card
+
+Glass stays on primary actions, with this single named exception. الإشعارات is a list a person
+reads, and the owner asked for the Liquid Glass look there. The cards are a *reading* surface, not
+a control: a mostly opaque fill over an ambient ground, a rim light and a 12 px blur, with text
+that never sits on a moving backdrop. No glass control is drawn inside a card (a glass button
+inside a glass card is glass on glass), so the only glass button on that screen is
+تعليم الكل كمقروء in the page head.
+
+Contrast, measured by the standing reviewer on the fill over the darkest ground stop:
+
+| Surface | Primary text | Muted text |
+| --- | --- | --- |
+| Read card | 6.71:1 | 5.23:1 |
+| Unread card | 13.42:1 | 5.54:1 |
+| Solid fallback (no `backdrop-filter`) | 7.15:1 | 5.58:1 |
+| Solid fallback, unread | 13.78:1 | 5.70:1 |
+
+Fallbacks are automatic, never a judgement per screen: `@supports not (backdrop-filter)`,
+`prefers-reduced-transparency: reduce`, `prefers-reduced-motion: reduce` and `forced-colors: active`
+each drop the blur, and forced colors also takes `Canvas` as the card fill so a dark theme cannot
+leave light text on a light card. A second reading surface needs its own row in this table before
+it ships.
+
 ## 5. Arabic and RTL rules
 
 Full rules live in `skills/arabic-rtl-ui.md`. The load-bearing ones:

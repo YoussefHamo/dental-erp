@@ -1,16 +1,13 @@
-import { Link } from "react-router-dom";
-
 import { Icon } from "../../../design-system/Icon";
 import { t } from "../../../i18n";
-import { clockFromIso } from "../../../lib/clock";
-import { formatShortDate } from "../../../lib/format";
 import { useBranch } from "../../shell/branchContext";
 import { useLiveSignal } from "../../../lib/live";
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
-import { notificationKeys, notificationLink } from "../api";
-import { useMarkNotificationRead, useNotifications } from "../hooks";
+import { notificationKeys } from "../notice";
+import { NotificationCard } from "../components/NotificationCard";
+import { useMarkAllNotificationsRead, useMarkNotificationRead, useNotifications } from "../hooks";
 import { LoadError } from "../../../design-system/LoadError";
 
 /** الإشعارات: what arrived, newest first, with the count that the bell in the rail shows.
@@ -29,28 +26,49 @@ export function NotificationsPage() {
     if (live.notifications > 0) void qc.invalidateQueries({ queryKey: notificationKeys.all });
   }, [live.notifications, qc]);
 
-  const rows = query.data?.results ?? [];
-  const unread = query.data?.unread ?? 0;
+  const pages = query.data?.pages ?? [];
+  const rows = pages.flatMap((p) => p.results);
+  // The header count is the account's, from the server, not a count of what happens to be drawn:
+  // with more notices than one page, a count of the page would contradict the badge.
+  const unread = pages[0]?.unread ?? 0;
+  const markAll = useMarkAllNotificationsRead();
 
   return (
     <>
       <div className="page-head">
-        <div>
+        <div className="grow">
           <h1 className="page-head__title">{t("notifications.title")}</h1>
           <p className="page-head__sub">
             {unread > 0 ? t("notifications.unread").replace("%s", String(unread)) : t("notifications.none_unread")}
           </p>
         </div>
+        {unread > 0 && (
+          <div className="page-head__actions">
+            <button
+              className="btn btn--glass"
+              type="button"
+              disabled={markAll.isPending}
+              onClick={() => markAll.mutate()}
+            >
+              <Icon name="check" />
+              {t("notifications.mark_all")}
+            </button>
+          </div>
+        )}
       </div>
 
-      <div className="card">
+      {markAll.isError && (
+        <p className="field__error" role="alert" data-testid="mark-all-error">{t("notifications.mark_all_failed")}</p>
+      )}
+
+      <div className="notif-page">
         {query.isPending && (
-          <p className="caption muted pt-pad" role="status">
+          <p className="caption muted notif-state" role="status">
             {t("common.loading")}
           </p>
         )}
         {query.isError && (
-          <div className="pt-pad" role="alert">
+          <div className="notif-state" role="alert">
             <LoadError
               error={query.error}
               message={t("notifications.error")}
@@ -61,47 +79,40 @@ export function NotificationsPage() {
           </div>
         )}
         {query.isSuccess && rows.length === 0 && (
-          <p className="caption muted pt-pad" role="status">
-            {t("notifications.empty")}
-          </p>
+          <div className="notif-empty" role="status">
+            <span className="notif-empty__icon">
+              <Icon name="bell" />
+            </span>
+            <p className="notif-empty__title">{t("notifications.empty")}</p>
+            <p className="notif-empty__hint">{t("notifications.empty_hint")}</p>
+          </div>
         )}
         {rows.length > 0 && (
           <ul className="notif-list">
-            {rows.map((row) => {
-              const to = notificationLink(row);
-              const body = (
-                <>
-                  <span className="notif-list__title">{row.title_ar}</span>
-                  {row.body_ar && <span className="notif-list__body">{row.body_ar}</span>}
-                  <span className="notif-list__time">
-                    <span className="date">{formatShortDate(new Date(row.created_at))}</span>{" "}
-                    <span className="num">{clockFromIso(row.created_at)}</span>
-                  </span>
-                </>
-              );
-              const onClick = () => {
-                if (!row.read) markRead.mutate(row.id);
-              };
-              return (
-                <li key={row.id} className={row.read ? "notif-row" : "notif-row notif-row--unread"}>
-                  {to ? (
-                    <Link className="notif-row__link" to={to} onClick={onClick}>
-                      {body}
-                    </Link>
-                  ) : (
-                    <button className="notif-row__link" type="button" onClick={onClick}>
-                      {body}
-                    </button>
-                  )}
-                  {!row.read && (
-                    <span className="notif-row__dot" aria-label={t("notifications.unread_one")}>
-                      <Icon name="bell" />
-                    </span>
-                  )}
-                </li>
-              );
-            })}
+            {rows.map((row) => (
+              <NotificationCard
+                key={row.id}
+                row={row}
+                marking={markRead.isPending || markAll.isPending}
+                onOpen={() => {
+                  if (!row.read) markRead.mutate(row.id);
+                }}
+                onMarkRead={() => markRead.mutate(row.id)}
+              />
+            ))}
           </ul>
+        )}
+        {query.hasNextPage && (
+          <div className="notif-more">
+            <button
+              className="btn btn--secondary"
+              type="button"
+              disabled={query.isFetchingNextPage}
+              onClick={() => void query.fetchNextPage()}
+            >
+              {t("notifications.more")}
+            </button>
+          </div>
         )}
       </div>
     </>
