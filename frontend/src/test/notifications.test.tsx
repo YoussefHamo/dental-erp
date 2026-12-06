@@ -4,8 +4,12 @@
  * and the count the rail shows, not only that the endpoint answers.
  */
 
-import { screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { vi } from "vitest";
+
+import { useNotifications } from "../features/notifications/hooks";
 
 import { HttpResponse, http, receptionMe, server } from "./server";
 import { renderApp } from "./render";
@@ -111,3 +115,48 @@ it(
   },
   20000,
 );
+
+
+it("the sixty-second poll brings a notice even when the live stamp never moves", async () => {
+  // The net under the fast path: if the live signal never arrives - or the call fails - the bell
+  // still catches up on its own. Hook level, so the minute is simulated rather than waited out;
+  // only the interval is faked, so the request and waitFor run on real timers.
+  // Only the interval is faked, and it still advances with real time, so the request and
+  // testing-library's own polling keep working while the minute can be skipped.
+  vi.useFakeTimers({
+    toFake: ["setInterval", "clearInterval"],
+    shouldAdvanceTime: true,
+    advanceTimeDelta: 20,
+  });
+  try {
+    let calls = 0;
+    server.use(
+      http.get("/api/v1/notifications/", () => {
+        calls += 1;
+        return HttpResponse.json(
+          calls === 1
+            ? { unread: 0, results: [] }
+            : { unread: 1, results: [notice(11, false, "طلب تراجع عن إجراء مكتمل")] },
+        );
+      }),
+    );
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(() => useNotifications(), {
+      wrapper: ({ children }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>,
+    });
+
+    await waitFor(() => expect(result.current.data?.unread).toBe(0));
+    expect(calls).toBe(1);
+
+    // One minute passes with nothing else happening: no stamp, no click, no reload.
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+
+    await waitFor(() => expect(result.current.data?.unread).toBe(1));
+    expect(result.current.data?.results[0]?.title_ar).toBe("طلب تراجع عن إجراء مكتمل");
+    expect(calls).toBe(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
