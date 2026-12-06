@@ -124,6 +124,40 @@ describe("invoice page collect", () => {
     await waitFor(() => expect(screen.getAllByText("INV-MI-000001").length).toBeGreaterThan(0));
   });
 
+  it("collects on the doctor written on an issued bill, without asking for one", async () => {
+    common();
+    let paid: Record<string, unknown> | null = null;
+    const issued = { ...invoiceBase, status: "issued", number: "INV-MI-000001", paid: "0.00", remaining: "850.00" };
+    server.use(
+      http.get("/api/v1/invoices/9/", () => HttpResponse.json(issued)),
+      http.get("/api/v1/invoices/9/receipt/", () => err("x")),
+      http.post("/api/v1/invoices/9/payments/", async ({ request }) => { paid = (await request.json()) as Record<string, unknown>; return HttpResponse.json(issued); }),
+    );
+    renderApp("/invoices/9");
+    // Wait for the saved bill itself, not the new-invoice frame that renders first.
+    expect(await screen.findAllByText("INV-MI-000001")).not.toHaveLength(0);
+    // The bill already says whose it is, and there is no field to answer a question in.
+    expect(screen.getByText("د. أحمد")).toBeInTheDocument();
+    expect(screen.queryByText(ar["bill.need_doctor"])).toBeNull();
+    expect(screen.queryByLabelText(ar["bill.doctor"])).toBeNull();
+    await userEvent.type(await screen.findByLabelText(ar["bill.amount_now"]), "850");
+    await userEvent.click(screen.getByRole("button", { name: ar["bill.collect"] }));
+    await waitFor(() => expect(paid).toMatchObject({ amount: "850.00", method: "cash" }));
+    expect(screen.queryByText(ar["bill.need_doctor"])).toBeNull();
+  });
+
+  it("says in a sentence when a saved bill has no doctor, instead of asking again", async () => {
+    common();
+    server.use(
+      http.get("/api/v1/invoices/9/", () => HttpResponse.json({ ...invoiceBase, status: "issued", number: "INV-MI-000001", doctor: null })),
+      http.get("/api/v1/invoices/9/receipt/", () => err("x")),
+    );
+    renderApp("/invoices/9");
+    expect(await screen.findByText(ar["bill.no_doctor"])).toBeInTheDocument();
+    expect(screen.queryByLabelText(ar["bill.doctor"])).toBeNull();
+    expect(screen.getByRole("button", { name: new RegExp(ar["bill.collect"]) })).toBeDisabled();
+  });
+
   it("asks for a reason in a dialog before voiding", async () => {
     common();
     let body: unknown;
