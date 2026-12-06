@@ -171,6 +171,29 @@ class Command(BaseCommand):
         self._clinic_doctors(branch, clinics, count)
         doctor.branches.add(branch)
 
+        # A day that already holds bookings is not rebuilt. Without this the run walks straight
+        # into uniq_doctor_slot and dies with an IntegrityError halfway through the transaction,
+        # which tells the person who ran it neither which day nor what to do about it.
+        taken = Appointment.objects.filter(branch=branch, start__date=day).count()
+        if taken:
+            raise CommandError(
+                f"{day} {branch.code}: this day is already seeded - it holds {taken} appointments "
+                f"on that date. Nothing was written. Seed a different date, or clear this day "
+                f"first."
+            )
+
+        # Slots are one row per doctor per fifteen minutes with no branch in the key, and the demo
+        # doctor works in every branch - so another branch's day on the same date already holds
+        # this date's slots. Say that, instead of dying on uniq_doctor_slot.
+        held = AppointmentSlot.objects.filter(slot_start__date=day).count()
+        if held:
+            raise CommandError(
+                f"{day}: this date already holds {held} slots, from another branch's day. "
+                f"A slot is one row per doctor per fifteen minutes across the whole database, so "
+                f"one date can only hold one branch's day. Clear that day first, or seed a "
+                f"different date."
+            )
+
         # A day with a deleted appointment cannot be rebuilt: the row still holds its slot, so a
         # re-run would either collide with it or quietly leave the day short.
         deleted = Appointment.all_objects.filter(

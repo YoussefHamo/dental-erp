@@ -7,6 +7,14 @@ interface Props {
   onPick: (counterId: number) => void;
 }
 
+/** Clinics read in their own order, not the alphabet's: عيادة 2 comes before عيادة 10, and the
+ *  same number's بيدو before its كبار. A row with no clinic (بدون عيادة) stays at the top. */
+const clinicNumber = (name: string) => {
+  const found = name.match(/\d+/);
+  return found ? Number(found[0]) : -1;
+};
+const clinicKind = (name: string) => (name.includes("بيدو") ? 0 : name.includes("كبار") ? 1 : 2);
+
 /** كل العيادات, as a summary rather than eighteen columns.
  *
  * One row per clinic with the day's count, and a press opens the counter that clinic sits in -
@@ -33,7 +41,14 @@ export function ClinicSummary({ data, onPick }: Props) {
   return (
     <section className="clinics" aria-label={t("booking.all_clinics")}>
       <ul className="clinics__rows">
-        {[...rows.values()].map((row) => {
+        {[...rows.values()]
+          .sort(
+            (a, b) =>
+              clinicNumber(a.name) - clinicNumber(b.name) ||
+              clinicKind(a.name) - clinicKind(b.name) ||
+              a.name.localeCompare(b.name, "ar"),
+          )
+          .map((row) => {
           const counter = counterFor(row.clinicId);
           return (
             <li key={row.name}>

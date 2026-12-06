@@ -90,6 +90,42 @@ describe("the day as a list, and كل العيادات as a summary", () => {
       expect(screen.getByRole("button", { name: "كونتر 2" })).toHaveAttribute("aria-pressed", "true"),
     );
   });
+
+  it("clinics read in their own order, not the alphabet's", async () => {
+    schedule = {
+      ...schedule,
+      doctors: [
+        { id: 12, full_name: "د. أ", hours: { ...hours, clinic: 9, clinic_name: "عيادة 10 كبار" } },
+        { id: 11, full_name: "د. ب", hours: { ...hours, clinic: 4, clinic_name: "عيادة 2 كبار" } },
+        { id: 10, full_name: "د. ج", hours: { ...hours, clinic: 3, clinic_name: "عيادة 2 بيدو" } },
+      ],
+      appointments: [],
+    };
+    renderApp("/appointments?counter=all");
+    await loaded();
+    const summary = await screen.findByRole("region", { name: "كل العيادات" });
+    const names = within(summary)
+      .getAllByRole("button")
+      .map((b) => b.querySelector(".clinics__name")?.textContent);
+    // 2 بيدو, 2 كبار, 10 كبار: a text sort puts 10 first, which is the order that made nineteen
+    // clinics unreadable in the demo.
+    expect(names).toEqual(["عيادة 2 بيدو", "عيادة 2 كبار", "عيادة 10 كبار"]);
+  });
+
+  it("the list names its columns and says the status in words", async () => {
+    two();
+    renderApp("/appointments");
+    await loaded();
+    await user().click(screen.getByRole("button", { name: "قائمة" }));
+    await screen.findAllByRole("listitem");
+    const head = document.querySelector(".daylist__head");
+    for (const label of ["المريض", "الدكتور", "عيادة", "المدة", "الحالة"]) {
+      expect(head?.textContent).toContain(label);
+    }
+    const row = document.querySelector(".daylist__row");
+    expect(row?.querySelector(".daylist__status")?.textContent).toContain("محجوز");
+    expect(row?.querySelector(".daylist__len")?.textContent).toContain("30");
+  });
 });
 
 describe("which counter the day opens on", () => {

@@ -610,9 +610,24 @@
   color: var(--color-text-muted);
 }
 .daylist__rows { list-style: none; margin: 0; padding: 0; }
+/* The same columns as a row, so the header sits over the data it names. */
+.daylist__head {
+  position: sticky;
+  top: 26px;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 64px minmax(120px, 1.4fr) minmax(100px, 1fr) minmax(90px, 1fr) 64px 92px;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 4px var(--space-3);
+  background: var(--color-surface-2);
+  border-block-end: 1px solid var(--color-border-strong);
+  font-size: 10.5px;
+  color: var(--color-text-muted);
+}
 .daylist__row {
   display: grid;
-  grid-template-columns: 64px minmax(120px, 1.4fr) minmax(100px, 1fr) minmax(90px, 1fr) 64px 10px;
+  grid-template-columns: 64px minmax(120px, 1.4fr) minmax(100px, 1fr) minmax(90px, 1fr) 64px 92px;
   align-items: center;
   gap: var(--space-3);
   width: 100%;
@@ -630,6 +645,14 @@
 .daylist__name { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .daylist__meta { font-size: 11.5px; color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .daylist__len { font-size: 11px; color: var(--color-text-muted); }
+.daylist__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
 
 /* ---- كل العيادات as a summary ------------------------------------------ */
 .clinics {
