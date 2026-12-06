@@ -184,6 +184,9 @@ class ListQuerySerializer(StrictSerializer):
     patient = serializers.IntegerField(required=False)
     shift = serializers.IntegerField(required=False)
     status = serializers.ChoiceField(choices=InvoiceStatus.values, required=False)
+    # The unpaid-only list and the counter switcher (Youssef, 6 Dec).
+    unpaid = serializers.BooleanField(required=False)
+    counter = serializers.IntegerField(required=False)
     limit = serializers.IntegerField(required=False, min_value=1, max_value=200, default=50)
 
 
@@ -243,6 +246,10 @@ def invoice_row(inv: Invoice) -> dict:
         "total": fmt_egp(m["total_pt"]),
         "paid": fmt_egp(m["paid_pt"]),
         "remaining": fmt_egp(m["remaining_pt"]),
+        # The bill's counter, for the list's switcher: "كاونتر 1 · منى" (Youssef, 6 Dec).
+        "counter": None
+        if inv.shift_id is None or inv.shift.counter_id is None
+        else {"id": inv.shift.counter_id, "name": inv.shift.counter.name_ar},
     }
 
 
@@ -314,7 +321,10 @@ def refund_out(r) -> dict:
         "voucher_first_printed_at": _iso(r.voucher_first_printed_at),
         "voucher_first_printed_by": None
         if r.voucher_first_printed_by_id is None
-        else {"id": r.voucher_first_printed_by_id, "full_name": r.voucher_first_printed_by.full_name},
+        else {
+            "id": r.voucher_first_printed_by_id,
+            "full_name": r.voucher_first_printed_by.full_name,
+        },
         "voucher_last_printed_at": _iso(r.voucher_last_printed_at),
         "voucher_last_printed_by": None
         if r.voucher_last_printed_by_id is None
@@ -380,6 +390,12 @@ def invoice_out(inv: Invoice, user) -> dict:
     }
 
 
+def _branch_has_counters(branch_id: int) -> bool:
+    from apps.appointments.models import Counter
+
+    return Counter.objects.filter(branch_id=branch_id).exists()
+
+
 def shift_out(shift: Shift, totals: dict | None = None) -> dict:
     from apps.billing.services.shifts import shift_totals
 
@@ -408,6 +424,10 @@ def shift_out(shift: Shift, totals: dict | None = None) -> dict:
         ),
         "is_open": shift.closed_at is None,
         "opening_float": fmt_egp(shift.opening_float_pt),
+        # A drawer with no counter in a branch that runs counters is why a cashier's money list
+        # answers nothing: the screen says that instead of "the branch owes nothing"
+        # (reviewer, 6 Dec). It is the state anyone mid-shift at deploy lands in.
+        "needs_counter": shift.counter_id is None and _branch_has_counters(shift.branch_id),
         "counter": (
             {"id": shift.counter_id, "name": shift.counter.name_ar} if shift.counter_id else None
         ),
@@ -462,9 +482,7 @@ def receipt_out(inv: Invoice, payment: Payment | None, user) -> dict:
     approval = None
     if payment is not None and payment.kind == PaymentKind.REFUND:
         approval = (
-            RefundRequest.objects.select_related("decided_by")
-            .filter(paid_payment=payment)
-            .first()
+            RefundRequest.objects.select_related("decided_by").filter(paid_payment=payment).first()
         )
     when = (payment.received_at if payment else inv.issued_at or inv.created_at).astimezone(CAIRO)
     return {

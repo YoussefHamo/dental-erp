@@ -45,7 +45,10 @@ from apps.core.selectors import for_user
 
 def invoices_for_user(user: User) -> QuerySet[Invoice]:
     return for_user(
-        Invoice.objects.select_related("patient", "doctor", "branch", "shift", "company"), user
+        Invoice.objects.select_related(
+            "patient", "doctor", "branch", "shift", "shift__counter", "company"
+        ),
+        user,
     ).order_by("-id")
 
 

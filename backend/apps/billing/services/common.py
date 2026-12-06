@@ -48,6 +48,14 @@ def paid_toward(invoice_id: int) -> int:
     return net_paid(invoice_id) + advances_applied_pt(invoice_id)
 
 
+def first_counter_id(branch) -> int | None:
+    """The counter a seed opens a drawer on: the branch's first, or None in a branch with none."""
+    from apps.appointments.models import Counter
+
+    row = Counter.objects.filter(branch_id=branch.pk).order_by("sort_order", "pk").first()
+    return row.pk if row else None
+
+
 def open_shift_of(user: User, branch_id: int) -> Shift | None:
     return Shift.objects.filter(user=user, branch_id=branch_id, closed_at__isnull=True).first()
 

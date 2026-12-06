@@ -81,6 +81,15 @@ def open_shift(
     if opening_float_pt < 0:
         raise ValidationFailed("Float cannot be negative.")
     counter = None
+    if counter_id is None and Counter.objects.filter(branch_id=branch.pk).exists():
+        # A branch that runs counters makes the counter part of opening a shift: without one the
+        # cashier's money list answers for no drawer at all, which is a blank screen with no
+        # explanation (reviewer, 6 Dec). A branch with no counters is a normal centre.
+        raise ValidationFailed(
+            "اختار الكاونتر اللي انت قاعد عليه قبل ما تفتح الشفت.",
+            code="counter_required",
+            field_errors={"counter": ["Required in this branch."]},
+        )
     if counter_id is not None:
         # Display only: the counter says where the person is sitting. It never decides what can be
         # booked, and a shift without one is a normal shift.

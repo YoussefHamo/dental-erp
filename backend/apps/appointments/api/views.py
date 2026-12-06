@@ -17,6 +17,7 @@ from apps.appointments.api.serializers import (
     waitlist_out,
 )
 from apps.appointments.services import booking, counters, waitlist
+from apps.billing.models import Shift
 from apps.core.api.exception_handler import client_ip
 from apps.core.errors import NotFoundInBranch, PermissionDeniedForRole, ValidationFailed
 from apps.core.permissions import RolePermission
@@ -68,9 +69,31 @@ class CounterPickerView(GenericAPIView):
         )
         if branch is None:
             raise NotFoundInBranch("Not found.")
+        # The switcher wants "كاونتر 1 · منى", so each counter says whether a drawer is open on it
+        # and who stands there (Youssef, 6 Dec). Names and the open shift only, no money.
+        open_by_counter = {
+            shift.counter_id: shift
+            for shift in Shift.objects.filter(
+                branch_id=branch.pk, closed_at__isnull=True, counter__isnull=False
+            )
+            .select_related("user")
+            .order_by("opened_at")
+        }
         return Response(
             [
-                {"id": row.pk, "name": row.name_ar}
+                {
+                    "id": row.pk,
+                    "name": row.name_ar,
+                    "open_shift": None
+                    if row.pk not in open_by_counter
+                    else {
+                        "id": open_by_counter[row.pk].pk,
+                        "user": {
+                            "id": open_by_counter[row.pk].user_id,
+                            "full_name": open_by_counter[row.pk].user.full_name,
+                        },
+                    },
+                }
                 for row in counters.counters_in_branch(branch.pk)
             ]
         )

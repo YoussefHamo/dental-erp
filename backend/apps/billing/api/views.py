@@ -2,14 +2,14 @@ from __future__ import annotations
 
 from datetime import datetime, time, timedelta
 
-from django.db.models import Q
+from django.db.models import F, Q
 from rest_framework.generics import GenericAPIView
 from rest_framework.response import Response
 
 from apps.appointments.services.schedule import CAIRO  # noqa: F401
 from apps.billing import selectors
 from apps.billing.api import serializers as s
-from apps.billing.models import DoctorGrade, InvoiceStatus, Procedure, RefundStatus
+from apps.billing.models import DoctorGrade, InvoiceStatus, Procedure, RefundStatus, Shift
 from apps.billing.money import fmt_egp
 from apps.billing.services import (
     advances,
@@ -200,6 +200,27 @@ class InvoiceListCreateView(GenericAPIView):
             qs = qs.filter(status=v["status"])
         if "shift" in v:
             qs = qs.filter(shift_id=v["shift"])
+        if v.get("unpaid"):
+            # The same arithmetic as the printed row (`paid`), so the filter and the row agree.
+            qs = qs.annotate(received_pt=selectors._received_pt()).filter(
+                status=InvoiceStatus.ISSUED, total_pt__gt=F("received_pt")
+            )
+        counter_id = v.get("counter")
+        if selectors.scoped_to_own_shifts(request.user):
+            # A cashier's list is their own counter: whatever counter the screen asked for, the
+            # answer is the one their open shift sits at (MONEY-RULES 38). No open shift - or an
+            # open shift with no counter - answers no rows: the bills of another drawer are not
+            # theirs to see, and neither is the branch's.
+            own = (
+                Shift.objects.filter(user=request.user, closed_at__isnull=True)
+                .order_by("-opened_at", "-pk")
+                .first()
+            )
+            counter_id = own.counter_id if own is not None else None
+            if counter_id is None:
+                return Response([])
+        if counter_id is not None:
+            qs = qs.filter(shift__counter_id=counter_id)
         return Response([s.invoice_row(i) for i in qs[: v["limit"]]])
 
     def post(self, request):
