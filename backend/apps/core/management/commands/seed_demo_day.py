@@ -62,6 +62,7 @@ NOSHOW_SHARE = 0.03
 CANCELLED_SHARE = 0.02  # the rest are BOOKED
 CHARTED_SHARE = 0.35  # of the finished visits: charted and invoiced
 PAID_SHARE = 0.4  # of the invoices: cash at the desk
+PART_PAID_PT = 10_000  # one bill is left owing on the day, with this much of it collected
 # A stale drawer's bill up to this is collected as the day rolls over; a bigger one closes
 # through the branch manager's override, so the demo data carries that path.
 SMALL_DEBT_PT = 20_000
@@ -575,12 +576,29 @@ class Command(BaseCommand):
         if not invoices:
             return 0
         take = max(1, int(len(invoices) * PAID_SHARE))
+        # One bill is left owing on purpose: the desk should meet the close refusal and the reason
+        # box in the data it clicks through, and the next day's rollover then carries the manager's
+        # override (Main, 6 Dec). The biggest bill takes a part payment, which stamps the drawer it
+        # was collected at, and the rest stays owed - above the small-debt line, so the override is
+        # the only way that drawer closes.
+        owing_one = max(invoices, key=lambda inv: inv.total_pt) if len(invoices) > 1 else None
         total = 0
         for invoice in invoices[:take]:
             if paid_toward(invoice.pk) > 0:
                 continue
             amount = invoice.total_pt
             if amount <= 0:
+                continue
+            if owing_one is not None and invoice.pk == owing_one.pk:
+                part = min(PART_PAID_PT, amount // 2)
+                if part > 0:
+                    payment = payment_service.take_payment(
+                        user=cashier, invoice_id=invoice.pk, method="cash", amount_pt=part
+                    )
+                    Payment.objects.filter(pk=payment.pk).update(
+                        received_at=self._at(invoice.invoice_date, 13, 0)
+                    )
+                    total += part
                 continue
             payment = payment_service.take_payment(
                 user=cashier, invoice_id=invoice.pk, method="cash", amount_pt=amount

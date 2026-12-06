@@ -184,7 +184,9 @@ class Invoice(BranchScopedModel):
         related_name="+",
     )
     # A bill a completion issued has no drawer yet: it is the branch's until someone takes
-    # money on it, and that drawer stamps itself on it then (Youssef, 6 Dec).
+    # money on it, and that drawer stamps itself on it then (Youssef, 6 Dec). The shift is the
+    # drawer where the bill was first collected, not a claim on it: any cashier with an open
+    # drawer can take a payment, and that money lands in their own shift (MONEY-RULES 13).
     shift = models.ForeignKey(
         Shift, null=True, blank=True, on_delete=models.PROTECT, related_name="invoices"
     )

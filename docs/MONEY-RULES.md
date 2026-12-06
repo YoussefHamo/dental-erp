@@ -58,8 +58,10 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
     Payment rows are immutable (a pre_save guard and a test).
 13. Late collection: a payment for an invoice whose shift is already closed goes to the collector's
     current open shift, flagged `late_collection`, listed in that shift's close and on the receipt.
-    It never goes into the closed shift. A refund of a closed-shift invoice carries the same flag and
-    is listed as a late refund in the close of the shift that paid it out.
+    It never goes into the closed shift. A bill's shift is the drawer where it was first collected,
+    not a claim on it: a patient walks up to whichever desk is free, so any cashier with an open
+    drawer takes the money, and it lands in their own shift. A refund of a closed-shift invoice
+    carries the same flag and is listed as a late refund in the close of the shift that paid it out.
 14. A refund is two people and two steps: the desk asks (`payments.refund_request`), مراجع
     الشركات approves (`payments.refund_approve`), the desk pays out (`payments.refund_execute`). No
     refund row exists without an approved request behind it - the direct path is closed, and the
@@ -98,7 +100,10 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
     still owes can only be closed by the owner or the branch manager, with a written reason
     (`override_reason`), and that reason is audited with the close. A cashier can walk out
     mid-shift, so the owner or the branch manager closes another cashier's drawer on a written
-    reason whether or not it owes, and that close writes the same audit row as the owing case. A payment in flight and a close
+    reason whether or not it owes, and that close writes the same audit row as the owing case. One
+    known case follows from rule 13: a bill belongs to the drawer that first collected it, so if a
+    second drawer took part of it, the first drawer still shows the rest as owing and cannot close
+    on its own word. The override is the way out, and it is the same reason box. A payment in flight and a close
     are serialised on the shift row: the payment is either in the close or refused with
     `no_open_shift`, never lost.
 18. The branch manager reviews a closed shift (`shifts.review`); review does not change numbers.
