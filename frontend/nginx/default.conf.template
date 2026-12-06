@@ -26,7 +26,30 @@ server {
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $fwd_proto;
   }
+  # The page that names the current build. A browser must ask for it on every load: with only an
+  # etag and a last-modified a browser may reuse its copy heuristically, and after a deploy it then
+  # runs the previous build's script for one more load. `no-store` plus no etag/last-modified means
+  # there is nothing to reuse. add_header in a location replaces the server-level ones, so the
+  # security headers are repeated here.
+  location = /index.html {
+    etag off;
+    if_modified_since off;
+    add_header Cache-Control "no-store" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy same-origin always;
+  }
+  # Vite names these files after their content, so a changed file has a new URL and the old URL
+  # never changes: they can be kept for a year. A miss is a 404, never the app shell.
+  location /assets/ {
+    add_header Cache-Control "public, max-age=31536000, immutable" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy same-origin always;
+    try_files $uri =404;
+  }
   location / {
+    # Every client-side route answers with index.html, which the exact location above serves.
     try_files $uri /index.html;
   }
 }

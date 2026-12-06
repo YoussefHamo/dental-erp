@@ -192,6 +192,56 @@ describe("the home screen", () => {
   });
 });
 
+describe("the new-patients figure", () => {
+  // The figure is the day's, and the day is the branch's: a home request without a branch answers
+  // for the centre, so a branch screen showing it would report other branches' new patients under
+  // this branch's name (reviewer, 6 Dec - correct today, and nothing guarded it).
+  const twoBranches = {
+    ...receptionMe,
+    branches: [BRANCH(1, "MI", "ميامي"), BRANCH(2, "SM", "سموحة")],
+    default_branch_id: 2,
+  };
+
+  it("is the branch's, and the request names that branch", async () => {
+    const asked: string[] = [];
+    server.use(
+      http.get("/api/v1/auth/me/", () => HttpResponse.json(twoBranches)),
+      http.get("/api/v1/home/", ({ request }) => {
+        asked.push(new URL(request.url).search);
+        return HttpResponse.json({
+          ...teamDay,
+          scope: { all_branches: false, branches: [BRANCH(2, "SM", "سموحة")] },
+          appointments: { ...teamDay.appointments, patients: { seen: 9, new: 2 } },
+          branches: [],
+        });
+      }),
+    );
+    window.sessionStorage.setItem("dental.branch", "2");
+    renderApp("/");
+    expect(await screen.findByText("+2")).toBeInTheDocument();
+    expect(screen.getByText(ar["home.kpi.new"])).toBeInTheDocument();
+    expect(asked[0]).toContain("branch=2");
+    window.sessionStorage.removeItem("dental.branch");
+  });
+
+  it("still answers when the account has no branch to name", async () => {
+    const asked: string[] = [];
+    server.use(
+      http.get("/api/v1/auth/me/", () =>
+        HttpResponse.json({ ...receptionMe, branches: [], default_branch_id: null }),
+      ),
+      http.get("/api/v1/home/", ({ request }) => {
+        asked.push(new URL(request.url).search);
+        return HttpResponse.json(teamDay);
+      }),
+    );
+    window.sessionStorage.removeItem("dental.branch");
+    renderApp("/");
+    expect(await screen.findByText("+5")).toBeInTheDocument();
+    expect(asked[0]).not.toContain("branch=");
+  });
+});
+
 describe("the home screen's own helpers", () => {
   it("names a branch that has no branch list", async () => {
     // A single-branch account: the head still says which branch, and there is no comparison table.
