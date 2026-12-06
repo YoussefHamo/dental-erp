@@ -16,6 +16,7 @@ import {
   useSubmitClaimBatch,
 } from "../hooks";
 import type { ClaimBatchRow, ClaimBatchStatus } from "../types";
+import { LoadError } from "../../../design-system/LoadError";
 
 const PILL: Record<ClaimBatchStatus, string> = {
   open: "pill--neutral",
@@ -373,10 +374,12 @@ export function ClaimsPage() {
           </div>
         ) : batches.isError ? (
           <div className="card__body" role="alert">
-            <p className="muted">{t("claims.load_error")}</p>
-            <button className="btn btn--secondary btn--sm" type="button" onClick={() => void batches.refetch()}>
-              {t("common.retry")}
-            </button>
+            <LoadError
+              error={batches.error}
+              message={t("claims.load_error")}
+              onRetry={() => void batches.refetch()}
+              small
+            />
           </div>
         ) : rows.length === 0 ? (
           <div className="card__body muted">{t("claims.empty")}</div>

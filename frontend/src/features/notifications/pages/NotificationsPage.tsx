@@ -11,6 +11,7 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { notificationKeys, notificationLink } from "../api";
 import { useMarkNotificationRead, useNotifications } from "../hooks";
+import { LoadError } from "../../../design-system/LoadError";
 
 /** الإشعارات: what arrived, newest first, with the count that the bell in the rail shows.
  *
@@ -50,10 +51,13 @@ export function NotificationsPage() {
         )}
         {query.isError && (
           <div className="pt-pad" role="alert">
-            <p>{t("notifications.error")}</p>
-            <button className="btn btn--secondary btn--sm" type="button" onClick={() => void query.refetch()}>
-              {t("common.retry")}
-            </button>
+            <LoadError
+              error={query.error}
+              message={t("notifications.error")}
+              onRetry={() => void query.refetch()}
+              small
+              muted={false}
+            />
           </div>
         )}
         {query.isSuccess && rows.length === 0 && (

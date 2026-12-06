@@ -4,6 +4,7 @@ export const ar = {
   "app.name_en": "Aljawhara Dental Center",
   "common.loading": "جارٍ التحميل…",
   "common.retry": "إعادة المحاولة",
+  "common.forbidden": "الشاشة دي مش من صلاحيتك. لو محتاجها، اطلبها من المدير.",
   "common.trace": "رقم التتبع",
   "login.env_portal": "بوابة الموظفين",
   "login.title": "تسجيل الدخول",

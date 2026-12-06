@@ -11,6 +11,7 @@ import { formatEgp } from "../../billing/money";
 import { shortDate } from "../../../lib/format";
 import { Link } from "react-router-dom";
 import type { ApprovalRow, ApprovalStatus } from "../types";
+import { LoadError } from "../../../design-system/LoadError";
 
 const STATUSES: (ApprovalStatus | "all")[] = [
   "requested",
@@ -414,14 +415,12 @@ export function ApprovalsPage() {
           </div>
         ) : approvals.isError ? (
           <div className="card__body" role="alert">
-            <p className="muted">{t("approvals.load_error")}</p>
-            <button
-              className="btn btn--secondary btn--sm"
-              type="button"
-              onClick={() => void approvals.refetch()}
-            >
-              {t("common.retry")}
-            </button>
+            <LoadError
+              error={approvals.error}
+              message={t("approvals.load_error")}
+              onRetry={() => void approvals.refetch()}
+              small
+            />
           </div>
         ) : rows.length === 0 ? (
           <div className="card__body muted">{t("approvals.empty")}</div>

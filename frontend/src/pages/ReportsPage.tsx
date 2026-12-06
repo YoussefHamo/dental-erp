@@ -2,7 +2,6 @@ import { useState } from "react";
 
 import { DateField } from "../design-system/DateField";
 import { Icon } from "../design-system/Icon";
-import { ApiError } from "../lib/http";
 import { useBranch } from "../features/shell/branchContext";
 import { useReports } from "../features/reports/hooks";
 import type { Report, ReportMoneyRow } from "../features/reports/types";
@@ -10,6 +9,7 @@ import { addDays, cairoToday } from "../features/appointments/time";
 import { formatEgp } from "../features/billing/money";
 import { t } from "../i18n";
 import { formatLongDate } from "../lib/format";
+import { LoadError } from "../design-system/LoadError";
 
 /** The day on the centre's clock, as a date the long formatter can print. Noon keeps a day from
  *  sliding backwards through a timezone conversion. */
@@ -269,10 +269,6 @@ export function ReportsPage() {
         : `${t("home.scope.mine")}: ${data.scope.branches.map((b) => b.name_ar).join(" · ")}`
     : (current?.name_ar ?? "");
 
-  const refused =
-    q.error instanceof ApiError &&
-    (q.error.status === 403 || q.error.code === "permission_denied");
-
   const pick = (from: string, to: string) => {
     setStart(from);
     setEnd(to);
@@ -328,18 +324,16 @@ export function ReportsPage() {
         <div className="card home-empty" role="status">
           <p className="muted">{t("common.loading")}</p>
         </div>
-      ) : refused ? (
-        // A refusal is not a failure: the report is not this person's to read, and a retry button
-        // only invites them to press it again (Main, 6 Dec).
-        <div className="card home-empty" role="alert">
-          <p className="muted">{t("reports.err.forbidden")}</p>
-        </div>
       ) : !data ? (
+        // A refusal is not a failure: the report is not this person's to read, and the card says
+        // so with no retry (LoadError). Anything else keeps the retry (Main, 6 Dec).
         <div className="card home-empty" role="alert">
-          <p className="muted">{t("reports.load_error")}</p>
-          <button className="btn btn--secondary" type="button" onClick={() => void q.refetch()}>
-            {t("common.retry")}
-          </button>
+          <LoadError
+            error={q.error}
+            message={t("reports.load_error")}
+            onRetry={() => void q.refetch()}
+            forbidden={t("reports.err.forbidden")}
+          />
         </div>
       ) : (
         <ReportBody data={data} />

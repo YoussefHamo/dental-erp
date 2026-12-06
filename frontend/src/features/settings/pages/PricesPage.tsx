@@ -10,6 +10,7 @@ import { dmyToIso, isoToDmy, maskDmy } from "../../patients/validation";
 import { useBranch } from "../../shell/branchContext";
 import { useAddPrice, useGradeList, usePriceBook } from "../hooks";
 import type { PriceBookRow, PriceSource } from "../types";
+import { LoadError } from "../../../design-system/LoadError";
 
 /** "سعر الفرع" or "سعر المركز": where the number on the row came from (MONEY-RULES 4). */
 function SourceLabel({ source }: { source: PriceSource }) {
@@ -215,16 +216,12 @@ export function PricesPage() {
 
         {book.isError && (
           <div className="card__body">
-            <p className="field__error" role="alert">
-              {t("pr.error")}
-            </p>
-            <button
-              className="btn btn--secondary btn--sm"
-              type="button"
-              onClick={() => void book.refetch()}
-            >
-              {t("common.retry")}
-            </button>
+            <LoadError
+              error={book.error}
+              message={t("pr.error")}
+              onRetry={() => void book.refetch()}
+              small
+            />
           </div>
         )}
         {book.isPending && <p className="card__body caption muted">{t("common.loading")}</p>}
