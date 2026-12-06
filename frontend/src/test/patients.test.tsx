@@ -259,3 +259,38 @@ describe("patient file: appointments and invoices tabs", () => {
     expect(called).toBe(false);
   });
 });
+
+describe("other-branch duplicates name a branch only when the API gives one", () => {
+  async function submitDuplicate(branch: string) {
+    server.use(signedIn(), http.post("/api/v1/patients/", () =>
+      HttpResponse.json({ error: { code: "duplicate_patient", message: "dup", field_errors: {}, trace_id: "t", details: {
+        matches: [], found_in_other_branches: [{ branch, matched_on: ["phone"] }], can_override: true } } }, { status: 409 })));
+    renderApp("/patients/new");
+    await userEvent.type(await screen.findByLabelText(new RegExp(ar["patients.field.full_name"])), "كريم سيد عبد الحميد");
+    await userEvent.type(screen.getByLabelText(new RegExp("^" + ar["patients.field.phone"])), "01002748815");
+    await userEvent.selectOptions(screen.getByLabelText(new RegExp(ar["patients.field.gender"])), "male");
+    await userEvent.click(screen.getByRole("button", { name: ar["patients.create"] }));
+    return screen.findByRole("alert");
+  }
+
+  it("reads a sentence with no branch for a scoped user", async () => {
+    const alert = await submitDuplicate("");
+    expect(alert).toHaveTextContent(ar["patients.dup.other_branch_unnamed"]);
+    expect(alert).not.toHaveTextContent("undefined");
+  });
+
+  it("keeps the branch code when the API names it", async () => {
+    const alert = await submitDuplicate("SM");
+    expect(alert).toHaveTextContent(ar["patients.dup.other_branch"].replace("%s", "SM"));
+  });
+
+  it("search hint has no branch when the API sends an empty code", async () => {
+    server.use(signedIn(), http.get("/api/v1/patients/", ({ request }) => {
+      const q = new URL(request.url).searchParams.get("q");
+      return HttpResponse.json({ results: [], next: null, previous: null, other_branches: q ? [""] : [] });
+    }));
+    renderApp("/patients");
+    await userEvent.type(await screen.findByLabelText(ar["patients.search_label"]), "01099998888");
+    expect(await screen.findByText(ar["patients.other_branch_unnamed"])).toBeInTheDocument();
+  });
+});

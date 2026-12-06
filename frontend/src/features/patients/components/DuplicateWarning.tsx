@@ -40,9 +40,13 @@ export function DuplicateWarning({ details, onFamily, onShared, busy }: Props) {
             </Link>
           </li>
         ))}
-        {details.found_in_other_branches.map((h) => (
-          <li key={h.branch} className="dup__item">
-            <span>{t("patients.dup.other_branch").replace("%s", h.branch)}</span>
+        {details.found_in_other_branches.map((h, i) => (
+          <li key={`${h.branch}-${i}`} className="dup__item">
+            <span>
+              {h.branch
+                ? t("patients.dup.other_branch").replace("%s", h.branch)
+                : t("patients.dup.other_branch_unnamed")}
+            </span>
           </li>
         ))}
       </ul>

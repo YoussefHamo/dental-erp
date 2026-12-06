@@ -65,7 +65,9 @@ export function PatientSearchPage() {
           </div>
           {other.length > 0 && (
             <p className="pt-hint" role="status">
-              <Icon name="info" /> {t("patients.other_branch").replace("%s", other.join(", "))}
+              <Icon name="info" /> {other.some(Boolean)
+                ? t("patients.other_branch").replace("%s", other.filter(Boolean).join(", "))
+                : t("patients.other_branch_unnamed")}
             </p>
           )}
         </div>
