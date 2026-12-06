@@ -100,3 +100,20 @@ jobs:
         if: failure()
         run: docker compose logs --no-color
       - run: docker compose down -v
+
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: No skip or only added without a reason on the same line
+        run: |
+          if [ -n "${{ github.base_ref }}" ]; then
+            python3 scripts/ci/no_skip_gate.py --base "origin/${{ github.base_ref }}"
+          else
+            python3 scripts/ci/no_skip_gate.py --base HEAD~1
+          fi
+      - name: This head carries a review form
+        if: github.event_name == 'pull_request'
+        run: python3 scripts/ci/review_form.py --head "${{ github.event.pull_request.head.sha }}"
