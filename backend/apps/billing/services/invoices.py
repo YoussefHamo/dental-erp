@@ -372,6 +372,38 @@ def update_draft(
     return inv
 
 
+# The three `shift_closed` refusals in this file - which are load-bearing, and why
+# ----------------------------------------------------------------------------------------------
+# MONEY-RULES 17: closing a drawer writes its snapshot and refuses any later payment, refund or
+# invoice in it. Three functions here ask "is this invoice's shift closed?", and they are not the
+# same guard written three times:
+#
+#   issue()         LOAD-BEARING. Keep it. A draft must not become a numbered bill inside a drawer
+#                   that has already been signed off: the bill would join a closed shift's invoice
+#                   set after that shift's snapshot was written, and the cash it takes would have
+#                   no drawer to be counted in. The override close (MONEY-RULES 17) makes this
+#                   more reachable, not less: a closed drawer can now hold bills that still owe.
+#
+#   void()          LOAD-BEARING. Keep it. The drawer's counted cash and variance are already on
+#                   the record, and a void would pull the bill out from under them, so a bill in a
+#                   closed drawer is corrected with a refund. The order in void() is: the status
+#                   checks, then this refusal, then `net_paid(inv.pk) != 0`. That last refusal is
+#                   not a substitute for this one - an unpaid bill in a closed drawer is exactly
+#                   the shape the override close creates.
+#
+#   delete_draft()  NOT load-bearing in money terms, but deliberate. A draft holds no cash and a
+#                   close does not count it (rule 17), so no piaster turns on this refusal; it
+#                   keeps a closed drawer's draft set frozen. It is the one of the three that
+#                   could be dropped without moving money, and the one out of step with the rest
+#                   of the file: update_draft() rewrites the lines and the discount of the same
+#                   draft in the same closed shift with no such guard. Either both draft paths
+#                   refuse or neither should, and that is a lock-order call as much as a policy
+#                   one: update_draft() takes _lock_invoice, not lock_invoice_in_order(), so it
+#                   skips the shift-row lock along with the guard. Until that is decided, do not
+#                   read this guard as proof that a closed drawer's drafts are frozen.
+#
+# All three read `shift.closed_at` on the row that lock_invoice_in_order() locked, so each sees
+# the shift under the lock rather than a stale read taken before it.
 @transaction.atomic
 def issue(*, user: User, invoice_id: int, ip: str | None = None) -> Invoice:
     inv, shift = lock_invoice_in_order(user, invoice_id)  # shifts first, then the invoice
@@ -429,6 +461,9 @@ def delete_draft(*, user: User, invoice_id: int, ip: str | None = None) -> None:
         raise InvariantViolation(
             "Only a draft is deleted. Void or refund an issued invoice.", code="invoice_not_draft"
         )
+    # One of the three `shift_closed` guards in this file - see the block above issue() for which
+    # of them are load-bearing. This one is not a money guard; it is the one out of step with
+    # update_draft(), which edits the same draft in the same closed shift with no refusal.
     # A draft with no drawer has no closed shift behind it, so it can always be discarded: "no
     # shift" is not "a closed shift", the same way issue() and void() already read it. Reading it
     # the other way told a desk its drawer was closed when the draft had never had one.
@@ -459,6 +494,8 @@ def void(*, user: User, invoice_id: int, reason: str, ip: str | None = None) -> 
         raise InvariantViolation("Already void.", code="invoice_void")
     if inv.status == InvoiceStatus.DRAFT:
         raise InvariantViolation("Delete a draft instead of voiding it.", code="invoice_is_draft")
+    # One of the three `shift_closed` guards in this file, and load-bearing: see the block above
+    # issue(). The drawer's snapshot is signed; a bill in it is corrected with a refund, not a void.
     # A bill with no drawer has no closed shift behind it, so it can always be voided.
     if shift is not None and shift.closed_at is not None:
         raise InvariantViolation(

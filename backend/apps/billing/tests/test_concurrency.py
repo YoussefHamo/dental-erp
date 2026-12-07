@@ -15,6 +15,11 @@ from apps.core.errors import DomainError
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
+# The reason an owner or branch manager writes when closing a drawer that still owes money
+# (MONEY-RULES 17). A cashier cannot close one on their own word, so a test that needs a close to
+# happen with an unpaid bill on the drawer closes it as the manager, on this reason.
+OWING_CLOSE_REASON = "الفاتورة لسه عليها باقي، والمدير قافل الدرج"
+
 
 def run_parallel(jobs):
     """Run every callable at the same instant. Returns [(ok, value_or_code)] in job order."""
@@ -129,13 +134,24 @@ def test_14_one_approval_is_paid_out_once_even_if_the_desk_double_clicks(world):
 
 @pytest.mark.parametrize("round_", range(12))
 def test_17_a_payment_and_a_shift_close_in_flight_never_lose_money(world, round_):
+    """A drawer that still owes closes on the manager's written reason (MONEY-RULES 17), so the
+    close here is an override: the bill on the drawer is issued and unpaid. What this test is about
+    is the serialisation on the shift row - the payment is either in the close or refused with
+    `no_open_shift` - not who signs the close, so the closer is the manager and the reason is on
+    the record."""
     s = open_shift(world, "reception", float_pt=10_000)
     inv = issued(world)
     u = world["users"]["reception"]
+    manager = world["users"]["manager"]
     out = run_parallel(
         [
             pay_job(u, inv["id"], 10_000),
-            lambda: shifts.close_shift(user=u, shift_id=s["id"], counted_cash_pt=0),
+            lambda: shifts.close_shift(
+                user=manager,
+                shift_id=s["id"],
+                counted_cash_pt=0,
+                override_reason=OWING_CLOSE_REASON,
+            ),
         ]
     )
     shift = Shift.objects.get(pk=s["id"])
@@ -152,6 +168,30 @@ def test_17_a_payment_and_a_shift_close_in_flight_never_lose_money(world, round_
     assert shift.totals["cash_collected_pt"] == sum(p.amount_pt for p in in_shift)
 
 
+def test_17_a_payment_already_in_the_drawer_is_in_the_close(world):
+    """The other order of that race, on purpose: the payment commits first, then the close runs.
+
+    The threaded test above only ever reaches one arm - the close wins the row and the payment is
+    refused - so nothing there pins that a committed payment is in the snapshot the close writes.
+    This is that arm, deterministically. Mutating the close's expected total to drop the cash turns
+    it red.
+    """
+    s = open_shift(world, "reception", float_pt=10_000)
+    inv = issued(world)
+    u, manager = world["users"]["reception"], world["users"]["manager"]
+    payments.take_payment(user=u, invoice_id=inv["id"], method="cash", amount_pt=10_000)
+    shifts.close_shift(
+        user=manager,
+        shift_id=s["id"],
+        counted_cash_pt=20_000,
+        override_reason=OWING_CLOSE_REASON,
+    )
+    shift = Shift.objects.get(pk=s["id"])
+    assert shift.expected_cash_pt == 20_000, "the close dropped a payment already in the drawer"
+    assert shift.totals["cash_collected_pt"] == 10_000
+    assert shift.variance_pt == 0
+
+
 @pytest.mark.parametrize("round_", range(6))
 def test_17_a_late_collection_racing_the_close_of_the_invoices_shift_is_never_in_the_closed_shift(
     world, round_
@@ -159,11 +199,18 @@ def test_17_a_late_collection_racing_the_close_of_the_invoices_shift_is_never_in
     s1 = open_shift(world, "reception")
     s2 = open_shift(world, "reception2")
     inv = issued(world, "reception")
-    u1, u2 = world["users"]["reception"], world["users"]["reception2"]
+    u2, manager = world["users"]["reception2"], world["users"]["manager"]
+    # s1 still owes: the bill it issued is unpaid, so only the manager's written reason closes it
+    # (MONEY-RULES 17). The race under test is the late collection against that close.
     out = run_parallel(
         [
             pay_job(u2, inv["id"], 10_000),
-            lambda: shifts.close_shift(user=u1, shift_id=s1["id"], counted_cash_pt=0),
+            lambda: shifts.close_shift(
+                user=manager,
+                shift_id=s1["id"],
+                counted_cash_pt=0,
+                override_reason=OWING_CLOSE_REASON,
+            ),
         ]
     )
     assert out[0][0], out  # the payment goes through either way: it is in shift 2
