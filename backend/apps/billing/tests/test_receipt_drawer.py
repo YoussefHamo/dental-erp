@@ -147,7 +147,19 @@ def test_a_later_payment_leaves_an_earlier_receipt_untouched(world):
     assert later.status_code == 201, later.json()
 
     after = receipt(world, inv["id"], payment_id)
-    assert after == before
+    # Every figure the paper prints. The payload also carries the bill's own paid/credit/remaining
+    # as of now for the screens; Receipt.tsx prints none of them.
+    printed = (
+        "gross",
+        "discount",
+        "total",
+        "bill_remaining_after",
+        "remaining_after",
+        "payment",
+        "drawer",
+        "lines",
+    )
+    assert {k: after[k] for k in printed} == {k: before[k] for k in printed}
     assert after["total"] == "850.00"
     assert after["bill_remaining_after"] == "350.00"
     assert after["remaining_after"] == "350.00"

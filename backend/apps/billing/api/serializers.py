@@ -560,6 +560,11 @@ def receipt_out(inv: Invoice, payment: Payment | None, user) -> dict:
         "gross": fmt_egp(as_of["gross_pt"]) if as_of else fmt_egp(m["gross_pt"]),
         "discount": fmt_egp(as_of["discount_pt"]) if as_of else fmt_egp(m["discount_pt"]),
         "total": fmt_egp(as_of["total_pt"]) if as_of else fmt_egp(m["total_pt"]),
+        # The bill's own figures as of now stay in the payload for the screens that ask for them;
+        # the paper prints none of them (see the as-of keys below and Receipt.tsx).
+        "paid": fmt_egp(m["paid_pt"]),
+        "credit": fmt_egp(m["credit_pt"]),
+        "remaining": fmt_egp(m["remaining_pt"]),
         "bill_remaining_after": None if as_of is None else fmt_egp(as_of["remaining_pt"]),
         "remaining_after": _remaining_after(inv.patient_id, payment),
         # The drawer the money landed in: the shift, its cashier and its counter. Printed on the
