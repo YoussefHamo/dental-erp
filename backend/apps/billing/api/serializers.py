@@ -22,6 +22,7 @@ from apps.billing.services.common import advance_remaining_pt, branch_has_counte
 from apps.billing.services.completed import company_share_pt, gross_pt, patient_share_pt
 from apps.billing.services.installments import plan_status
 from apps.billing.services.invoices import LineIn
+from apps.billing.services.statement import balance_after_payment, drawer_block
 from apps.core.api.base import StrictSerializer
 
 
@@ -494,11 +495,24 @@ def shift_out(shift: Shift, totals: dict | None = None, user=None) -> dict:
     }
 
 
+def _remaining_after(patient_id: int, payment: Payment | None) -> str | None:
+    """What was left on the patient right after that payment, or None when there is no payment."""
+    if payment is None:
+        return None
+    balance = balance_after_payment(patient_id, payment.pk)
+    return None if balance is None else fmt_egp(balance)
+
+
 def receipt_out(inv: Invoice, payment: Payment | None, user) -> dict:
     """What the 80 mm receipt prints. Server numbers only (MONEY-RULES 22).
 
     A refund prints its own paper - the voucher the patient signs for receiving the money - so it
     carries who approved it and when (rule 39).
+
+    Two figures of "remaining" are not interchangeable here. `remaining` is the bill's own, as of
+    now. `remaining_after` is what the patient owed right after this payment, read off the
+    statement's own running balance, so the paper says what happened then and does not change
+    under the patient as more money lands (Main, 7 Dec).
     """
     m = selectors.invoice_money(inv)
     approval = None
@@ -545,6 +559,10 @@ def receipt_out(inv: Invoice, payment: Payment | None, user) -> dict:
         "paid": fmt_egp(m["paid_pt"]),
         "credit": fmt_egp(m["credit_pt"]),
         "remaining": fmt_egp(m["remaining_pt"]),
+        "remaining_after": _remaining_after(inv.patient_id, payment),
+        # The drawer the money landed in: the shift, its cashier and its counter. Printed on the
+        # paper so a payment can be traced to the drawer it went into (Youssef, 7 Dec).
+        "drawer": None if payment is None else drawer_block(payment),
         "payment": None
         if payment is None
         else {

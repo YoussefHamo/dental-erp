@@ -1,16 +1,17 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useParams } from "react-router-dom";
 
 import { t, type MessageKey } from "../../../i18n";
 import { formatShortDate, shortDate } from "../../../lib/format";
 import { ApiError } from "../../../lib/http";
-import { A4_SHEET, printSurface } from "../../../lib/print";
+import { A4_SHEET, RECEIPT_ROLL, printSurface } from "../../../lib/print";
 import { useMe } from "../../auth/hooks";
 import { PatientBanner } from "../../patients/components/PatientBanner";
 import { usePatient } from "../../patients/hooks";
 import type { Patient } from "../../patients/types";
-import { usePatientStatement } from "../hooks";
+import { Receipt } from "../components/Receipt";
+import { usePatientStatement, useReceipt } from "../hooks";
 import { formatEgp } from "../money";
 import type { PatientStatement, StatementKind, StatementRow } from "../types";
 
@@ -27,12 +28,24 @@ const KIND: Record<StatementKind, MessageKey> = {
   credit: "stmt.kind.credit",
 };
 
-function RowCells({ row }: { row: StatementRow }) {
+function RowCells({ row, onReceipt }: { row: StatementRow; onReceipt?: (row: StatementRow) => void }) {
   const kind = t(KIND[row.kind]);
   // A credit's own label already says what it is, so the caption is not repeated under it.
   const caption = [row.label === kind ? "" : kind, row.counts ? "" : t("stmt.memo")]
     .filter(Boolean)
     .join(" · ");
+  // Which drawer took the money: the shift, its cashier, the counter when the branch runs one,
+  // and whether that drawer is still open. A payment you cannot trace to a drawer is a number
+  // with no place behind it (Youssef, 7 Dec).
+  const drawer = row.shift
+    ? [
+        `${t("stmt.shift")} ${row.shift.cashier}`,
+        row.shift.counter,
+        t(row.shift.is_open ? "stmt.shift_open" : "stmt.shift_closed"),
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
   return (
     <>
       <td>
@@ -42,6 +55,16 @@ function RowCells({ row }: { row: StatementRow }) {
         <span className="stmt__label">{row.label}</span>
         {caption && <span className="stmt__kind">{caption}</span>}
         {row.reference && <span className="stmt__ref ltr num">{row.reference}</span>}
+        {drawer && (
+          <span className="stmt__drawer" data-testid={row.payment_id ? `stmt-drawer-${row.payment_id}` : undefined}>
+            {drawer}
+          </span>
+        )}
+        {onReceipt && row.payment_id !== null && row.invoice_id !== null && (
+          <button className="stmt__receipt" type="button" onClick={() => onReceipt(row)}>
+            {t("stmt.receipt")}
+          </button>
+        )}
       </td>
       <td className="cell-num">{formatEgp(row.amount)}</td>
       <td className="cell-num">{formatEgp(row.balance)}</td>
@@ -118,11 +141,28 @@ export function StatementPage() {
   const allowed = me?.permissions.includes("invoices.read") ?? false;
   const q = usePatientStatement(id, allowed);
   const [printing, setPrinting] = useState(false);
+  // The one payment whose receipt is on screen: a receipt is a single payment, so it is fetched
+  // for that payment's own id rather than read off the invoice's latest one.
+  const [receiptFor, setReceiptFor] = useState<{ invoice: number; payment: number } | null>(null);
+  const receipt = useReceipt(receiptFor?.invoice, receiptFor?.payment);
   const print = () => {
+    setReceiptFor(null);
     setPrinting(true);
     // The sheet has to be mounted before the print snapshot, and it brings its own paper.
     window.setTimeout(() => printSurface(A4_SHEET), 60);
   };
+  const printReceipt = (row: StatementRow) => {
+    if (row.payment_id === null || row.invoice_id === null) return;
+    setPrinting(false);
+    setReceiptFor({ invoice: row.invoice_id, payment: row.payment_id });
+  };
+  // The receipt prints once its own data is here, on the 80 mm roll: mounted first, then the
+  // snapshot, the same way the statement sheet does it.
+  useEffect(() => {
+    if (!receiptFor || !receipt.data?.payment) return;
+    const timer = window.setTimeout(() => printSurface(RECEIPT_ROLL), 60);
+    return () => window.clearTimeout(timer);
+  }, [receiptFor, receipt.data]);
 
   if (Number.isNaN(id)) {
     return (
@@ -220,7 +260,7 @@ export function StatementPage() {
                   )}
                   {data.rows.map((row, i) => (
                     <tr key={`${row.kind}-${row.reference}-${i}`}>
-                      <RowCells row={row} />
+                      <RowCells row={row} onReceipt={printReceipt} />
                     </tr>
                   ))}
                 </tbody>
@@ -230,6 +270,12 @@ export function StatementPage() {
         )}
       </section>
       {printing && data && createPortal(<Sheet patient={p} data={data} />, document.body)}
+      {receiptFor && receipt.data?.payment && createPortal(
+        <div className="receipt-print">
+          <Receipt data={receipt.data} />
+        </div>,
+        document.body,
+      )}
     </>
   );
 }

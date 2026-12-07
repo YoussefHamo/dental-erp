@@ -53,6 +53,37 @@ export function Receipt({ data }: { data: ReceiptData }) {
           </>
         )}
       </div>
+      {/* The drawer the money went into, as it stands now: a payment taken in a drawer that has
+          since closed says so, and its window is printed as it was (Main, 7 Dec). */}
+      {data.drawer && (
+        <div className="receipt__meta receipt__drawer" data-testid="receipt-drawer">
+          <div>
+            <span className="k">{t("receipt.drawer")}</span>
+            <span className="v">
+              {data.drawer.cashier}
+              {data.drawer.counter ? ` · ${data.drawer.counter}` : ""}
+            </span>
+          </div>
+          <div>
+            <span className="k">{t("receipt.shift")}</span>
+            <span className="v" data-testid="receipt-shift-window">
+              <bdi className="date">{dateFmt.format(new Date(data.drawer.opened_at))}</bdi>
+              {" · "}
+              <bdi className="num" dir="ltr">{clockFromIso(data.drawer.opened_at)}</bdi>
+              {data.drawer.closed_at ? (
+                <>
+                  {" - "}
+                  <bdi className="num" dir="ltr">{clockFromIso(data.drawer.closed_at)}</bdi>
+                  {" · "}
+                  {t("receipt.shift_closed")}
+                </>
+              ) : (
+                <> · {t("receipt.shift_open")}</>
+              )}
+            </span>
+          </div>
+        </div>
+      )}
       <hr />
       <div>
         {data.lines.map((l, i) => (
@@ -84,7 +115,19 @@ export function Receipt({ data }: { data: ReceiptData }) {
           <div data-testid="receipt-paid"><span>{t("bill.paid")}</span><span className="v">{formatEgp(data.paid)}</span></div>
         )}
         {Number(data.credit) > 0 && <div><span>{t("bill.credit")}</span><span className="v">{formatEgp(data.credit)}</span></div>}
-        <div className="strong"><span>المتبقي</span><span className="v">{formatEgp(data.remaining)}</span></div>
+        {/* Two different figures, and each says which one it is: what is left on this bill as of
+            now, and what the patient still owed at the moment this payment was taken. A receipt
+            that printed only "المتبقي" left the reader to guess (Main, 7 Dec). */}
+        <div>
+          <span>{t("receipt.remaining_bill")}</span>
+          <span className="v">{formatEgp(data.remaining)}</span>
+        </div>
+        {data.remaining_after !== null && (
+          <div className="strong" data-testid="receipt-remaining-after">
+            <span>{t("receipt.remaining_after")}</span>
+            <span className="v">{formatEgp(data.remaining_after)}</span>
+          </div>
+        )}
       </div>
       {p?.voucher && (
         <div className="receipt__voucher" data-testid="voucher-sign">

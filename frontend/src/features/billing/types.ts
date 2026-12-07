@@ -106,6 +106,10 @@ export interface Receipt {
   payer: null | { company: string; medical_card_number: string };
   lines: { name_ar: string; tooth: string; quantity: number; unit_price: Egp; discount: Egp; total: Egp; kind: "charge" | "reversal"; is_reversal: boolean }[];
   gross: Egp; discount: Egp; total: Egp; paid: Egp; credit: Egp; remaining: Egp;
+  /** What the patient still owed right after this payment, from the statement's own running
+   *  balance - not `remaining`, which is the bill's as of now. Null when there is no payment. */
+  remaining_after: Egp | null;
+  drawer: Drawer | null;
   payment: null | {
     kind: "payment" | "refund"; method: Method; amount: Egp; reference: string;
     payer_name: string; late_collection: boolean; cashier: string;
@@ -137,6 +141,16 @@ export type StatementKind =
   | "advance"
   | "advance_used"
   | "credit";
+/** The drawer a payment landed in: the shift, its cashier, and the counter when the branch runs
+ *  counters. The shift is the drawer, so there is nothing else to look up. */
+export interface Drawer {
+  id: number;
+  cashier: string;
+  counter: string | null;
+  opened_at: string;
+  closed_at: string | null;
+  is_open: boolean;
+}
 export interface StatementRow {
   date: string | null;
   kind: StatementKind;
@@ -145,6 +159,11 @@ export interface StatementRow {
   amount: Egp;
   counts: boolean;
   balance: Egp;
+  /** A payment and a refund name their own record, so the row can print that one payment's
+   *  receipt, and the drawer the money landed in. */
+  payment_id: number | null;
+  invoice_id: number | null;
+  shift: Drawer | null;
 }
 /** The patient's own money, oldest first: what he was charged, what he paid, what is left. */
 export interface PatientStatement {

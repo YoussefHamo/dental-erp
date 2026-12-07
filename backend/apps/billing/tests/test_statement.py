@@ -69,7 +69,10 @@ def test_a_deposit_counts_once_when_taken_and_not_again_when_it_pays_a_bill(seed
     data = rows_for(world["patient"])
 
     by_kind = {r["kind"]: r for r in data["rows"]}
-    assert [r["kind"] for r in data["rows"]] == ["charge", "advance", "advance_used"]
+    # The deposit was taken before the bill was issued, so it comes first: the rows follow the
+    # moment the money moved, and the balance column says he stood at -500.00 until the bill.
+    assert [r["kind"] for r in data["rows"]] == ["advance", "charge", "advance_used"]
+    assert [r["balance_pt"] for r in data["rows"]] == [-50_000, 35_000, 35_000]
     # The deposit is money in, and its use says where it went without moving the balance again.
     assert by_kind["advance"]["amount_pt"] == -50_000
     assert by_kind["advance_used"]["counts"] is False
