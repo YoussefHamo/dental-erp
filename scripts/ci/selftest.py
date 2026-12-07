@@ -176,9 +176,35 @@ def form_cases() -> None:
             shutil.rmtree(repo, ignore_errors=True)
 
 
+# The workflow this repo actually uses: the reviewer's patch is applied with `git am`, so the head
+# *is* the form commit. (name, who commits the form, who wrote the code, must refuse)
+APPLIED_FORM_CASES = [
+    ("a form applied at the tip, committed by the reviewer", REVIEWER_MAIL, BUILDER_MAIL, False),
+    ("a form applied at the tip, committed by the branch author", BUILDER_MAIL, BUILDER_MAIL, True),
+]
+
+
+def applied_form_cases() -> None:
+    print("review_form.py, the way a patch is applied")
+    for name, form_email, code_email, expect_refused in APPLIED_FORM_CASES:
+        repo = Path(tempfile.mkdtemp(prefix="reviewform-am-"))
+        try:
+            _git(repo, "init", "-q")
+            _commit(repo, "base", BUILDER_MAIL, {"a.txt": "one\n"})
+            tip = _commit(repo, "work", code_email, {"b.txt": "two\n"})
+            stem = _git(repo, "rev-parse", "--short=12", tip)
+            _commit(repo, "review form", form_email, {f"docs/reviews/{stem}.md": CLEAN})
+            head = _git(repo, "rev-parse", "HEAD")
+            done = _run([str(FORM), "--head", head], cwd=repo)
+            _expect(name, done.returncode != 0, expect_refused, done.stdout.strip()[-120:])
+        finally:
+            shutil.rmtree(repo, ignore_errors=True)
+
+
 def main() -> int:
     skip_gate_cases()
     form_cases()
+    applied_form_cases()
     if FAILURES:
         print(f"\n{len(FAILURES)} case(s) did not behave: {', '.join(FAILURES)}")
         return 1

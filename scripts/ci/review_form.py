@@ -48,9 +48,18 @@ def _head(explicit: str | None) -> str:
 
 
 def _author(explicit: str | None) -> str:
+    """Who wrote the work under review: the last commit that is not a review form.
+
+    Not the head commit: after `git am` the head *is* the form commit, and the person who wrote
+    the form is the reviewer. Reading the author off the head made the gate refuse every form that
+    had been applied the way this repo applies them.
+    """
     if explicit:
         return explicit
-    return _run("log", "-1", "--format=%an <%ae>").stdout.strip()
+    code = _run(
+        "log", "-1", "--format=%an <%ae>", "--", ".", ":(exclude)docs/reviews"
+    ).stdout.strip()
+    return code or _run("log", "-1", "--format=%an <%ae>").stdout.strip()
 
 
 def _resolve(rev: str) -> str | None:
