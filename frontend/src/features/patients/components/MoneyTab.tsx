@@ -27,6 +27,7 @@ export function MoneyTab({ patient }: { patient: Patient }) {
         <div className="card__head">
           <div className="card__title">{t("pt.money.title")}</div>
           <div className="spacer" />
+          <Link className="btn btn--glass btn--sm" to={`/patients/${patient.id}/statement`}>{t("stmt.open")}</Link>
           <span className="caption muted">{t("pt.money.balance")}</span>
           <b><Balance patientId={patient.id} /></b>
         </div>

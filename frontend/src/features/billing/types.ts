@@ -123,3 +123,33 @@ export interface InvoiceBody {
   doctor: number; lines: { procedure: number; quantity: number; tooth: string; discount: Egp; discount_reason: string }[];
   invoice_discount: Egp; discount_reason: string; notes: string;
 }
+
+/** One line of a patient's statement: what happened, what it did to his money, and the balance
+ *  after it. `counts` is false where a line names money already on the statement - a deposit
+ *  paying a bill, or the credit an undo left with the clinic - so the balance never moves twice. */
+export type StatementKind =
+  | "charge"
+  | "reversal"
+  | "discount"
+  | "adjustment"
+  | "payment"
+  | "refund"
+  | "advance"
+  | "advance_used"
+  | "credit";
+export interface StatementRow {
+  date: string | null;
+  kind: StatementKind;
+  label: string;
+  reference: string;
+  amount: Egp;
+  counts: boolean;
+  balance: Egp;
+}
+/** The patient's own money, oldest first: what he was charged, what he paid, what is left. */
+export interface PatientStatement {
+  patient: number;
+  patient_name: string;
+  rows: StatementRow[];
+  totals: { charged: Egp; paid: Egp; remaining: Egp };
+}

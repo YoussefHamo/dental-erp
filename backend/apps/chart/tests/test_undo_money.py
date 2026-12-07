@@ -624,3 +624,64 @@ def test_paying_a_settled_invoice_says_settled_not_too_much(world, patient, comp
     assert r.status_code == 409
     assert r.json()["error"]["code"] == "invoice_settled"
     assert r.json()["error"]["details"]["credit_pt"] == 300_000
+
+
+def test_the_statement_names_the_credit_and_prints_the_real_balance(world, patient, completed):
+    """The reviewer's case: an undo leaves money in the clinic's hands. The statement carries the
+    credit as its own line, and the balance it prints is the balance the app reports."""
+    from apps.billing.services.statement import patient_statement
+
+    inv = invoiced(world, patient, completed)
+    assert pay(world, inv.pk, 300_000).status_code == 201
+    approve(world, completed)
+    credit = PatientCredit.objects.get()
+
+    data = patient_statement(patient)
+
+    assert [r["kind"] for r in data["rows"]] == ["charge", "reversal", "payment", "credit"]
+    credit_rows = [r for r in data["rows"] if r["kind"] == "credit"]
+    assert len(credit_rows) == 1
+    assert credit_rows[0]["amount_pt"] == credit.amount_pt == 300_000
+    assert credit_rows[0]["date"] == credit.created_at.date().isoformat()
+    assert credit_rows[0]["counts"] is False
+    assert data["totals"]["remaining_pt"] == patient_balance_pt(world["users"]["owner"], patient)
+    assert data["totals"]["remaining_pt"] == -300_000
+
+
+def test_a_part_undo_keeps_the_charge_and_names_only_the_overpayment(world, patient, priced_type):
+    """Two procedures on one bill, both paid, one undone: the charge that stands still stands, the
+    reversal takes back the one that went, and the 3000 the clinic now holds is a credit line."""
+    from apps.billing.services.statement import patient_statement
+
+    draft_before_completion(world, patient)
+    first = complete(world, patient, priced_type, tooth="16")
+    complete(world, patient, priced_type, tooth="17")
+    inv = invoiced(world, patient, first)
+    assert inv.total_pt == 600_000
+    assert pay(world, inv.pk, 600_000).status_code == 201
+    approve(world, first)
+    inv.refresh_from_db()
+    assert inv.total_pt == 300_000
+    assert PatientCredit.objects.get().amount_pt == 300_000
+
+    data = patient_statement(patient)
+
+    # The money's own order: both charges, the reversal that cancels one of them, then the
+    # payment, and the credit last, naming the excess the payment left behind.
+    assert [r["kind"] for r in data["rows"]] == [
+        "charge",
+        "charge",
+        "reversal",
+        "payment",
+        "credit",
+    ]
+    assert data["rows"][-1]["counts"] is False
+    assert [r["balance_pt"] for r in data["rows"]] == [
+        300_000,
+        600_000,
+        300_000,
+        -300_000,
+        -300_000,
+    ]
+    assert data["totals"] == {"charged_pt": 300_000, "paid_pt": 600_000, "remaining_pt": -300_000}
+    assert data["totals"]["remaining_pt"] == patient_balance_pt(world["users"]["owner"], patient)

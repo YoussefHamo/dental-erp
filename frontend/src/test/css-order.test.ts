@@ -45,7 +45,7 @@ const parse = (css: string): Rule[] => {
   return out;
 };
 
-const files = ["src/styles/components.css", "src/styles/invoice.css", "src/styles/reports.css"];
+const files = ["src/styles/components.css", "src/styles/invoice.css", "src/styles/reports.css", "src/styles/statement.css"];
 
 describe("a phone rule comes after the rule it overrides", () => {
   for (const file of files) {

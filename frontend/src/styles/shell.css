@@ -514,3 +514,9 @@
   .page-head__actions { flex-wrap: wrap; min-width: 0; }
 
 }
+
+/* A phone: the crumbs wrap instead of pushing the page under the header (Main, 7 Dec). */
+@media (max-width: 560px) {
+  .crumb { flex-wrap: wrap; row-gap: 2px; min-width: 0; }
+  .crumb > * { min-width: 0; }
+}

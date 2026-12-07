@@ -380,3 +380,21 @@
 /* A price change opens as its own full-width row under the price it changes. */
 .row-edit > td { background: var(--color-surface-2); }
 .row-edit .pt-form { margin: 0; }
+
+/* A phone: the banner's row was wider than the screen and its pieces were laid on top of each
+   other - the meta line ran under the actions, and the name and the pills clipped. The identity
+   keeps its own line, the meta wraps, and the actions drop below it (Main, 7 Dec). */
+@media (max-width: 560px) {
+  .pt-banner__top {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    row-gap: var(--space-2);
+    padding-inline: var(--space-3);
+  }
+  .pt-banner__id { flex: 1 1 100%; }
+  .pt-banner__name { flex-wrap: wrap; white-space: normal; line-height: 1.35; }
+  .pt-banner__meta { flex-wrap: wrap; row-gap: 2px; white-space: normal; }
+  .pt-banner__meta-sep { display: none; }
+  .pt-banner__actions { flex: 1 1 100%; justify-content: flex-end; }
+  .pt-banner__facts { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}

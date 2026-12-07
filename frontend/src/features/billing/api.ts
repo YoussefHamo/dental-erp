@@ -1,5 +1,5 @@
 import { http } from "../../lib/http";
-import type { Advance, BillableEntry, CatalogueItem, Counter, Invoice, InvoiceBody, InvoiceRow, Method, Receipt, RefundRequestRow, Shift, ShiftList } from "./types";
+import type { Advance, BillableEntry, CatalogueItem, Counter, Invoice, InvoiceBody, InvoiceRow, Method, PatientStatement, Receipt, RefundRequestRow, Shift, ShiftList } from "./types";
 
 export const catalogue = (branch: number, doctor: number, patient?: number) =>
   http.get<CatalogueItem[]>(`/billing/procedures/?branch=${branch}&doctor=${doctor}${patient ? `&patient=${patient}` : ""}`);
@@ -82,3 +82,6 @@ export const invoiceFromCompleted = (patient: number, entries: number[], notes =
 export const listAdvances = (patient: number) => http.get<Advance[]>(`/advances/?patient=${patient}`);
 export const takeAdvance = (b: { patient: number; method: Method; amount: string; reference?: string; note?: string }) =>
   http.post<Advance>("/advances/", b);
+
+/** One patient's statement: every movement on his account with the balance after it. */
+export const patientStatement = (patient: number) => http.get<PatientStatement>(`/patients/${patient}/statement/`);
