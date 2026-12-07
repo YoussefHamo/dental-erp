@@ -50,7 +50,10 @@ def approvals_for_user(user, *, patient_id=None, status=None) -> QuerySet[Approv
 
 
 def approval_for_user(user, pk: int) -> ApprovalRequest | None:
-    return approvals_for_user(user).filter(pk=pk).first()
+    """One request the user may answer. A reversed row is never answerable, even the one the report
+    keeps because its line had already gone to the company: answering it would re-price a procedure
+    that is no longer completed (reviewer, 7 Dec)."""
+    return approvals_for_user(user).filter(pk=pk, reversed_at__isnull=True).first()
 
 
 def entry_for_user(user, pk: int):

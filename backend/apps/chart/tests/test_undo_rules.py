@@ -224,3 +224,54 @@ def test_an_owners_reversal_after_the_claim_went_out_is_marked(world, completed)
     assert row.reversed_at is not None and row.reversed_after_sent is True
     # The paper shows it instead of the chart quietly disagreeing with it.
     assert approvals_for_user(world["users"]["owner"]).filter(pk=row.pk).exists()
+
+
+def test_a_reversed_approval_cannot_be_answered(world, completed):
+    """The report keeps a reversed-after-sent row so the paper shows it, but it is not answerable."""
+    company = _company()
+    row = ApprovalRequest.objects.create(
+        patient_id=completed.patient_id,
+        entry=completed,
+        company=company,
+        requested_amount_pt=150_000,
+    )
+    batch = ClaimBatch.objects.create(
+        company=company, month=date(2026, 12, 1), status=ClaimBatchStatus.SUBMITTED
+    )
+    ClaimLine.objects.create(batch=batch, entry=completed, amount_pt=0)
+    assert ask(world["c"]["owner"], completed).status_code == 201
+    row.refresh_from_db()
+    assert row.reversed_after_sent is True
+    assert approvals_for_user(world["users"]["owner"]).filter(pk=row.pk).exists()
+    r = world["c"]["auditor"].post(
+        f"/api/v1/approvals/{row.pk}/decide/", {"status": "approved"}, format="json"
+    )
+    assert r.status_code == 404, r.json()
+    row.refresh_from_db()
+    assert row.status == "requested" and row.decided_by_id is None
+
+
+def test_a_second_reversal_cancels_the_net_and_writes_nothing(world, completed):
+    """Done, taken back, done again and taken back again: still two rows and a net of zero."""
+    EntryAdjustment.objects.create(
+        entry=completed,
+        company_share_delta_pt=5_000,
+        patient_share_delta_pt=-5_000,
+        reason="قرار متأخر",
+    )
+    assert ask(world["c"]["auditor"], completed).status_code == 201
+    rows_after_first = EntryAdjustment.objects.filter(entry=completed).count()
+    assert rows_after_first == 2
+    ToothEntry.objects.filter(pk=completed.pk).update(
+        status=ProcedureStatus.COMPLETED,
+        completed_at=timezone.now(),
+        company_share_pt=5_000,
+    )
+    completed.refresh_from_db()
+    assert ask(world["c"]["auditor"], completed).status_code == 201
+    rows = EntryAdjustment.objects.filter(entry=completed)
+    assert rows.count() == rows_after_first
+    assert sum(r.company_share_delta_pt for r in rows) == 0
+    assert sum(r.patient_share_delta_pt for r in rows) == 0
+    completed.refresh_from_db()
+    assert completed.company_share_pt == 0 and completed.patient_share_pt == 0

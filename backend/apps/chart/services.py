@@ -1064,12 +1064,17 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
     )
     from apps.insurance.services.claims import sync_line
 
-    for row in list(EntryAdjustment.objects.filter(entry=entry, is_deleted=False)):
+    live = list(EntryAdjustment.objects.filter(entry=entry, is_deleted=False))
+    net_company = sum(row.company_share_delta_pt for row in live)
+    net_patient = sum(row.patient_share_delta_pt for row in live)
+    if net_company or net_patient:
+        # One row cancels the net, not one per row: a second reversal of the same procedure finds
+        # the net at zero and writes nothing, instead of piling a mirror on every mirror.
         EntryAdjustment.objects.create(
             entry=entry,
-            approval_id=row.approval_id,
-            company_share_delta_pt=-row.company_share_delta_pt,
-            patient_share_delta_pt=-row.patient_share_delta_pt,
+            approval_id=next((row.approval_id for row in reversed(live) if row.approval_id), None),
+            company_share_delta_pt=-net_company,
+            patient_share_delta_pt=-net_patient,
             reason=f"تراجع عن الإجراء: {undo.reason}"[:300],
             applied_by=user,
             created_by=user,
