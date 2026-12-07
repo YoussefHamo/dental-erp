@@ -20,6 +20,12 @@ pytestmark = pytest.mark.django_db(transaction=True)
 # happen with an unpaid bill on the drawer closes it as the manager, on this reason.
 OWING_CLOSE_REASON = "الفاتورة لسه عليها باقي، والمدير قافل الدرج"
 
+# A wall-clock limit on a busy machine, not a money rule: the subject of these tests is what the
+# database does with two calls at once, so a slow host must not read as a race. The join is longer
+# than the barrier, so a worker that misses the barrier is reported as hung rather than as a crash.
+BARRIER_TIMEOUT = 120
+JOIN_TIMEOUT = 180
+
 
 def run_parallel(jobs):
     """Run every callable at the same instant. Returns [(ok, value_or_code)] in job order."""
@@ -28,7 +34,7 @@ def run_parallel(jobs):
 
     def worker(i, job):
         try:
-            barrier.wait(timeout=10)
+            barrier.wait(timeout=BARRIER_TIMEOUT)
             out[i] = (True, job())
         except DomainError as exc:
             out[i] = (False, exc.code)
@@ -39,9 +45,14 @@ def run_parallel(jobs):
 
     threads = [threading.Thread(target=worker, args=(i, j)) for i, j in enumerate(jobs)]
     [t.start() for t in threads]
-    [t.join(timeout=30) for t in threads]
-    assert all(o is not None for o in out), "a worker hung"
-    assert not [o for o in out if not o[0] and str(o[1]).startswith("CRASH")], out
+    [t.join(timeout=JOIN_TIMEOUT) for t in threads]
+    hung = [i for i, o in enumerate(out) if o is None]
+    assert not hung, f"worker(s) {hung} did not finish in {JOIN_TIMEOUT}s"
+    crashed = [(i, o[1]) for i, o in enumerate(out) if not o[0] and str(o[1]).startswith("CRASH")]
+    assert not crashed, (
+        "a worker crashed, which is a harness or database failure and not a money result: "
+        f"{crashed}"
+    )
     return out
 
 
@@ -49,6 +60,18 @@ def pay_job(user, invoice_id, amount_pt, **kw):
     return lambda: payments.take_payment(
         user=user, invoice_id=invoice_id, method="cash", amount_pt=amount_pt, **kw
     )
+
+
+def test_run_parallel_names_a_crashed_worker_and_says_it_is_not_a_money_result():
+    """A crash inside a worker is a harness failure: the message must not read like a refusal."""
+
+    def boom():
+        raise ValueError("the fixture went missing")
+
+    with pytest.raises(AssertionError) as caught:
+        run_parallel([boom])
+    assert "ValueError" in str(caught.value)
+    assert "harness" in str(caught.value)
 
 
 def test_11_two_cashiers_paying_the_same_invoice_never_overpay(world):
