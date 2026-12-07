@@ -50,8 +50,8 @@ view, stock items list).
 
 **Do not**: ship an N+1 and discover it when branch 6 has real data.
 
-**Do**: use factories with explicit overrides per test
-(`InvoiceFactory(branch=b, total=50_000)` - piasters, as the row stores them).
+**Do**: build each test's data with explicit overrides rather than a shared default
+(an invoice with `total_pt=50_000` - piasters, as the row stores them).
 
 **Do not**: build god-fixtures where every test shares a mutated world.
 

@@ -43,8 +43,8 @@ module looks the same, so a developer (or agent) who knows one module knows them
   checks that touch the database live in the service, not the serializer.
 - Output serializers are separate classes (`*OutSerializer`) so a write serializer
   never leaks fields by accident.
-- Money serialized as string-formatted decimal (e.g. `"250.00"`), never as JSON
-  number, to avoid float round-trips. The frontend formats for display.
+- Money serialized as an EGP string (e.g. `"250.00"`), never as a JSON number and
+  never as a float: the row holds whole piasters. The frontend formats for display.
 
 ## 4. Service layer
 

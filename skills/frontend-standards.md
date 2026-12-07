@@ -24,7 +24,7 @@ types, honest states, no shortcuts.
 4. **Forms**: React Hook Form + zod mirroring the backend serializer; server
    `field_errors` map onto fields via the shared error mapper; submit disabled while
    pending.
-5. **Types**: strict, no `any`, money stays string-decimal, API types from one source
+5. **Types**: strict, no `any`, money stays an EGP string, API types from one source
    (generated or asserted).
 6. **i18n**: all strings through the i18n layer, Arabic default; Western Arabic
    numerals for amounts/dates/phones per UI_UX.md 1.3.

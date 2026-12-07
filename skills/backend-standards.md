@@ -79,8 +79,8 @@ whole piasters in the serializer.
 - [ ] View has no logic beyond auth/permission/serializer/service-call/response.
 - [ ] Service: atomic, locked where needed, audited where sensitive, domain errors
       with stable codes.
-- [ ] Serializers: explicit fields, unknown keys rejected, no `__all__`, money as
-      string-decimal.
+- [ ] Serializers: explicit fields, unknown keys rejected, no `__all__`, money as an
+      EGP string such as "250.00" over whole piasters.
 - [ ] Every queryset branch-scoped through the shared helper; IDOR test written.
 - [ ] Indexes added for new filters; query count asserted on new list endpoints.
 - [ ] Migrations: one, clean, committed, reversible where data moves.

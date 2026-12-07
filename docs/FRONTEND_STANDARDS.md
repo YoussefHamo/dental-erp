@@ -45,8 +45,10 @@ Rules:
   (openapi-typescript; preferred once the schema is stable) or hand-written in
   `types.ts` with a test asserting the shape against a recorded API response.
 - `any` is banned in feature code; `unknown` plus narrowing at boundaries.
-- Money arrives as a string decimal (BACKEND_STANDARDS.md section 3) and is kept as a
-  string or a decimal library value; it is never a JS `number` for math.
+- Money arrives as an EGP string (BACKEND_STANDARDS.md section 3) and stays that
+  string for display; arithmetic goes through integer piasters (`toPiasters` /
+  `fromPiasters` in `features/billing/money.ts`), never a JS `number` and never a
+  decimal library.
 
 ## 4. Data fetching
 
