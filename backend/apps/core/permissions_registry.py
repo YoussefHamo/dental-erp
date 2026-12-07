@@ -265,6 +265,10 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
     # month's claims, the refund decision and the money edit - plus reception's set whole: he
     # registers and edits patients, books and changes appointments and takes the money at the desk
     # the way reception does (Youssef, 7 Dec).
+    #
+    # The approval side stays one person, and that is his decision (Youssef, 7 Dec): the reviewer
+    # may raise the request he answers, and nobody stands between the request and its answer. The
+    # asymmetry was raised and it was answered - do not add a guard for it later.
     RoleCode.INSURANCE_AUDITOR: (
         frozenset(
             {
@@ -279,6 +283,12 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             }
         )
         | (_RECEPTION_PERMISSIONS - _REVIEWER_WITHHELD)
+        # The un-complete (Youssef, 7 Dec): he finishes a procedure and takes one back in one step,
+        # with no second approval - the reversal line sits beside the original, nothing is deleted,
+        # and who and when are recorded. Reception does not hold these three, so they are named
+        # here rather than coming in with its set. The two rules that still refuse him are in
+        # apps/chart/services.py: too old, and a line the payer has already been asked for.
+        | {P.CHART_WRITE, P.CHART_COMPLETE, P.CHART_UNDO_DIRECT}
     ),
 }
 
