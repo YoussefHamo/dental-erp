@@ -63,7 +63,13 @@ owner in writing.
 
 ## 5. Reviewer sign-off
 
+A green run is a fact about the run, not a review. CI can prove a lint is clean, a suite is green,
+a skip has a reason and a form is filled; it cannot prove the boxes above are true. Nothing in this
+section is implied by a green run, and a green run is never evidence that a review happened.
+
 - Reviewer (name or agent id):
 - Scope reviewed (files/modules):
+- CI covered (what the run proved: lint, the suite, the gates):
+- Ran by hand (what no run proves: the mutation, the money path, the render):
 - Items failed and how resolved:
 - Residual risks accepted (needs owner sign-off):
