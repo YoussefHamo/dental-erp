@@ -116,6 +116,26 @@ describe("approvals", () => {
     expect(within(row).getByText(ar["approvals.status.rejected"])).toBeInTheDocument();
   });
 
+  it("says on the card when the reversal landed after the claim went out", async () => {
+    // The report keeps that row so the paper shows the disagreement; the card has to say why it is
+    // still there (reviewer, 7 Dec).
+    mockApprovals([{ ...APPROVALS[0]!, reversed_after_sent: true }]);
+    renderApp("/approvals");
+    const row = (await screen.findByText("علاج عصب")).closest("tr") as HTMLElement;
+    await userEvent.click(within(row).getByRole("button", { name: ar["perm.view"] }));
+    const panel = await screen.findByRole("dialog");
+    expect(within(panel).getByText(ar["approvals.reversed_after_sent"])).toBeInTheDocument();
+  });
+
+  it("keeps that line off a card whose reversal was ordinary", async () => {
+    mockApprovals();
+    renderApp("/approvals");
+    const row = (await screen.findByText("علاج عصب")).closest("tr") as HTMLElement;
+    await userEvent.click(within(row).getByRole("button", { name: ar["perm.view"] }));
+    const panel = await screen.findByRole("dialog");
+    expect(within(panel).queryByText(ar["approvals.reversed_after_sent"])).toBeNull();
+  });
+
   it("prints a money figure through the shared formatter, so it matches the batch table above it", async () => {
     mockApprovals();
     renderApp("/approvals");
