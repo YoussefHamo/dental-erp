@@ -197,7 +197,10 @@ function ApprovalDetail({
   const cancel = useCancelApproval(row.id);
   const [confirming, setConfirming] = useState(false);
   const [msg, setMsg] = useState("");
-  const open = row.status === "requested";
+  // A reversed-after-sent row stays in the report for the paper's sake, but the server refuses a
+  // decision on it with a 404. A form that cannot save reads like a bug, so it is not drawn
+  // (Youssef, 7 Dec).
+  const open = row.status === "requested" && !row.reversed_after_sent;
 
   return (
     <div className="perm-form">

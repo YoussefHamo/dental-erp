@@ -127,6 +127,19 @@ describe("approvals", () => {
     expect(within(panel).getByText(ar["approvals.reversed_after_sent"])).toBeInTheDocument();
   });
 
+  it("draws no decision form on a card the server would refuse", async () => {
+    // A reversed-after-sent row is still requested on paper, but deciding it answers 404, so the
+    // form must not be there to be pressed (Youssef, 7 Dec).
+    mockApprovals([{ ...APPROVALS[0]!, reversed_after_sent: true }]);
+    renderApp("/approvals");
+    const row = (await screen.findByText("علاج عصب")).closest("tr") as HTMLElement;
+    await userEvent.click(within(row).getByRole("button", { name: ar["perm.view"] }));
+    const panel = await screen.findByRole("dialog");
+    expect(within(panel).getByText(ar["approvals.reversed_after_sent"])).toBeInTheDocument();
+    expect(within(panel).queryByLabelText(ar["approvals.split_company"])).toBeNull();
+    expect(within(panel).queryByRole("button", { name: ar["approvals.cancel_request"] })).toBeNull();
+  });
+
   it("keeps that line off a card whose reversal was ordinary", async () => {
     mockApprovals();
     renderApp("/approvals");
