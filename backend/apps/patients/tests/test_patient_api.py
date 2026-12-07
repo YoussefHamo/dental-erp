@@ -311,6 +311,20 @@ def test_roles_without_the_permission_are_refused(make_user):
     assert create(accountant).status_code == 403
 
 
+def test_the_company_reviewer_works_the_patient_desk_like_reception(make_user):
+    """Youssef, 7 Dec: مراجع شركات holds reception's set whole, so registering and editing a
+    patient is his work too - deleting one is not, because reception does not hold that either."""
+    reviewer = client_for(make_user, "insurance_auditor", ("MI",))
+    created = create(reviewer)
+    assert created.status_code == 201, created.json()
+    pid = created.json()["id"]
+    assert reviewer.get(f"{URL}{pid}/").status_code == 200
+    edited = reviewer.patch(f"{URL}{pid}/", {"full_name": "مريم عادل حسن"}, format="json")
+    assert edited.status_code == 200, edited.json()
+    assert edited.json()["full_name"] == "مريم عادل حسن"
+    assert reviewer.delete(f"{URL}{pid}/", {"reason": "x"}, format="json").status_code == 403
+
+
 def test_only_manager_and_owner_can_delete(make_user):
     reception = client_for(make_user)
     pid = create(reception).json()["id"]

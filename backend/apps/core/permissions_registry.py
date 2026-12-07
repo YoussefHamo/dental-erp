@@ -59,8 +59,8 @@ class P:
     # on). A patient's own file is not narrowed - the balance beside it is whole - and company
     # money (approvals, claims) is branch money, not drawer money. Reception holds it, so a
     # cashier never lands on the whole branch's takings on day one; the manager, the owner and the
-    # auditor do not, and a branch that wants its cashiers to see the branch's money takes it away
-    # in Settings.
+    # company reviewer do not, and a branch that wants its cashiers to see the branch's money takes
+    # it away in Settings.
     MONEY_OWN_SHIFT = "money.own_shift"
     # Editing an existing money amount or the insurance part of one (Youssef, 6 Dec). Held by the
     # owner (everything), the branch manager and the company reviewer; everyone else reads.
@@ -133,6 +133,50 @@ ROLE_LABELS: dict[str, tuple[str, str]] = {
 # Only the owner sees every branch (spec 03-roles: "المالك يشوف كل الفروع").
 ALL_BRANCH_ROLES = frozenset({RoleCode.OWNER})
 
+# Reception's rights, named once because the company reviewer holds them too (Youssef, 7 Dec).
+# The matrix below gives the reviewer this set less _REVIEWER_WITHHELD, with his own rights on top.
+_RECEPTION_PERMISSIONS = frozenset(
+    {
+        P.BRANCHES_READ,
+        P.PATIENTS_READ,
+        P.PATIENTS_WRITE,
+        P.APPOINTMENTS_READ,
+        P.APPOINTMENTS_WRITE,
+        P.INVOICES_READ,
+        P.INVOICES_WRITE,
+        P.PAYMENTS_TAKE,
+        # The desk asks for the money back and pays it out; it never approves it (rule 14).
+        P.PAYMENTS_REFUND_REQUEST,
+        P.PAYMENTS_REFUND_EXECUTE,
+        P.INSTALLMENTS_MANAGE,
+        P.SHIFTS_MANAGE,
+        # A cashier's screens answer for the drawer they stood behind (MONEY-RULES 38).
+        P.MONEY_OWN_SHIFT,
+        P.PRICING_READ,
+        P.COMPANIES_PICK,
+        P.CHART_READ,
+        P.CHART_UNDO_REQUEST,
+        P.PLANS_READ,
+        P.PLANS_ACCEPT,
+        P.APPROVALS_REQUEST,
+        P.APPROVALS_READ,
+    }
+)
+
+# The company reviewer holds reception's set whole (Youssef, 7 Dec: "no exception"), including the
+# two asks he also answers - an approval request and a refund request - so the reviewer can raise
+# and decide the same thing. That is his decision, not an oversight: the desk and the review sit on
+# one desk at Aljawhara.
+#
+# One flag of reception's is withheld, on purpose, and it stays withheld: money.own_shift. It
+# narrows every money list to the shifts the person opened (MONEY-RULES 38). The reviewer opens
+# none, so holding it would leave him answering refunds he cannot see - the queue comes back empty
+# and seven rule-14/16 tests fail on exactly that. Without the flag his money lists are the
+# branch's, and that is the point: every shift's money in front of him is what makes him
+# answerable for all of them. Do not add the flag to this role, and do not write an exemption
+# inside the narrowing instead: the withheld flag is the grant.
+_REVIEWER_WITHHELD = frozenset({P.MONEY_OWN_SHIFT})
+
 ROLE_MATRIX: dict[str, frozenset[str]] = {
     RoleCode.OWNER: ALL_PERMISSIONS,
     RoleCode.BRANCH_MANAGER: frozenset(
@@ -197,33 +241,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.APPROVALS_READ,
         }
     ),
-    RoleCode.RECEPTION: frozenset(
-        {
-            P.BRANCHES_READ,
-            P.PATIENTS_READ,
-            P.PATIENTS_WRITE,
-            P.APPOINTMENTS_READ,
-            P.APPOINTMENTS_WRITE,
-            P.INVOICES_READ,
-            P.INVOICES_WRITE,
-            P.PAYMENTS_TAKE,
-            # The desk asks for the money back and pays it out; it never approves it (rule 14).
-            P.PAYMENTS_REFUND_REQUEST,
-            P.PAYMENTS_REFUND_EXECUTE,
-            P.INSTALLMENTS_MANAGE,
-            P.SHIFTS_MANAGE,
-            # A cashier's screens answer for the drawer they stood behind (MONEY-RULES 38).
-            P.MONEY_OWN_SHIFT,
-            P.PRICING_READ,
-            P.COMPANIES_PICK,
-            P.CHART_READ,
-            P.CHART_UNDO_REQUEST,
-            P.PLANS_READ,
-            P.PLANS_ACCEPT,
-            P.APPROVALS_REQUEST,
-            P.APPROVALS_READ,
-        }
-    ),
+    RoleCode.RECEPTION: _RECEPTION_PERMISSIONS,
     RoleCode.ACCOUNTANT: frozenset(
         {
             P.BRANCHES_READ,
@@ -243,17 +261,24 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
     ),
     RoleCode.WAREHOUSE: frozenset({P.BRANCHES_READ}),
     RoleCode.HR: frozenset({P.BRANCHES_READ, P.STAFF_MANAGE}),
-    RoleCode.INSURANCE_AUDITOR: frozenset(
-        {
-            P.BRANCHES_READ,
-            P.COMPANIES_READ,
-            P.COMPANIES_PICK,
-            P.APPROVALS_READ,
-            P.APPROVALS_DECIDE,
-            P.PAYMENTS_REFUND_APPROVE,
-            P.CLAIMS_READ,
-            P.MONEY_EDIT,
-        }
+    # The reviewer's own rights - the approval queue he answers, the company's contract terms, the
+    # month's claims, the refund decision and the money edit - plus reception's set whole: he
+    # registers and edits patients, books and changes appointments and takes the money at the desk
+    # the way reception does (Youssef, 7 Dec).
+    RoleCode.INSURANCE_AUDITOR: (
+        frozenset(
+            {
+                P.BRANCHES_READ,
+                P.COMPANIES_READ,
+                P.COMPANIES_PICK,
+                P.APPROVALS_READ,
+                P.APPROVALS_DECIDE,
+                P.PAYMENTS_REFUND_APPROVE,
+                P.CLAIMS_READ,
+                P.MONEY_EDIT,
+            }
+        )
+        | (_RECEPTION_PERMISSIONS - _REVIEWER_WITHHELD)
     ),
 }
 

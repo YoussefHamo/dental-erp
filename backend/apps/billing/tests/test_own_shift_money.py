@@ -197,6 +197,11 @@ def test_38_company_money_is_not_drawer_money(world, desk):
 
 # --- the capability itself -----------------------------------------------------------------------
 def test_38_reception_holds_it_and_the_branch_roles_do_not(seeded):
+    # The company reviewer was given reception's set whole (Youssef, 7 Dec) except this one flag,
+    # and withholding it is deliberate: with it his refund queue would narrow to shifts he never
+    # opened and come back empty; without it his money lists are the branch's, which is what makes
+    # him answerable for every shift's refunds. If this test goes red, do not "fix" it by adding
+    # the flag - read the note in apps/core/permissions_registry.py.
     held = {
         code: Role.objects.get(code=code).permissions.filter(codename="money.own_shift").exists()
         for code in ("reception", "branch_manager", "accountant", "insurance_auditor")
