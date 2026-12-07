@@ -95,15 +95,19 @@
   .lines__idx, .lines__disc, .lines__gross, .lines__price { display: none; }
   /* Fixed layout, so a long procedure name wraps inside its own cell instead of pushing the table
      past the card edge; the figures keep their columns. */
-  .lines { table-layout: fixed; }
+  .inv .lines { table-layout: fixed; }
   .lines__proc { overflow-wrap: anywhere; }
   /* The procedure keeps the room; the figures take what they need and no more (the cells are the
      first row's, which is what sets a fixed table's columns). */
-  .lines th:nth-child(2), .lines td:nth-child(2) { width: 40%; }
-  .lines th:nth-child(3), .lines td:nth-child(3) { width: 14%; }
-  .lines th:nth-child(4), .lines td:nth-child(4) { width: 14%; }
-  .lines th:nth-child(8), .lines td:nth-child(8) { width: 24%; }
-  .lines th:nth-child(9), .lines td:nth-child(9) { width: 8%; }
+  /* These are the invoice's own columns: the procedure needs the room, the figures take what they
+     need. Unscoped they sized every money table on a phone, which is why the approvals table's
+     amount and date columns came out narrower than the figures in them and the two ran together
+     (sweep, 7 Dec). The other tables keep the fixed layout below and split their own columns. */
+  .inv .lines th:nth-child(2), .inv .lines td:nth-child(2) { width: 40%; }
+  .inv .lines th:nth-child(3), .inv .lines td:nth-child(3) { width: 14%; }
+  .inv .lines th:nth-child(4), .inv .lines td:nth-child(4) { width: 14%; }
+  .inv .lines th:nth-child(8), .inv .lines td:nth-child(8) { width: 24%; }
+  .inv .lines th:nth-child(9), .inv .lines td:nth-child(9) { width: 8%; }
   /* The footer stops being a table row, so the gross label and its number stay on one line. */
   .lines tfoot tr { display: flex; align-items: baseline; justify-content: space-between; }
   .lines tfoot td:empty { display: none; }
