@@ -63,9 +63,7 @@ def test_a_branch_with_no_rows_is_open_all_day_and_still_books_both_edges(world)
 
     long_day = world["make_user"]("doctor", ["MI"])
     give_hours(long_day, start=(7, 0), end=(23, 45), brk=None)
-    early = world["reception"].post(
-        URL, book_body(world["patient"], long_day, hh=7), format="json"
-    )
+    early = world["reception"].post(URL, book_body(world["patient"], long_day, hh=7), format="json")
     assert early.status_code == 201, early.json()
     late = world["reception"].post(URL, book_body(world["patient"], long_day, hh=23), format="json")
     assert late.status_code == 201, late.json()

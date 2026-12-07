@@ -1,7 +1,8 @@
 name: CI
 on:
+  # Every branch, not only main: a branch push is where a gate has to speak, and a branch with no
+  # pull request never triggered this workflow at all, so the gates ran by hand and never in CI.
   push:
-    branches: [main, foundation-slice]
   pull_request:
 
 permissions:
@@ -100,3 +101,27 @@ jobs:
         if: failure()
         run: docker compose logs --no-color
       - run: docker compose down -v
+
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # First: a gate that fails its own tests must not report as a gate finding. When this ran
+      # last, a broken gate looked exactly like a branch that broke a rule, and its own tests
+      # never ran at all.
+      - name: The gates refuse what they say they refuse
+        run: python3 scripts/ci/selftest.py
+      - name: No skip or only added without a reason on the same line
+        run: |
+          if [ -n "${{ github.base_ref }}" ]; then
+            python3 scripts/ci/no_skip_gate.py --base "origin/${{ github.base_ref }}"
+          else
+            python3 scripts/ci/no_skip_gate.py --base HEAD~1
+          fi
+      - name: This head carries a review form
+        # Both events: we merge by pushing to main, so a pull_request-only gate never runs.
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 scripts/ci/review_form.py --head "$HEAD_SHA"

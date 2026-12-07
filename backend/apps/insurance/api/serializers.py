@@ -129,6 +129,7 @@ class ApprovalDecisionSerializer(StrictSerializer):
                     code="approval_status_contradicts_split",
                 )
         return attrs
+
     approved_percent = serializers.DecimalField(
         max_digits=5, decimal_places=2, required=False, allow_null=True, default=None
     )

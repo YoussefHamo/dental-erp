@@ -7,8 +7,9 @@ import { ApiError } from "../../../lib/http";
 import { useMe } from "../../auth/hooks";
 import { ClaimPill } from "../components/ClaimPill";
 import { useApprovals, useCancelApproval, useClaimBatches, useCompanies, useDecideApproval } from "../hooks";
-import { formatEgp } from "../../billing/money";
+import { formatEgp, fromPiasters, toPiasters } from "../../billing/money";
 import { shortDate } from "../../../lib/format";
+import { PhoneDate } from "../../../design-system/PhoneDate";
 import { Link } from "react-router-dom";
 import type { ApprovalRow, ApprovalStatus } from "../types";
 import { LoadError } from "../../../design-system/LoadError";
@@ -81,11 +82,15 @@ function DecisionForm({ row, onDone }: { row: ApprovalRow; onDone: () => void })
   const [reason, setReason] = useState("");
   const [msg, setMsg] = useState("");
 
-  const total = Number(row.requested_amount || 0);
+  // The split is money, so it is added up in piasters and printed by the one formatter, the same
+  // way every other figure in the app is (Main, 7 Dec: the queue printed 1200.00 beside a batch
+  // table that printed 4,200.00).
+  const totalPt = toPiasters(row.requested_amount || "0.00");
   const pct = company.trim() === "" ? NaN : Number(company);
   const valid = Number.isFinite(pct) && pct >= 0 && pct <= 100;
-  const companyAmount = valid ? ((total * pct) / 100).toFixed(2) : "—";
-  const patientAmount = valid ? (total - (total * pct) / 100).toFixed(2) : "—";
+  const companyPt = valid ? Math.round((totalPt * pct) / 100) : 0;
+  const companyAmount = valid ? formatEgp(fromPiasters(companyPt)) : "—";
+  const patientAmount = valid ? formatEgp(fromPiasters(totalPt - companyPt)) : "—";
   const patientPct = valid ? String(Math.round((100 - pct) * 100) / 100) : "—";
   const outcome: ApprovalStatus | null = !valid ? null : pct >= 100 ? "approved" : pct > 0 ? "partial" : "rejected";
 
@@ -213,7 +218,7 @@ function ApprovalDetail({
         </div>
         <div>
           <dt>{t("approvals.amount")}</dt>
-          <dd className="num">{row.requested_amount}</dd>
+          <dd className="num">{formatEgp(row.requested_amount)}</dd>
         </div>
         <div>
           <dt>{t("approvals.sent_at")}</dt>
@@ -228,14 +233,18 @@ function ApprovalDetail({
         {row.approved_amount && (
           <div>
             <dt>{t("approvals.approved_amount")}</dt>
-            <dd className="num">{row.approved_amount}</dd>
+            <dd className="num">{formatEgp(row.approved_amount)}</dd>
           </div>
         )}
         {row.approved_amount && (
           <div>
             <dt>{t("approvals.split_patient")}</dt>
             <dd className="num">
-              {(Number(row.requested_amount || 0) - Number(row.approved_amount || 0)).toFixed(2)}
+              {formatEgp(
+                fromPiasters(
+                  toPiasters(row.requested_amount || "0.00") - toPiasters(row.approved_amount || "0.00"),
+                ),
+              )}
             </dd>
           </div>
         )}
@@ -346,7 +355,7 @@ export function ApprovalsPage() {
             <Link className="caption" to="/claims">{t("approvals.claims_link")}</Link>
           </div>
           <div className="lines-scroll">
-            <table className="lines">
+            <table className="lines money-table approvals__batches">
               <thead>
                 <tr>
                   <th>{t("approvals.claim_company")}</th>
@@ -363,7 +372,7 @@ export function ApprovalsPage() {
                     <td><span className="date">{monthText(b.month)}</span></td>
                     <td><span className="num">{b.lines_count}</span></td>
                     <td className="cell-num"><span className="num">{formatEgp(b.claimed)}</span></td>
-                    <td><span className="date">{shortDate(b.submitted_at?.slice(0, 10))}</span></td>
+                    <td><PhoneDate iso={b.submitted_at} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -426,7 +435,7 @@ export function ApprovalsPage() {
           <div className="card__body muted">{t("approvals.empty")}</div>
         ) : (
           <div className="lines-scroll">
-            <table className="lines">
+            <table className="lines money-table money-table--rows approvals__queue">
               <thead>
                 <tr>
                   <th>{t("approvals.patient")}</th>
@@ -448,20 +457,20 @@ export function ApprovalsPage() {
                     </td>
                     <td>{row.company.name}</td>
                     <td>{row.procedure}</td>
-                    <td>
+                    <td className="cell-num" data-label={t("approvals.tooth")}>
                       <span className="num">{row.tooth}</span>
                     </td>
-                    <td>
-                      <span className="num">{row.requested_amount}</span>
+                    <td className="cell-num" data-label={t("approvals.amount")}>
+                      <span className="num">{formatEgp(row.requested_amount)}</span>
                     </td>
                     <td>
                       <ClaimPill status={row.status} />
                     </td>
                     <td>
-                      <span className="date">{day(row.sent_at)}</span>
+                      <PhoneDate iso={row.sent_at} />
                     </td>
                     <td>
-                      <span className="date">{day(row.decided_at)}</span>
+                      <PhoneDate iso={row.decided_at} />
                     </td>
                     <td>
                       <button

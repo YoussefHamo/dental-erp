@@ -653,7 +653,9 @@ def test_21_the_permission_table(world):
     # A refund is three rights: the desk asks and pays, the reviewer answers, the accountant has
     # none of them (rule 39).
     assert c["reception"].post("/api/v1/refund-requests/new/", {}, format="json").status_code == 400
-    assert c["accountant"].post("/api/v1/refund-requests/new/", {}, format="json").status_code == 403
+    assert (
+        c["accountant"].post("/api/v1/refund-requests/new/", {}, format="json").status_code == 403
+    )
     assert c["auditor"].get("/api/v1/refund-requests/").status_code == 200
     assert c["auditor"].post("/api/v1/refund-requests/new/", {}, format="json").status_code == 403
 

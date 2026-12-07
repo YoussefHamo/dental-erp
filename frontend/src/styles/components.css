@@ -573,3 +573,124 @@
   .lines-scroll .num,
   .lines-scroll .date { white-space: nowrap; }
 }
+
+/* A phone, a money table: the columns were 12px apart on each side, and that padding alone was the
+   35px the approvals and companies tables needed a sideways scroll for. The gutter shrinks, the
+   figures keep their width, and the table fits the card it is in (sweep, 7 Dec). */
+@media (max-width: 560px) {
+  .lines-scroll > .lines th,
+  .lines-scroll > .lines td { padding-inline: 4px; }
+  /* Nothing is dropped and nothing is hidden: the type comes down a notch so the columns a money
+     table needs fit the card it is in. Padding alone left the approvals table 27px wide of its card
+     and the companies table 12px (hosting, 7 Dec). */
+  .lines-scroll > .lines { font-size: 11.5px; }
+  /* A status pill was one unbreakable word: "متعاقدة (نشطة)" in a 43px column was the last 12px of
+     the companies table. It wraps inside its cell instead of pushing the table past the card. */
+  .lines-scroll > .lines .pill { white-space: normal; text-align: center; }
+  /* One plan for the money tables, declared, never inherited. A table of figures opts in with
+     `.money-table`: the type comes down, text wraps inside its cell, and a figure or a date stays
+     one token. The columns keep their own width, so a column is never narrower than what is in it
+     and a cell cannot paint over its neighbour; when the figures do not fit the card the table
+     scrolls inside the card and the page stays still. Measured both ways at 360: a uniform fixed
+     figure column made the approvals table 255px of swipe instead of 141, the invoice list 205
+     instead of 173, and shift review 279 instead of 107, because a uniform column is wider than
+     most of the values in it. A table that needs its own columns overrides them in its own file
+     and says why (the invoice does: four of its columns are hidden on a phone). */
+  /* `break-word`, never `anywhere`: `anywhere` lets a column shrink to a single character, and the
+     approvals table collapsed into columns one letter wide (sweep, 7 Dec). A long word breaks
+     rather than pushing the table past the card, and the column keeps its natural width. */
+  .lines.money-table { font-size: 11.5px; }
+  /* Two tables are a hair over their card at 360 and a hair is still a cut value: the gutter and
+     the type come down one more notch rather than a column going behind a swipe. */
+  .lines.money-table thead th,
+  .lines.money-table tbody td { padding-inline: 3px; font-size: 11px; }
+  .lines.money-table thead th,
+  .lines.money-table tbody td { white-space: normal; overflow-wrap: break-word; }
+  /* A figure is one token and never wraps; a date may wrap between its day and its year, because a
+     wrapped date is still whole while a cut date reads as a different date. */
+  .lines.money-table .num,
+  .lines.money-table .cell-num { white-space: nowrap; }
+  /* The first column is the thing the row is about - a patient, a company, a method - and it is the
+     one nobody can afford to lose. Without it the browser gave the patient 40px and four lines on
+     every row while an empty date column sat at 81px (sweep, 7 Dec). */
+  .lines.money-table thead th:first-child,
+  .lines.money-table tbody td:first-child { min-width: 26%; }
+  /* A company name that fits on one line must not be handed a width tuned for a person's name:
+     this table says so itself (hosting, 7 Dec). */
+  .lines.money-table.approvals__batches thead th:first-child,
+  .lines.money-table.approvals__batches tbody td:first-child { min-width: 0; }
+  /* A date shows its year only when it is not this year: see PhoneDate. */
+  .lines.money-table .date__year--current { display: none; }
+  /* A card that scrolls shows it. Without an edge the last column reads as a value that is really
+     half a value: "00" for a year, "مرفو" for مرفوض (hosting, 7 Dec). The shadow only appears
+     while there is more in that direction, which is what the local/scroll backgrounds do. */
+  .lines-scroll,
+  .table-scroll {
+    background:
+      linear-gradient(to left, var(--color-surface-1) 40%, rgba(255, 255, 255, 0)) right center,
+      linear-gradient(to right, var(--color-surface-1) 40%, rgba(255, 255, 255, 0)) left center,
+      radial-gradient(farthest-side at 100% 50%, rgba(1, 51, 52, 0.16), rgba(1, 51, 52, 0)) right center,
+      radial-gradient(farthest-side at 0 50%, rgba(1, 51, 52, 0.16), rgba(1, 51, 52, 0)) left center;
+    background-repeat: no-repeat;
+    background-size: 32px 100%, 32px 100%, 14px 100%, 14px 100%;
+    background-attachment: local, local, scroll, scroll;
+  }
+}
+
+
+/* ==========================================================================
+   A money table on a phone: the declared row layout
+   ==========================================================================
+   Eight or nine columns never fit 360px, and a swipe cut values at the card edge: a year read as
+   "00", a state read as "مرفو", and the three money columns sat behind a scroll. A table that cannot
+   fit declares `.money-table--rows` and gets this shape: the row's identity on its own lines, each
+   figure with its own name, the state whole, the action at the end. Nothing is hidden and nothing is
+   cut. Declared, never inherited: a table that does not declare it keeps the plain table. */
+@media (max-width: 560px) {
+  .lines.money-table--rows thead { display: none; }
+  .lines.money-table--rows tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+    padding: 8px 4px;
+    border-block-end: 1px solid var(--color-border);
+  }
+  .lines.money-table--rows tbody td { display: block; padding: 0; white-space: normal; border: 0; }
+  /* A cell with nothing in it collapses instead of painting an empty box. */
+  .lines.money-table--rows tbody td:empty { display: none; }
+  /* A figure carries its own name, so a wrapped row still says which figure is which. */
+  .lines.money-table--rows tbody td[data-label]::before {
+    content: attr(data-label) " ";
+    color: var(--color-text-muted);
+    font-size: 11px;
+  }
+  /* The first cell leads the row: it is the patient, the bill, the date or the method. */
+  .lines.money-table--rows tbody td:nth-child(1) { flex: 1 1 auto; font-weight: var(--weight-medium); }
+  .lines.money-table--rows tbody td:last-child { margin-inline-start: auto; }
+
+  /* The tables that need something of their own say so here, and only type and colour - the layout
+     is the shared rule's. */
+  /* invoices list: the bill and the patient each take a line, then the doctor, the date and the
+     money. */
+  .invoice-list tbody td:nth-child(1),
+  .invoice-list tbody td:nth-child(2) { flex: 1 0 100%; }
+  .invoice-list tbody td:nth-child(1) { font-weight: var(--weight-regular); }
+  /* the doctor and the date are context, not the row. */
+  .invoice-list tbody td:nth-child(3),
+  .invoice-list tbody td:nth-child(4) { font-size: 11px; color: var(--color-text-secondary); }
+  /* approvals queue: the patient and the company share the first line, because both are identity
+     and the eye scans for the name; the procedure and the two dates are context. */
+  .approvals__queue tbody td:nth-child(2) { font-size: 11px; color: var(--color-text-secondary); }
+  .approvals__queue tbody td:nth-child(3),
+  .approvals__queue tbody td:nth-child(4),
+  .approvals__queue tbody td:nth-child(7),
+  .approvals__queue tbody td:nth-child(8) { font-size: 11px; color: var(--color-text-secondary); }
+  /* shift review queue: the date leads the row, who opened and closed it is context. */
+  .shift-list tbody td:nth-child(1) { font-weight: var(--weight-medium); }
+  .shift-list tbody td:nth-child(3),
+  .shift-list tbody td:nth-child(4) { font-size: 11px; color: var(--color-text-secondary); }
+  /* drawer by method: one identity column, so the method takes the line and its figures follow. */
+  .drawer-methods tbody td:nth-child(1) { flex: 1 0 100%; font-weight: var(--weight-medium); }
+  .drawer-methods tbody td:nth-child(2) { flex: 0 1 auto; }
+}

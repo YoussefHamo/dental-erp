@@ -5,9 +5,8 @@ from __future__ import annotations
 
 import pytest
 
-from apps.billing.tests.conftest import world  # noqa: F401  (reused fixtures)
-from apps.billing.tests.helpers import draft, issued, line, open_shift
 from apps.billing.models import Invoice
+from apps.billing.tests.helpers import draft, issued, line, open_shift
 from apps.core.tests.helpers import logged_in_client
 
 pytestmark = pytest.mark.django_db

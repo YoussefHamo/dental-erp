@@ -12,7 +12,6 @@ import pytest
 from apps.billing.models import Invoice, InvoiceStatus
 from apps.billing.selectors import patient_balance_pt
 from apps.billing.services.common import today_cairo
-from apps.billing.services.completed import release_completion_line
 from apps.billing.services.invoices import void
 from apps.billing.tests import conftest as billing_world
 from apps.billing.tests.helpers import open_shift

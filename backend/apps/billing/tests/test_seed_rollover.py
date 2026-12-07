@@ -27,7 +27,9 @@ def test_the_rollover_collects_the_small_bill_and_leaves_the_big_one(world):
 
     left = Command()._roll_the_debt_forward(_drawer(world, s), world["users"]["reception"])
 
-    assert left is True, "a bill above the small-debt line stays owed, and the close needs an override"
+    assert left is True, (
+        "a bill above the small-debt line stays owed, and the close needs an override"
+    )
     assert Payment.objects.filter(invoice_id=small["id"]).exists(), "the small bill is collected"
     assert not Payment.objects.filter(invoice_id=big["id"]).exists(), "the big bill is not paid off"
 

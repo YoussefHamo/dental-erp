@@ -6,6 +6,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, F, Sum
 from django.utils import timezone
 
+from apps.appointments.models import Counter
 from apps.billing.models import (
     Advance,
     Invoice,
@@ -17,7 +18,6 @@ from apps.billing.models import (
 )
 from apps.billing.money import fmt_egp
 from apps.billing.services.common import not_found
-from apps.appointments.models import Counter
 from apps.core.errors import InvariantViolation, PermissionDeniedForRole, ValidationFailed
 from apps.core.models import AuditAction, Branch, User
 from apps.core.permissions_registry import RoleCode
@@ -107,7 +107,9 @@ def open_shift(
         counter = Counter.objects.filter(pk=counter_id, branch_id=branch.pk).first()
         if counter is None:
             raise ValidationFailed(
-                "الكونتر ده مش في الفرع.", code="counter_not_in_branch", field_errors={"counter": [str(counter_id)]}
+                "الكونتر ده مش في الفرع.",
+                code="counter_not_in_branch",
+                field_errors={"counter": [str(counter_id)]},
             )
     try:
         with transaction.atomic():

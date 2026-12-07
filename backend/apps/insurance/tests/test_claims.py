@@ -16,9 +16,8 @@ import pytest
 from django.utils import timezone
 
 from apps.billing.selectors import patient_balance_pt
-from apps.billing.services.completed import create_draft_from_entries, patient_share_pt
+from apps.billing.services.completed import patient_share_pt
 from apps.billing.tests.conftest import world as billing_world  # noqa: F401
-from apps.billing.tests.helpers import open_shift
 from apps.chart.services import record_entry, set_entry_status
 from apps.core.tests.helpers import logged_in_client
 from apps.insurance.models import (
@@ -281,12 +280,9 @@ def test_a_late_decision_on_an_invoiced_procedure_is_refused(world, priced_type,
     entry = completed_entry(
         world, reviewer, priced_type, patient_id, status="partial", approved_percent="60.00"
     )
-    open_shift(world)
-    create_draft_from_entries(
-        user=world["users"]["reception"],
-        patient=Patient.objects.get(pk=patient_id),
-        entry_ids=[entry.pk],
-    )
+    # The completion issued its own bill, so the procedure is invoiced without the desk doing
+    # anything: that is the state this test is about.
+    assert entry.invoice_line_id is not None
     r = decide(reviewer, late_ask(world, entry), status="rejected", reason="غير مغطى")
     assert r.status_code == 409, r.json()
     assert r.json()["error"]["code"] == "entry_invoiced"

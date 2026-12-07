@@ -8,7 +8,7 @@ for the extra shift that used to vanish from every counter on its date.
 
 from __future__ import annotations
 
-from datetime import date, time
+from datetime import date
 
 import pytest
 
@@ -116,7 +116,7 @@ def test_the_week_saves_the_clinic_by_its_id_and_the_day_view_shows_its_name(
 def test_saving_an_untouched_week_keeps_every_counter_and_its_appointments(
     make_user, branch, seeded
 ):
-    """The exact regression the reviewer found: save a week without touching it and lose the link."""
+    """The exact regression: save a week without touching it and lose the link."""
     pedo = clinic(branch, "عيادة 1 بيدو", 1)
     adults = clinic(branch, "عيادة 5 كبار", 5)
     pedo_counter = counter(branch, "كونتر بيدو", pedo)
@@ -125,7 +125,9 @@ def test_saving_an_untouched_week_keeps_every_counter_and_its_appointments(
     in_adults = make_user("doctor", ["MI"])
     owner = client_for(make_user, "owner", ["MI"])
     for index, (doctor, one) in enumerate(((in_pedo, pedo), (in_adults, adults))):
-        made = put_week(owner, branch, doctor, week_body({"weekday": MONDAY.weekday(), "clinic": one.pk}))
+        made = put_week(
+            owner, branch, doctor, week_body({"weekday": MONDAY.weekday(), "clinic": one.pk})
+        )
         assert made.status_code == 200, made.content
         patient = new_patient(make_user, phone_raw=f"0100 274 91{index:02d}")
         booked = owner.post(
@@ -140,9 +142,10 @@ def test_saving_an_untouched_week_keeps_every_counter_and_its_appointments(
     # Saved again, exactly as the screen sent it: nothing typed, nothing picked.
     again = put_back_untouched(owner, branch, in_pedo)
     assert again.status_code == 200, again.content
-    assert DoctorHours.objects.get(
-        doctor=in_pedo, branch=branch, weekday=MONDAY.weekday()
-    ).clinic_id == pedo.pk
+    assert (
+        DoctorHours.objects.get(doctor=in_pedo, branch=branch, weekday=MONDAY.weekday()).clinic_id
+        == pedo.pk
+    )
 
     after = schedule(owner, branch, counter=pedo_counter.pk)
     assert [d["id"] for d in after["doctors"]] == [in_pedo.pk]
@@ -225,7 +228,7 @@ def test_a_day_saved_the_old_way_still_reads_by_its_number(make_user, branch, se
 
 def test_an_extra_shift_carries_its_clinic_and_stays_on_the_counter(make_user, branch, seeded):
     """A doctor on an extra shift used to vanish from every counter that day."""
-    pedo = clinic(branch, "عيادة 1 بيدو", 1)
+    clinic(branch, "عيادة 1 بيدو", 1)
     adults = clinic(branch, "عيادة 5 كبار", 5)
     adults_counter = counter(branch, "كونتر 1", adults)
     doctor = make_user("doctor", ["MI"])

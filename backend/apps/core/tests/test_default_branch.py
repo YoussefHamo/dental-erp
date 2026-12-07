@@ -41,8 +41,18 @@ def test_the_branch_of_the_last_shift_wins_even_when_it_is_closed(world, second)
     """Closed is still where they were last: a morning shift that ended still says which branch."""
     user = world["users"]["reception"]
     now = timezone.now()
-    shift(user, second, opened=now - timedelta(days=2), closed=now - timedelta(days=2) + timedelta(hours=8))
-    shift(user, world["branch"], opened=now - timedelta(days=1), closed=now - timedelta(days=1) + timedelta(hours=8))
+    shift(
+        user,
+        second,
+        opened=now - timedelta(days=2),
+        closed=now - timedelta(days=2) + timedelta(hours=8),
+    )
+    shift(
+        user,
+        world["branch"],
+        opened=now - timedelta(days=1),
+        closed=now - timedelta(days=1) + timedelta(hours=8),
+    )
 
     assert default_branch_for(user) == world["branch"]
 
@@ -50,7 +60,12 @@ def test_the_branch_of_the_last_shift_wins_even_when_it_is_closed(world, second)
 def test_an_open_shift_beats_an_older_closed_one(world, second):
     user = world["users"]["reception"]
     now = timezone.now()
-    shift(user, second, opened=now - timedelta(days=3), closed=now - timedelta(days=3) + timedelta(hours=8))
+    shift(
+        user,
+        second,
+        opened=now - timedelta(days=3),
+        closed=now - timedelta(days=3) + timedelta(hours=8),
+    )
     shift(user, world["branch"], opened=now - timedelta(hours=2))
 
     assert default_branch_for(user) == world["branch"]

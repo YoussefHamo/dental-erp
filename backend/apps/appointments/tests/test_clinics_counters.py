@@ -131,7 +131,10 @@ def test_a_shift_records_its_counter_and_an_old_shift_has_none(make_user, branch
     person = make_user("reception", ["MI"])
     counter = Counter.objects.create(branch=branch, name_ar="كونتر 1")
     old = Shift.objects.create(
-        branch=branch, user=person, opened_at="2026-12-06T06:00:00Z", closed_at="2026-12-06T06:30:00Z"
+        branch=branch,
+        user=person,
+        opened_at="2026-12-06T06:00:00Z",
+        closed_at="2026-12-06T06:30:00Z",
     )
     new = Shift.objects.create(
         branch=branch, user=person, opened_at="2026-12-06T07:00:00Z", counter=counter

@@ -46,7 +46,9 @@ class ScheduleView(GenericAPIView):
                 branch,
                 day,
                 data,
-                counters=[counters.counter_out(row) for row in counters.counters_in_branch(branch.pk)],
+                counters=[
+                    counters.counter_out(row) for row in counters.counters_in_branch(branch.pk)
+                ],
                 my_counter_id=counters.shift_counter_id(request.user, branch.pk),
             )
         )

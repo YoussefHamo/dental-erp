@@ -10,9 +10,8 @@ from __future__ import annotations
 import pytest
 
 from apps.billing.models import Payment
-from apps.billing.tests.helpers import egp, issued, line, open_shift, pay
+from apps.billing.tests.helpers import issued, line, open_shift, pay
 from apps.core.models import Role, RolePermission
-
 
 # What the owner or branch manager writes when closing a drawer that still owes (MONEY-RULES 17).
 OWING_CLOSE_REASON = "الفاتورة لسه عليها باقي، والمدير قافل الدرج"
@@ -113,7 +112,10 @@ def test_38_a_patient_file_is_whole_even_with_no_drawer_open(world):
     pay(world, inv["id"], pt(inv["total"]))
     close(world, s, counted=inv["total"])  # paid in full: the cashier closes their own drawer
 
-    assert world["c"]["reception"].get("/api/v1/invoices/", {"branch": world["branch"].pk}).json() == []
+    assert (
+        world["c"]["reception"].get("/api/v1/invoices/", {"branch": world["branch"].pk}).json()
+        == []
+    )
     r = world["c"]["reception"].get(
         "/api/v1/invoices/", {"patient": world["patient"], "limit": 200}
     )

@@ -141,7 +141,7 @@ export function ShiftReviewPage() {
 
         <div className="lines-scroll">
 
-          <table className="lines">
+          <table className="lines money-table money-table--rows shift-list">
             <thead>
               <tr>
                 <th>{t("shift.review.business_date")}</th>
@@ -176,9 +176,9 @@ export function ShiftReviewPage() {
                     {s.closed_by?.full_name ?? "—"}
                     {s.closed_at && <><br /><span className="caption num">{clockFromIso(s.closed_at)}</span></>}
                   </td>
-                  <td className="cell-num">{formatEgp(s.expected_cash)}</td>
-                  <td className="cell-num">{s.counted_cash ? formatEgp(s.counted_cash) : "—"}</td>
-                  <td className={`cell-num ${varianceClass(s.variance)}`}>
+                  <td className="cell-num" data-label={t("shift.expected")}>{formatEgp(s.expected_cash)}</td>
+                  <td className="cell-num" data-label={t("shift.counted")}>{s.counted_cash ? formatEgp(s.counted_cash) : "—"}</td>
+                  <td className={`cell-num ${varianceClass(s.variance)}`} data-label={t("shift.variance")}>
                     <span className="num" dir="ltr">{s.variance ? signed(s.variance) : "—"}</span>
                   </td>
                   <td>

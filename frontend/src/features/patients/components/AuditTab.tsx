@@ -350,7 +350,7 @@ function asText(key: string, value: unknown, ctx: Ctx): string | null {
     return `${formatEgp(fromPiasters(Number(value)))} ${t("patients.audit.egp")}`;
   }
   if (key.endsWith("_bp") && isNumber(value)) {
-    return `${formatEgp((Number(value) / 100).toFixed(2))}%`;
+    return `${formatEgp(fromPiasters(Number(value)))}%`;
   }
   const text = String(value);
   if (text === "") return t("patients.audit.empty_value");

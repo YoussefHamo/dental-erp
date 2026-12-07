@@ -4,6 +4,11 @@ import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 
 import { server } from "./server";
 
+// The clinic runs in Cairo: pin the process timezone so a test that formats a date does not
+// depend on the machine (or the runner) it runs on.
+process.env.TZ = "Africa/Cairo";
+
+
 const unhandled: string[] = [];
 beforeAll(() => {
   server.listen();

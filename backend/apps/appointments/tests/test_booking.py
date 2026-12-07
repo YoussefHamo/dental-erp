@@ -148,7 +148,7 @@ def test_the_last_quarter_of_23_april_is_the_end_of_that_day_not_01_00(make_user
 
 
 def test_the_local_day_is_23_or_25_hours_when_the_clock_moves():
-    """The day is an instant pair, so a day that skips an hour or repeats one measures what it is."""
+    """The day is an instant pair, so a day that skips an hour or repeats one measures it."""
     for day, hours in [(date(2026, 4, 23), 24), (date(2026, 4, 24), 23), (date(2026, 10, 29), 25)]:
         start, end = day_bounds(day)
         assert end - start == timedelta(hours=hours), day

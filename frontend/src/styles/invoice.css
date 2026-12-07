@@ -81,6 +81,47 @@
 .inv-main { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; min-height: 0; }
 .inv-side { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; }
 
+/* ---- phone: the invoice is one column, and its tables fit their card ------
+   At 390 the side column kept its 328px and the main column was left about 50px, so the lines table
+   ran under the summary card and the payments table was cut at its card edge - a regression against
+   "every screen works on a phone", not a nicety (hosting and reviewer, 7 Dec). */
+@media (max-width: 720px) {
+  .inv { grid-template-columns: minmax(0, 1fr); }
+  .inv-main, .inv-side { min-width: 0; }
+  .lines thead th, .lines tbody td { padding-inline: 6px; }
+  /* The row number, the line discount and the pre-discount total are the three a cashier can do
+     without at phone width; the net column still carries what a discount did to the line. */
+  .lines__idx, .lines__disc, .lines__gross, .lines__price { display: none; }
+  /* Fixed layout, so a long procedure name wraps inside its own cell instead of pushing the table
+     past the card edge; the figures keep their columns. */
+  .inv .lines { table-layout: fixed; }
+  .lines__proc { overflow-wrap: anywhere; }
+  /* The procedure keeps the room; the figures take what they need and no more (the cells are the
+     first row's, which is what sets a fixed table's columns). */
+  /* These are the invoice's own columns: the procedure needs the room, the figures take what they
+     need. Unscoped they sized every money table on a phone, which is why the approvals table's
+     amount and date columns came out narrower than the figures in them and the two ran together
+     (sweep, 7 Dec). The other tables keep the fixed layout below and split their own columns. */
+  .inv .lines th:nth-child(2), .inv .lines td:nth-child(2) { width: 40%; }
+  .inv .lines th:nth-child(3), .inv .lines td:nth-child(3) { width: 14%; }
+  .inv .lines th:nth-child(4), .inv .lines td:nth-child(4) { width: 14%; }
+  .inv .lines th:nth-child(8), .inv .lines td:nth-child(8) { width: 24%; }
+  .inv .lines th:nth-child(9), .inv .lines td:nth-child(9) { width: 8%; }
+  /* The footer stops being a table row, so the gross label and its number stay on one line. */
+  .lines tfoot tr { display: flex; align-items: baseline; justify-content: space-between; }
+  .lines tfoot td:empty { display: none; }
+  /* The payment block's two columns become one, and the amount fields stop sitting side by side:
+     two of them in a 342px card left the label wrapping onto its own line. Both live at the end of
+     this file, in the phone block there, because the base rules for .pay__body and .pay__row come
+     after this point and were quietly winning (sweep, 7 Dec). */
+  .table-scroll .lines { min-width: 0; }
+  .lines .input { width: 100%; min-width: 0; }
+  /* The page is the scroller on a phone, so the invoice takes its natural height: as a flex child
+     with min-height 0 the grid was squeezed to the frame and its cards collapsed into each other. */
+  .inv { flex: none; height: auto; }
+  .inv-main > *, .inv-side > * { flex: none; }
+}
+
 /* ---- line items ------------------------------------------------------ */
 .lines { width: 100%; font-size: 12.5px; }
 /* An undo's line sits beside the charge and reads as a correction, not a second charge. */
@@ -160,9 +201,13 @@
 }
 .pay__col { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 /* A money table that cannot fit scrolls sideways instead of clipping a column: a figure a manager
-   cannot read is worse than one he has to scroll to. */
+   cannot read is worse than one he has to scroll to. The 460px floor is for a desk, where the room
+   is there; written unscoped it also held on a phone, because this rule comes after the phone block
+   and won at every width, which is 460px of table inside a 340px card (sweep, 7 Dec). */
 .table-scroll { overflow-x: auto; min-width: 0; }
-.table-scroll .lines { min-width: 460px; }
+@media (min-width: 721px) {
+  .table-scroll .lines { min-width: 460px; }
+}
 .pay__row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
 .pay__label {
   font-size: 10.5px;
@@ -389,6 +434,32 @@
 
 /* ---- print: only the receipt, on an 80 mm roll, black on white ---- */
 /* The 80 mm roll is set at print time by lib/print.ts, so it cannot resize another surface. */
+/* Phone rules that have to come after their own base rules. Written inside the block at the top of
+   the file they lost to .pay__body at the bottom, so the payments block stayed two columns on a
+   phone and the shift-review drawer table was given 122px of a 340px card (sweep, 7 Dec). */
+@media (max-width: 720px) {
+  /* The patient-wide balance is context, not the bill: it drops onto its own line under the other
+     facts, in the secondary voice, so the figure that owns the screen is the one being collected
+     (hosting, 7 Dec). */
+  .inv-fact--patient-balance {
+    order: 9;
+    flex-basis: 100%;
+    margin-block-start: 2px;
+  }
+  .inv-fact--patient-balance .inv-fact__k { font-size: 10px; color: var(--color-text-muted); }
+  .inv-fact--patient-balance .inv-fact__v {
+    font-size: 11px;
+    font-weight: var(--weight-regular);
+    color: var(--color-text-secondary);
+  }
+  .pay__body { grid-template-columns: minmax(0, 1fr); }
+  .pay__row { grid-template-columns: minmax(0, 1fr); }
+  /* The invoice's own type on a phone, and the receipt's box: both were written above their base
+     rules and lost, so the lines table stayed at 12.5px and the receipt kept a scroll box on a
+     phone (sweep, 7 Dec). */
+  .lines { font-size: 11.5px; }
+}
+
 @media print {
   /* Scoped to this surface: the receipt's rules must not touch another sheet's print. */
   body:has(#receipt) * { visibility: hidden; }

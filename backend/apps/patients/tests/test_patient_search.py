@@ -126,7 +126,7 @@ def test_query_text_with_wildcards_is_treated_literally(mi):
 
 
 def test_a_whole_number_is_answered_from_the_prefix_index(mi):
-    """A ten-digit number is a prefix of the stored +20 value, so it must not fall back to a scan."""
+    """A ten-digit number is a prefix of the stored +20 value, so it must not scan."""
     for typed in ["01114445556", "0111 444 5556", "0111-444-5556", "+201114445556", "1114445556"]:
         assert names(mi, typed) == ["احمد ابراهيم السيد"], typed
     # The short forms still match anywhere inside the number, which is what reception relies on.
@@ -165,10 +165,9 @@ def test_a_search_page_is_twenty_rows_and_carries_no_count(mi):
 def test_search_has_its_own_throttle_scope_and_nothing_else_moved():
     """A receptionist types faster than a person clicks (Main, 6 Dec): the search endpoint gets its
     own scope, and every other endpoint keeps the ordinary one it had."""
-    from config.settings import base as base_settings
-
     from apps.core.throttling import AnonThrottle, SearchThrottle, UserThrottle
     from apps.patients.api.views import PatientListCreateView
+    from config.settings import base as base_settings
 
     rates = base_settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]
     ordinary = int(rates["user"].split("/")[0])

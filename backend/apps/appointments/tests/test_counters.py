@@ -33,7 +33,9 @@ def clinic(branch, name, sort=1):
     return Clinic.objects.create(branch=branch, name_ar=name, sort_order=sort)
 
 
-def working(doctor, branch, clinic_row, weekday=TODAY.weekday()):
+def working(doctor, branch, clinic_row, weekday=None):
+    if weekday is None:
+        weekday = TODAY.weekday()
     return DoctorHours.objects.create(
         doctor=doctor,
         branch=branch,
@@ -231,9 +233,12 @@ def test_another_branch_s_counter_is_not_found(make_user, branch, seeded):
     other = Branch.objects.get(code="SM")
     theirs = Counter.objects.create(branch=other, name_ar="كونتر 1")
     manager = client_for(make_user, "branch_manager", ["MI"])
-    assert manager.patch(
-        f"/api/v1/settings/counters/{theirs.pk}/", {"name": "x"}, format="json"
-    ).status_code == 404
+    assert (
+        manager.patch(
+            f"/api/v1/settings/counters/{theirs.pk}/", {"name": "x"}, format="json"
+        ).status_code
+        == 404
+    )
 
 
 # --- the shift ---------------------------------------------------------------
@@ -296,14 +301,18 @@ def test_the_day_view_opens_on_the_counter_of_the_open_shift(make_user, branch, 
     counter = Counter.objects.create(branch=branch, name_ar="كونتر بيدو")
     CounterClinic.objects.create(counter=counter, clinic=pedo, position=0)
     reception = make_user("reception", ["MI"])
-    Shift.objects.create(branch=branch, user=reception, opened_at="2026-12-06T06:00:00Z", counter=counter)
+    Shift.objects.create(
+        branch=branch, user=reception, opened_at="2026-12-06T06:00:00Z", counter=counter
+    )
     data = schedule(logged_in_client(reception), branch)
     assert data["counter"] == {"id": counter.pk, "name": "كونتر بيدو"}
     assert data["my_counter_id"] == counter.pk
     assert [d["id"] for d in data["doctors"]] == [in_pedo.pk]
 
 
-def test_switching_to_all_shows_the_whole_branch_and_leaves_the_shift_alone(make_user, branch, seeded):
+def test_switching_to_all_shows_the_whole_branch_and_leaves_the_shift_alone(
+    make_user, branch, seeded
+):
     pedo = clinic(branch, "عيادة 1 بيدو", 1)
     adults = clinic(branch, "عيادة 5 كبار", 5)
     in_pedo = make_user("doctor", ["MI"])
@@ -359,14 +368,16 @@ def test_a_manager_defaults_to_every_clinic(make_user, branch, seeded):
     counter = Counter.objects.create(branch=branch, name_ar="كونتر بيدو")
     CounterClinic.objects.create(counter=counter, clinic=pedo, position=0)
     manager = make_user("branch_manager", ["MI"])
-    Shift.objects.create(branch=branch, user=manager, opened_at="2026-12-06T06:00:00Z", counter=counter)
+    Shift.objects.create(
+        branch=branch, user=manager, opened_at="2026-12-06T06:00:00Z", counter=counter
+    )
     data = schedule(logged_in_client(manager), branch)
     assert data["counter"] is None
     assert {d["id"] for d in data["doctors"]} == {in_pedo.pk, in_adults.pk}
 
 
 def test_the_counter_narrows_the_visits_and_their_counts_too(make_user, branch, seeded):
-    """A visit in a clinic outside the counter is not in the view, so the counts match the columns."""
+    """A visit in a clinic outside the counter is not in the view, so the counts match."""
     from apps.appointments.tests.helpers import MONDAY, book_body, new_patient
 
     pedo = clinic(branch, "عيادة 1 بيدو", 1)
@@ -403,7 +414,9 @@ def test_booking_is_never_refused_by_the_counter_a_person_sits_at(make_user, bra
     counter = Counter.objects.create(branch=branch, name_ar="كونتر بيدو")
     CounterClinic.objects.create(counter=counter, clinic=pedo, position=0)
     reception = make_user("reception", ["MI"])
-    Shift.objects.create(branch=branch, user=reception, opened_at="2026-12-06T06:00:00Z", counter=counter)
+    Shift.objects.create(
+        branch=branch, user=reception, opened_at="2026-12-06T06:00:00Z", counter=counter
+    )
     client = logged_in_client(reception)
     patient = new_patient(make_user)
     # Sitting at the pedo counter, booking a clinic that is not in it.

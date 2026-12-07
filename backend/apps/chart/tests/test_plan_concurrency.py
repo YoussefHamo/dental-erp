@@ -14,6 +14,12 @@ from apps.patients.models import Patient
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
+# A wall-clock limit on a busy machine, not a money rule: the subject of these tests is what the
+# database does with two calls at once, so a slow host must not read as a race. The join is longer
+# than the barrier, so a worker that misses the barrier is reported as hung rather than as a crash.
+BARRIER_TIMEOUT = 120
+JOIN_TIMEOUT = 180
+
 
 def run_parallel(jobs):
     barrier = threading.Barrier(len(jobs))
@@ -21,7 +27,7 @@ def run_parallel(jobs):
 
     def worker(i, job):
         try:
-            barrier.wait(timeout=10)
+            barrier.wait(timeout=BARRIER_TIMEOUT)
             out[i] = (True, job())
         except DomainError as exc:
             out[i] = (False, exc.code)
@@ -32,10 +38,27 @@ def run_parallel(jobs):
 
     threads = [threading.Thread(target=worker, args=(i, j)) for i, j in enumerate(jobs)]
     [t.start() for t in threads]
-    [t.join(timeout=30) for t in threads]
-    assert all(o is not None for o in out), "a worker hung"
-    assert not [o for o in out if not o[0] and str(o[1]).startswith("CRASH")], out
+    [t.join(timeout=JOIN_TIMEOUT) for t in threads]
+    hung = [i for i, o in enumerate(out) if o is None]
+    assert not hung, f"worker(s) {hung} did not finish in {JOIN_TIMEOUT}s"
+    crashed = [(i, o[1]) for i, o in enumerate(out) if not o[0] and str(o[1]).startswith("CRASH")]
+    assert not crashed, (
+        "a worker crashed, which is a harness or database failure and not a money result: "
+        f"{crashed}"
+    )
     return out
+
+
+def test_run_parallel_names_a_crashed_worker_and_says_it_is_not_a_money_result():
+    """A crash inside a worker is a harness failure: the message must not read like a refusal."""
+
+    def boom():
+        raise ValueError("the fixture went missing")
+
+    with pytest.raises(AssertionError) as caught:
+        run_parallel([boom])
+    assert "ValueError" in str(caught.value)
+    assert "harness" in str(caught.value)
 
 
 def make_plan(world, title: str) -> int:

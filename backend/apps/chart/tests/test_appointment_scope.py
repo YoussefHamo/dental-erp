@@ -71,9 +71,7 @@ def test_a_doctor_cannot_chart_into_another_doctors_visit(world, patient_obj, ki
     assert exc.value.code == "bad_appointment"
 
 
-def test_a_doctor_charts_into_their_own_visit_and_the_entry_keeps_it(
-    world, patient_obj, kind
-):
+def test_a_doctor_charts_into_their_own_visit_and_the_entry_keeps_it(world, patient_obj, kind):
     mine = visit(world, world["doctor"])
     entry = record_entry(
         user=world["doctor"],
@@ -225,9 +223,7 @@ def test_one_tooth_cannot_be_completed_twice_on_one_day_whichever_path_comes_fir
     assert exc.value.code == "entry_already_completed"
 
 
-def test_a_visit_from_last_month_completed_today_blocks_todays_other_path(
-    world, patient_obj, kind
-):
+def test_a_visit_from_last_month_completed_today_blocks_todays_other_path(world, patient_obj, kind):
     """The stamped day can be old while the work was done this morning (Main, 5 Dec).
 
     A completion recorded against a visit from 90 days ago carries that visit's day, so keyed on
@@ -264,9 +260,7 @@ def test_a_visit_from_last_month_completed_today_blocks_todays_other_path(
     assert exc.value.code == "entry_already_completed"
 
 
-def test_a_visit_dated_tomorrow_completed_today_blocks_todays_other_path(
-    world, patient_obj, kind
-):
+def test_a_visit_dated_tomorrow_completed_today_blocks_todays_other_path(world, patient_obj, kind):
     """The mirror case: a visit dated tomorrow, completed this morning, carries tomorrow's day."""
     from apps.chart.services import set_entry_status
     from apps.core.errors import InvariantViolation

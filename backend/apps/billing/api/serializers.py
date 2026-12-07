@@ -414,8 +414,6 @@ def invoice_out(inv: Invoice, user) -> dict:
     }
 
 
-
-
 def shift_out(shift: Shift, totals: dict | None = None, user=None) -> dict:
     from apps.billing.services.shifts import can_override_close, shift_totals
 

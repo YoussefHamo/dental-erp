@@ -84,7 +84,9 @@ def _figures(row: dict) -> dict:
     return {key: row.get(key) or 0 for key in ZERO}
 
 
-def revenue_by_branch(user: User, start: date, end: date, branch: Branch | None = None) -> list[dict]:
+def revenue_by_branch(
+    user: User, start: date, end: date, branch: Branch | None = None
+) -> list[dict]:
     """One row per branch the user may see, the busiest first. A branch with nothing completed
     in the period stays with zeros rather than vanishing. Scoped to one branch, it is one row."""
     branches = branches_for_user(user)
@@ -98,7 +100,9 @@ def revenue_by_branch(user: User, start: date, end: date, branch: Branch | None 
     return sorted(rows.values(), key=lambda r: (-r["gross_pt"], r["code"]))
 
 
-def revenue_by_doctor(user: User, start: date, end: date, branch: Branch | None = None) -> list[dict]:
+def revenue_by_doctor(
+    user: User, start: date, end: date, branch: Branch | None = None
+) -> list[dict]:
     """The doctor who completed the procedure carries its money (MONEY-RULES 27): `completed_by`
     first, and `doctor` only while a row has no completer."""
     groups = list(
@@ -120,7 +124,9 @@ def revenue_by_doctor(user: User, start: date, end: date, branch: Branch | None 
     return sorted(merged.values(), key=lambda r: (-r["gross_pt"], r["name"]))
 
 
-def revenue_by_procedure(user: User, start: date, end: date, branch: Branch | None = None) -> list[dict]:
+def revenue_by_procedure(
+    user: User, start: date, end: date, branch: Branch | None = None
+) -> list[dict]:
     """What each procedure earned in the period, biggest first."""
     groups = list(
         completed_in(user, start, end, branch)
@@ -151,22 +157,16 @@ def money_in_period(user: User, start: date, end: date, branch: Branch | None = 
     if branch is not None:
         payments = payments.filter(branch=branch)
         invoices = invoices.filter(branch=branch)
-    totals = (
-        payments
-        .filter(received_at__gte=first, received_at__lt=last)
-        .aggregate(
-            paid=Sum("amount_pt", filter=Q(kind=PaymentKind.PAYMENT)),
-            refunded=Sum("amount_pt", filter=Q(kind=PaymentKind.REFUND)),
-            cash=Sum(
-                "amount_pt",
-                filter=Q(kind=PaymentKind.PAYMENT, method=PaymentMethod.CASH),
-            ),
-        )
+    totals = payments.filter(received_at__gte=first, received_at__lt=last).aggregate(
+        paid=Sum("amount_pt", filter=Q(kind=PaymentKind.PAYMENT)),
+        refunded=Sum("amount_pt", filter=Q(kind=PaymentKind.REFUND)),
+        cash=Sum(
+            "amount_pt",
+            filter=Q(kind=PaymentKind.PAYMENT, method=PaymentMethod.CASH),
+        ),
     )
     issued = list(
-        invoices.filter(
-            status=InvoiceStatus.ISSUED, invoice_date__gte=start, invoice_date__lte=end
-        )
+        invoices.filter(status=InvoiceStatus.ISSUED, invoice_date__gte=start, invoice_date__lte=end)
     )
     return {
         "collected_pt": (totals["paid"] or 0) - (totals["refunded"] or 0),

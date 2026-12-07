@@ -79,10 +79,23 @@ def test_arabic_indic_digits_are_not_a_tooth(world, ctype):
 
 
 def test_leaving_completed_is_the_doctor_call_too(world, priced_type):
+    """Who may take an entry back out of completed: the doctor, not the manager.
+
+    The completion bills the procedure, and a bill is what stops an entry leaving completed (the
+    test below pins that), so the bill is voided first: this test is about the permission, not
+    about the invoice."""
+    from apps.billing.services.invoices import void
+
     entry_id = record(world, priced_type).json()["id"]
     patch = f"/api/v1/chart/entries/{entry_id}/"
     assert (
         world["c"]["doctor"].patch(patch, {"status": "completed"}, format="json").status_code == 200
+    )
+    entry = ToothEntry.objects.get(pk=entry_id)
+    void(
+        user=world["users"]["owner"],
+        invoice_id=entry.invoice_line.invoice_id,
+        reason="خطأ في السن",
     )
     assert (
         world["c"]["manager"].patch(patch, {"status": "planned"}, format="json").status_code == 403
@@ -91,6 +104,27 @@ def test_leaving_completed_is_the_doctor_call_too(world, priced_type):
         world["c"]["doctor"].patch(patch, {"status": "planned"}, format="json").status_code == 200
     )
     assert ToothEntry.objects.get(pk=entry_id).status == "planned"
+
+
+def test_a_billed_completion_is_not_the_doctors_to_take_back(world, priced_type):
+    """A completion now issues its own bill, and an issued bill is corrected by an undo request.
+
+    The entry stays completed and keeps its line: a mis-click in the chair is fixed on the invoice
+    (MONEY-RULES 37), not by quietly taking the charge back off it."""
+    from apps.billing.models import Invoice, InvoiceStatus
+
+    entry_id = record(world, priced_type).json()["id"]
+    patch = f"/api/v1/chart/entries/{entry_id}/"
+    done = world["c"]["doctor"].patch(patch, {"status": "completed"}, format="json")
+    assert done.status_code == 200, done.content
+    entry = ToothEntry.objects.get(pk=entry_id)
+    bill = Invoice.objects.get(pk=entry.invoice_line.invoice_id)
+    assert bill.status == InvoiceStatus.ISSUED and bill.number
+    back = world["c"]["doctor"].patch(patch, {"status": "planned"}, format="json")
+    assert back.status_code == 409 and code_of(back) == "entry_invoiced"
+    entry.refresh_from_db()
+    assert entry.status == "completed" and entry.invoice_line_id is not None
+    assert bill.lines.filter(is_deleted=False).count() == 1
 
 
 def test_a_planned_entry_by_the_owner_has_no_doctor(world, ctype):

@@ -78,7 +78,9 @@ class LiveView(APIView):
         try:
             branch_id = int(raw_branch)
         except ValueError:
-            raise PermissionDeniedForRole("No access to that branch.", code="branch_not_allowed")
+            raise PermissionDeniedForRole(
+                "No access to that branch.", code="branch_not_allowed"
+            ) from None
         if branch_id not in allowed_branch_ids(request.user):
             raise PermissionDeniedForRole("No access to that branch.", code="branch_not_allowed")
 
@@ -90,7 +92,9 @@ class LiveView(APIView):
             try:
                 chart = chart.filter(patient_id=int(raw_patient))
             except ValueError:
-                raise PermissionDeniedForRole("No access to that patient.", code="patient_not_allowed")
+                raise PermissionDeniedForRole(
+                    "No access to that patient.", code="patient_not_allowed"
+                ) from None
 
         stamps = {
             "appointments": _stamp(Appointment.all_objects.filter(branch_id=branch_id)),
@@ -104,7 +108,5 @@ class LiveView(APIView):
         if since is not None:
             if timezone.is_naive(since):
                 since = timezone.make_aware(since, timezone.get_current_timezone())
-            body["changed"] = any(
-                value is not None and value > since for value in stamps.values()
-            )
+            body["changed"] = any(value is not None and value > since for value in stamps.values())
         return Response(body)

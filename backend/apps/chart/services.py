@@ -361,9 +361,7 @@ def _refuse_double_completion(entry: ToothEntry) -> None:
     # carries tomorrow. So another completion is in the way when it carries the same stamped day,
     # or when it was completed today whatever day it carries (reviewer, 5 Dec).
     day_start = datetime.combine(today_cairo(), time.min, tzinfo=CAIRO)
-    completed_today = Q(
-        completed_at__gte=day_start, completed_at__lt=day_start + timedelta(days=1)
-    )
+    completed_today = Q(completed_at__gte=day_start, completed_at__lt=day_start + timedelta(days=1))
     same_day = Q(completed_on=entry.completed_on) if entry.completed_on else Q(pk__in=[])
     twice = (
         ToothEntry.objects.filter(

@@ -15,8 +15,8 @@ from django.utils import timezone
 from apps.appointments.models import Clinic, Counter, CounterClinic, DoctorHours
 from apps.appointments.services.settings import _branch_for
 from apps.core.errors import InvariantViolation, NotFoundInBranch, ValidationFailed
-from apps.core.permissions_registry import RoleCode
 from apps.core.models import AuditAction, User
+from apps.core.permissions_registry import RoleCode
 from apps.core.selectors import allowed_branch_ids
 from apps.core.services.audit import record_audit
 
@@ -27,7 +27,9 @@ def _name(value: str) -> str:
     """A clinic or counter name, trimmed, with the two refusals the screens can explain."""
     name = (value or "").strip()
     if not name:
-        raise ValidationFailed("الاسم مطلوب.", code="name_required", field_errors={"name": ["مطلوب"]})
+        raise ValidationFailed(
+            "الاسم مطلوب.", code="name_required", field_errors={"name": ["مطلوب"]}
+        )
     if len(name) > NAME_MAX:
         raise ValidationFailed(
             f"الاسم أطول من {NAME_MAX} حرف.",
@@ -250,15 +252,15 @@ def _write_clinics(counter: Counter, clinic_ids: list[int]) -> None:
     """The counter's clinics, in the order given. The list replaces what was there."""
     wanted = list(dict.fromkeys(int(c) for c in clinic_ids))
     if not wanted:
-        raise ValidationFailed(
-            "اختار عيادة واحدة على الأقل للكونتر.", code="counter_needs_clinic"
-        )
+        raise ValidationFailed("اختار عيادة واحدة على الأقل للكونتر.", code="counter_needs_clinic")
     rows = {c.pk: c for c in Clinic.objects.filter(pk__in=wanted)}
     for clinic_id in wanted:
         clinic = rows.get(clinic_id)
         if clinic is None or clinic.branch_id != counter.branch_id:
             raise ValidationFailed(
-                "العيادة دي مش في الفرع.", code="clinic_not_in_branch", field_errors={"clinics": [str(clinic_id)]}
+                "العيادة دي مش في الفرع.",
+                code="clinic_not_in_branch",
+                field_errors={"clinics": [str(clinic_id)]},
             )
     CounterClinic.objects.filter(counter=counter).delete()
     CounterClinic.objects.bulk_create(
@@ -266,9 +268,7 @@ def _write_clinics(counter: Counter, clinic_ids: list[int]) -> None:
     )
 
 
-def set_counter_clinics(
-    *, user: User, counter_id: int, clinic_ids: list[int], ip=None
-) -> Counter:
+def set_counter_clinics(*, user: User, counter_id: int, clinic_ids: list[int], ip=None) -> Counter:
     counter = _counter_for(user, counter_id)
     before = counter_out(counter)["clinic_ids"]
     with transaction.atomic():
@@ -309,7 +309,9 @@ def delete_counter(*, user: User, counter_id: int, ip=None) -> Counter:
     return counter
 
 
-def reorder_counters(*, user: User, branch_id: int, counter_ids: list[int], ip=None) -> list[Counter]:
+def reorder_counters(
+    *, user: User, branch_id: int, counter_ids: list[int], ip=None
+) -> list[Counter]:
     """The branch's counters in the order given. Every live counter has to be in the list."""
     branch = _branch_for(user, branch_id)
     live = {c.pk: c for c in Counter.objects.filter(branch=branch)}

@@ -3,8 +3,8 @@ from __future__ import annotations
 from datetime import datetime, time, timedelta
 
 from django.db.models import F, Q
-from rest_framework.generics import GenericAPIView
 from rest_framework import status
+from rest_framework.generics import GenericAPIView
 from rest_framework.response import Response
 
 from apps.appointments.services.schedule import CAIRO  # noqa: F401
@@ -376,7 +376,9 @@ class RefundRequestListView(GenericAPIView):
             rows = rows.filter(invoice_id=int(invoice))
         if request.query_params.get("mine") == "1":
             rows = rows.filter(requested_by=request.user)
-        perms = request.user.permission_codes() if hasattr(request.user, "permission_codes") else set()
+        perms = (
+            request.user.permission_codes() if hasattr(request.user, "permission_codes") else set()
+        )
         out = []
         for row in rows[:200]:
             body = s.refund_out(row)
@@ -390,10 +392,10 @@ class RefundRequestListView(GenericAPIView):
                 and row.status == RefundStatus.APPROVED
                 and row.decided_by_id != request.user.pk
             )
-            body["can_cancel"] = (
-                row.status in (RefundStatus.REQUESTED, RefundStatus.APPROVED)
-                and request.user.role.code in (RoleCode.BRANCH_MANAGER, RoleCode.OWNER)
-            )
+            body["can_cancel"] = row.status in (
+                RefundStatus.REQUESTED,
+                RefundStatus.APPROVED,
+            ) and request.user.role.code in (RoleCode.BRANCH_MANAGER, RoleCode.OWNER)
             out.append(body)
         del perms
         return Response({"results": out})
@@ -569,7 +571,10 @@ class ShiftListCreateView(GenericAPIView):
             ip=client_ip(request),
         )
         return Response(
-            s.shift_out(selectors.shifts_for_user(request.user).get(pk=shift.pk), user=request.user), status=201
+            s.shift_out(
+                selectors.shifts_for_user(request.user).get(pk=shift.pk), user=request.user
+            ),
+            status=201,
         )
 
 
@@ -624,7 +629,9 @@ class ShiftCloseView(GenericAPIView):
             override_reason=d.validated_data["override_reason"],
             ip=client_ip(request),
         )
-        return Response(s.shift_out(selectors.shifts_for_user(request.user).get(pk=pk), user=request.user))
+        return Response(
+            s.shift_out(selectors.shifts_for_user(request.user).get(pk=pk), user=request.user)
+        )
 
 
 class ShiftReviewView(GenericAPIView):
@@ -641,7 +648,9 @@ class ShiftReviewView(GenericAPIView):
             note=d.validated_data["note"],
             ip=client_ip(request),
         )
-        return Response(s.shift_out(selectors.shifts_for_user(request.user).get(pk=pk), user=request.user))
+        return Response(
+            s.shift_out(selectors.shifts_for_user(request.user).get(pk=pk), user=request.user)
+        )
 
 
 class PatientBillableView(GenericAPIView):

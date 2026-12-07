@@ -172,9 +172,17 @@ def test_completing_an_unpriced_procedure_type_is_refused(world, ctype):
 
 
 def test_a_second_completion_never_reprices(world, ctype):
-    """Rule 28: the freeze happens once; a later price list cannot move it."""
+    """Rule 28: the freeze happens once; a later price list cannot move it.
+
+    The completion bills the procedure now, so it cannot be taken back and completed again at the
+    new price: the entry stays frozen at 3000.00 and the bill that carries it does too, whatever
+    the price list says afterwards."""
+    from apps.billing.models import Invoice, InvoiceStatus
+
     link(world, ctype)
     entry = complete(world, world["patient"], ctype)
+    bill_id = entry.invoice_line.invoice_id
+    assert entry.invoice_line.total_pt == 300_000
     ProcedurePrice.objects.create(
         procedure=Procedure.objects.get(pk=world["procs"]["FILL"]),
         branch=world["branch"],
@@ -184,47 +192,52 @@ def test_a_second_completion_never_reprices(world, ctype):
     )
     c = world["c"]["doctor"]
     left = c.patch(f"/api/v1/chart/entries/{entry.pk}/", {"status": "planned"}, format="json")
-    assert left.status_code == 200, left.content
+    assert left.status_code == 409 and code_of(left) == "entry_invoiced"
+    # Completing an entry that is already completed is a no-op, not a reprice: the guard on the
+    # price list below is what this test is about.
     again = c.patch(f"/api/v1/chart/entries/{entry.pk}/", {"status": "completed"}, format="json")
     assert again.status_code == 200, again.content
     entry.refresh_from_db()
+    assert entry.status == "completed"
     assert entry.gross_pt == 300_000 and entry.patient_share_pt == 300_000
+    bill = Invoice.objects.get(pk=bill_id)
+    assert bill.status == InvoiceStatus.ISSUED
+    assert bill.lines.get().total_pt == 300_000 and bill.total_pt == 300_000
+    assert Invoice.objects.filter(patient_id=entry.patient_id, is_deleted=False).count() == 1
 
 
 def test_a_doctors_wrong_tooth_leaves_the_draft_until_the_invoice_is_issued(world, ctype):
-    """A mis-click in the chair is the doctor's to fix, but only while the invoice is a draft.
+    """A mis-click in the chair is the doctor's to fix - while the bill is still a draft.
 
-    Youssef, 5 Dec: the doctor must be able to take their own completion back while the draft has
-    not been issued and nothing has been paid. Once it is issued, voiding is the way out.
+    Youssef, 5 Dec: the doctor must be able to take their own completion back while the invoice has
+    not been issued and nothing has been paid. A completion with no draft open now issues its own
+    bill, so the way out of a billed completion is voiding it, and that is what this pins: refused
+    while the bill stands, released once it is voided.
     """
     from apps.billing.models import Invoice, InvoiceStatus
-    from apps.billing.services.invoices import issue
-    from apps.billing.services.shifts import open_shift
+    from apps.billing.services.invoices import void
     from apps.chart.services import set_entry_status
     from apps.core.errors import InvariantViolation
-    from apps.patients.models import Patient
 
     link(world, ctype)
-    patient = Patient.objects.get(pk=world["patient"])
-    open_shift(user=world["users"]["reception"], branch_id=world["branch"].pk, opening_float_pt=0)
     entry = complete(world, world["patient"], ctype)
 
-    # The completion made the draft itself; the doctor takes the completion back.
-    draft = Invoice.objects.get(patient=patient, status=InvoiceStatus.DRAFT, is_deleted=False)
-    set_entry_status(user=world["doctor"], entry=entry, status="planned")
-    entry.refresh_from_db()
-    assert entry.invoice_line_id is None
-    assert entry.status == "planned"
-    # Nothing left to issue, so the emptied draft is discarded rather than blocking the close.
-    assert not Invoice.objects.filter(pk=draft.pk, is_deleted=False).exists()
-
-    # Issued, the same edit is refused: void the invoice instead.
-    set_entry_status(user=world["doctor"], entry=entry, status="completed")
-    entry.refresh_from_db()
-    issue(user=world["users"]["reception"], invoice_id=entry.invoice_line.invoice_id)
+    # The completion issued the bill itself: the doctor cannot take the charge back off it.
+    bill = Invoice.objects.get(pk=entry.invoice_line.invoice_id)
+    assert bill.status == InvoiceStatus.ISSUED
     with pytest.raises(InvariantViolation) as exc:
         set_entry_status(user=world["doctor"], entry=entry, status="planned")
     assert exc.value.code == "entry_invoiced"
+    entry.refresh_from_db()
+    assert entry.status == "completed" and entry.invoice_line_id is not None
+
+    # Voided, the bill no longer carries it: the entry is the doctor's again.
+    void(user=world["users"]["owner"], invoice_id=bill.pk, reason="wrong tooth")
+    entry.refresh_from_db()
+    assert entry.invoice_line_id is None
+    set_entry_status(user=world["doctor"], entry=entry, status="planned")
+    entry.refresh_from_db()
+    assert entry.status == "planned"
 
 
 def test_the_completing_doctor_sets_the_grade_and_is_remembered(world, ctype):
@@ -266,10 +279,6 @@ def test_the_completing_doctor_sets_the_grade_and_is_remembered(world, ctype):
 
 def test_a_card_covering_eighty_percent_leaves_the_patient_the_rest(world, ctype):
     """Rule 33: coverage applies to the company's listed price; the patient pays the rest."""
-    from apps.billing.services.completed import create_draft_from_entries
-    from apps.billing.services.shifts import open_shift
-    from apps.patients.models import Patient
-
     procedure = link(world, ctype, amount_pt=300_000)
     company = Company.objects.create(name="شركة الدلتا", kind=CompanyKind.PRICE_LIST)
     ProcedurePrice.objects.create(
@@ -292,14 +301,14 @@ def test_a_card_covering_eighty_percent_leaves_the_patient_the_rest(world, ctype
     assert entry.coverage_percent_bp == 8_000
     assert entry.company_share_pt == 200_000
     assert entry.patient_share_pt == 50_000
-    open_shift(user=world["users"]["reception"], branch_id=world["branch"].pk, opening_float_pt=0)
-    inv = create_draft_from_entries(
-        user=world["users"]["reception"],
-        patient=Patient.objects.get(pk=patient_id),
-        entry_ids=[entry.pk],
-    )
-    assert inv.lines.get().total_pt == 50_000
-    assert inv.total_pt == 50_000
+    # The completion billed the patient's share itself: the bill carries the 500.00, not the
+    # company's 2,000.00 and not the center's 3,000.00.
+    from apps.billing.models import Invoice, InvoiceStatus
+
+    bill = Invoice.objects.get(pk=entry.invoice_line.invoice_id)
+    assert bill.status == InvoiceStatus.ISSUED
+    assert bill.lines.get().total_pt == 50_000
+    assert bill.total_pt == 50_000
 
 
 def test_changing_the_card_later_never_moves_a_frozen_price(world, ctype):

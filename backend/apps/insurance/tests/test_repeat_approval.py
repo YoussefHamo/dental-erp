@@ -51,6 +51,7 @@ def priced_type(world):
 def doctor_client(world):
     return logged_in_client(world["doctor"])
 
+
 pytestmark = pytest.mark.django_db
 
 

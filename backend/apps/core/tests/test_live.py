@@ -124,7 +124,7 @@ def test_the_answer_costs_one_read_per_thing(world, desk):
 
 
 def test_an_owner_with_no_branch_of_their_own_still_asks_by_branch(world):
-    """The owner sees every branch, so the question is still scoped by the branch the screen shows."""
+    """The owner sees every branch, so the question is scoped by the branch on screen."""
     owner = logged_in_client(world["users"]["owner"])
     assert live(owner, world["branch"].pk)["branch"] == world["branch"].pk
 
@@ -132,9 +132,8 @@ def test_an_owner_with_no_branch_of_their_own_still_asks_by_branch(world):
 def test_the_poll_has_its_own_throttle_scope():
     """Five seconds a screen is twelve a minute a tab; the app's ordinary 100 a minute would
     throttle the poll itself for anyone with a few tabs open."""
-    from config.settings import base as base_settings
-
     from apps.core.api.live_views import LiveView
+    from config.settings import base as base_settings
 
     # The deployed rates, not the test ones: the test settings raise every scope to 100000.
     rates = base_settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]
@@ -240,7 +239,10 @@ def test_the_demo_seed_leaves_chart_entries_for_two_patients(world):
         format="json",
     )
     assert second.status_code == 201, second.content
-    patients = [Patient.objects.get(pk=world["patient"]), Patient.objects.get(pk=second.json()["id"])]
+    patients = [
+        Patient.objects.get(pk=world["patient"]),
+        Patient.objects.get(pk=second.json()["id"]),
+    ]
     assert len(patients) == 2
     made = Command()._chart(world["doctor"], patients)
     assert made == 2
