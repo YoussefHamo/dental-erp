@@ -138,3 +138,19 @@
   .reports__table th,
   .reports__table td { white-space: nowrap; }
 }
+
+/* A phone: the four figure columns are the reason this screen was opened, so they keep a width a
+   figure fits in and the name takes what is left. 460px of table inside a 390px screen made every
+   total a sideways scroll, and a total you have to scroll to is not a total you read (sweep, 7 Dec). */
+@media (max-width: 560px) {
+  .reports__table-wrap { overflow-x: visible; }
+  .reports__table { min-width: 0; table-layout: fixed; }
+  .reports__table th,
+  .reports__table td { white-space: normal; padding-inline: 4px; }
+  .reports__table th:nth-child(2),
+  .reports__table td:nth-child(2) { width: 2.4rem; }
+  .reports__table th:nth-child(n + 3),
+  .reports__table td:nth-child(n + 3) { width: 4.4rem; }
+  .reports__table td.num,
+  .reports__table th.num { white-space: nowrap; font-size: var(--text-small); }
+}

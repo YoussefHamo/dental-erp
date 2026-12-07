@@ -573,3 +573,11 @@
   .lines-scroll .num,
   .lines-scroll .date { white-space: nowrap; }
 }
+
+/* A phone, a money table: the columns were 12px apart on each side, and that padding alone was the
+   35px the approvals and companies tables needed a sideways scroll for. The gutter shrinks, the
+   figures keep their width, and the table fits the card it is in (sweep, 7 Dec). */
+@media (max-width: 560px) {
+  .lines-scroll > .lines th,
+  .lines-scroll > .lines td { padding-inline: 4px; }
+}
