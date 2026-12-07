@@ -13,7 +13,6 @@ from datetime import date, datetime, timedelta
 import pytest
 from django.utils import timezone
 
-from apps.billing.services.common import today_cairo
 from apps.billing.tests.helpers import code_of
 from apps.chart import services as chart_services
 from apps.chart.models import ProcedureStatus, ToothEntry, UndoRequest
@@ -227,7 +226,7 @@ def test_an_owners_reversal_after_the_claim_went_out_is_marked(world, completed)
 
 
 def test_a_reversed_approval_cannot_be_answered(world, completed):
-    """The report keeps a reversed-after-sent row so the paper shows it, but it is not answerable."""
+    """The report keeps a reversed-after-sent row, and that row is still not answerable."""
     company = _company()
     row = ApprovalRequest.objects.create(
         patient_id=completed.patient_id,
