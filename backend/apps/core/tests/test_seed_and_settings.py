@@ -173,7 +173,7 @@ def test_seed_demo_chart_money_runs_on_a_clean_demo_and_is_repeatable(seeded, mo
     Reviewer, 5 Dec: it crashed with "that procedure is already on an invoice" on a fresh seed,
     because it billed entries the completions had already put on the draft.
     """
-    from apps.billing.models import Invoice
+    from apps.billing.models import Invoice, InvoiceStatus
 
     monkeypatch.setenv("DEMO_USERS_ENABLED", "1")
     monkeypatch.setenv("DEMO_USER_PASSWORD", "local-demo-passphrase-1")
@@ -182,5 +182,24 @@ def test_seed_demo_chart_money_runs_on_a_clean_demo_and_is_repeatable(seeded, mo
     call_command("seed_demo_chart_money")  # safe to run twice
     made = Invoice.objects.get(notes__startswith="فاتورة من الإجراءات")
     assert made.number is not None  # issued
-    assert made.lines.filter(is_deleted=False).count() == 3
     assert made.total_pt > 0
+    # Three completed procedures, and now one numbered bill each rather than three lines on one
+    # bill: the seed completes tooth 16 root canal, 26 root canal and 36 crown, and every one of
+    # them issued its own bill at completion. So the count to hold is three bills of one line, and
+    # the money is the three frozen patient shares - not "three lines on one invoice", which was
+    # the shape before a completion billed.
+    from apps.chart.models import ToothEntry
+
+    entries = list(
+        ToothEntry.objects.filter(
+            patient=made.patient, status="completed", invoice_line__isnull=False
+        ).select_related("invoice_line")
+    )
+    assert len(entries) == 3
+    bills = {e.invoice_line.invoice for e in entries}
+    assert len(bills) == 3, "one numbered bill per completed procedure"
+    for bill in bills:
+        assert bill.status == InvoiceStatus.ISSUED and bill.number
+        assert bill.lines.filter(is_deleted=False).count() == 1
+    assert sum(b.total_pt for b in bills) == sum(e.patient_share_pt for e in entries)
+    assert made in bills
