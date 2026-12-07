@@ -1250,6 +1250,7 @@ export const ar = {
   "approvals.approved_percent": "نسبة الموافقة",
   "approvals.approved_amount": "المبلغ المعتمد",
   "approvals.reason": "السبب",
+  "approvals.reversed_after_sent": "الإجراء ده اترجع بعد ما المطالبة اترسلت للشركة: السطر لسه على المطالبة، والمطالبة محتاجة تتعدّل من شاشة المطالبات.",
   "approvals.previous_rejection": "الرد السابق",
   "approvals.detail": "الطلب",
   "approvals.decide": "الرد على الموافقة",

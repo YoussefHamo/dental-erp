@@ -268,6 +268,12 @@ function ApprovalDetail({
         </p>
       )}
 
+      {row.reversed_after_sent && (
+        <p className="perm-warn" role="status">
+          {t("approvals.reversed_after_sent")}
+        </p>
+      )}
+
       {row.previous_rejection && (
         <p className="perm-warn" role="status">
           <b>{t("approvals.previous_rejection")}:</b> {row.previous_rejection.reason}{" "}
