@@ -368,3 +368,84 @@ def attach_completed_entry(
         ip=ip,
     )
     return invoice
+
+
+@transaction.atomic
+def charge_moved_to_patient(
+    entry: ToothEntry, amount_pt: int, *, actor: User, ip: str | None = None
+) -> Invoice | None:
+    """Bill the patient the share a late company answer moved onto them.
+
+    The line that already carries the procedure is never edited and never deleted (Youssef,
+    7 Dec): what the company stopped carrying becomes a second charge beside it. It joins the
+    patient's open draft when the desk is building one, and otherwise issues a bill of its own, so
+    the money stays collectable even when the first bill was already paid. The entry keeps
+    pointing at its first line, which is why nothing here touches `entry.invoice_line`.
+    """
+    if amount_pt <= 0:
+        return None
+    if entry.price_id is None or entry.procedure_type.billing_procedure_id is None:
+        raise InvariantViolation(
+            "That procedure has no price to put the difference against.",
+            code="entry_not_priced",
+        )
+    patient = entry.patient
+    # The lock the completion takes: two decisions on one patient queue here instead of opening
+    # two bills at the same instant.
+    Patient.objects.select_for_update().get(pk=patient.pk)
+    # Rule 26 holds for this bill too: never a bill for a company we are not billing.
+    _check_payer(patient)
+    procedure = entry.procedure_type.billing_procedure
+    doctor_id = entry.completed_by_id or entry.doctor_id or actor.pk
+    invoice = open_draft_for(patient)
+    made_here = invoice is None
+    if made_here:
+        invoice = Invoice.objects.create(
+            patient=patient,
+            payer_type=patient.payer_type,
+            company_id=patient.company_id,
+            medical_card_number=patient.medical_card_number,
+            branch_id=patient.branch_id,
+            doctor_id=doctor_id,
+            shift=None,
+            invoice_date=today_cairo(),
+            created_by=actor,
+            updated_by=actor,
+        )
+    top = InvoiceLine.all_objects.filter(invoice=invoice).aggregate(top=Max("position"))["top"]
+    line = InvoiceLine.objects.create(
+        invoice=invoice,
+        position=(top or 0) + 1,
+        procedure=procedure,
+        name_ar=f"{procedure.name_ar} (فرق تحمل المريض)"[:120],
+        tooth=entry.tooth,
+        doctor_id=doctor_id,
+        price=entry.price,
+        quantity=1,
+        unit_price_pt=amount_pt,
+        discount_pt=0,
+        discount_reason="",
+        total_pt=amount_pt,
+        created_by=actor,
+        updated_by=actor,
+    )
+    _recount(invoice, actor)
+    if made_here:
+        from apps.billing.services import invoices as invoice_service
+
+        invoice = invoice_service.issue(user=actor, invoice_id=invoice.pk, ip=ip)
+    record_audit(
+        action="invoice.charge_from_decision",
+        actor=actor,
+        branch=invoice.branch,
+        object_type="invoice",
+        object_id=invoice.pk,
+        after={
+            "entry": entry.pk,
+            "line": line.pk,
+            "amount_pt": amount_pt,
+            "total": invoice.total_pt,
+        },
+        ip=ip,
+    )
+    return invoice

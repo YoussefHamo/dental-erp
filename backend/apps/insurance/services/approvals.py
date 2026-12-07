@@ -250,7 +250,7 @@ def decide_approval(
     if entry.status == ProcedureStatus.COMPLETED and entry.gross_pt is not None:
         # The money is already frozen: it moves in a row beside the snapshot, never inside it.
         request.approved_amount_pt = _apply_late_decision(
-            request, entry, status, approved_percent_bp, user
+            request, entry, status, approved_percent_bp, user, ip=ip
         )
     request.save(
         update_fields=[
@@ -382,23 +382,22 @@ def _apply_late_decision(
     status: str,
     approved_percent_bp: int | None,
     user: User,
+    ip: str | None = None,
 ) -> int:
     """Move the frozen share of a completed procedure when the answer arrives late (rule 35).
 
     The company's share becomes its coverage of the gross under the decision, and the difference
     against what the entry carries *now* - the freeze plus the adjustments already beside it - goes
     to the patient in an adjustment row. Reading the frozen share alone would count a second
-    decision twice. Returns the company share the entry comes to.
+    decision twice. When the procedure is already on an invoice, the share the company gave up is
+    billed beside that invoice's line rather than left unrecorded (Youssef, 7 Dec): the line stays
+    exactly as it was and the patient owes the difference on their own bill. Returns the company
+    share the entry comes to.
     """
     from django.db.models import Sum
 
     from apps.insurance.models import ClaimBatchStatus, ClaimLine
 
-    if entry.invoice_line_id is not None:
-        raise InvariantViolation(
-            "This procedure is already on an invoice; the decision cannot move billed money.",
-            code="entry_invoiced",
-        )
     line = ClaimLine.objects.filter(entry=entry).select_related("batch").first()
     if line is not None and line.batch.status != ClaimBatchStatus.OPEN:
         raise InvariantViolation(
@@ -421,6 +420,16 @@ def _apply_late_decision(
         entry.adjustments.aggregate(t=Sum("company_share_delta_pt"))["t"] or 0
     )
     delta = company_share - carried
+    invoiced = entry.invoice_line_id is not None
+    if invoiced and delta > 0:
+        # The company now carries more than the bill says. Handing money back to a patient who may
+        # already have paid it is the refund path's job, not a silent edit of a printed bill, so
+        # this direction stays refused until that path reaches it.
+        raise InvariantViolation(
+            "This procedure is billed for less than the company now carries; the patient is owed "
+            "the difference, which the refund path handles.",
+            code="entry_invoiced_credit_needed",
+        )
     if delta:
         EntryAdjustment.objects.create(
             entry=entry,
@@ -432,6 +441,12 @@ def _apply_late_decision(
             created_by=user,
             updated_by=user,
         )
+    if invoiced and delta < 0:
+        # The billed line stays exactly as it was; the share the company gave up is a second charge
+        # on the patient's own bill (Youssef, 7 Dec).
+        from apps.billing.services.completed import charge_moved_to_patient
+
+        charge_moved_to_patient(entry, -delta, actor=user, ip=ip)
     # The month's claim follows the decision while the batch is still open (rule 36).
     from apps.insurance.services.claims import sync_line
 

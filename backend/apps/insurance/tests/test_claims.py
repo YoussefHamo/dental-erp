@@ -15,10 +15,13 @@ from datetime import date
 import pytest
 from django.utils import timezone
 
+from apps.billing.models import Invoice, InvoiceStatus
 from apps.billing.selectors import patient_balance_pt
-from apps.billing.services.completed import patient_share_pt
+from apps.billing.services.completed import create_draft_from_entries, patient_share_pt
+from apps.billing.services.shifts import open_shift
 from apps.billing.tests.conftest import world as billing_world  # noqa: F401
 from apps.chart.services import record_entry, set_entry_status
+from apps.core.models import AuditLog
 from apps.core.tests.helpers import logged_in_client
 from apps.insurance.models import (
     ApprovalRequest,
@@ -275,17 +278,124 @@ def test_a_late_approval_after_a_late_rejection_restores_the_company_share(
     assert patient_share_pt(entry) == 0
 
 
-def test_a_late_decision_on_an_invoiced_procedure_is_refused(world, priced_type, reviewer):
+def test_a_late_decision_on_an_invoiced_procedure_bills_the_patient_the_difference(
+    world, priced_type, reviewer
+):
+    """The completion issues its own bill, so the procedure is invoiced before the desk touches
+    anything, and the company's later answer still has to land (Youssef, 7 Dec).
+
+    The bill that was already issued is never edited: what the company gave up is a second charge
+    on a bill of its own, so the money is real and collectable instead of unrecorded."""
     _, patient_id = company_patient(world)
     entry = completed_entry(
         world, reviewer, priced_type, patient_id, status="partial", approved_percent="60.00"
     )
-    # The completion issued its own bill, so the procedure is invoiced without the desk doing
-    # anything: that is the state this test is about.
     assert entry.invoice_line_id is not None
+    first = entry.invoice_line.invoice
+    first_line_id = entry.invoice_line_id
+    first_number, first_total = first.number, first.total_pt
+    owner = world["users"]["owner"]
+    assert (first.status, first_total) == (InvoiceStatus.ISSUED, 100_000)
+    assert patient_balance_pt(owner, patient_id) == 100_000
+
     r = decide(reviewer, late_ask(world, entry), status="rejected", reason="غير مغطى")
+    assert r.status_code == 200, r.json()
+
+    # The answer is recorded and the money moved beside the freeze, not inside it.
+    assert ApprovalRequest.objects.filter(entry=entry, status="rejected").count() == 1
+    row = EntryAdjustment.objects.get(entry=entry)
+    assert (row.company_share_delta_pt, row.patient_share_delta_pt) == (-150_000, 150_000)
+    assert row.reason == "غير مغطى"
+    assert patient_share_pt(entry) == 250_000
+
+    # The bill that was already issued is untouched: same number, same total, same line.
+    entry.refresh_from_db()
+    first.refresh_from_db()
+    assert entry.invoice_line_id == first_line_id
+    assert (first.number, first.total_pt) == (first_number, first_total)
+    assert first.lines.get(pk=first_line_id).total_pt == 100_000
+
+    # What the company gave up is a bill of its own, and the patient owes it.
+    second = (
+        Invoice.objects.filter(patient_id=patient_id, status=InvoiceStatus.ISSUED)
+        .exclude(pk=first.pk)
+        .get()
+    )
+    assert second.total_pt == 150_000
+    assert second.number != first_number
+    assert patient_balance_pt(owner, patient_id) == 250_000
+
+    # The charge is audited with its own numbers, in the decision's transaction.
+    log = AuditLog.objects.get(
+        object_type="invoice", object_id=str(second.pk), action="invoice.charge_from_decision"
+    )
+    assert log.after["amount_pt"] == 150_000
+    assert log.after["entry"] == entry.pk
+    assert log.after["total"] == 150_000
+
+
+def test_the_difference_joins_the_draft_the_desk_is_building(world, priced_type, reviewer):
+    """With a bill already open at the desk, the share the company gave up joins that bill
+    instead of opening a second one for the same patient."""
+    _, patient_id = company_patient(world)
+    owner = world["users"]["owner"]
+    patient = Patient.objects.get(pk=patient_id)
+    invoiced = completed_entry(
+        world, reviewer, priced_type, patient_id, "16", status="partial", approved_percent="60.00"
+    )
+    # A second procedure that ends up owing the patient money, which is what a draft can be built
+    # from: nothing bills it until the desk says so.
+    owing = completed_entry(world, reviewer, priced_type, patient_id, "17", status="approved")
+    decide(reviewer, late_ask(world, owing), status="rejected", reason="غير مغطى")
+    open_shift(user=owner, branch_id=patient.branch_id, opening_float_pt=0)
+    draft = create_draft_from_entries(user=owner, patient=patient, entry_ids=[owing.pk])
+    assert (draft.status, draft.total_pt) == (InvoiceStatus.DRAFT, 250_000)
+
+    r = decide(reviewer, late_ask(world, invoiced), status="rejected", reason="غير مغطى")
+    assert r.status_code == 200, r.json()
+    draft.refresh_from_db()
+    assert draft.status == InvoiceStatus.DRAFT, "the desk decides when its draft issues"
+    assert draft.total_pt == 250_000 + 150_000
+    assert draft.lines.filter(is_deleted=False).count() == 2
+    # The issued bill and this draft: no third bill was opened for the difference.
+    assert Invoice.objects.filter(patient_id=patient_id).count() == 2
+
+
+def test_an_invoiced_rejection_takes_the_line_out_of_the_open_batch(world, priced_type, reviewer):
+    """The month's claim follows the answer even when the procedure is already billed."""
+    company, patient_id = company_patient(world)
+    entry = completed_entry(
+        world, reviewer, priced_type, patient_id, status="partial", approved_percent="60.00"
+    )
+    batch = claim_service.open_batch(
+        user=world["users"]["owner"], company_id=company.pk, month=month_start()
+    )
+    assert batch.claimed_pt == 150_000
+    r = decide(reviewer, late_ask(world, entry), status="rejected", reason="غير مغطى")
+    assert r.status_code == 200, r.json()
+    assert ClaimLine.objects.filter(entry=entry).count() == 0
+    assert ClaimBatch.objects.get(pk=batch.pk).claimed_pt == 0
+
+
+def test_a_late_approval_on_an_invoiced_procedure_is_refused_as_a_refund(
+    world, priced_type, reviewer
+):
+    """Billed at 60% and then approved in full: the patient is owed money back. Handing money back
+    is the refund path's job, so the answer is refused rather than rewriting a printed bill."""
+    _, patient_id = company_patient(world)
+    entry = completed_entry(
+        world, reviewer, priced_type, patient_id, status="partial", approved_percent="60.00"
+    )
+    before = Invoice.objects.get(patient_id=patient_id)
+    r = decide(reviewer, late_ask(world, entry), status="approved")
     assert r.status_code == 409, r.json()
-    assert r.json()["error"]["code"] == "entry_invoiced"
+    assert r.json()["error"]["code"] == "entry_invoiced_credit_needed"
+    # Nothing half-applied: no adjustment, no answer recorded, no second bill.
+    assert EntryAdjustment.objects.filter(entry=entry).count() == 0
+    assert ApprovalRequest.objects.filter(entry=entry, status="approved").count() == 0
+    assert Invoice.objects.filter(patient_id=patient_id).count() == 1
+    before.refresh_from_db()
+    assert before.total_pt == 100_000
 
 
 def test_an_open_batch_line_follows_a_later_decision(world, priced_type, reviewer):
