@@ -39,6 +39,8 @@ function errorText(err: unknown): string {
       no_open_shift: "undo.err.no_shift",
       undo_not_requested: "undo.err.closed",
       invoice_discount_blocks_undo: "undo.err.discount",
+      undo_too_old: "undo.err.too_old",
+      entry_on_sent_claim: "undo.err.sent_claim",
     };
     const key = known[err.code];
     if (key) return t(key as Parameters<typeof t>[0]);
