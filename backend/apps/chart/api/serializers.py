@@ -14,6 +14,7 @@ from apps.chart.models import (
     TreatmentPlan,
     UndoStatus,
 )
+from apps.core.api.base import StrictSerializer
 from apps.insurance.services.approvals import claim_band, claim_status_of
 
 
@@ -158,7 +159,7 @@ def condition_out(c: ToothConditionRow) -> dict:
     return {"id": c.pk, "dentition": c.dentition, "tooth": c.tooth, "condition": c.condition}
 
 
-class ProcedureTypeNoteSerializer(serializers.Serializer):
+class ProcedureTypeNoteSerializer(StrictSerializer):
     """The one setting this surface edits: does the procedure need an X-ray first."""
 
     xray_note = serializers.BooleanField()

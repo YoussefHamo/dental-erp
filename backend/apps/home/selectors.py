@@ -188,6 +188,42 @@ def appointment_row(a) -> dict:
     }
 
 
+WAITING_LIMIT = 8
+
+
+def approvals_waiting(user: User) -> dict | None:
+    """The reviewer's own queue on his landing screen (Youssef, 7 Dec).
+
+    Every request still waiting for his answer, in his branches, oldest first, for as long as it
+    is unanswered: it leaves the block only when he decides it. A row the server would refuse a
+    decision on (reversed after it was sent) is not listed, so nothing here cannot be answered.
+    None for anyone who cannot decide, so the block is not drawn for them.
+    """
+    if not user.has_permission_code(P.APPROVALS_DECIDE):
+        return None
+    from apps.insurance.models import ApprovalStatus
+    from apps.insurance.selectors import approvals_for_user
+
+    rows = approvals_for_user(user).filter(
+        status=ApprovalStatus.REQUESTED, reversed_after_sent=False
+    )
+    total = rows.count()
+    return {
+        "count": total,
+        "rows": [
+            {
+                "id": r.pk,
+                "patient_name": r.patient.full_name,
+                "company": r.company.name,
+                "procedure": r.entry.procedure_type.name_ar,
+                "tooth": r.entry.tooth,
+                "sent_at": r.sent_at.isoformat() if r.sent_at else None,
+            }
+            for r in rows.order_by("sent_at", "pk")[:WAITING_LIMIT]
+        ],
+    }
+
+
 def home_for(user: User, day: date, now: datetime | None = None, branch=None) -> dict:
     """Everything the home screen shows for one day, for one person.
 
@@ -251,4 +287,5 @@ def home_for(user: User, day: date, now: datetime | None = None, branch=None) ->
         },
         "money": money,
         "branches": branch_rows(user, day, branch),
+        "approvals_waiting": approvals_waiting(user),
     }

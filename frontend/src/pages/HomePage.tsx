@@ -5,7 +5,8 @@ import { useMe } from "../features/auth/hooks";
 import { ScopeChoice } from "../features/home/ScopeChoice";
 import { useBranch } from "../features/shell/branchContext";
 import { useHome } from "../features/home/hooks";
-import type { Home, HomeAppointment } from "../features/home/types";
+import { Link } from "react-router-dom";
+import type { Home, HomeAppointment, HomeApprovals } from "../features/home/types";
 import { STATUSES, type Status } from "../features/appointments/types";
 import { ar } from "../i18n/ar";
 import { addDays, cairoToday, isLate } from "../features/appointments/time";
@@ -350,6 +351,35 @@ function BasicHome({ data }: { data: Home }) {
   );
 }
 
+/** The reviewer's pending requests: they stay here until he answers them (Youssef, 7 Dec). */
+function ApprovalsWaiting({ block }: { block: HomeApprovals }) {
+  if (block.count === 0) return null;
+  return (
+    <div className="card" data-testid="home-approvals">
+      <div className="card__head">
+        <div className="card__title">
+          {t("home.approvals.title")} <span className="num">{block.count}</span>
+        </div>
+        <div className="spacer" />
+        <Link className="btn btn--secondary btn--sm" to="/approvals">
+          {t("home.approvals.open")}
+        </Link>
+      </div>
+      <ul className="card__body">
+        {block.rows.map((r) => (
+          <li key={r.id}>
+            <b>{r.patient_name}</b> · {r.procedure} · <span className="num">{r.tooth}</span> ·{" "}
+            {r.company}
+          </li>
+        ))}
+        {block.count > block.rows.length && (
+          <li className="muted">{t("home.approvals.more")}</li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
 export function HomePage() {
   const [day, setDay] = useState(() => cairoToday());
   // The clock the "late" mark is read against, refreshed on the same half-minute as the calendar.
@@ -439,12 +469,17 @@ export function HomePage() {
             onRetry={() => void q.refetch()}
           />
         </div>
-      ) : data.view === "own" ? (
-        <DoctorHome data={data} now={now} />
-      ) : data.view === "team" ? (
-        <TeamHome data={data} />
       ) : (
-        <BasicHome data={data} />
+        <>
+          {data.approvals_waiting && <ApprovalsWaiting block={data.approvals_waiting} />}
+          {data.view === "own" ? (
+            <DoctorHome data={data} now={now} />
+          ) : data.view === "team" ? (
+            <TeamHome data={data} />
+          ) : (
+            <BasicHome data={data} />
+          )}
+        </>
       )}
     </>
   );

@@ -658,3 +658,35 @@ def test_the_colour_is_read_off_the_money_not_the_status(world, priced_type, rev
     decide(reviewer, request_id, insurance_amount="2250.00")
     entry.refresh_from_db()
     assert claim_band(entry) == "share"
+
+
+# ---- the reviewer's home block (Youssef, 7 Dec) -------------------------------------------------
+
+
+def test_the_reviewers_home_lists_his_waiting_requests_until_he_answers(
+    world, priced_type, reviewer
+):
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    request_id = ask(world, entry).json()["id"]
+    block = reviewer.get("/api/v1/home/").json()["approvals_waiting"]
+    assert block["count"] == 1
+    assert block["rows"][0]["id"] == request_id
+    assert block["rows"][0]["patient_name"] == "سلمى محمود فؤاد"
+    # he still sees it on the next visit to the screen: nothing but an answer removes it
+    assert reviewer.get("/api/v1/home/").json()["approvals_waiting"]["count"] == 1
+    assert decide(reviewer, request_id, insurance_amount="2500.00").status_code == 200
+    assert reviewer.get("/api/v1/home/").json()["approvals_waiting"]["count"] == 0
+
+
+def test_someone_who_cannot_decide_gets_no_block(world, priced_type):
+    _, patient_id = company_patient(world)
+    ask(world, planned(world, priced_type, patient_id))
+    assert world["c"]["reception"].get("/api/v1/home/").json()["approvals_waiting"] is None
+
+
+def test_the_block_stays_inside_the_reviewers_branches(world, priced_type, make_user):
+    _, patient_id = company_patient(world)
+    ask(world, planned(world, priced_type, patient_id))
+    elsewhere = logged_in_client(make_user("insurance_auditor", ["SM"]))
+    assert elsewhere.get("/api/v1/home/").json()["approvals_waiting"]["count"] == 0

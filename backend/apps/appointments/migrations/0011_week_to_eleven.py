@@ -23,8 +23,15 @@ def raise_the_week(apps, schema_editor):
     DoctorHours = apps.get_model("appointments", "DoctorHours")
     # Only a row that opens before the target can be moved to it: a branch or a doctor whose day
     # starts at 23:00 or later would otherwise be given a closing time before its opening one.
-    BranchHours.objects.filter(close_time__lt=TARGET, open_time__lt=TARGET).update(close_time=TARGET)
-    DoctorHours.objects.filter(end_time__lt=TARGET, start_time__lt=TARGET).update(end_time=TARGET)
+    # 00:00 sorts below 23:00 as a clock value but means midnight, the end of the day: it is
+    # already later than the target and is excluded.
+    midnight = time(0, 0)
+    BranchHours.objects.filter(
+        close_time__lt=TARGET, open_time__lt=TARGET, close_time__gt=midnight
+    ).update(close_time=TARGET)
+    DoctorHours.objects.filter(
+        end_time__lt=TARGET, start_time__lt=TARGET, end_time__gt=midnight
+    ).update(end_time=TARGET)
 
 
 class Migration(migrations.Migration):
