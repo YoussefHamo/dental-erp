@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { reportsKey } from "../features/reports/api";
@@ -71,6 +71,33 @@ describe("the branch the report is about", () => {
     expect(screen.queryByRole("button", { name: ar["common.retry"] })).toBeNull();
     // And it does not claim the numbers could not be fetched, which is a different thing.
     expect(screen.queryByText(ar["reports.load_error"])).toBeNull();
+  });
+});
+
+describe("the column totals", () => {
+  it("adds the rows up exactly, so two rows that each round down still total their sum", async () => {
+    // 1,000.50 and 2,000.50 each round down to 1,000 and 2,000. The column is 3,001.00, the sum of
+    // the rows themselves; a total built from rounded figures would read 3,000.00 (7 Dec). The
+    // mechanism that keeps the sum in piasters is the money-component guard in the money-table
+    // test: no money component may build a money string with toFixed, and it now walks src/pages.
+    const halves: Report = {
+      ...month,
+      by_branch: [row(1, "MI", "ميامي", 3, "1000.50"), row(2, "SM", "سموحة", 4, "2000.50")],
+      by_doctor: [row(5, "", "د. أحمد سمير", 7, "3001.00")],
+      by_procedure: [],
+    };
+    server.use(ownerMe(), http.get("/api/v1/reports/", () => HttpResponse.json(halves)));
+    renderApp("/reports");
+
+    const card = (await screen.findByText(ar["reports.by_branch"])).closest(".card") as HTMLElement;
+    const foot = card.querySelector("tfoot") as HTMLElement;
+    // Gross and the patient's share are the same figure here, so it is printed twice.
+    expect(within(foot).getAllByText("3,001.00").length).toBe(2);
+    expect(within(foot).queryByText("3,000.00")).toBeNull();
+    // The totals row says what it is, so it cannot read as the الإجمالي column a second time.
+    expect(within(foot).getByText(ar["reports.col.grand_total"])).toBeInTheDocument();
+    // And the count column is a count, not money.
+    expect(within(foot).getByText("7")).toBeInTheDocument();
   });
 });
 

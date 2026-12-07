@@ -155,22 +155,24 @@
   .reports__table tfoot { display: block; }
   .reports__table tbody tr,
   .reports__table tfoot tr {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 2px 10px;
+    display: grid;
+    grid-template-columns: max-content max-content;
+    justify-content: start;
+    column-gap: 14px;
+    row-gap: 3px;
     padding: 8px 4px;
     border-block-end: 1px solid var(--color-border);
   }
-  /* A cell takes the width of its own label and figure and never shrinks below them. That is the
-     guard against a label being cut the way the header was: a fixed width cannot win over content
-     when the content decides the width. */
+  /* Four figures land as a square - إجراءات and الإجمالي on the first line, على المريض and
+     على الشركة on the second, and the same on the totals row - because the grid has exactly two
+     columns. Each column is max-content, so a cell takes the width of its own label and figure and
+     can never be squeezed below it: a fixed width cannot win over content when the content decides
+     the width. That is the guard against a label being cut the way the header was. */
   .reports__table th,
   .reports__table td,
   .reports__table th.num,
   .reports__table td.num {
     display: block;
-    flex: 0 0 auto;
     padding: 0;
     white-space: nowrap;
     text-align: start;
@@ -179,7 +181,7 @@
   .reports__table th.num { font-size: var(--text-small); }
   /* The name, and the totals row's own name, take the first line. */
   .reports__table tbody td:nth-child(1),
-  .reports__table tfoot th:nth-child(1) { flex: 1 0 100%; white-space: normal; }
+  .reports__table tfoot th:nth-child(1) { grid-column: 1 / -1; white-space: normal; }
   .reports__table tbody td:nth-child(1) { font-weight: var(--weight-medium); }
   /* Each figure says which column it came from, because there is no header row to say it. */
   .reports__table td[data-label]::before,

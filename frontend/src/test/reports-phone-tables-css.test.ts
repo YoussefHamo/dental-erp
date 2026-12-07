@@ -36,11 +36,14 @@ describe("the reports tables on a phone", () => {
     expect(phone).toMatch(/\.reports__table-wrap\s*\{[^}]*overflow-x:\s*visible/);
   });
 
-  it("stacks a row, and a cell takes the width of its own label and figure", () => {
+  it("puts the four figures in a square, and a cell takes the width of its own label and figure", () => {
     const phone = block(reports, "@media (max-width: 560px)");
-    expect(phone).toMatch(/\.reports__table tbody tr,\s*\n?\s*\.reports__table tfoot tr\s*\{[^}]*display:\s*flex/);
-    // never shrunk below its content: that is what keeps a figure whole without a column width
-    expect(phone).toMatch(/flex:\s*0 0 auto/);
+    expect(phone).toMatch(/\.reports__table tbody tr,\s*\n?\s*\.reports__table tfoot tr\s*\{[^}]*display:\s*grid/);
+    // Two columns, each as wide as its widest label and figure: content decides, so nothing is
+    // squeezed below its own words the way the header was.
+    expect(phone).toMatch(/grid-template-columns:\s*max-content max-content/);
+    // The name, and the totals row's own name, take a full line above the square.
+    expect(phone).toMatch(/grid-column:\s*1 \/ -1/);
     expect(phone).toMatch(/\.reports__table thead\s*\{\s*display:\s*none/);
   });
 
