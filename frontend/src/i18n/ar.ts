@@ -643,7 +643,7 @@ export const ar = {
   "bill.new": "فاتورة جديدة",
   "bill.number": "فاتورة رقم",
   "bill.doctor": "الطبيب",
-  "bill.patient_balance": "إجمالي المستحق على المريض",
+  "bill.patient_balance": "إجمالي المستحق على المريض في كل الفواتير",
   "bill.lines": "بنود الفاتورة",
   "bill.proc": "الإجراء",
   "bill.tooth": "السن",

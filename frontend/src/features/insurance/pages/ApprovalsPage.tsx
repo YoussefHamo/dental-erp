@@ -347,7 +347,7 @@ export function ApprovalsPage() {
             <Link className="caption" to="/claims">{t("approvals.claims_link")}</Link>
           </div>
           <div className="lines-scroll">
-            <table className="lines money-table">
+            <table className="lines money-table approvals__batches">
               <thead>
                 <tr>
                   <th>{t("approvals.claim_company")}</th>
@@ -427,7 +427,7 @@ export function ApprovalsPage() {
           <div className="card__body muted">{t("approvals.empty")}</div>
         ) : (
           <div className="lines-scroll">
-            <table className="lines money-table">
+            <table className="lines money-table approvals__queue">
               <thead>
                 <tr>
                   <th>{t("approvals.patient")}</th>
@@ -452,7 +452,7 @@ export function ApprovalsPage() {
                     <td>
                       <span className="num">{row.tooth}</span>
                     </td>
-                    <td>
+                    <td data-label={t("approvals.amount")}>
                       <span className="num">{row.requested_amount}</span>
                     </td>
                     <td>

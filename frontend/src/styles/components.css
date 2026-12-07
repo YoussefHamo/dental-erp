@@ -600,18 +600,101 @@
      approvals table collapsed into columns one letter wide (sweep, 7 Dec). A long word breaks
      rather than pushing the table past the card, and the column keeps its natural width. */
   .lines.money-table { font-size: 11.5px; }
+  /* Two tables are a hair over their card at 360 and a hair is still a cut value: the gutter and
+     the type come down one more notch rather than a column going behind a swipe. */
+  .lines.money-table thead th,
+  .lines.money-table tbody td { padding-inline: 3px; font-size: 11px; }
   .lines.money-table thead th,
   .lines.money-table tbody td { white-space: normal; overflow-wrap: break-word; }
-  /* A date and a figure are one token, and a figure is the reason the table is on the screen. */
+  /* A figure is one token and never wraps; a date may wrap between its day and its year, because a
+     wrapped date is still whole while a cut date reads as a different date. */
   .lines.money-table .num,
-  .lines.money-table .cell-num,
-  .lines.money-table .date { white-space: nowrap; }
+  .lines.money-table .cell-num { white-space: nowrap; }
   /* The first column is the thing the row is about - a patient, a company, a method - and it is the
      one nobody can afford to lose. Without it the browser gave the patient 40px and four lines on
      every row while an empty date column sat at 81px (sweep, 7 Dec). */
   .lines.money-table thead th:first-child,
-  .lines.money-table tbody td:first-child { min-width: 140px; }
+  .lines.money-table tbody td:first-child { min-width: 26%; }
+  /* A company name that fits on one line must not be handed a width tuned for a person's name:
+     this table says so itself (hosting, 7 Dec). */
+  .lines.money-table.approvals__batches thead th:first-child,
+  .lines.money-table.approvals__batches tbody td:first-child { min-width: 0; }
   /* A date shows its year only when it is not this year: see PhoneDate. */
   .lines.money-table .date__year--current { display: none; }
+  /* A card that scrolls shows it. Without an edge the last column reads as a value that is really
+     half a value: "00" for a year, "مرفو" for مرفوض (hosting, 7 Dec). The shadow only appears
+     while there is more in that direction, which is what the local/scroll backgrounds do. */
+  .lines-scroll,
+  .table-scroll {
+    background:
+      linear-gradient(to left, var(--color-surface-1) 40%, rgba(255, 255, 255, 0)) right center,
+      linear-gradient(to right, var(--color-surface-1) 40%, rgba(255, 255, 255, 0)) left center,
+      radial-gradient(farthest-side at 100% 50%, rgba(1, 51, 52, 0.16), rgba(1, 51, 52, 0)) right center,
+      radial-gradient(farthest-side at 0 50%, rgba(1, 51, 52, 0.16), rgba(1, 51, 52, 0)) left center;
+    background-repeat: no-repeat;
+    background-size: 32px 100%, 32px 100%, 14px 100%, 14px 100%;
+    background-attachment: local, local, scroll, scroll;
+  }
 }
 
+
+/* The invoices list is the one money table that cannot fit eight columns on a phone, and the three
+   figures it exists for were behind a swipe. Declared here, on this table only, so it cannot leak:
+   the number and the patient take a line each, then the money with its own label, then the state.
+   Nothing is hidden and nothing is cut (hosting, 7 Dec). */
+@media (max-width: 560px) {
+  .invoice-list thead { display: none; }
+  .invoice-list tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+    padding: 8px 4px;
+    border-block-end: 1px solid var(--color-border);
+  }
+  .invoice-list tbody td { display: block; padding: 0; white-space: normal; }
+  .invoice-list tbody td:nth-child(1),
+  .invoice-list tbody td:nth-child(2) { flex: 1 0 100%; }
+  /* The doctor and the date are the two that may give way, and they give way by wrapping under the
+     number rather than by being cut. */
+  .invoice-list tbody td:nth-child(3),
+  .invoice-list tbody td:nth-child(4) { font-size: 11px; color: var(--color-text-secondary); }
+  .invoice-list tbody td:nth-child(5),
+  .invoice-list tbody td:nth-child(6),
+  .invoice-list tbody td:nth-child(7) { font-size: 11.5px; }
+  .invoice-list tbody td:nth-child(5)::before,
+  .invoice-list tbody td:nth-child(6)::before,
+  .invoice-list tbody td:nth-child(7)::before {
+    content: attr(data-label) " ";
+    color: var(--color-text-muted);
+  }
+  .invoice-list tbody td:nth-child(8) { margin-inline-start: auto; }
+}
+
+/* The approvals queue is nine columns; no phone holds nine. Declared on this table only: the patient
+   and the company take a line, then the amount with its name, the status whole, and the two dates
+   under it. The pill is what a reviewer scans for, so it never goes behind a swipe (hosting, 7 Dec). */
+@media (max-width: 560px) {
+  .approvals__queue thead { display: none; }
+  .approvals__queue tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+    padding: 8px 4px;
+    border-block-end: 1px solid var(--color-border);
+  }
+  .approvals__queue tbody td { display: block; padding: 0; white-space: normal; }
+  .approvals__queue tbody td:nth-child(1),
+  .approvals__queue tbody td:nth-child(2) { flex: 1 0 100%; }
+  .approvals__queue tbody td:nth-child(3),
+  .approvals__queue tbody td:nth-child(4) { font-size: 11px; color: var(--color-text-secondary); }
+  .approvals__queue tbody td:nth-child(5)::before {
+    content: attr(data-label) " ";
+    color: var(--color-text-muted);
+    font-size: 11px;
+  }
+  .approvals__queue tbody td:nth-child(7),
+  .approvals__queue tbody td:nth-child(8) { font-size: 11px; color: var(--color-text-secondary); }
+  .approvals__queue tbody td:nth-child(9) { margin-inline-start: auto; }
+}

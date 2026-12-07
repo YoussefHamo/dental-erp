@@ -438,6 +438,20 @@
    the file they lost to .pay__body at the bottom, so the payments block stayed two columns on a
    phone and the shift-review drawer table was given 122px of a 340px card (sweep, 7 Dec). */
 @media (max-width: 720px) {
+  /* The patient-wide balance is context, not the bill: it drops onto its own line under the other
+     facts, in the secondary voice, so the figure that owns the screen is the one being collected
+     (hosting, 7 Dec). */
+  .inv-fact--patient-balance {
+    order: 9;
+    flex-basis: 100%;
+    margin-block-start: 2px;
+  }
+  .inv-fact--patient-balance .inv-fact__k { font-size: 10px; color: var(--color-text-muted); }
+  .inv-fact--patient-balance .inv-fact__v {
+    font-size: 11px;
+    font-weight: var(--weight-regular);
+    color: var(--color-text-secondary);
+  }
   .pay__body { grid-template-columns: minmax(0, 1fr); }
   .pay__row { grid-template-columns: minmax(0, 1fr); }
   /* The invoice's own type on a phone, and the receipt's box: both were written above their base

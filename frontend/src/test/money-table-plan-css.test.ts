@@ -39,9 +39,11 @@ describe("the money table plan", () => {
   it("breaks a long word but never lets a column shrink to one character", () => {
     // `anywhere` makes a column's minimum width one character; the approvals table collapsed into
     // columns a letter wide because of it (sweep, 7 Dec).
-    const body = rules(phone).find((r) => r.sel.includes(".lines.money-table tbody td"))?.body ?? "";
-    expect(body).toMatch(/overflow-wrap:\s*break-word/);
-    expect(body).not.toMatch(/overflow-wrap:\s*anywhere/);
+    const bodies = rules(components)
+      .filter((r) => r.sel.includes(".lines.money-table tbody td"))
+      .map((r) => r.body);
+    expect(bodies.some((body) => /overflow-wrap:\s*break-word/.test(body))).toBe(true);
+    expect(bodies.some((body) => /overflow-wrap:\s*anywhere/.test(body))).toBe(false);
   });
 
   it("keeps a figure and a date one token", () => {
@@ -76,5 +78,34 @@ describe("no money table silently inherits another table's plan", () => {
     expect(floor).toBeDefined();
     const desk = block(invoice, "@media (min-width: 721px)");
     expect(desk).toContain(floor?.sel ?? "");
+  });
+});
+
+describe("nothing on a money screen is cut mid-token at rest", () => {
+  const phone = block(components, "@media (max-width: 560px)");
+
+  it("a card that scrolls shows an edge, so a half value cannot read as a value", () => {
+    expect(phone).toMatch(/\.lines-scroll,\s*\n?\s*\.table-scroll\s*\{[\s\S]*?background-attachment:\s*local,\s*local,\s*scroll,\s*scroll/);
+  });
+
+  it("a figure is never shortened with an ellipsis", () => {
+    for (const { sel, body } of rules(components)) {
+      if (!/money-table|\.cell-num|\.num\b/.test(sel)) continue;
+      expect(`${sel} ${body}`).not.toMatch(/text-overflow:\s*ellipsis/);
+      expect(`${sel} ${body}`).not.toMatch(/overflow:\s*hidden/);
+    }
+  });
+
+  it("the two tables that cannot fit declare a row layout instead of a swipe", () => {
+    for (const table of ["invoice-list", "approvals__queue"]) {
+      const row = rules(components).find((r) => r.sel.includes(`.${table} tbody tr`));
+      expect(row?.body).toMatch(/flex-wrap:\s*wrap/);
+      const head = rules(components).find((r) => r.sel.trim() === `.${table} thead`);
+      expect(head?.body).toMatch(/display:\s*none/);
+    }
+  });
+
+  it("the table whose first column is a company name says so", () => {
+    expect(phone).toMatch(/\.approvals__batches[^{]*\{[^}]*min-width:\s*0/);
   });
 });

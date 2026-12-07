@@ -234,7 +234,15 @@ export function InvoicePage() {
               </select>
             ) : <span className="inv-fact__v">{inv?.doctor?.full_name ?? t("bill.doctor_missing_short")}</span>}
           </div>
-          {pId !== undefined && <div className="inv-fact"><span className="inv-fact__k">{t("bill.patient_balance")}</span><span className="inv-fact__v"><Balance patientId={pId} /></span></div>}
+          {pId !== undefined && (
+            /* The patient-wide figure is not the bill in front of you, and on a phone the two sit
+               close enough to be typed into the wrong box, so it says what it counts and stays
+               secondary (hosting, 7 Dec). */
+            <div className="inv-fact inv-fact--patient-balance">
+              <span className="inv-fact__k">{t("bill.patient_balance")}</span>
+              <span className="inv-fact__v"><Balance patientId={pId} /></span>
+            </div>
+          )}
         </div>
         <div className="spacer" />
         <span className="pill pill--neutral"><span className="pill__dot" />{t(stateKey)}</span>

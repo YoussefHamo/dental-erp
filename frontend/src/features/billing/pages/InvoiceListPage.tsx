@@ -133,7 +133,7 @@ export function InvoiceListPage() {
           </div>
         )}
         <div className="lines-scroll">
-          <table className="lines money-table">
+          <table className="lines money-table invoice-list">
             <thead><tr><th>{t("bill.number")}</th><th>{t("booking.patient")}</th><th>{t("bill.doctor")}</th><th>{t("bill.date")}</th><th className="cell-num">{t("bill.due")}</th><th className="cell-num">{t("bill.paid")}</th><th className="cell-num">{t("bill.remaining_short")}</th><th>{t("bill.status")}</th></tr></thead>
             <tbody>
               {rows.length === 0 && !q.isPending && !q.isError && !ownLoad.failed && (
@@ -147,11 +147,11 @@ export function InvoiceListPage() {
                   <td>{r.patient.full_name} <span className="muted num ltr">{r.patient.file_number}</span></td>
                   <td>{r.doctor.full_name}</td>
                   <td><PhoneDate iso={r.invoice_date} /></td>
-                  <td className="cell-num">{formatEgp(r.total)}</td>
-                  <td className="cell-num">{formatEgp(r.paid)}</td>
+                  <td className="cell-num" data-label={t("bill.due")}>{formatEgp(r.total)}</td>
+                  <td className="cell-num" data-label={t("bill.paid")}>{formatEgp(r.paid)}</td>
                   {/* The page is about the money still to collect, so the row says it outright
                       instead of leaving the cashier to subtract (reviewer, 6 Dec). */}
-                  <td className="cell-num">{formatEgp(r.remaining)}</td>
+                  <td className="cell-num" data-label={t("bill.remaining_short")}>{formatEgp(r.remaining)}</td>
                   <td>{t(billStateKey(r))}</td>
                 </tr>
               ))}
