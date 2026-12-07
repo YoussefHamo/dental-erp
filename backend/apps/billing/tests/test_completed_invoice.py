@@ -6,9 +6,15 @@ from datetime import date
 
 import pytest
 
-from apps.billing.models import Invoice, InvoiceStatus, Procedure, ProcedurePrice
+from apps.billing.models import (
+    Invoice,
+    InvoiceLine,
+    InvoiceStatus,
+    Procedure,
+    ProcedurePrice,
+)
 from apps.billing.services.completed import create_draft_from_entries
-from apps.billing.services.invoices import issue, void
+from apps.billing.services.invoices import void
 from apps.billing.services.shifts import open_shift
 from apps.billing.tests.helpers import code_of
 from apps.chart.models import ProcedureType, ToothEntry
@@ -55,43 +61,60 @@ def completed_entry(world, kind) -> ToothEntry:
     )
 
 
-def the_draft(patient) -> Invoice:
-    """The draft the completion itself opened: the cashier issues this one, not a new one."""
-    return Invoice.objects.get(patient=patient, status=InvoiceStatus.DRAFT, is_deleted=False)
+def the_bill(patient) -> Invoice:
+    """The bill the completion itself wrote: issued and numbered, with no drawer on it.
+
+    A completion with no draft open for the patient issues its own bill for that procedure alone
+    (Youssef, 6 Dec), and the bill sits on the branch until someone takes money on it. The one case
+    where a completion joins a draft and stays a draft is a bill the desk is already building by
+    hand - `test_a_completion_joins_a_draft_the_desk_is_building` below."""
+    return Invoice.objects.get(patient=patient, status=InvoiceStatus.ISSUED, is_deleted=False)
 
 
 def test_an_invoice_is_made_from_a_completed_procedure(world, type_with_fill):
-    """The invoice exists without the cashier: completing the procedure made it (Youssef, 5 Dec)."""
+    """The invoice exists without the cashier: completing the procedure made it (Youssef, 5 Dec).
+
+    And it is a bill, not a draft: issued, numbered, and carrying no drawer, so a doctor finishing a
+    procedure neither picks a cashier's drawer nor leaves the desk something to issue."""
     kind, _ = type_with_fill
     patient = Patient.objects.get(pk=world["patient"])
     a_shift(world)
     entry = completed_entry(world, kind)
-    inv = the_draft(patient)
+    inv = the_bill(patient)
     line = inv.lines.get()
     assert (line.unit_price_pt, line.total_pt, inv.total_pt) == (300_000, 300_000, 300_000)
+    assert inv.number and inv.issued_at is not None
+    assert inv.shift_id is None, "the completion chose no drawer"
     entry.refresh_from_db()
     assert entry.invoice_line_id == line.pk
 
 
 def test_the_same_procedure_is_never_billed_twice(world, type_with_fill):
+    """The double-bill guard, read off the rows rather than off the message.
+
+    One completion, one charge: one line carries the procedure, one invoice carries it, and the
+    second attempt at billing it is refused naming that invoice."""
     kind, _ = type_with_fill
     patient = Patient.objects.get(pk=world["patient"])
     a_shift(world)
     entry = completed_entry(world, kind)
-    inv = the_draft(patient)
+    inv = the_bill(patient)
     with pytest.raises(InvariantViolation) as exc:
         create_draft_from_entries(
             user=world["users"]["reception"], patient=patient, entry_ids=[entry.pk]
         )
     assert exc.value.code == "entry_already_invoiced"
-    # The refusal is not a message: the procedure is on one line, on one draft, and stays there.
+    assert exc.value.details["invoice"] == inv.pk
+    # The refusal is not a message: the procedure is on one line, on one bill, and stays there.
+    entry.refresh_from_db()
+    assert entry.invoice_line_id is not None
+    assert InvoiceLine.objects.filter(pk=entry.invoice_line_id, is_deleted=False).count() == 1
+    assert ToothEntry.objects.filter(invoice_line__invoice__patient=patient).count() == 1
     assert inv.lines.filter(is_deleted=False).count() == 1
-    assert (
-        Invoice.objects.filter(
-            patient=patient, status=InvoiceStatus.DRAFT, is_deleted=False
-        ).count()
-        == 1
-    )
+    # Nothing else was opened for this patient by the second attempt: one bill, not a bill and a
+    # draft, which is the shape a double charge hides in.
+    assert Invoice.objects.filter(patient=patient, is_deleted=False).count() == 1
+    assert inv.total_pt == 300_000
 
 
 def test_a_planned_procedure_is_not_billed(world, type_with_fill):
@@ -117,17 +140,20 @@ def test_a_voided_invoice_frees_the_procedure(world, type_with_fill):
     patient = Patient.objects.get(pk=world["patient"])
     a_shift(world)
     entry = completed_entry(world, kind)
-    inv = the_draft(patient)
-    issue(user=world["users"]["reception"], invoice_id=inv.pk)
+    inv = the_bill(patient)  # the completion already issued it, so there is nothing to issue here
     void(user=world["users"]["owner"], invoice_id=inv.pk, reason="wrong procedure")
     entry.refresh_from_db()
     assert entry.invoice_line_id is None
     assert Invoice.objects.get(pk=inv.pk).status == "void"
-    # Voided, the procedure owes again and can be billed on a fresh draft.
+    assert ToothEntry.objects.filter(invoice_line__invoice=inv).count() == 0
+    # Voided, the procedure owes again and can be billed on a fresh invoice.
     again = create_draft_from_entries(
         user=world["users"]["reception"], patient=patient, entry_ids=[entry.pk]
     )
+    assert again.pk != inv.pk
     assert again.lines.get().total_pt == 300_000
+    entry.refresh_from_db()
+    assert entry.invoice_line.invoice_id == again.pk
 
 
 def test_reception_bills_completed_procedures_through_the_api(world, type_with_fill):
@@ -144,11 +170,13 @@ def test_reception_bills_completed_procedures_through_the_api(world, type_with_f
         format="json",
     )
     assert made.status_code == 409 and code_of(made) == "entry_already_invoiced"
-    # The refusal names the invoice that already carries it, so the screen can link to it.
-    draft_id = made.json()["error"]["details"]["invoice"]
-    assert Invoice.objects.get(pk=draft_id).status == InvoiceStatus.DRAFT
-    drafts = c.get(f"/api/v1/invoices/?patient={patient.pk}&status=draft").json()
-    assert len(drafts) == 1 and drafts[0]["total"] == "3000.00"
+    # The refusal names the invoice that already carries it, so the screen can link to it. That
+    # invoice is the completion's own bill, issued - not a draft waiting for someone to issue it.
+    bill_id = made.json()["error"]["details"]["invoice"]
+    assert Invoice.objects.get(pk=bill_id).status == InvoiceStatus.ISSUED
+    bills = c.get(f"/api/v1/invoices/?patient={patient.pk}&status=issued").json()
+    assert len(bills) == 1 and bills[0]["total"] == "3000.00"
+    assert c.get(f"/api/v1/invoices/?patient={patient.pk}&status=draft").json() == []
 
 
 def test_a_deposit_is_taken_through_the_api(world, type_with_fill):
@@ -182,7 +210,7 @@ def test_the_line_carries_the_completing_doctor_not_the_recorder(world, type_wit
     assert entry.doctor_id == world["consultant"].pk
     set_entry_status(user=world["doctor"], entry=entry, status="completed")
     entry.refresh_from_db()
-    inv = the_draft(patient)
+    inv = the_bill(patient)
     line = inv.lines.get()
     assert line.doctor_id == world["doctor"].pk
     assert inv.doctor_id == world["doctor"].pk
