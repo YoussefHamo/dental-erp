@@ -2,10 +2,19 @@
 
 The reviewer signs a commit: `docs/reviews/<sha>.md` carries the boxes they ticked and names who
 did it. The form cannot be named for the commit that carries it, because adding the form moves the
-head, so a form counts when it names the head or the head's first parent - one step back, which is
-all the `git am` that adds the form needs - and nothing further back. A form naming an older commit
-is a sign for that older commit, not for this head: accepting it would let one old form sign every
-branch built on main from then on, which is the opposite of what this gate is for.
+head, so a form counts when it names the head or one of its parents - one step back, which is all
+the `git am` that adds the form needs - and nothing further back. A form naming an older commit is a
+sign for that older commit, not for this head: accepting it would let one old form sign every branch
+built on main from then on, which is the opposite of what this gate is for.
+
+A merge commit has more than one parent, and what it brings in is the branch on its other side. So
+a merge counts as signed when a form names the head, any of its parents, or the commit just under a
+parent it brings in - because that is where the form sits in the way this repo applies one: the
+reviewer's form is a commit on top of the branch tip, so the merge's second parent is the form
+commit and the form itself names that commit's parent. The first parent is main's own history, which
+was signed when it landed, so the extra step is taken only on the sides the merge brings in. Without
+this a pull-request merge - the shape main's branch protection asks for - would be a head no form
+can ever name, and the gate would refuse a correctly reviewed landing.
 
 Two checks on the form itself, because a name is not an identity:
 
@@ -69,12 +78,23 @@ def _resolve(rev: str) -> str | None:
 
 
 def _signed_commits(head: str) -> list[str]:
-    """The head, then its first parent: the two commits a form may name."""
+    """The head, then the commits a form may name.
+
+    A normal commit has one parent, so this is the head and the commit before it. A merge commit
+    also counts the branches it brings in: their tips, and the commit just under each of those,
+    because the reviewer's form is a commit on top of the tip it names. Nothing further back - a
+    form naming an older commit signs that commit, not this head.
+    """
     resolved = _resolve(head) or head
     allowed = [resolved]
-    parent = _run("rev-parse", "--verify", "--quiet", f"{resolved}^1").stdout.strip()
-    if parent:
-        allowed.append(parent)
+    parents = _run("rev-list", "--parents", "-n", "1", resolved).stdout.split()[1:]
+    allowed.extend(parents)
+    for brought_in in parents[1:]:
+        # The reviewer's form is a commit on top of the branch tip, so the branch arrives at the
+        # merge as a form commit whose own parent is the tip the form names.
+        under = _run("rev-parse", "--verify", "--quiet", f"{brought_in}^1").stdout.strip()
+        if under:
+            allowed.append(under)
     return allowed
 
 

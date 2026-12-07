@@ -104,7 +104,7 @@ export const ar = {
   "reports.col.gross": "الإجمالي",
   "reports.col.patient": "على المريض",
   "reports.col.company": "على الشركة",
-  "reports.col.total": "الإجمالي",
+  "reports.col.grand_total": "إجمالي الجدول",
   "reports.doctor_note.all": "أرقام كل دكتور هي الإجراءات اللي هو مخلّصها بنفسه، في كل الفروع.",
   "reports.doctor_note.mine": "أرقام كل دكتور هي الإجراءات اللي هو مخلّصها بنفسه، في فروعك بس - مش أرقام المركز كله.",
   "reports.receivables": "مستحقات الشركات",

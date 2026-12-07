@@ -139,18 +139,56 @@
   .reports__table td { white-space: nowrap; }
 }
 
-/* A phone: the four figure columns are the reason this screen was opened, so they keep a width a
-   figure fits in and the name takes what is left. 460px of table inside a 390px screen made every
-   total a sideways scroll, and a total you have to scroll to is not a total you read (sweep, 7 Dec). */
+/* A phone: five columns do not fit. The card gives the table 302px at 360 and 332px at 390, and
+   the content needs 384 - the count header alone is 55px and a five-digit total 87px. A fixed plan
+   could only fit them by painting one cell over the next, which is what happened: إجراءات was cut
+   to إجراءا into الإجمالي, the totals label ran 17px past its cell, and both 12,450.00 totals 4px
+   past theirs. So a row stacks, the way the invoices list and the approvals queue do, and every
+   figure carries the name of its column beside it (360 and 390, 7 Dec). */
 @media (max-width: 560px) {
+  /* Nothing is hidden off the edge of the card: the stack fits, so the wrap is not a scroller. */
   .reports__table-wrap { overflow-x: visible; }
-  .reports__table { min-width: 0; table-layout: fixed; }
+  .reports__table { display: block; min-width: 0; table-layout: auto; }
+  /* There is no header row to cut: the words ride on the cells instead. */
+  .reports__table thead { display: none; }
+  .reports__table tbody,
+  .reports__table tfoot { display: block; }
+  .reports__table tbody tr,
+  .reports__table tfoot tr {
+    display: grid;
+    grid-template-columns: max-content max-content;
+    justify-content: start;
+    column-gap: 14px;
+    row-gap: 3px;
+    padding: 8px 4px;
+    border-block-end: 1px solid var(--color-border);
+  }
+  /* Four figures land as a square - إجراءات and الإجمالي on the first line, على المريض and
+     على الشركة on the second, and the same on the totals row - because the grid has exactly two
+     columns. Each column is max-content, so a cell takes the width of its own label and figure and
+     can never be squeezed below it: a fixed width cannot win over content when the content decides
+     the width. That is the guard against a label being cut the way the header was. */
   .reports__table th,
-  .reports__table td { white-space: normal; padding-inline: 4px; }
-  .reports__table th:nth-child(2),
-  .reports__table td:nth-child(2) { width: 2.4rem; }
-  .reports__table th:nth-child(n + 3),
-  .reports__table td:nth-child(n + 3) { width: 4.7rem; }
+  .reports__table td,
+  .reports__table th.num,
+  .reports__table td.num {
+    display: block;
+    padding: 0;
+    white-space: nowrap;
+    text-align: start;
+  }
   .reports__table td.num,
-  .reports__table th.num { white-space: nowrap; font-size: var(--text-small); }
+  .reports__table th.num { font-size: var(--text-small); }
+  /* The name, and the totals row's own name, take the first line. */
+  .reports__table tbody td:nth-child(1),
+  .reports__table tfoot th:nth-child(1) { grid-column: 1 / -1; white-space: normal; }
+  .reports__table tbody td:nth-child(1) { font-weight: var(--weight-medium); }
+  /* Each figure says which column it came from, because there is no header row to say it. */
+  .reports__table td[data-label]::before,
+  .reports__table tfoot th[data-label]::before {
+    content: attr(data-label) " ";
+    color: var(--color-text-muted);
+    font-size: 11px;
+    font-weight: 400;
+  }
 }

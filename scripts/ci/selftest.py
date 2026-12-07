@@ -161,7 +161,7 @@ def form_cases() -> None:
         repo = Path(tempfile.mkdtemp(prefix="reviewform-"))
         try:
             _git(repo, "init", "-q")
-            base = _commit(repo, "base", BUILDER_MAIL, {"a.txt": "one\n"})
+            _commit(repo, "base", BUILDER_MAIL, {"a.txt": "one\n"})
             parent = _commit(repo, "work", BUILDER_MAIL, {"b.txt": "two\n"})
             tip = _commit(repo, "more work", BUILDER_MAIL, {"c.txt": "three\n"})
             # The form lands in a commit of its own, so its first parent is the tip above.
@@ -201,10 +201,57 @@ def applied_form_cases() -> None:
             shutil.rmtree(repo, ignore_errors=True)
 
 
+# (name, where the form is committed, which commit it names, must refuse)
+# The branch graph under every case: base -> side_work on `side`, and base -> main_work -> main_tip
+# on `main`, then `side` merged into `main` with --no-ff. So the merge's parents are the last commit
+# on main and the last commit on side, and main_work is one further back on main's own side.
+MERGE_FORM_CASES = [
+    ("a merge whose form names the first parent", "side", "main_tip", False),
+    ("a merge whose form names the second parent", "main", "side", False),
+    ("a merge whose form names the tip under the applied form", "side", "side", False),
+    ("a merge whose form names an older commit on main", "main", "main_work", True),
+]
+
+
+def merge_form_cases() -> None:
+    print("review_form.py, on a merge commit")
+    for name, where, names, expect_refused in MERGE_FORM_CASES:
+        repo = Path(tempfile.mkdtemp(prefix="reviewform-merge-"))
+        try:
+            _git(repo, "init", "-q")
+            _git(repo, "symbolic-ref", "HEAD", "refs/heads/main")
+            _commit(repo, "base", BUILDER_MAIL, {"a.txt": "one\n"})
+            _git(repo, "checkout", "-q", "-b", "side")
+            side = _commit(repo, "side work", BUILDER_MAIL, {"b.txt": "two\n"})
+            _git(repo, "checkout", "-q", "main")
+            main_work = _commit(repo, "main work", BUILDER_MAIL, {"c.txt": "three\n"})
+            main_tip = _commit(repo, "more main work", BUILDER_MAIL, {"d.txt": "four\n"})
+            target = {"side": side, "main_work": main_work, "main_tip": main_tip}[names]
+            stem = _git(repo, "rev-parse", "--short=12", target)
+            if where == "side":
+                _git(repo, "checkout", "-q", "side")
+            _commit(repo, "review form", REVIEWER_MAIL, {f"docs/reviews/{stem}.md": CLEAN})
+            if where == "side":
+                _git(repo, "checkout", "-q", "main")
+            subprocess.run(
+                ["git", "-c", "user.name=merger", "-c", f"user.email={BUILDER_MAIL}",
+                 "merge", "--no-ff", "-q", "-m", "merge side", "side"],
+                cwd=repo, check=True, capture_output=True,
+            )
+            merge = _git(repo, "rev-parse", "HEAD")
+            parents = _git(repo, "rev-list", "--parents", "-n", "1", merge).split()
+            assert len(parents) == 3, f"the case needs a real merge commit, got {parents}"
+            done = _run([str(FORM), "--head", merge, "--author", AUTHOR], cwd=repo)
+            _expect(name, done.returncode != 0, expect_refused, done.stdout.strip()[-120:])
+        finally:
+            shutil.rmtree(repo, ignore_errors=True)
+
+
 def main() -> int:
     skip_gate_cases()
     form_cases()
     applied_form_cases()
+    merge_form_cases()
     if FAILURES:
         print(f"\n{len(FAILURES)} case(s) did not behave: {', '.join(FAILURES)}")
         return 1
