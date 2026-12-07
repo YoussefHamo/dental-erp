@@ -38,10 +38,13 @@ quietly leaving them out.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
+from datetime import timezone as dt_timezone
 
 from django.db.models import Q
+from django.utils import timezone
 
+from apps.appointments.services.schedule import CAIRO
 from apps.billing.models import (
     Advance,
     AdvanceUse,
@@ -75,6 +78,11 @@ class Row:
     # rows on the same day, and a charge that lands after a payment would then sit above it and
     # make the payment's own balance say more was owed than was owed at the time (Main, 7 Dec).
     at: object = None
+    # When the record behind the row came into being. A reversal is dated by its bill, so on the
+    # statement it sorts above the payment that came before it - right for reading the money in
+    # order, wrong for "what was left at that moment". Existence answers that question (reviewer,
+    # 7 Dec).
+    exists_at: object = None
     # The record behind the row, when it has one. A payment and a refund carry their own payment's
     # id, so a receipt finds its own row here instead of matching on amount and date, and the
     # drawer the money landed in rides along with it (Main, 7 Dec).
@@ -114,13 +122,22 @@ _ORDER = {
 }
 
 
+def _day(at) -> object:
+    """The clinic's own day for a moment.
+
+    A payment taken at 00:30 Cairo is stored under the previous UTC day, so its row would land on
+    yesterday's date on the statement and on the receipt (reviewer, 7 Dec).
+    """
+    return timezone.localtime(at, CAIRO).date() if at else None
+
+
 def _instant(at) -> datetime:
     """A row's place in its day. A row whose record carries no moment sorts with the day's start.
 
     A datetime, not a number: money here is held in piasters as integers, and the thing rows are
     ordered by follows the same rule (test_invoices guards it).
     """
-    return at if at else datetime.min.replace(tzinfo=timezone.utc)
+    return at if at else datetime.min.replace(tzinfo=dt_timezone.utc)
 
 
 def _tooth(entry: ToothEntry) -> str:
@@ -184,14 +201,28 @@ def balance_after_payment(patient_id: int, payment_id: int) -> int | None:
     `patient_statement`, so the receipt and the statement can never disagree, and a charge that
     lands tomorrow does not rewrite what a receipt printed today.
     """
-    for row in patient_statement(patient_id)["rows"]:
-        if row["payment_id"] == payment_id:
-            return row["balance_pt"]
-    return None
+    rows = _rows(patient_id)
+    target = next((row for row in rows if row.payment_id == payment_id), None)
+    if target is None:
+        return None
+    # The rows that existed when the money was taken, not the rows above this one on the screen: a
+    # reversal is dated by its bill, so on the statement it sorts above the payment it came after.
+    balance = 0
+    for row in rows:
+        if not row.counts or row.exists_at is None or row.exists_at > target.exists_at:
+            continue
+        if (
+            row.exists_at == target.exists_at
+            and row.payment_id is not None
+            and row.payment_id > payment_id
+        ):
+            continue
+        balance += row.amount_pt
+    return balance
 
 
-def patient_statement(patient_id: int) -> dict:
-    """The patient's rows and the three totals, in piasters, oldest first."""
+def _rows(patient_id: int) -> list[Row]:
+    """Every row on the patient's account, in the order a reader follows the money."""
     rows: list[Row] = []
 
     for entry in (
@@ -212,6 +243,7 @@ def patient_statement(patient_id: int) -> dict:
                 reference=(line.invoice.number or f"#{entry.pk}") if billed else f"#{entry.pk}",
                 amount_pt=entry.patient_share_pt or 0,
                 at=line.invoice.issued_at if billed else entry.completed_at,
+                exists_at=line.created_at if billed else entry.created_at,
             )
         )
 
@@ -233,6 +265,7 @@ def patient_statement(patient_id: int) -> dict:
                 reference=line.invoice.number or "",
                 amount_pt=sign * line.total_pt,
                 at=line.invoice.issued_at,
+                exists_at=line.created_at,
             )
         )
 
@@ -249,6 +282,7 @@ def patient_statement(patient_id: int) -> dict:
                 reference=invoice.number or "",
                 amount_pt=-invoice.invoice_discount_pt,
                 at=invoice.issued_at,
+                exists_at=invoice.issued_at,
             )
         )
 
@@ -265,12 +299,13 @@ def patient_statement(patient_id: int) -> dict:
     ):
         rows.append(
             Row(
-                date=adjustment.applied_at.date(),
+                date=_day(adjustment.applied_at),
                 kind="adjustment",
                 label="تسوية",
                 reference="",
                 amount_pt=adjustment.patient_share_delta_pt,
                 at=adjustment.applied_at,
+                exists_at=adjustment.applied_at,
             )
         )
 
@@ -283,12 +318,13 @@ def patient_statement(patient_id: int) -> dict:
         is_payment = payment.kind == PaymentKind.PAYMENT
         rows.append(
             Row(
-                date=payment.received_at.date(),
+                date=_day(payment.received_at),
                 kind="payment" if is_payment else "refund",
                 label=payment.get_method_display(),
                 reference=payment.invoice.number or "",
                 amount_pt=-payment.amount_pt if is_payment else payment.amount_pt,
                 at=payment.received_at,
+                exists_at=payment.received_at,
                 payment_id=payment.pk,
                 invoice_id=payment.invoice_id,
                 shift=drawer_block(payment),
@@ -300,12 +336,13 @@ def patient_statement(patient_id: int) -> dict:
     ):
         rows.append(
             Row(
-                date=advance.received_at.date(),
+                date=_day(advance.received_at),
                 kind="advance",
                 label=advance.get_method_display(),
                 reference=advance.reference,
                 amount_pt=-advance.amount_pt,
                 at=advance.received_at,
+                exists_at=advance.received_at,
             )
         )
 
@@ -316,12 +353,13 @@ def patient_statement(patient_id: int) -> dict:
     ):
         rows.append(
             Row(
-                date=use.used_at.date(),
+                date=_day(use.used_at),
                 kind="advance_used",
                 label="دفعة مقدمة على فاتورة",
                 reference=use.invoice.number or "",
                 amount_pt=use.amount_pt,
                 at=use.used_at,
+                exists_at=use.used_at,
                 counts=False,
             )
         )
@@ -335,17 +373,24 @@ def patient_statement(patient_id: int) -> dict:
         # where part of it now sits, so it is named and not counted (rule 37).
         rows.append(
             Row(
-                date=credit.created_at.date(),
+                date=_day(credit.created_at),
                 kind="credit",
                 label="رصيد لصالح المريض",
                 reference=credit.invoice.number or "",
                 amount_pt=credit.amount_pt,
                 at=credit.created_at,
+                exists_at=credit.created_at,
                 counts=False,
             )
         )
 
     rows.sort(key=lambda r: (r.date, _instant(r.at), _ORDER[r.kind], r.reference))
+    return rows
+
+
+def patient_statement(patient_id: int) -> dict:
+    """The patient's rows and the three totals, in piasters, oldest first."""
+    rows = _rows(patient_id)
     balance = 0
     charged = 0
     paid = 0

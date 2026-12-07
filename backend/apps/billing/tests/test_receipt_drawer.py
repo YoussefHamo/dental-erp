@@ -8,9 +8,13 @@ right after that payment, read off the statement's own running balance (Main, 7 
 
 from __future__ import annotations
 
+from datetime import datetime
+from datetime import timezone as dt_timezone
+
 import pytest
 
 from apps.appointments.models import Counter
+from apps.billing.models import Payment
 from apps.billing.tests.helpers import issued, line, pay, refund_now
 
 pytestmark = pytest.mark.django_db
@@ -163,3 +167,19 @@ def test_a_later_payment_leaves_an_earlier_receipt_untouched(world):
     assert after["total"] == "850.00"
     assert after["bill_remaining_after"] == "350.00"
     assert after["remaining_after"] == "350.00"
+
+
+def test_a_payment_after_midnight_is_dated_by_the_clinic_day(world):
+    # 00:30 in Cairo is 22:30 UTC the day before. The row belongs to the Cairo day, or the desk
+    # reads tonight's money under yesterday (reviewer, 7 Dec).
+    open_shift(world, at=a_counter(world))
+    inv = issued(world)
+    paid = pay(world, inv["id"], 50_000)
+    assert paid.status_code == 201, paid.json()
+    payment_id = paid.json()["payments"][-1]["id"]
+    Payment.objects.filter(pk=payment_id).update(
+        received_at=datetime(2026, 12, 7, 22, 30, tzinfo=dt_timezone.utc)
+    )
+
+    row = {row["payment_id"]: row for row in payment_rows(world)}[payment_id]
+    assert row["date"] == "2026-12-08"

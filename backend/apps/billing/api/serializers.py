@@ -552,7 +552,14 @@ def receipt_out(inv: Invoice, payment: Payment | None, user) -> dict:
                 "kind": ln.kind,
                 "is_reversal": ln.kind == LineKind.REVERSAL,
             }
-            for ln in inv.lines.order_by("position")
+            # Only the lines that existed when this payment was taken: an undo adds a reversal
+            # line later, and a reprint must not carry a line the patient never saw (reviewer,
+            # 7 Dec).
+            for ln in (
+                inv.lines.order_by("position")
+                if payment is None
+                else inv.lines.filter(created_at__lte=payment.received_at).order_by("position")
+            )
         ],
         # Every figure on the paper is as of the payment, not as of now: the bill as it stood when
         # the money was taken, and what was left on it and on the patient after. A receipt that
