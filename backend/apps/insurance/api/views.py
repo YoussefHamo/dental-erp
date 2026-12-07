@@ -284,8 +284,11 @@ class CompanyCoverageView(GenericAPIView):
         company = selectors.company_by_id(pk)
         if company is None:
             raise NotFoundInBranch("Not found.")
-        rows = company.coverages.filter(is_deleted=False).order_by("procedure_code")
-        return Response({"rules": [s.coverage_out(r) for r in rows]})
+        rows = list(company.coverages.filter(is_deleted=False).order_by("procedure_code"))
+        # A payer with no rule states no exclusion, so it covers everything. That is a real state
+        # and it must not read like an empty form (reviewer, 7 Dec): the flag is what lets the
+        # screen say "مفيش قاعدة، يعني بيغطي كل حاجة" instead of showing nothing.
+        return Response({"rules": [s.coverage_out(r) for r in rows], "has_rules": bool(rows)})
 
     def put(self, request, pk):
         company = selectors.company_by_id(pk)
@@ -304,4 +307,4 @@ class CompanyCoverageView(GenericAPIView):
         made = service.set_coverage(
             user=request.user, company=company, rows=rows, ip=client_ip(request)
         )
-        return Response({"rules": [s.coverage_out(r) for r in made]})
+        return Response({"rules": [s.coverage_out(r) for r in made], "has_rules": bool(made)})

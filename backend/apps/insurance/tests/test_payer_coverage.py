@@ -66,3 +66,18 @@ def test_one_live_row_per_code():
     with pytest.raises(IntegrityError):
         with transaction.atomic():
             PayerCoverage.objects.create(company=payer, procedure_code="FILL")
+
+
+def test_a_payer_with_no_rule_at_all_covers_every_code():
+    """The default is covering: a payer that states no rule excludes nothing (reviewer, 7 Dec)."""
+    payer = a_payer(name="بلا قاعدة")
+    assert covers(payer, "FILL") is True
+    assert covers(payer, "ENDO") is True
+
+
+def test_a_covering_blanket_covers_the_codes_it_does_not_name_and_an_exclusion_still_wins():
+    payer = a_payer()
+    PayerCoverage.objects.create(company=payer, procedure_code="", is_covered=True)
+    PayerCoverage.objects.create(company=payer, procedure_code="ENDO", is_covered=False)
+    assert covers(payer, "FILL") is True  # nothing names FILL: the blanket row decides it
+    assert covers(payer, "ENDO") is False  # the code row overrides the blanket row

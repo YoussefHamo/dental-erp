@@ -177,6 +177,7 @@ def set_coverage(*, user: User, company: Company, rows: list[dict], ip: str | No
     ]
     for row in company.coverages.filter(is_deleted=False):
         row.updated_by = user
+        row.deleted_by = user  # saved by the soft delete, so the history says who removed it
         row.delete()  # soft: the payer's history stays readable
     made = []
     for row in rows:

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from decimal import Decimal
+
 from rest_framework import serializers
 
 from apps.billing.api.serializers import EgpField
@@ -19,9 +21,9 @@ from apps.insurance.models import (
 class CompanyCreateSerializer(StrictSerializer):
     name = serializers.CharField(max_length=120)
     kind = serializers.ChoiceField(choices=CompanyKind.choices, default=CompanyKind.PRICE_LIST)
-    payer_kind = serializers.ChoiceField(
-        choices=PayerKind.choices, required=False, default=PayerKind.CORPORATE
-    )
+    # Required on create (reviewer, 7 Dec): a payer is either an insurance company or a corporate
+    # with a transfer letter, and a default would label it one of the two with nobody choosing.
+    payer_kind = serializers.ChoiceField(choices=PayerKind.choices)
     share_percent = serializers.DecimalField(
         max_digits=6, decimal_places=2, required=False, allow_null=True, default=None
     )
@@ -104,6 +106,31 @@ class CoverageRuleSerializer(StrictSerializer):
     share_percent = serializers.DecimalField(
         max_digits=6, decimal_places=2, required=False, allow_null=True, default=None
     )
+
+    def validate_procedure_code(self, value: str) -> str:
+        """A code names a real procedure, spelled the way the price book spells it.
+
+        A typo would otherwise become a rule for a code nothing matches, which falls back to the
+        blanket row: the desk would think it excluded a procedure and the payer would still carry
+        it. Normalising here also stops `fill` and `FILL` from being two rules for one procedure.
+        """
+        from apps.billing.models import Procedure
+
+        code = (value or "").strip().upper()
+        if code and not Procedure.objects.filter(code=code).exists():
+            raise serializers.ValidationError("No procedure in the price book has that code.")
+        return code
+
+    def validate_share_percent(self, value):
+        """A share is a percent of the price, so it lives between 0 and 100.
+
+        The model keeps it in basis points and its check constraint would answer a value outside
+        that range with an integrity error, which reaches the desk as a 500; this is a 400 that
+        names the field instead.
+        """
+        if value is not None and not (Decimal("0") <= value <= Decimal("100")):
+            raise serializers.ValidationError("The share must be between 0% and 100%.")
+        return value
 
 
 class CoverageSetSerializer(StrictSerializer):

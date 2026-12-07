@@ -7,8 +7,10 @@ from __future__ import annotations
 import pytest
 
 from apps.billing.tests.conftest import world as billing_world  # noqa: F401
+from apps.core.models import AuditLog
 from apps.core.tests.helpers import logged_in_client
 from apps.insurance.models import Company, PayerCoverage
+from apps.insurance.services.coverage import covers
 from apps.insurance.tests.test_approvals import (  # noqa: F401  (reused fixtures)
     company_patient,
     priced_type,
@@ -54,9 +56,9 @@ def test_setting_the_rule_again_replaces_it_and_leaves_one_live_row_per_code(wor
     company, _ = company_patient(world)
     owner = logged_in_client(world["users"]["owner"])
     owner.put(coverage_url(company.pk), {"rules": [{"procedure_code": "FILL"}]}, format="json")
-    owner.put(coverage_url(company.pk), {"rules": [{"procedure_code": "ENDO"}]}, format="json")
+    owner.put(coverage_url(company.pk), {"rules": [{"procedure_code": "RCT"}]}, format="json")
     live = PayerCoverage.objects.filter(company=company, is_deleted=False)
-    assert [r.procedure_code for r in live] == ["ENDO"]
+    assert [r.procedure_code for r in live] == ["RCT"]
     assert PayerCoverage.all_objects.filter(company=company, is_deleted=True).count() == 1
 
 
@@ -93,3 +95,98 @@ def test_the_company_carries_its_payer_kind_in_and_out(world):
     )
     assert patched.status_code == 200, patched.json()
     assert patched.json()["payer_kind"] == "corporate"
+
+
+def test_a_share_outside_0_to_100_is_a_400_and_not_a_500(world):
+    """The share is held in basis points and the model's check constraint answers a bad one with an
+    integrity error, which reaches the desk as a 500. The serializer refuses it first."""
+    company, _ = company_patient(world)
+    owner = logged_in_client(world["users"]["owner"])
+    for bad in ("150", "-5"):
+        r = owner.put(
+            coverage_url(company.pk),
+            {"rules": [{"procedure_code": "FILL", "share_percent": bad}]},
+            format="json",
+        )
+        assert r.status_code == 400, (bad, r.status_code, r.json())
+    assert PayerCoverage.objects.filter(company=company, is_deleted=False).count() == 0
+
+
+def test_the_audit_row_pins_the_rule_before_and_after(world):
+    """A replace-all write has to say what the rule was, or the trail cannot answer what changed."""
+    company, _ = company_patient(world)
+    owner = logged_in_client(world["users"]["owner"])
+    owner.put(
+        coverage_url(company.pk),
+        {"rules": [{"procedure_code": "", "is_covered": False}]},
+        format="json",
+    )
+    owner.put(
+        coverage_url(company.pk),
+        {"rules": [{"procedure_code": "FILL", "is_covered": True, "share_percent": "60.00"}]},
+        format="json",
+    )
+    rows = list(
+        AuditLog.objects.filter(
+            object_type="insurance.Company", object_id=str(company.pk), reason="coverage rule"
+        ).order_by("timestamp", "pk")
+    )
+    assert len(rows) == 2
+    first, second = rows
+    assert first.before == {"coverage": []}
+    assert first.after == {
+        "coverage": [{"procedure_code": "", "is_covered": False, "share_percent_bp": None}]
+    }
+    assert second.before == {
+        "coverage": [{"procedure_code": "", "is_covered": False, "share_percent_bp": None}]
+    }
+    assert second.after == {
+        "coverage": [{"procedure_code": "FILL", "is_covered": True, "share_percent_bp": 6000}]
+    }
+
+
+def test_the_rule_says_whether_the_payer_states_any_rule_at_all(world):
+    """Clearing every row leaves a payer that covers everything. That is a state, and the payload
+    has to say so, or the screen shows an empty form that looks like "covers nothing"."""
+    company, _ = company_patient(world)
+    owner = logged_in_client(world["users"]["owner"])
+    assert owner.get(coverage_url(company.pk)).json() == {"rules": [], "has_rules": False}
+
+    owner.put(coverage_url(company.pk), {"rules": [{"procedure_code": "FILL"}]}, format="json")
+    filled = owner.get(coverage_url(company.pk)).json()
+    assert filled["has_rules"] is True and len(filled["rules"]) == 1
+
+    cleared = owner.put(coverage_url(company.pk), {"rules": []}, format="json")
+    assert cleared.status_code == 200
+    assert cleared.json() == {"rules": [], "has_rules": False}
+    # The money direction is unchanged: no rule still means the payer covers every code.
+    assert covers(company, "FILL") is True
+
+
+def test_a_soft_deleted_row_keeps_who_deleted_it(world):
+    company, _ = company_patient(world)
+    owner = logged_in_client(world["users"]["owner"])
+    owner.put(coverage_url(company.pk), {"rules": [{"procedure_code": "FILL"}]}, format="json")
+    owner.put(coverage_url(company.pk), {"rules": [{"procedure_code": "RCT"}]}, format="json")
+    gone = PayerCoverage.all_objects.get(company=company, procedure_code="FILL", is_deleted=True)
+    assert gone.deleted_by_id == world["users"]["owner"].pk
+    assert gone.deleted_at is not None
+
+
+def test_a_code_that_names_no_procedure_is_a_400_and_a_typo_never_falls_back(world):
+    """A rule for a code nothing matches would fall through to the blanket row, so the desk would
+    think it excluded a procedure the payer still carries. The write is refused instead."""
+    company, _ = company_patient(world)
+    owner = logged_in_client(world["users"]["owner"])
+    typo = owner.put(
+        coverage_url(company.pk), {"rules": [{"procedure_code": "FIL"}]}, format="json"
+    )
+    assert typo.status_code == 400, typo.json()
+    assert PayerCoverage.objects.filter(company=company, is_deleted=False).count() == 0
+
+    # A code typed in another case is the same procedure, not a second rule for it.
+    ok = owner.put(
+        coverage_url(company.pk), {"rules": [{"procedure_code": " fill "}]}, format="json"
+    )
+    assert ok.status_code == 200, ok.json()
+    assert [r["procedure_code"] for r in ok.json()["rules"]] == ["FILL"]
