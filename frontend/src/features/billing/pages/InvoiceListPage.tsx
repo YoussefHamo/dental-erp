@@ -133,7 +133,7 @@ export function InvoiceListPage() {
           </div>
         )}
         <div className="lines-scroll">
-          <table className="lines money-table invoice-list">
+          <table className="lines money-table money-table--rows invoice-list">
             <thead><tr><th>{t("bill.number")}</th><th>{t("booking.patient")}</th><th>{t("bill.doctor")}</th><th>{t("bill.date")}</th><th className="cell-num">{t("bill.due")}</th><th className="cell-num">{t("bill.paid")}</th><th className="cell-num">{t("bill.remaining_short")}</th><th>{t("bill.status")}</th></tr></thead>
             <tbody>
               {rows.length === 0 && !q.isPending && !q.isError && !ownLoad.failed && (

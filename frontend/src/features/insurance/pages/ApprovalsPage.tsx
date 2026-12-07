@@ -427,7 +427,7 @@ export function ApprovalsPage() {
           <div className="card__body muted">{t("approvals.empty")}</div>
         ) : (
           <div className="lines-scroll">
-            <table className="lines money-table approvals__queue">
+            <table className="lines money-table money-table--rows approvals__queue">
               <thead>
                 <tr>
                   <th>{t("approvals.patient")}</th>

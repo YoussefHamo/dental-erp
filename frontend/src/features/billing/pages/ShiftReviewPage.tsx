@@ -141,7 +141,7 @@ export function ShiftReviewPage() {
 
         <div className="lines-scroll">
 
-          <table className="lines money-table shift-list">
+          <table className="lines money-table money-table--rows shift-list">
             <thead>
               <tr>
                 <th>{t("shift.review.business_date")}</th>

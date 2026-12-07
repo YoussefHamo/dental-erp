@@ -638,13 +638,17 @@
 }
 
 
-/* The invoices list is the one money table that cannot fit eight columns on a phone, and the three
-   figures it exists for were behind a swipe. Declared here, on this table only, so it cannot leak:
-   the number and the patient take a line each, then the money with its own label, then the state.
-   Nothing is hidden and nothing is cut (hosting, 7 Dec). */
+/* ==========================================================================
+   A money table on a phone: the declared row layout
+   ==========================================================================
+   Eight or nine columns never fit 360px, and a swipe cut values at the card edge: a year read as
+   "00", a state read as "مرفو", and the three money columns sat behind a scroll. A table that cannot
+   fit declares `.money-table--rows` and gets this shape: the row's identity on its own lines, each
+   figure with its own name, the state whole, the action at the end. Nothing is hidden and nothing is
+   cut. Declared, never inherited: a table that does not declare it keeps the plain table. */
 @media (max-width: 560px) {
-  .invoice-list thead { display: none; }
-  .invoice-list tbody tr {
+  .lines.money-table--rows thead { display: none; }
+  .lines.money-table--rows tbody tr {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
@@ -652,98 +656,34 @@
     padding: 8px 4px;
     border-block-end: 1px solid var(--color-border);
   }
-  .invoice-list tbody td { display: block; padding: 0; white-space: normal; }
-  .invoice-list tbody td:nth-child(1),
-  .invoice-list tbody td:nth-child(2) { flex: 1 0 100%; }
-  /* The doctor and the date are the two that may give way, and they give way by wrapping under the
-     number rather than by being cut. */
-  .invoice-list tbody td:nth-child(3),
-  .invoice-list tbody td:nth-child(4) { font-size: 11px; color: var(--color-text-secondary); }
-  .invoice-list tbody td:nth-child(5),
-  .invoice-list tbody td:nth-child(6),
-  .invoice-list tbody td:nth-child(7) { font-size: 11.5px; }
-  .invoice-list tbody td:nth-child(5)::before,
-  .invoice-list tbody td:nth-child(6)::before,
-  .invoice-list tbody td:nth-child(7)::before {
-    content: attr(data-label) " ";
-    color: var(--color-text-muted);
-  }
-  .invoice-list tbody td:nth-child(8) { margin-inline-start: auto; }
-}
-
-/* The approvals queue is nine columns; no phone holds nine. Declared on this table only: the patient
-   and the company take a line, then the amount with its name, the status whole, and the two dates
-   under it. The pill is what a reviewer scans for, so it never goes behind a swipe (hosting, 7 Dec). */
-@media (max-width: 560px) {
-  .approvals__queue thead { display: none; }
-  .approvals__queue tbody tr {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 2px 10px;
-    padding: 8px 4px;
-    border-block-end: 1px solid var(--color-border);
-  }
-  .approvals__queue tbody td { display: block; padding: 0; white-space: normal; }
-  .approvals__queue tbody td:nth-child(1),
-  .approvals__queue tbody td:nth-child(2) { flex: 1 0 100%; }
-  .approvals__queue tbody td:nth-child(3),
-  .approvals__queue tbody td:nth-child(4) { font-size: 11px; color: var(--color-text-secondary); }
-  .approvals__queue tbody td:nth-child(5)::before {
+  .lines.money-table--rows tbody td { display: block; padding: 0; white-space: normal; }
+  /* The first two cells are what the row is: a number and a name, a patient and a company, a method.
+     They take a line each; everything after them shares what is left. */
+  .lines.money-table--rows tbody td:nth-child(1),
+  .lines.money-table--rows tbody td:nth-child(2) { flex: 1 0 100%; }
+  /* A figure carries its own name, so a wrapped row still says which figure is which. */
+  .lines.money-table--rows tbody td.cell-num[data-label]::before {
     content: attr(data-label) " ";
     color: var(--color-text-muted);
     font-size: 11px;
   }
+  .lines.money-table--rows tbody td:last-child { margin-inline-start: auto; }
+
+  /* The tables that need something of their own say so here, and only type and colour - the layout
+     is the shared rule's. */
+  /* invoices list: the doctor and the date are context, not the row. */
+  .invoice-list tbody td:nth-child(3),
+  .invoice-list tbody td:nth-child(4) { font-size: 11px; color: var(--color-text-secondary); }
+  /* approvals queue: the company, the procedure and the two dates are context. */
+  .approvals__queue tbody td:nth-child(3),
+  .approvals__queue tbody td:nth-child(4),
   .approvals__queue tbody td:nth-child(7),
   .approvals__queue tbody td:nth-child(8) { font-size: 11px; color: var(--color-text-secondary); }
-  .approvals__queue tbody td:nth-child(9) { margin-inline-start: auto; }
-}
-
-/* The review queue is nine columns: the date, the branch and the state on the first line, who opened
-   and closed it under that, then the three figures with their names. The state is what a reviewer
-   sorts by, so it never sits behind a swipe (hosting, 7 Dec). */
-@media (max-width: 560px) {
-  .shift-list thead { display: none; }
-  .shift-list tbody tr {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 2px 10px;
-    padding: 8px 4px;
-    border-block-end: 1px solid var(--color-border);
-  }
-  .shift-list tbody td { display: block; padding: 0; white-space: normal; }
+  /* shift review queue: the date leads the row, who opened and closed it is context. */
   .shift-list tbody td:nth-child(1) { font-weight: var(--weight-medium); }
   .shift-list tbody td:nth-child(3),
   .shift-list tbody td:nth-child(4) { font-size: 11px; color: var(--color-text-secondary); }
-  .shift-list tbody td:nth-child(5)::before,
-  .shift-list tbody td:nth-child(6)::before,
-  .shift-list tbody td:nth-child(7)::before {
-    content: attr(data-label) " ";
-    color: var(--color-text-muted);
-    font-size: 11px;
-  }
-  .shift-list tbody td:nth-child(9) { margin-inline-start: auto; }
-}
-
-/* The drawer by method: the method on one line, its four figures under it with their names. Five
-   columns of Arabic labels do not fit 360px, and a cut figure in a drawer reconciliation is a wrong
-   reading (hosting, 7 Dec). */
-@media (max-width: 560px) {
-  .drawer-methods thead { display: none; }
-  .drawer-methods tbody tr {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 2px 12px;
-    padding: 6px 4px;
-    border-block-end: 1px solid var(--color-border);
-  }
-  .drawer-methods tbody td { display: block; padding: 0; white-space: normal; }
-  .drawer-methods tbody td:first-child { flex: 1 0 100%; font-weight: var(--weight-medium); }
-  .drawer-methods tbody td.cell-num::before {
-    content: attr(data-label) " ";
-    color: var(--color-text-muted);
-    font-size: 11px;
-  }
+  /* drawer by method: one identity column, so the method takes the line and its figures follow. */
+  .drawer-methods tbody td:nth-child(1) { flex: 1 0 100%; font-weight: var(--weight-medium); }
+  .drawer-methods tbody td:nth-child(2) { flex: 0 1 auto; }
 }

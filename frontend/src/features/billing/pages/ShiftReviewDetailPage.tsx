@@ -107,7 +107,7 @@ export function ShiftReviewDetailPage() {
             {/* Five money columns do not fit this column at 900: scroll them rather than clip a
                 figure a manager has to reconcile. */}
             <div className="table-scroll">
-            <table className="lines money-table drawer-methods">
+            <table className="lines money-table money-table--rows drawer-methods">
               <thead>
                 <tr>
                   <th>{t("shift.review.method")}</th>

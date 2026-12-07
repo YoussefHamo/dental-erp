@@ -96,12 +96,25 @@ describe("nothing on a money screen is cut mid-token at rest", () => {
     }
   });
 
-  it("the two tables that cannot fit declare a row layout instead of a swipe", () => {
+  it("a table that cannot fit declares the row layout, and needs no CSS of its own", () => {
+    const shared = rules(components).filter((r) => r.sel.includes(".money-table--rows"));
+    expect(shared.some((r) => /flex-wrap:\s*wrap/.test(r.body))).toBe(true);
+    expect(shared.some((r) => r.sel === ".lines.money-table--rows thead" && /display:\s*none/.test(r.body))).toBe(true);
+    // Every table that wants the shape declares the class in its markup.
+    for (const file of [
+      "src/features/billing/pages/InvoiceListPage.tsx",
+      "src/features/insurance/pages/ApprovalsPage.tsx",
+      "src/features/billing/pages/ShiftReviewPage.tsx",
+      "src/features/billing/pages/ShiftReviewDetailPage.tsx",
+    ]) {
+      expect(readFileSync(resolve(process.cwd(), file), "utf8")).toContain("money-table--rows");
+    }
+    // And no per-table rule repeats the layout: a fifth table declaring the class gets it for free.
     for (const table of ["invoice-list", "approvals__queue", "shift-list", "drawer-methods"]) {
-      const row = rules(components).find((r) => r.sel.includes(`.${table} tbody tr`));
-      expect(row?.body).toMatch(/flex-wrap:\s*wrap/);
-      const head = rules(components).find((r) => r.sel.trim() === `.${table} thead`);
-      expect(head?.body).toMatch(/display:\s*none/);
+      const own = rules(components).filter((r) => r.sel.includes(`.${table} `) || r.sel.includes(`.${table},`));
+      for (const rule of own) {
+        expect(`${rule.sel} ${rule.body}`).not.toMatch(/flex-wrap|display:\s*flex|border-block-end/);
+      }
     }
   });
 
