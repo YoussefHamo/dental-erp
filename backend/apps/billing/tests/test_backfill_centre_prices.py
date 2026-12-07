@@ -127,3 +127,20 @@ def test_a_dry_run_writes_nothing(seeded, world):
 
     assert centre_rows(company).count() == 0
     assert "would add 1 centre rows" in report
+
+
+def test_a_company_he_deleted_by_hand_does_not_abort_the_run(seeded, world):
+    """A deleted company keeps its price rows, and the run must not stop halfway on one.
+
+    The insert looks the company up among the live ones and refuses a stranger, so a hand-deleted
+    company with branch prices used to abort the whole command (reviewer, 7 Dec).
+    """
+    company = price_list_company()
+    grade = specialist(world)
+    branch_row(company, world["procs"]["FILL"], grade, world["branch"])
+    Company.objects.filter(pk=company.pk).update(is_deleted=True)
+
+    report = run(world["users"]["owner"])
+
+    assert centre_rows(company).count() == 0
+    assert "done:" in report

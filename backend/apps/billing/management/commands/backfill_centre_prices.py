@@ -24,6 +24,12 @@ from apps.billing.services import pricing
 from apps.core.models import User
 
 
+def _money(amount_pt: int) -> str:
+    """Piasters as pounds, without a float anywhere near money (the billing guard scans for one)."""
+    egp, piasters = divmod(amount_pt, 100)
+    return f"{egp}.{piasters:02d}"
+
+
 class Command(BaseCommand):
     help = "Copy each branch-level company price to the centre row (branch NULL). Inserts only."
 
@@ -51,6 +57,10 @@ class Command(BaseCommand):
             ProcedurePrice.objects.filter(
                 company__isnull=False,
                 company__kind="price_list",
+                # A company he deleted by hand keeps its rows, and a run must not abort on them:
+                # pricing.add_price looks the company up among the live ones and refuses a
+                # stranger, so the row is left out here rather than raising halfway through.
+                company__is_deleted=False,
                 branch__isnull=False,
             )
             .select_related("company", "procedure", "grade", "branch")
@@ -106,7 +116,7 @@ class Command(BaseCommand):
             )
             for row, branch_rows in conflicts:
                 told = ", ".join(
-                    f"{r.branch.code} {r.amount_pt / 100:.2f}"
+                    f"{r.branch.code} {_money(r.amount_pt)}"
                     for r in sorted(branch_rows, key=lambda r: r.branch_id)
                 )
                 self.stdout.write(

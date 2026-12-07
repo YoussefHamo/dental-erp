@@ -26,7 +26,13 @@ from apps.billing.tests.conftest import world as billing_world  # noqa: F401  (r
 from apps.chart.models import ProcedureType
 from apps.chart.services import record_entry, set_entry_status
 from apps.core.tests.helpers import logged_in_client
-from apps.insurance.models import ApprovalRequest, Company, CompanyKind, EntryAdjustment
+from apps.insurance.models import (
+    ApprovalRequest,
+    ApprovalStatus,
+    Company,
+    CompanyKind,
+    EntryAdjustment,
+)
 from apps.insurance.services.approvals import claim_band, entry_money
 from apps.patients.models import Patient
 from apps.patients.tests.helpers import payload
@@ -365,3 +371,46 @@ def test_the_shares_of_an_adjustment_must_add_up_to_the_price_change(world, pric
             gross_delta_pt=5_000,
             created_by=world["doctor"],
         )
+
+
+def test_a_total_on_its_own_with_a_zero_share_is_a_rejection(world, priced_type, reviewer):
+    """Nothing for the company is a rejection, not a partial.
+
+    The figures were right and the band was wrong: a total sent on its own for a company that
+    carries none of it came back partial with 0.00 beside the total (reviewer, 7 Dec). The amount
+    is read the same way a typed insurance amount is read - zero is a rejection - and the patient
+    carries the whole edited total.
+    """
+    _, patient_id = company_patient(world, coverage="0.00")
+    entry = record_entry(
+        user=world["doctor"],
+        patient=Patient.objects.get(pk=patient_id),
+        dentition="permanent",
+        tooth="16",
+        procedure_type_id=priced_type.pk,
+        status="planned",
+    )
+    request_id = (
+        world["c"]["reception"].post(f"/api/v1/chart/entries/{entry.pk}/approval/").json()["id"]
+    )
+
+    r = decide(reviewer, request_id, total_amount="3000.00", reason="الكارت مش مغطي الإجراء")
+
+    assert r.status_code == 200, r.json()
+    body = r.json()
+    assert body["status"] == ApprovalStatus.REJECTED
+    assert Decimal(body["company_amount"]) == Decimal("0.00")
+    # A rejection sets no total of its own (the rule the override lives under), so the row reads
+    # the book price and the patient carries all of it.
+    assert Decimal(body["patient_amount"]) == Decimal(body["total_amount"]) == Decimal("2500.00")
+    stored = ApprovalRequest.objects.get(pk=request_id)
+    assert stored.approved_amount_pt == 0
+    assert stored.total_override_pt == 300_000
+    # and the completion freezes the book price, none of it on the company
+    set_entry_status(user=world["doctor"], entry=entry, status="completed")
+    entry.refresh_from_db()
+    assert (entry.gross_pt, entry.company_share_pt, entry.patient_share_pt) == (
+        250_000,
+        0,
+        250_000,
+    )

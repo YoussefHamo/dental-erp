@@ -638,6 +638,22 @@
 }
 
 
+/* The three figures on an approvals row, with a slash and a hair of space between them. `.num` is
+   inline-block, so the total, the company's share and the patient's ran together with nothing to
+   separate them. Top level, not inside a phone block: the row shows its three figures at every
+   width, and a rule that lives in the phone block only breathes on a phone (reviewer, 7 Dec). */
+.approvals__figures {
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+.approvals__sep {
+  margin: 0 0.2em;
+  color: var(--color-text-secondary);
+}
+
+
 /* ==========================================================================
    A money table on a phone: the declared row layout
    ==========================================================================
@@ -679,20 +695,6 @@
   /* the doctor and the date are context, not the row. */
   .invoice-list tbody td:nth-child(3),
   .invoice-list tbody td:nth-child(4) { font-size: 11px; color: var(--color-text-secondary); }
-  /* The three figures on an approvals row, with a slash and a hair of space between them. `.num` is
-   inline-block, so the total, the company's share and the patient's ran together with nothing to
-   separate them (reviewer, 7 Dec). */
-.approvals__figures {
-  display: inline-flex;
-  align-items: baseline;
-  white-space: nowrap;
-}
-
-.approvals__sep {
-  margin: 0 0.2em;
-  color: var(--color-text-secondary);
-}
-
 /* approvals queue: the patient and the company share the first line, because both are identity
      and the eye scans for the name; the procedure and the two dates are context. */
   .approvals__queue tbody td:nth-child(2) { font-size: 11px; color: var(--color-text-secondary); }
