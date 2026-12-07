@@ -5,7 +5,15 @@ from apps.appointments.services.schedule import CAIRO
 from apps.core.models import Branch
 from apps.patients.tests.helpers import client_for, payload
 
-MONDAY = date(2026, 12, 7)  # weekday() == 0
+
+def _next_monday() -> date:
+    """A Monday still ahead of the clock. These tests book on it and the outside-hours check only
+    looks at visits that have not started, so a fixed date turned them red the day it passed."""
+    day = datetime.now(CAIRO).date() + timedelta(days=2)
+    return day + timedelta(days=(7 - day.weekday()) % 7)
+
+
+MONDAY = _next_monday()  # weekday() == 0
 URL = "/api/v1/appointments/"
 
 
