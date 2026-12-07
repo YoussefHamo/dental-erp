@@ -42,25 +42,28 @@ class Command(BaseCommand):
                 code=code, defaults={"name_ar": name, "category": cat}
             )
             for grade, egp in (("specialist", spec), ("consultant", cons)):
-                ProcedurePrice.objects.get_or_create(
-                    procedure=proc,
-                    branch=branch,
-                    grade=grades[grade],
-                    company=None,
-                    effective_from=date(2026, 1, 1),
-                    defaults={"amount_pt": egp * 100},
-                )
-                # The center row (branch NULL) the other five branches inherit. Same numbers as
-                # Miami so a demo reads coherently; this command is dev-only and refuses to run
-                # in production, so a seeded number is never mistaken for a price the owner set.
-                ProcedurePrice.objects.get_or_create(
-                    procedure=proc,
-                    branch=None,
-                    grade=grades[grade],
-                    company=None,
-                    effective_from=date(2026, 1, 1),
-                    defaults={"amount_pt": egp * 100},
-                )
+                # One key at a time, and never over a price that is already there: a price in
+                # force is the owner's, whatever its date, and a demo has no business repricing
+                # the centre's own cash list. A key with no price at all is written - that is the
+                # gap this command exists to fill. The second row is the center one (branch NULL)
+                # the other five branches inherit; same numbers as Miami so a demo reads
+                # coherently.
+                for price_branch in (branch, None):
+                    if ProcedurePrice.objects.filter(
+                        procedure=proc,
+                        branch=price_branch,
+                        grade=grades[grade],
+                        company=None,
+                    ).exists():
+                        continue
+                    ProcedurePrice.objects.create(
+                        procedure=proc,
+                        branch=price_branch,
+                        grade=grades[grade],
+                        company=None,
+                        effective_from=date(2026, 1, 1),
+                        amount_pt=egp * 100,
+                    )
         # The chart's types are seeded by a migration, before any of these prices exist, so the
         # link between a type and the price it bills as is made here - the one place both sides
         # are known. Without it every completion fails with "No chart procedure type for CONS".
