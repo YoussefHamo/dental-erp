@@ -630,7 +630,7 @@ def test_20_another_branch_is_a_404_for_every_money_endpoint(world, make_user):
     assert other.get("/api/v1/refund-requests/").json()["results"] == []
 
 
-@pytest.mark.parametrize("who", ["doctor", "warehouse", "hr", "insurance_auditor"])
+@pytest.mark.parametrize("who", ["doctor", "warehouse", "hr"])
 def test_21_roles_without_money_rights_see_nothing(world, make_user, who):
     from apps.core.tests.helpers import logged_in_client
 
@@ -657,7 +657,9 @@ def test_21_the_permission_table(world):
         c["accountant"].post("/api/v1/refund-requests/new/", {}, format="json").status_code == 403
     )
     assert c["auditor"].get("/api/v1/refund-requests/").status_code == 200
-    assert c["auditor"].post("/api/v1/refund-requests/new/", {}, format="json").status_code == 403
+    # The reviewer now holds reception's set whole (Youssef, 7 Dec), so he asks for refunds too:
+    # an empty payload is a bad request, not a refusal.
+    assert c["auditor"].post("/api/v1/refund-requests/new/", {}, format="json").status_code == 400
 
 
 # --- rule 22 (payload; the 80 mm rendering is tested in the frontend) ----------------------------

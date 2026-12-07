@@ -233,3 +233,89 @@ def test_the_undo_permissions_split_asking_from_the_two_decisions():
         P.CHART_UNDO_CONFIRM,
         P.CHART_UNDO_DIRECT,
     } <= owner
+
+
+def test_the_reviewer_holds_reception_set_whole_and_his_own_on_top():
+    """Youssef, 7 Dec: مراجع شركات works the desk like reception - he may even raise the approval
+    request he answers. Only money.own_shift stays off him, because it would empty his own refund
+    queue; what only the reviewer does stays on top."""
+    reception = registry.ROLE_MATRIX[registry.RoleCode.RECEPTION]
+    reviewer = registry.ROLE_MATRIX[registry.RoleCode.INSURANCE_AUDITOR]
+
+    assert reception - {P.MONEY_OWN_SHIFT} <= reviewer
+    assert {
+        P.APPROVALS_REQUEST,
+        P.PATIENTS_WRITE,
+        P.APPOINTMENTS_WRITE,
+        P.PAYMENTS_TAKE,
+    } <= reviewer
+    # The one right of reception's he does not take: it would empty his own refund queue.
+    assert P.MONEY_OWN_SHIFT not in reviewer
+    # On top of the desk's set: the four decisions and the company's contract terms.
+    assert reviewer == (reception - {P.MONEY_OWN_SHIFT}) | {
+        P.COMPANIES_READ,
+        P.APPROVALS_DECIDE,
+        P.PAYMENTS_REFUND_APPROVE,
+        P.CLAIMS_READ,
+        P.MONEY_EDIT,
+    }
+
+
+def test_the_roles_screen_shows_the_reviewer_with_the_desk_rights(owner):
+    """The screen the owner reads (Settings -> Permissions) shows the label he asked for and the
+    list he expects: reception's rights plus the reviewer's own."""
+    r = owner.get("/api/v1/roles/")
+    assert r.status_code == 200, r.json()
+    row = next(row for row in r.json() if row["code"] == "insurance_auditor")
+    assert row["name_ar"] == "مراجع شركات"
+    assert row["name_en"] == "Insurance auditor"
+    assert row["all_branches"] is False
+    assert row["permissions"] == [
+        "appointments.read",
+        "appointments.write",
+        "approvals.decide",
+        "approvals.read",
+        "approvals.request",
+        "branches.read",
+        "chart.read",
+        "chart.undo_request",
+        "claims.read",
+        "companies.pick",
+        "companies.read",
+        "installments.manage",
+        "invoices.read",
+        "invoices.write",
+        "money.edit",
+        "patients.read",
+        "patients.write",
+        "payments.refund_approve",
+        "payments.refund_execute",
+        "payments.refund_request",
+        "payments.take",
+        "plans.accept",
+        "plans.read",
+        "pricing.read",
+        "shifts.manage",
+    ]
+    # Every one of them is named in the catalogue the screen draws its Arabic labels from.
+    labelled = {codename for _, _, rows in PERMISSION_CATALOGUE for codename, _, _ in rows}
+    assert set(row["permissions"]) <= labelled
+
+
+def test_the_migration_hands_a_running_centre_the_desk_rights(seeded):
+    """sync_roles grants a codename only the first time the system sees it, so a role that already
+    exists never picks one up. The migration is the only path that gives a running centre's
+    reviewer the desk's set, and this fails if it stops granting."""
+    from importlib import import_module
+
+    from django.apps import apps as django_apps
+
+    migration = import_module("apps.core.migrations.0013_reviewer_desk_rights")
+    role = Role.objects.get(code="insurance_auditor")
+    role.permissions.filter(codename__in=["patients.write", "approvals.request"]).delete()
+
+    migration.grant(django_apps, None)
+
+    held = set(role.permissions.values_list("codename", flat=True))
+    assert held == set(registry.ROLE_MATRIX[registry.RoleCode.INSURANCE_AUDITOR])
+    assert {"patients.write", "approvals.request", "chart.read"} <= held

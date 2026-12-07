@@ -66,11 +66,12 @@ def payments_for_user(user: User) -> QuerySet[Payment]:
 def scoped_to_own_shifts(user: User) -> bool:
     """Whether this person's money lists answer for their own shifts only (MONEY-RULES 38).
 
-    Reception holds `money.own_shift`; the manager, the accountant and the auditor do not. The owner
-    is never narrowed: they hold every permission by construction, and spec 03 has the owner
-    reading every branch. It narrows what a list shows, never what one invoice allows: collecting
-    on an old debt and reprinting a patient's receipt stay the desk's work, so `invoices_for_user`
-    and `payments_for_user` keep their branch scope and only the lists below narrow."""
+    Reception holds `money.own_shift`; the manager, the accountant and the reviewer do not. The
+    owner is never narrowed:
+    they hold every permission by construction, and spec 03 has the owner reading every branch. It
+    narrows what a list shows, never what one invoice allows: collecting on an old debt and
+    reprinting a patient's receipt stay the desk's work, so `invoices_for_user` and
+    `payments_for_user` keep their branch scope and only the lists below narrow."""
     if user is None or not getattr(user, "is_authenticated", False):
         return False
     if user.role.code == RoleCode.OWNER.value:

@@ -104,6 +104,7 @@ describe("Settings > Companies", () => {
     await userEvent.click(await screen.findByRole("button", { name: ar["co.add"] }));
     await userEvent.type(screen.getByLabelText(new RegExp(ar["co.name"])), "أكسا");
     await userEvent.selectOptions(screen.getByLabelText(ar["co.kind"]), "percent");
+    await userEvent.selectOptions(screen.getByLabelText(new RegExp(ar["co.payer_kind"])), "corporate");
     await userEvent.type(screen.getByLabelText(ar["co.share_percent"]), "20");
     await userEvent.click(screen.getByRole("button", { name: ar["co.save"] }));
     await waitFor(() =>
@@ -188,10 +189,16 @@ describe("Settings > Companies", () => {
       renderApp("/settings/companies");
       await userEvent.click(await screen.findByRole("button", { name: ar["co.add"] }));
       const payer = screen.getByLabelText(new RegExp(ar["co.payer_kind"]));
-      expect(within(payer).getAllByRole("option")).toHaveLength(2);
+      // Nothing is chosen for the desk: the form opens on an empty option, so the choice is deliberate.
+      expect(within(payer).getAllByRole("option")).toHaveLength(3);
+      expect((payer as HTMLSelectElement).value).toBe("");
       // The same grid as every other field, so the phone rule that makes it one column covers it.
       expect(payer.closest(".pt-form__grid")).not.toBeNull();
       await userEvent.type(screen.getByLabelText(new RegExp(ar["co.name"])), "أكسا");
+      // Saving without a kind is refused by the form, before any request goes out.
+      await userEvent.click(screen.getByRole("button", { name: ar["co.save"] }));
+      expect(await screen.findByText(ar["co.err.payer_kind"])).toBeInTheDocument();
+      expect(created).toHaveLength(0);
       await userEvent.selectOptions(payer, "insurance");
       await userEvent.click(screen.getByRole("button", { name: ar["co.save"] }));
       await waitFor(() => expect(created).toHaveLength(1));

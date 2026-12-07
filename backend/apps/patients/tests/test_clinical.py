@@ -94,6 +94,11 @@ def test_only_the_medical_permission_writes_and_every_read_needs_the_file(make_u
     patient_id = make_patient(reception)
     assert upload(reception, patient_id, JPG, "x.jpg").status_code == 403
     assert reception.get(f"/api/v1/patients/{patient_id}/xrays/").status_code == 200
+    # The company reviewer holds reception's set whole (Youssef, 7 Dec): he reads the file's
+    # documents the same way, and writes them just as little.
+    reviewer = client_for(make_user, "insurance_auditor")
+    assert upload(reviewer, patient_id, PNG, "y.png").status_code == 403
+    assert reviewer.get(f"/api/v1/patients/{patient_id}/xrays/").status_code == 200
 
 
 def test_another_branch_sees_a_404(make_user):
