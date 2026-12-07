@@ -503,6 +503,7 @@ class ReceiptView(GenericAPIView):
         if pay_id and pay_id.isdigit():
             pay = (
                 selectors.payments_for_user(request.user)
+                .select_related("shift__user", "shift__counter")
                 .filter(pk=int(pay_id), invoice=inv)
                 .first()
             )
@@ -511,7 +512,11 @@ class ReceiptView(GenericAPIView):
         elif inv.status == InvoiceStatus.DRAFT:
             raise InvariantViolation("A draft has no receipt yet.", code="invoice_not_issued")
         else:
-            pay = inv.payments.select_related("created_by").order_by("-received_at", "-id").first()
+            pay = (
+                inv.payments.select_related("created_by", "shift__user", "shift__counter")
+                .order_by("-received_at", "-id")
+                .first()
+            )
         if pay is None or pay.amount_pt <= 0:
             # A collection receipt prints a payment. The screen refuses to show one without it;
             # the server refuses to hand one out, so the rule cannot be bypassed (reviewer, 5 Dec).
@@ -758,6 +763,11 @@ class PatientStatementView(GenericAPIView):
                         "amount": fmt_egp(row["amount_pt"]),
                         "counts": row["counts"],
                         "balance": fmt_egp(row["balance_pt"]),
+                        # A payment and a refund name their own record and the drawer it landed
+                        # in, so the row can print a receipt for that one payment.
+                        "payment_id": row["payment_id"],
+                        "invoice_id": row["invoice_id"],
+                        "shift": row["shift"],
                     }
                     for row in data["rows"]
                 ],

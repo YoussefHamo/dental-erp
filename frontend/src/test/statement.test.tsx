@@ -16,17 +16,38 @@ const patient = {
   can_read_medical: false, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
 };
 
+const drawer = {
+  id: 11, cashier: "منى عبد الله", counter: "درج 1",
+  opened_at: "2026-12-01T07:12:00Z", closed_at: "2026-12-01T15:40:00Z", is_open: false,
+};
+
 const statement = {
   patient: 7, patient_name: patient.full_name,
   rows: [
-    { date: "2026-11-20", kind: "charge", label: "حشو كومبوزيت · 16", reference: "#512", amount: "2500.00", counts: true, balance: "2500.00" },
-    { date: "2026-11-20", kind: "advance", label: "نقدي", reference: "", amount: "-1000.00", counts: true, balance: "1500.00" },
-    { date: "2026-11-20", kind: "advance_used", label: "دفعة مقدمة على فاتورة", reference: "INV-2026-0031", amount: "1000.00", counts: false, balance: "1500.00" },
-    { date: "2026-12-01", kind: "charge", label: "خلع · 38", reference: "INV-2026-0042", amount: "800.00", counts: true, balance: "2300.00" },
-    { date: "2026-12-01", kind: "payment", label: "نقدي", reference: "INV-2026-0042", amount: "-2000.00", counts: true, balance: "300.00" },
-    { date: "2026-12-05", kind: "credit", label: "رصيد لصالح المريض", reference: "INV-2026-0042", amount: "300.00", counts: false, balance: "300.00" },
+    { date: "2026-11-20", kind: "charge", label: "حشو كومبوزيت · 16", reference: "#512", amount: "2500.00", counts: true, balance: "2500.00", payment_id: null, invoice_id: null, shift: null },
+    { date: "2026-11-20", kind: "advance", label: "نقدي", reference: "", amount: "-1000.00", counts: true, balance: "1500.00", payment_id: null, invoice_id: null, shift: null },
+    { date: "2026-11-20", kind: "advance_used", label: "دفعة مقدمة على فاتورة", reference: "INV-2026-0031", amount: "1000.00", counts: false, balance: "1500.00", payment_id: null, invoice_id: null, shift: null },
+    { date: "2026-12-01", kind: "charge", label: "خلع · 38", reference: "INV-2026-0042", amount: "800.00", counts: true, balance: "2300.00", payment_id: null, invoice_id: null, shift: null },
+    { date: "2026-12-01", kind: "payment", label: "نقدي", reference: "INV-2026-0042", amount: "-2000.00", counts: true, balance: "300.00", payment_id: 5, invoice_id: 42, shift: drawer },
+    { date: "2026-12-05", kind: "credit", label: "رصيد لصالح المريض", reference: "INV-2026-0042", amount: "300.00", counts: false, balance: "300.00", payment_id: null, invoice_id: null, shift: null },
   ],
   totals: { charged: "3300.00", paid: "3000.00", remaining: "300.00" },
+};
+
+/** One payment's receipt, from the server's own shape: the drawer it landed in, and what was left
+ *  on the patient right after it rather than the bill's remaining today. */
+const receipt = {
+  clinic: { name_ar: "الجوهرة لطب الأسنان", name_en: "Aljawhara", branch_ar: "فرع ميامي", branch_code: "MI" },
+  title: "إيصال تحصيل", number: "INV-2026-0042", barcode: "INV-2026-0042", status: "issued" as const,
+  printed_for: "2026-12-01T11:24:00Z",
+  patient: { full_name: patient.full_name, file_number: patient.file_number }, payer: null,
+  lines: [{ name_ar: "خلع · 38", tooth: "38", quantity: 1, unit_price: "800.00", discount: "0.00", total: "800.00", kind: "charge" as const, is_reversal: false }],
+  gross: "800.00", discount: "0.00", total: "800.00",
+  bill_remaining_after: "300.00", remaining_after: "300.00", drawer,
+  payment: {
+    kind: "payment" as const, method: "cash" as const, amount: "500.00", reference: "", payer_name: "",
+    late_collection: false, cashier: drawer.cashier, approved_by: "", approved_at: null, voucher: false,
+  },
 };
 
 beforeEach(() =>
@@ -52,6 +73,27 @@ describe("the patient's statement", () => {
     expect(screen.getByText(ar["stmt.note"])).toBeInTheDocument();
     // Every row carries its amount and the balance after it.
     expect(screen.getAllByText("1,500.00").length).toBe(2);
+  });
+
+  it("says which drawer took the payment and prints that one payment's receipt", async () => {
+    const printed = vi.fn();
+    Object.defineProperty(window, "print", { value: printed, configurable: true, writable: true });
+    server.use(http.get("/api/v1/invoices/42/receipt/", () => HttpResponse.json(receipt)));
+    renderApp("/patients/7/statement");
+
+    const drawerLine = await screen.findByTestId("stmt-drawer-5");
+    expect(drawerLine).toHaveTextContent(drawer.cashier);
+    expect(drawerLine).toHaveTextContent("درج 1");
+    expect(drawerLine).toHaveTextContent(ar["stmt.shift_closed"]);
+
+    await userEvent.click(screen.getByRole("button", { name: ar["stmt.receipt"] }));
+
+    // The receipt names the drawer it went into and the balance as of that payment, and says
+    // which balance it is printing.
+    const after = await screen.findByTestId("receipt-remaining-after");
+    expect(after).toHaveTextContent(ar["receipt.remaining_after"]);
+    expect(within(screen.getByTestId("receipt-drawer")).getByText(new RegExp(drawer.cashier))).toBeInTheDocument();
+    await waitFor(() => expect(printed).toHaveBeenCalled());
   });
 
   it("prints one sheet for the patient with the same figures", async () => {

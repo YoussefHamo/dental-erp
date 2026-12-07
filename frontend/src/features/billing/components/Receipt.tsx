@@ -1,5 +1,4 @@
 import { t, type MessageKey } from "../../../i18n";
-import { clockFromIso } from "../../../lib/clock";
 import logoUrl from "../../../img/logo.jpg";
 import { code128Bars } from "../barcode";
 import { formatEgp } from "../money";
@@ -7,6 +6,11 @@ import type { Receipt as ReceiptData } from "../types";
 
 const dateFmt = new Intl.DateTimeFormat("ar-EG-u-nu-latn-ca-gregory", {
   day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Cairo",
+});
+/** The clock in Arabic too: a paper that says 10:28 PM in the middle of Arabic text makes the
+ *  reader translate one number (Main, 7 Dec). */
+const timeFmt = new Intl.DateTimeFormat("ar-EG-u-nu-latn-ca-gregory", {
+  hour: "numeric", minute: "2-digit", timeZone: "Africa/Cairo",
 });
 
 /** One module is 0.25 mm: 5 dots at 203 dpi, so no bar is ever rounded to a different width. */
@@ -42,7 +46,7 @@ export function Receipt({ data }: { data: ReceiptData }) {
           <span className="v" data-testid="receipt-date">
             <bdi>{dateFmt.format(new Date(data.printed_for))}</bdi>
             {" · "}
-            <bdi className="num" dir="ltr">{clockFromIso(data.printed_for)}</bdi>
+            <bdi className="num">{timeFmt.format(new Date(data.printed_for))}</bdi>
           </span>
         </div>
         <div><span className="k">المريض</span><span className="v">{data.patient.full_name} · <span className="num ltr">{data.patient.file_number}</span></span></div>
@@ -53,6 +57,37 @@ export function Receipt({ data }: { data: ReceiptData }) {
           </>
         )}
       </div>
+      {/* The drawer the money went into, as it stands now: a payment taken in a drawer that has
+          since closed says so, and its window is printed as it was (Main, 7 Dec). */}
+      {data.drawer && (
+        <div className="receipt__meta receipt__drawer" data-testid="receipt-drawer">
+          <div>
+            <span className="k">{t("receipt.drawer")}</span>
+            <span className="v">
+              {data.drawer.cashier}
+              {data.drawer.counter ? ` · ${data.drawer.counter}` : ""}
+            </span>
+          </div>
+          <div>
+            <span className="k">{t("receipt.shift")}</span>
+            <span className="v" data-testid="receipt-shift-window">
+              <bdi className="date">{dateFmt.format(new Date(data.drawer.opened_at))}</bdi>
+              {" · "}
+              <bdi className="num">{timeFmt.format(new Date(data.drawer.opened_at))}</bdi>
+              {data.drawer.closed_at ? (
+                <>
+                  {" - "}
+                  <bdi className="num">{timeFmt.format(new Date(data.drawer.closed_at))}</bdi>
+                  {" · "}
+                  {t("receipt.shift_closed")}
+                </>
+              ) : (
+                <> · {t("receipt.shift_open")}</>
+              )}
+            </span>
+          </div>
+        </div>
+      )}
       <hr />
       <div>
         {data.lines.map((l, i) => (
@@ -78,13 +113,20 @@ export function Receipt({ data }: { data: ReceiptData }) {
             <span className="v">{formatEgp(p.amount)}</span>
           </div>
         )}
-        {/* The running total is only worth a line when it says more than the payment above it:
-            on a first and only payment the two are the same number. */}
-        {(!p || Number(data.paid) !== Number(p.amount)) && (
-          <div data-testid="receipt-paid"><span>{t("bill.paid")}</span><span className="v">{formatEgp(data.paid)}</span></div>
+        {/* What is left on this bill after the payment, and on the patient after it. Both are
+            the figures as of this payment: nothing here is today's number (Main, 7 Dec). */}
+        {data.bill_remaining_after !== null && (
+          <div data-testid="receipt-bill-remaining-after">
+            <span>{t("receipt.remaining_bill_after")}</span>
+            <span className="v">{formatEgp(data.bill_remaining_after)}</span>
+          </div>
         )}
-        {Number(data.credit) > 0 && <div><span>{t("bill.credit")}</span><span className="v">{formatEgp(data.credit)}</span></div>}
-        <div className="strong"><span>المتبقي</span><span className="v">{formatEgp(data.remaining)}</span></div>
+        {data.remaining_after !== null && (
+          <div className="strong" data-testid="receipt-remaining-after">
+            <span>{t("receipt.remaining_after")}</span>
+            <span className="v">{formatEgp(data.remaining_after)}</span>
+          </div>
+        )}
       </div>
       {p?.voucher && (
         <div className="receipt__voucher" data-testid="voucher-sign">

@@ -67,7 +67,8 @@ const data: ReceiptData = {
   title: "إيصال تحصيل", number: "INV-MI-004218", barcode: "INV-MI-004218", status: "issued", printed_for: "2026-12-06T11:24:00Z",
   patient: { full_name: "نورهان سيد", file_number: "MI-000123" }, payer: null,
   lines: [{ name_ar: "حشو كومبوزيت", tooth: "26", quantity: 1, unit_price: "850.00", discount: "0.00", total: "850.00", kind: "charge", is_reversal: false }, { name_ar: "كشف", tooth: "", quantity: 2, unit_price: "150.00", discount: "0.00", total: "300.00", kind: "charge", is_reversal: false }],
-  gross: "1150.00", discount: "50.00", total: "1100.00", paid: "600.00", credit: "0.00", remaining: "500.00",
+  gross: "1150.00", discount: "50.00", total: "1100.00",
+  bill_remaining_after: "500.00", remaining_after: "500.00", drawer: null,
   payment: { kind: "payment", method: "instapay", amount: "600.00", reference: "IP-77", payer_name: "نورهان", late_collection: false, cashier: "منى عبد الله", approved_by: "", approved_at: null, voucher: false },
 };
 
@@ -87,18 +88,17 @@ describe("receipt", () => {
     expect(runs).toHaveLength(2);
     // The Arabic date keeps its own order, right to left...
     expect(runs[0]?.textContent).toMatch(/ديسمبر/);
-    // ...and the Latin clock is its own left-to-right isolate: "1:24 PM", never "PM 1:24".
-    expect(runs[1]?.getAttribute("dir")).toBe("ltr");
-    expect(runs[1]?.textContent).toBe("1:24 PM");
-    expect(when.textContent).toContain("6 ديسمبر 2026 · 1:24 PM");
+    // ...and the clock is Arabic too, so the reader is not translating one number.
+    expect(runs[1]?.textContent).toBe("1:24 م");
+    expect(when.textContent).toContain("6 ديسمبر 2026 · 1:24 م");
   });
-  it("does not say المدفوع twice when the payment is the whole of it", () => {
-    // A first and only payment: what was taken now is the running total, so it prints once.
-    const { rerender } = render(<Receipt data={{ ...data, paid: "600.00" }} />);
+  it("prints no running paid total, only what this payment did", () => {
+    // A running paid figure is today's number on a paper for a past moment, so there is no line
+    // for it at all: what was taken now, and the two balances as of this payment (Main, 7 Dec).
+    render(<Receipt data={data} />);
     expect(screen.queryByTestId("receipt-paid")).toBeNull();
-    // A later payment on a part-paid invoice: the running total says something new, so it prints.
-    rerender(<Receipt data={{ ...data, paid: "900.00" }} />);
-    expect(screen.getByTestId("receipt-paid")).toHaveTextContent("900.00");
+    expect(screen.getByTestId("receipt-bill-remaining-after")).toHaveTextContent("500.00");
+    expect(screen.getByTestId("receipt-remaining-after")).toHaveTextContent("500.00");
   });
   it("uses no colour to carry meaning: bars are black and nothing is colour-classed", () => {
     render(<Receipt data={data} />);
@@ -106,9 +106,9 @@ describe("receipt", () => {
     r.querySelectorAll("rect").forEach((b) => expect(b.getAttribute("fill")).toBe("#000"));
     expect(r.querySelector("[class*=pill], [class*=success], [class*=danger]")).toBeNull();
   });
-  it("prints a reversal negative with its label, and the credit as its own row", () => {
+  it("prints a reversal negative with its label, and never a negative balance", () => {
     const undone: ReceiptData = {
-      ...data, total: "300.00", paid: "1150.00", credit: "850.00", remaining: "0.00",
+      ...data, total: "300.00", bill_remaining_after: "0.00",
       gross: "300.00",
       lines: [
         { name_ar: "حشو كومبوزيت", tooth: "26", quantity: 1, unit_price: "850.00", discount: "0.00", total: "850.00", kind: "charge", is_reversal: false },
@@ -121,7 +121,6 @@ describe("receipt", () => {
     // The printed lines add up: 850 + 300 - 850 = الإجمالي 300.00, and المتبقي never goes negative.
     expect(r).toHaveTextContent("-850.00");
     expect(r).toHaveTextContent(ar["bill.reversal"]);
-    expect(r).toHaveTextContent(ar["bill.credit"]);
     expect(r).toHaveTextContent("850.00");
     expect(r).toHaveTextContent("0.00");
   });

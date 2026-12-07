@@ -105,7 +105,12 @@ export interface Receipt {
   patient: { full_name: string; file_number: string };
   payer: null | { company: string; medical_card_number: string };
   lines: { name_ar: string; tooth: string; quantity: number; unit_price: Egp; discount: Egp; total: Egp; kind: "charge" | "reversal"; is_reversal: boolean }[];
-  gross: Egp; discount: Egp; total: Egp; paid: Egp; credit: Egp; remaining: Egp;
+  /** Every money figure is as of this payment: the bill as it stood when the money was taken, and
+   *  what was left on it and on the patient right after. Nothing here moves later. */
+  gross: Egp; discount: Egp; total: Egp;
+  bill_remaining_after: Egp | null;
+  remaining_after: Egp | null;
+  drawer: Drawer | null;
   payment: null | {
     kind: "payment" | "refund"; method: Method; amount: Egp; reference: string;
     payer_name: string; late_collection: boolean; cashier: string;
@@ -137,6 +142,16 @@ export type StatementKind =
   | "advance"
   | "advance_used"
   | "credit";
+/** The drawer a payment landed in: the shift, its cashier, and the counter when the branch runs
+ *  counters. The shift is the drawer, so there is nothing else to look up. */
+export interface Drawer {
+  id: number;
+  cashier: string;
+  counter: string | null;
+  opened_at: string;
+  closed_at: string | null;
+  is_open: boolean;
+}
 export interface StatementRow {
   date: string | null;
   kind: StatementKind;
@@ -145,6 +160,11 @@ export interface StatementRow {
   amount: Egp;
   counts: boolean;
   balance: Egp;
+  /** A payment and a refund name their own record, so the row can print that one payment's
+   *  receipt, and the drawer the money landed in. */
+  payment_id: number | null;
+  invoice_id: number | null;
+  shift: Drawer | null;
 }
 /** The patient's own money, oldest first: what he was charged, what he paid, what is left. */
 export interface PatientStatement {

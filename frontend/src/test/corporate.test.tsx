@@ -217,7 +217,8 @@ describe("receipt payer block", () => {
   const base = {
     clinic: { name_ar: "ع", name_en: "A", branch_ar: "ف", branch_code: "MI" }, title: "إيصال", number: "INV-MI-000002", barcode: "INV-MI-000002",
     status: "issued" as const, printed_for: "2026-12-06T11:24:00Z", patient: { full_name: "ليلى", file_number: "MI-000009" },
-    lines: [], gross: "0.00", discount: "0.00", total: "0.00", paid: "0.00", credit: "0.00", remaining: "0.00", payment: null,
+    lines: [], gross: "0.00", discount: "0.00", total: "0.00",
+    bill_remaining_after: null, remaining_after: null, drawer: null, payment: null,
   };
   it("prints company and card for a corporate invoice only", () => {
     const { rerender } = render(<Receipt data={{ ...base, payer: { company: "شركة النيل", medical_card_number: "NC-2026-0042" } }} />);

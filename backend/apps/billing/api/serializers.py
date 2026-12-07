@@ -22,6 +22,7 @@ from apps.billing.services.common import advance_remaining_pt, branch_has_counte
 from apps.billing.services.completed import company_share_pt, gross_pt, patient_share_pt
 from apps.billing.services.installments import plan_status
 from apps.billing.services.invoices import LineIn
+from apps.billing.services.statement import balance_after_payment, bill_as_of, drawer_block
 from apps.core.api.base import StrictSerializer
 
 
@@ -494,13 +495,27 @@ def shift_out(shift: Shift, totals: dict | None = None, user=None) -> dict:
     }
 
 
+def _remaining_after(patient_id: int, payment: Payment | None) -> str | None:
+    """What was left on the patient right after that payment, or None when there is no payment."""
+    if payment is None:
+        return None
+    balance = balance_after_payment(patient_id, payment.pk)
+    return None if balance is None else fmt_egp(balance)
+
+
 def receipt_out(inv: Invoice, payment: Payment | None, user) -> dict:
     """What the 80 mm receipt prints. Server numbers only (MONEY-RULES 22).
 
     A refund prints its own paper - the voucher the patient signs for receiving the money - so it
     carries who approved it and when (rule 39).
+
+    Two figures of "remaining" are not interchangeable here. `remaining` is the bill's own, as of
+    now. `remaining_after` is what the patient owed right after this payment, read off the
+    statement's own running balance, so the paper says what happened then and does not change
+    under the patient as more money lands (Main, 7 Dec).
     """
     m = selectors.invoice_money(inv)
+    as_of = bill_as_of(payment) if payment is not None else None
     approval = None
     if payment is not None and payment.kind == PaymentKind.REFUND:
         approval = (
@@ -537,14 +552,31 @@ def receipt_out(inv: Invoice, payment: Payment | None, user) -> dict:
                 "kind": ln.kind,
                 "is_reversal": ln.kind == LineKind.REVERSAL,
             }
-            for ln in inv.lines.order_by("position")
+            # Only the lines that existed when this payment was taken: an undo adds a reversal
+            # line later, and a reprint must not carry a line the patient never saw (reviewer,
+            # 7 Dec).
+            for ln in (
+                inv.lines.order_by("position")
+                if payment is None
+                else inv.lines.filter(created_at__lte=payment.received_at).order_by("position")
+            )
         ],
-        "gross": fmt_egp(m["gross_pt"]),
-        "discount": fmt_egp(m["discount_pt"]),
-        "total": fmt_egp(m["total_pt"]),
+        # Every figure on the paper is as of the payment, not as of now: the bill as it stood when
+        # the money was taken, and what was left on it and on the patient after. A receipt that
+        # grew as more money landed was the defect (Main, 7 Dec).
+        "gross": fmt_egp(as_of["gross_pt"]) if as_of else fmt_egp(m["gross_pt"]),
+        "discount": fmt_egp(as_of["discount_pt"]) if as_of else fmt_egp(m["discount_pt"]),
+        "total": fmt_egp(as_of["total_pt"]) if as_of else fmt_egp(m["total_pt"]),
+        # The bill's own figures as of now stay in the payload for the screens that ask for them;
+        # the paper prints none of them (see the as-of keys below and Receipt.tsx).
         "paid": fmt_egp(m["paid_pt"]),
         "credit": fmt_egp(m["credit_pt"]),
         "remaining": fmt_egp(m["remaining_pt"]),
+        "bill_remaining_after": None if as_of is None else fmt_egp(as_of["remaining_pt"]),
+        "remaining_after": _remaining_after(inv.patient_id, payment),
+        # The drawer the money landed in: the shift, its cashier and its counter. Printed on the
+        # paper so a payment can be traced to the drawer it went into (Youssef, 7 Dec).
+        "drawer": None if payment is None else drawer_block(payment),
         "payment": None
         if payment is None
         else {

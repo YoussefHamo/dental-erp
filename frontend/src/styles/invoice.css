@@ -343,6 +343,9 @@
 }
 .totals__note .ico { width: 11px; height: 11px; flex: none; }
 
+/* The statement's receipt portal: mounted only while a receipt is being printed, and it brings
+   its own roll. Hidden on screen, printed by the #receipt rules below. */
+.receipt-print { display: none; }
 .receipt-wrap {
   flex: 1 1 auto;
   min-height: 0;
@@ -462,6 +465,7 @@
 
 @media print {
   /* Scoped to this surface: the receipt's rules must not touch another sheet's print. */
+  body:has(#receipt) .receipt-print { display: block; }
   body:has(#receipt) * { visibility: hidden; }
   body:has(#receipt) #receipt, body:has(#receipt) #receipt * { visibility: visible; }
   #receipt {

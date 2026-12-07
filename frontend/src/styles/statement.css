@@ -34,6 +34,15 @@
 /* An LTR reference inside an RTL cell: it keeps its own direction but sits at the label's edge,
    not adrift at the far side of a wide column. */
 .stmt__ref { display: block; margin-top: 1px; font-size: 10.5px; color: var(--color-text-muted); direction: ltr; text-align: end; }
+/* Which drawer took a payment, under the row: quiet, because the money is the line. */
+.stmt__drawer { display: block; margin-top: 2px; font-size: 10.5px; color: var(--color-text-secondary); }
+/* A receipt prints one payment, so it hangs off that row rather than off the page. */
+.stmt__receipt {
+  margin-top: 4px; padding: 0; border: 0; background: none; cursor: pointer;
+  font: inherit; font-size: 11px; font-weight: var(--weight-medium);
+  color: var(--color-accent); text-decoration: underline;
+}
+@media print { .stmt__receipt { display: none; } }
 /* A row that names money already on the statement: it says where the money went, not that more
    came in, so it reads quieter than the rows that move the balance. */
 .stmt__memo td { color: var(--color-text-secondary); }
