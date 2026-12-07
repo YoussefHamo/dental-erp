@@ -36,6 +36,9 @@ def approvals_for_user(user, *, patient_id=None, status=None) -> QuerySet[Approv
             branch_field="entry__branch",
         )
         .filter(is_deleted=False)
+        # A reversed procedure's approval is history: the un-complete stamped it and the report
+        # leaves it out (Youssef, 7 Dec).
+        .filter(reversed_at__isnull=True)
         .order_by("-sent_at", "-pk")
     )
     if patient_id:

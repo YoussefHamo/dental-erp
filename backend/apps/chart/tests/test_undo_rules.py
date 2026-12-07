@@ -1,0 +1,124 @@
+"""The un-complete's two refusals, and what it leaves behind (Youssef, 7 Dec).
+
+The company reviewer finishes a procedure and takes one back in one step. Two things still stop
+him: a completion older than two calendar months, and a line the payer has already been asked for.
+Both are the owner's. A line on a month's batch that is still open follows the reversal, and the
+approval that priced the procedure is stamped and leaves the report.
+"""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+import pytest
+from django.utils import timezone
+
+from apps.billing.tests.helpers import code_of
+from apps.chart.models import ProcedureStatus, ToothEntry
+from apps.insurance.models import ApprovalRequest, ClaimBatch, ClaimBatchStatus, ClaimLine, Company
+from apps.insurance.selectors import approvals_for_user
+from apps.patients.tests.helpers import payload
+
+pytestmark = pytest.mark.django_db
+
+_phones = iter(f"0122 731 {n:04d}" for n in range(1000, 9999))
+
+
+@pytest.fixture
+def patient(world):
+    body = payload(full_name="كريم عادل", phone_raw=next(_phones))
+    r = world["c"]["reception"].post("/api/v1/patients/", body, format="json")
+    assert r.status_code == 201, r.json()
+    return r.json()["id"]
+
+
+@pytest.fixture
+def completed(world, patient, priced_type):
+    r = world["c"]["doctor"].post(
+        f"/api/v1/patients/{patient}/chart/entries/",
+        {
+            "dentition": "permanent",
+            "tooth": "16",
+            "procedure_type": priced_type.pk,
+            "status": "completed",
+        },
+        format="json",
+    )
+    assert r.status_code == 201, r.json()
+    return ToothEntry.objects.get(pk=r.json()["id"])
+
+
+def ask(client, entry, reason="السن الغلط"):
+    return client.post(f"/api/v1/chart/entries/{entry.pk}/undo/", {"reason": reason}, format="json")
+
+
+def _company():
+    return Company.objects.create(name="شركة النيل للتأمين الطبي", payer_kind="insurance")
+
+
+def test_a_completion_older_than_two_months_is_the_owners(world, completed):
+    ToothEntry.objects.filter(pk=completed.pk).update(
+        completed_at=timezone.now() - timedelta(days=70)
+    )
+    completed.refresh_from_db()
+    r = ask(world["c"]["auditor"], completed)
+    assert r.status_code == 409 and code_of(r) == "undo_too_old", r.json()
+    # The owner makes that correction, in one step, the same way.
+    assert ask(world["c"]["owner"], completed).status_code == 201
+
+
+def test_a_completion_inside_two_months_goes_through(world, completed):
+    ToothEntry.objects.filter(pk=completed.pk).update(
+        completed_at=timezone.now() - timedelta(days=40)
+    )
+    completed.refresh_from_db()
+    r = ask(world["c"]["auditor"], completed)
+    assert r.status_code == 201, r.json()
+    assert r.json()["status"] == "approved"
+
+
+def test_a_line_on_a_sent_claim_is_the_owners(world, completed):
+    batch = ClaimBatch.objects.create(
+        company=_company(), month=date(2026, 12, 1), status=ClaimBatchStatus.SUBMITTED
+    )
+    ClaimLine.objects.create(batch=batch, entry=completed, amount_pt=0)
+    r = ask(world["c"]["auditor"], completed)
+    assert r.status_code == 409 and code_of(r) == "entry_on_sent_claim", r.json()
+    assert ask(world["c"]["owner"], completed).status_code == 201
+
+
+def test_an_open_months_line_follows_the_reversal(world, completed):
+    batch = ClaimBatch.objects.create(company=_company(), month=date(2026, 12, 1))
+    ClaimLine.objects.create(batch=batch, entry=completed, amount_pt=0)
+    r = ask(world["c"]["auditor"], completed)
+    assert r.status_code == 201, r.json()
+    # The line owed nothing once the procedure came off, so it is dropped from the open month.
+    assert not ClaimLine.objects.filter(entry=completed).exists()
+
+
+def test_the_reviewer_takes_back_a_company_share_in_one_step(world, completed):
+    ToothEntry.objects.filter(pk=completed.pk).update(company_share_pt=12_000)
+    completed.refresh_from_db()
+    # The doctor's undo stops on a company share (rule 37); the reviewer's does not, because he
+    # owns the company's money side (approvals.decide).
+    stopped = ask(world["c"]["doctor"], completed)
+    assert stopped.status_code == 409 and code_of(stopped) == "entry_company_share"
+    r = ask(world["c"]["auditor"], completed)
+    assert r.status_code == 201, r.json()
+    assert r.json()["status"] == "approved"
+    completed.refresh_from_db()
+    assert completed.status == ProcedureStatus.PLANNED
+    assert completed.company_share_pt == 0
+
+
+def test_the_reversal_takes_the_approval_out_of_the_report(world, completed):
+    row = ApprovalRequest.objects.create(
+        patient_id=completed.patient_id,
+        entry=completed,
+        company=_company(),
+        requested_amount_pt=150_000,
+    )
+    assert ask(world["c"]["auditor"], completed).status_code == 201
+    row.refresh_from_db()
+    assert row.reversed_at is not None and row.reversed_by_id is not None
+    assert not approvals_for_user(world["users"]["auditor"]).filter(pk=row.pk).exists()

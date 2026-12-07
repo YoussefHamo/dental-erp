@@ -116,6 +116,12 @@ class ApprovalRequest(BaseModel):
     decided_by = models.ForeignKey(
         "core.User", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
+    # The un-complete that took this procedure off the account (Youssef, 7 Dec). The row stays for
+    # the record; the approvals report leaves a reversed one out.
+    reversed_at = models.DateTimeField(null=True, blank=True)
+    reversed_by = models.ForeignKey(
+        "core.User", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
 
     class Meta:
         ordering = ["-sent_at", "-pk"]
