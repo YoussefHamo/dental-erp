@@ -21,8 +21,8 @@ reads like every other module.
 3. **Reads are selectors.** List/detail queries in `selectors.py` with
    `select_related`/`prefetch_related`, branch scoping via `for_user(qs, user)`,
    pagination, `.only()` when full objects are not needed.
-4. **Money is Decimal.** `DecimalField(12,2)`, EGP currency field on the row, string
-   serialization, all math in services. Floats are defects.
+4. **Money is whole piasters.** `BigIntegerField`, suffix `_pt`, string serialization
+   ("250.00"), all math in services. Floats are defects.
 5. **Soft delete and audit fields** on every business model via `BaseModel`. Hard
    delete requires a migration and a written reason.
 6. **Cross-module calls** go through the other module's public service/selector
@@ -70,7 +70,7 @@ Raw SQL is banned (SECURITY.md section 5); if the ORM truly cannot express it, t
 exception process in that section applies.
 
 **Do**: serialize money as `"250.00"` and accept it back as a string parsed into
-`Decimal` in the serializer.
+whole piasters in the serializer.
 
 **Do not**: use DRF's `FloatField` or a JSON number for amounts anywhere.
 
@@ -79,8 +79,8 @@ exception process in that section applies.
 - [ ] View has no logic beyond auth/permission/serializer/service-call/response.
 - [ ] Service: atomic, locked where needed, audited where sensitive, domain errors
       with stable codes.
-- [ ] Serializers: explicit fields, unknown keys rejected, no `__all__`, money as
-      string-decimal.
+- [ ] Serializers: explicit fields, unknown keys rejected, no `__all__`, money as an
+      EGP string such as "250.00" over whole piasters.
 - [ ] Every queryset branch-scoped through the shared helper; IDOR test written.
 - [ ] Indexes added for new filters; query count asserted on new list endpoints.
 - [ ] Migrations: one, clean, committed, reversible where data moves.

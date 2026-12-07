@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from decimal import Decimal
+
 from rest_framework import serializers
 
 from apps.billing.api.serializers import EgpField
@@ -12,12 +14,16 @@ from apps.insurance.models import (
     ClaimBatch,
     Company,
     CompanyKind,
+    PayerKind,
 )
 
 
 class CompanyCreateSerializer(StrictSerializer):
     name = serializers.CharField(max_length=120)
     kind = serializers.ChoiceField(choices=CompanyKind.choices, default=CompanyKind.PRICE_LIST)
+    # Required on create (reviewer, 7 Dec): a payer is either an insurance company or a corporate
+    # with a transfer letter, and a default would label it one of the two with nobody choosing.
+    payer_kind = serializers.ChoiceField(choices=PayerKind.choices)
     share_percent = serializers.DecimalField(
         max_digits=6, decimal_places=2, required=False, allow_null=True, default=None
     )
@@ -30,6 +36,7 @@ class CompanyCreateSerializer(StrictSerializer):
 class CompanyUpdateSerializer(StrictSerializer):
     name = serializers.CharField(max_length=120, required=False)
     kind = serializers.ChoiceField(choices=CompanyKind.choices, required=False)
+    payer_kind = serializers.ChoiceField(choices=PayerKind.choices, required=False)
     share_percent = serializers.DecimalField(
         max_digits=6, decimal_places=2, required=False, allow_null=True
     )
@@ -79,12 +86,49 @@ def company_out(c: Company, user) -> dict:
     row = {"id": c.pk, "name": c.name, "is_active": c.is_active, "kind": c.kind}
     if user.has_permission_code(P.COMPANIES_READ):
         row |= {
+            "payer_kind": c.payer_kind,
             "share_percent": bp_to_percent(c.share_percent_bp),
             "contract_start": c.contract_start.isoformat() if c.contract_start else None,
             "contract_end": c.contract_end.isoformat() if c.contract_end else None,
             "contact": c.contact,
         }
     return row
+
+
+class CoverageRuleSerializer(StrictSerializer):
+    """One rule: a procedure code, or blank for the blanket rule over every code."""
+
+    procedure_code = serializers.CharField(
+        max_length=30, required=False, allow_blank=True, default=""
+    )
+    is_covered = serializers.BooleanField(required=False, default=True)
+    # A prefill for the reviewer's insurance amount, never a percentage anyone edits as one.
+    share_percent = serializers.DecimalField(
+        max_digits=6, decimal_places=2, required=False, allow_null=True, default=None
+    )
+
+    def validate_share_percent(self, value):
+        """A share is a percent of the price, so it lives between 0 and 100.
+
+        The model keeps it in basis points and its check constraint would answer a value outside
+        that range with an integrity error, which reaches the desk as a 500; this is a 400 that
+        names the field instead.
+        """
+        if value is not None and not (Decimal("0") <= value <= Decimal("100")):
+            raise serializers.ValidationError("The share must be between 0% and 100%.")
+        return value
+
+
+class CoverageSetSerializer(StrictSerializer):
+    rules = CoverageRuleSerializer(many=True)
+
+
+def coverage_out(row) -> dict:
+    return {
+        "procedure_code": row.procedure_code,
+        "is_covered": row.is_covered,
+        "share_percent": bp_to_percent(row.share_percent_bp),
+    }
 
 
 class ApprovalRequestSerializer(StrictSerializer):

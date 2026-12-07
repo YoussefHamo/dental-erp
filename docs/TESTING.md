@@ -33,7 +33,7 @@ A phase closes only when its modules have:
 | --- | --- |
 | Services | Every service function: happy path + each domain error it can raise + invariant tests (e.g. refund cannot exceed paid total; stock issue cannot drive quantity negative; imprest spend cannot exceed imprest balance) |
 | API | Every endpoint: authenticated required, role allowed/denied, branch-scoped (IDOR test returns 404 cross-branch), input validation rejects unknown/bad fields, error shape matches ARCHITECTURE.md section 6 |
-| Money flows | Decimal exactness tests (no float drift), state machine tests (legal/illegal transitions), audit row asserted for payment/discount/refund/reversal |
+| Money flows | Whole-piaster exactness tests (no float drift), state machine tests (legal/illegal transitions), audit row asserted for payment/discount/refund/reversal |
 | Stock | Ledger reconciliation test: sum(receipts) - sum(issues) = current quantity, per branch; min-level alert fires; deduction-mode setting switches behavior |
 | Frontend | zod schema tests mirroring serializers; formatter tests (money, dates, Arabic strings); one component test per non-trivial form (submit + server field-error mapping) |
 | E2E | The journeys touching the phase's modules |

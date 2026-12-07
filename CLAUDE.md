@@ -7,7 +7,7 @@ Where this file and `docs/spec/` disagree on product behaviour, the spec wins.
 
 1. Server-side permission check on EVERY endpoint. UI hiding is not security.
    Scope every queryset by branch/role; cross-branch detail returns 404.
-2. Money is `Decimal` (`DecimalField(12,2)`, EGP). Serialize as string. No floats.
+2. Money is whole piasters (`BigIntegerField`, suffix `_pt`). Serialize as a string. No floats.
 3. No raw SQL (`.raw()`, `cursor.execute`). ORM only. Exceptions: `docs/SECURITY.md` s5.
 4. Soft delete and audit fields on every business model (`BaseModel`). Audit row for
    sensitive actions, written in the same transaction.

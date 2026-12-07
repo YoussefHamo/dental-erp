@@ -157,6 +157,53 @@ describe("Settings > Companies", () => {
     expect(screen.queryByRole("button", { name: ar["co.price.add"] })).toBeNull();
     expect(screen.queryByRole("button", { name: ar["co.add"] })).toBeNull();
   });
+  it.each([1280, 390])(
+    "asks who the payer is when adding a company, and reads the kind back (%ipx)",
+    async (width) => {
+      // The server refuses a company that does not say who pays, so the form has to ask before it
+      // can save at all - on a wide screen and on a phone (reviewer, 7 Dec).
+      const created: Record<string, unknown>[] = [];
+      const listed: Record<string, unknown>[] = [...full];
+      server.use(
+        signedIn(owner),
+        http.get("/api/v1/companies/", () => HttpResponse.json(listed)),
+        http.post("/api/v1/companies/", async ({ request }) => {
+          const body = (await request.json()) as Record<string, unknown>;
+          created.push(body);
+          const made = {
+            id: 9,
+            name: body.name,
+            is_active: true,
+            kind: body.kind,
+            payer_kind: body.payer_kind,
+          };
+          listed.push(made);
+          return HttpResponse.json(made, { status: 201 });
+        }),
+        // Selecting the new company opens its price card, which reads both of these.
+        http.get("/api/v1/companies/9/prices/", () => HttpResponse.json([])),
+        http.get("/api/v1/billing/procedures/", () => HttpResponse.json([])),
+      );
+      window.innerWidth = width;
+      renderApp("/settings/companies");
+      await userEvent.click(await screen.findByRole("button", { name: ar["co.add"] }));
+      const payer = screen.getByLabelText(new RegExp(ar["co.payer_kind"]));
+      expect(within(payer).getAllByRole("option")).toHaveLength(2);
+      // The same grid as every other field, so the phone rule that makes it one column covers it.
+      expect(payer.closest(".pt-form__grid")).not.toBeNull();
+      await userEvent.type(screen.getByLabelText(new RegExp(ar["co.name"])), "أكسا");
+      await userEvent.selectOptions(payer, "insurance");
+      await userEvent.click(screen.getByRole("button", { name: ar["co.save"] }));
+      await waitFor(() => expect(created).toHaveLength(1));
+      expect(created[0]).toMatchObject({ name: "أكسا", payer_kind: "insurance" });
+      // The company comes back from the read and shows the kind it was created with.
+      const row = (await screen.findByText("أكسا")).closest("tr");
+      expect(row).not.toBeNull();
+      expect(
+        within(row as HTMLElement).getByText(ar["co.payer_kind.insurance"]),
+      ).toBeInTheDocument();
+    },
+  );
 });
 
 describe("receipt payer block", () => {

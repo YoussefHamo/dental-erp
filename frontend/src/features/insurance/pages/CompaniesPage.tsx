@@ -11,7 +11,7 @@ import { billingApi } from "../../billing/hooks";
 import { formatEgp, parseAmountInput } from "../../billing/money";
 import { dmyToIso, isoToDmy, maskDmy } from "../../patients/validation";
 import { useAddCompanyPrice, useCompanies, useCompanyPrices, useSaveCompany } from "../hooks";
-import type { Company, CompanyKind } from "../types";
+import type { Company, CompanyKind, PayerKind } from "../types";
 import { LoadError } from "../../../design-system/LoadError";
 import { useLoadFailure } from "../../../design-system/useLoadFailure";
 
@@ -25,6 +25,9 @@ function CompanyForm({ company, onDone }: { company?: Company; onDone: (c: Compa
   const [end, setEnd] = useState(isoToDmy(company?.contract_end));
   const [active, setActive] = useState(company?.is_active ?? true);
   const [kind, setKind] = useState<CompanyKind>(company?.kind ?? "price_list");
+  // Required on create: an insurance company and a corporate with a transfer letter are different
+  // payers, so the form asks instead of letting the server pick one for it.
+  const [payerKind, setPayerKind] = useState<PayerKind>(company?.payer_kind ?? "corporate");
   const [percent, setPercent] = useState(company?.share_percent ?? "");
   const [msg, setMsg] = useState("");
 
@@ -47,6 +50,7 @@ function CompanyForm({ company, onDone }: { company?: Company; onDone: (c: Compa
         contract_end: e,
         is_active: active,
         kind,
+        payer_kind: payerKind,
         share_percent: kind === "percent" ? share : null,
       },
       {
@@ -72,6 +76,14 @@ function CompanyForm({ company, onDone }: { company?: Company; onDone: (c: Compa
             <option value="price_list">{t("co.kind.price_list")}</option>
             <option value="percent">{t("co.kind.percent")}</option>
           </select>
+        </div>
+        <div className="field">
+          <label className="field__label" htmlFor="co-payer-kind">{t("co.payer_kind")}<span className="req" aria-hidden="true">*</span></label>
+          <select className="input" id="co-payer-kind" value={payerKind} onChange={(e) => setPayerKind(e.target.value as PayerKind)}>
+            <option value="insurance">{t("co.payer_kind.insurance")}</option>
+            <option value="corporate">{t("co.payer_kind.corporate")}</option>
+          </select>
+          <span className="caption muted">{t("co.payer_kind_hint")}</span>
         </div>
         {kind === "percent" && (
           <div className="field">
@@ -232,7 +244,7 @@ export function CompaniesPage() {
               {companies.length === 0 && !list.isPending && !fail.failed && <tr><td colSpan={5} className="muted">{t("co.empty")}</td></tr>}
               {companies.map((c) => (
                 <tr key={c.id} aria-selected={selected === c.id}>
-                  <td><b>{c.name}</b></td>
+                  <td><b>{c.name}</b>{c.payer_kind && <div className="caption muted">{t(`co.payer_kind.${c.payer_kind}` as never)}</div>}</td>
                   <td><span className="date">{c.contract_start || c.contract_end ? `${shortDate(c.contract_start) || "…"} - ${shortDate(c.contract_end) || "…"}` : t("co.open_ended")}</span></td>
                   <td>{c.contact || "—"}</td>
                   <td><span className={`pill ${c.is_active ? "pill--success" : "pill--neutral"}`}><span className="pill__dot" />{c.is_active ? t("co.active") : t("co.inactive")}</span></td>

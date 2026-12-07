@@ -18,12 +18,26 @@ class CompanyKind(models.TextChoices):
     PRICE_LIST = "price_list", "قائمة أسعار خاصة"
 
 
+class PayerKind(models.TextChoices):
+    """Who the payer is (Youssef, 7 Dec). `kind` above says how its share is priced, which is a
+    different question: an insurance company and a corporate with a transfer letter can both be
+    priced from a percent or from their own list."""
+
+    INSURANCE = "insurance", "تأمين"
+    CORPORATE = "corporate", "شركة بخطاب تحويل"
+
+
 class Company(BaseModel):
     name = models.CharField(max_length=120)
     # Percent companies take a share of the center price and have no price list of their own;
     # price-list companies are priced from their own rows. Never both.
     kind = models.CharField(
         max_length=10, choices=CompanyKind.choices, default=CompanyKind.PRICE_LIST
+    )
+    # Who pays, not how the share is priced. Every company that existed before this field was
+    # contracted the same way, so corporate is the default and the data migration says so.
+    payer_kind = models.CharField(
+        max_length=10, choices=PayerKind.choices, default=PayerKind.CORPORATE
     )
     # Basis points of the center price a percent company carries: 2000 = 20%.
     share_percent_bp = models.PositiveIntegerField(null=True, blank=True)
@@ -226,3 +240,37 @@ class ClaimLine(BaseModel):
 
     def __str__(self) -> str:
         return f"{self.entry_id}: {self.amount_pt}"
+
+
+class PayerCoverage(BaseModel):
+    """Which procedures a payer covers, and the share that pre-fills the insurance amount.
+
+    One row with an empty `procedure_code` is the blanket rule; a row naming a code overrides it
+    for that code. `share_percent_bp` is a prefill for the reviewer's insurance amount and nothing
+    else: the amount is what counts, and no percentage is ever shown or edited as a percentage
+    (Youssef, 7 Dec). A payer with no rows at all states no exclusion, so it covers everything.
+    """
+
+    company = models.ForeignKey(Company, on_delete=models.PROTECT, related_name="coverages")
+    # Empty is the blanket rule; a code names one procedure (billing.Procedure.code).
+    procedure_code = models.CharField(max_length=30, blank=True, default="")
+    is_covered = models.BooleanField(default=True)
+    share_percent_bp = models.PositiveIntegerField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["company", "procedure_code"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company", "procedure_code"],
+                condition=Q(is_deleted=False),
+                name="uniq_live_payer_coverage",
+            ),
+            models.CheckConstraint(
+                condition=Q(share_percent_bp__isnull=True)
+                | (Q(share_percent_bp__gte=0) & Q(share_percent_bp__lte=10_000)),
+                name="payer_coverage_share_range",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.company_id}:{self.procedure_code or '*'}"

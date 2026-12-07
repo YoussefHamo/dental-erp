@@ -1,11 +1,14 @@
 /** Mirrors apps/insurance/api (company_out, prices). Full fields need companies.read. */
 export type CompanyKind = "percent" | "price_list";
+/** PayerKind: who pays. An insurance company is not a corporate with a transfer letter. */
+export type PayerKind = "insurance" | "corporate";
 
 export interface Company {
   id: number;
   name: string;
   is_active: boolean;
   kind?: CompanyKind;
+  payer_kind?: PayerKind;
   share_percent?: string | null;
   contract_start?: string | null;
   contract_end?: string | null;
@@ -25,6 +28,8 @@ export interface CompanyBody {
   name?: string;
   is_active?: boolean;
   kind?: CompanyKind;
+  /** Required on create: the server refuses a company that does not say who pays. */
+  payer_kind?: PayerKind;
   share_percent?: string | null;
   contract_start?: string | null;
   contract_end?: string | null;

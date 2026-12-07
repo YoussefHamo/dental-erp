@@ -56,7 +56,12 @@ class BaseModel(models.Model):
     def delete(self, *args, **kwargs):  # type: ignore[override]
         self.is_deleted = True
         self.deleted_at = timezone.now()
-        self.save(update_fields=["is_deleted", "deleted_at", "updated_at"])
+        fields = ["is_deleted", "deleted_at", "updated_at"]
+        # A caller that names who deleted the row means it (coverage rules, reviewer, 7 Dec): the
+        # soft delete is the only write, so the name has to travel with it or it is lost.
+        if self.deleted_by_id is not None:
+            fields.append("deleted_by")
+        self.save(update_fields=fields)
 
 
 class Center(BaseModel):

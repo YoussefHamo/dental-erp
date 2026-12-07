@@ -6,6 +6,7 @@ import pytest
 
 from apps.core.models import AuditLog
 from apps.core.tests.helpers import logged_in_client
+from apps.insurance.models import Company
 
 
 @pytest.fixture
@@ -23,7 +24,7 @@ def clients(make_user):
 def new_company(client, name="شركة النيل للتأمين", **extra):
     return client.post(
         "/api/v1/companies/",
-        {"name": name, "contact": "٠١٢٣ مدير الحسابات", **extra},
+        {"name": name, "contact": "٠١٢٣ مدير الحسابات", "payer_kind": "corporate", **extra},
         format="json",
     )
 
@@ -39,6 +40,14 @@ def test_rule23_owner_and_manager_create_and_edit_companies(clients, who):
         format="json",
     )
     assert r.status_code == 200 and r.json()["contract_end"] == "2026-12-31"
+
+
+def test_a_company_is_not_created_without_saying_who_the_payer_is(clients):
+    """No default payer_kind (reviewer, 7 Dec): an insurance company and a corporate with a
+    transfer letter are different payers, and guessing labels the company wrongly for good."""
+    r = clients["owner"].post("/api/v1/companies/", {"name": "شركة بلا نوع"}, format="json")
+    assert r.status_code == 400, r.json()
+    assert not Company.objects.filter(name="شركة بلا نوع").exists()
 
 
 @pytest.mark.parametrize("who", ["reception", "accountant", "auditor", "doctor"])

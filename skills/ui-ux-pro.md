@@ -29,7 +29,7 @@ even if it "works".
 5. **Clinical domain sense.** This is a tool staff use hundreds of times a day:
    - Patient identity (name, age, phone, branch) is always visible in record
      contexts; never make someone memorize which patient they are editing.
-   - Money is formatted with the shared `formatMoney`, tabular figures, right
+   - Money is formatted with the shared `formatEgp`, tabular figures, right
      aligned in tables, EGP labeled once per view not per row.
    - Status (appointment booked/confirmed/completed/cancelled, invoice
      draft/issued/partially-paid/paid/refunded, stock ok/low/critical) uses the

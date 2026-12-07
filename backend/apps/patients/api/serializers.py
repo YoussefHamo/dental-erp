@@ -32,6 +32,7 @@ class _PatientFields(StrictSerializer):
     payer_type = serializers.ChoiceField(choices=PayerType.choices, required=False)
     company = serializers.IntegerField(required=False, allow_null=True)
     medical_card_number = serializers.CharField(max_length=40, required=False, allow_blank=True)
+    card_expiry = serializers.DateField(required=False, allow_null=True)
     coverage_percent = serializers.DecimalField(
         max_digits=5, decimal_places=2, required=False, allow_null=True
     )
@@ -116,6 +117,7 @@ def patient_out(p, user) -> dict:
             "kind": p.company.kind,
         },
         "medical_card_number": p.medical_card_number,
+        "card_expiry": p.card_expiry.isoformat() if p.card_expiry else None,
         "coverage_percent": bp_to_percent(p.coverage_percent_bp),
         "has_medical_alerts": has_medical_alerts(p),
         "can_read_medical": user.has_permission_code(P.PATIENTS_MEDICAL),
