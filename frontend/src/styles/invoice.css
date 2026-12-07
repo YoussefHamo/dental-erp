@@ -111,10 +111,10 @@
   /* The footer stops being a table row, so the gross label and its number stay on one line. */
   .lines tfoot tr { display: flex; align-items: baseline; justify-content: space-between; }
   .lines tfoot td:empty { display: none; }
-  /* The payment block's two columns become one, and nothing is asked to be 460px wide in a 390px card. */
-  .pay__body { grid-template-columns: minmax(0, 1fr); }
-  /* Two fields side by side in a 342px card left the amount's label wrapping onto its own line. */
-  .pay__row { grid-template-columns: minmax(0, 1fr); }
+  /* The payment block's two columns become one, and the amount fields stop sitting side by side:
+     two of them in a 342px card left the label wrapping onto its own line. Both live at the end of
+     this file, in the phone block there, because the base rules for .pay__body and .pay__row come
+     after this point and were quietly winning (sweep, 7 Dec). */
   .table-scroll .lines { min-width: 0; }
   .lines .input { width: 100%; min-width: 0; }
   /* The page is the scroller on a phone, so the invoice takes its natural height: as a flex child
@@ -204,9 +204,13 @@
 }
 .pay__col { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 /* A money table that cannot fit scrolls sideways instead of clipping a column: a figure a manager
-   cannot read is worse than one he has to scroll to. */
+   cannot read is worse than one he has to scroll to. The 460px floor is for a desk, where the room
+   is there; written unscoped it also held on a phone, because this rule comes after the phone block
+   and won at every width, which is 460px of table inside a 340px card (sweep, 7 Dec). */
 .table-scroll { overflow-x: auto; min-width: 0; }
-.table-scroll .lines { min-width: 460px; }
+@media (min-width: 721px) {
+  .table-scroll .lines { min-width: 460px; }
+}
 .pay__row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
 .pay__label {
   font-size: 10.5px;
@@ -433,6 +437,14 @@
 
 /* ---- print: only the receipt, on an 80 mm roll, black on white ---- */
 /* The 80 mm roll is set at print time by lib/print.ts, so it cannot resize another surface. */
+/* Phone rules that have to come after their own base rules. Written inside the block at the top of
+   the file they lost to .pay__body at the bottom, so the payments block stayed two columns on a
+   phone and the shift-review drawer table was given 122px of a 340px card (sweep, 7 Dec). */
+@media (max-width: 720px) {
+  .pay__body { grid-template-columns: minmax(0, 1fr); }
+  .pay__row { grid-template-columns: minmax(0, 1fr); }
+}
+
 @media print {
   /* Scoped to this surface: the receipt's rules must not touch another sheet's print. */
   body:has(#receipt) * { visibility: hidden; }

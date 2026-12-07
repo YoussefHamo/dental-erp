@@ -587,4 +587,24 @@
   /* A status pill was one unbreakable word: "متعاقدة (نشطة)" in a 43px column was the last 12px of
      the companies table. It wraps inside its cell instead of pushing the table past the card. */
   .lines-scroll > .lines .pill { white-space: normal; text-align: center; }
+  /* One plan for the money tables, declared, never inherited. A table of figures opts in with
+     `.money-table`: the type comes down, text wraps inside its cell, and a figure or a date stays
+     one token. The columns keep their own width, so a column is never narrower than what is in it
+     and a cell cannot paint over its neighbour; when the figures do not fit the card the table
+     scrolls inside the card and the page stays still. Measured both ways at 360: a uniform fixed
+     figure column made the approvals table 255px of swipe instead of 141, the invoice list 205
+     instead of 173, and shift review 279 instead of 107, because a uniform column is wider than
+     most of the values in it. A table that needs its own columns overrides them in its own file
+     and says why (the invoice does: four of its columns are hidden on a phone). */
+  /* `break-word`, never `anywhere`: `anywhere` lets a column shrink to a single character, and the
+     approvals table collapsed into columns one letter wide (sweep, 7 Dec). A long word breaks
+     rather than pushing the table past the card, and the column keeps its natural width. */
+  .lines.money-table { font-size: 11.5px; }
+  .lines.money-table thead th,
+  .lines.money-table tbody td { white-space: normal; overflow-wrap: break-word; }
+  /* A date and a figure are one token, and a figure is the reason the table is on the screen. */
+  .lines.money-table .num,
+  .lines.money-table .cell-num,
+  .lines.money-table .date { white-space: nowrap; }
 }
+
