@@ -122,6 +122,10 @@ class ApprovalRequest(BaseModel):
     reversed_by = models.ForeignKey(
         "core.User", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
+    # The reversal happened after the line had already gone to the company (the owner's path: he
+    # may reverse a sent claim). Such a row stays in the report, flagged, because the chart and the
+    # company's paper now disagree and the paper has to show it (Youssef, 7 Dec).
+    reversed_after_sent = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["-sent_at", "-pk"]

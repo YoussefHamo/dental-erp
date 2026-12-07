@@ -1052,15 +1052,40 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
     entry.completed_by = None
     entry.updated_by = user
     entry.save()
-    # The company's paper follows the reversal (Youssef, 7 Dec): an open month's line is rewritten
-    # to zero and dropped, and the approval that priced this procedure stops standing as its
-    # answer - the report leaves a reversed row out.
-    from apps.insurance.models import ApprovalRequest
+    # An adjustment row is a later decision sitting beside the freeze (rule 35). Taking the
+    # procedure off would leave its money on the company's open claim, so the reversal cancels each
+    # live row with its exact opposite in this same transaction: the ledger keeps both rows, and
+    # the sums the claim and the patient's balance read come back to zero (reviewer, 7 Dec).
+    from apps.insurance.models import (
+        ApprovalRequest,
+        ClaimBatchStatus,
+        ClaimLine,
+        EntryAdjustment,
+    )
     from apps.insurance.services.claims import sync_line
 
+    for row in list(EntryAdjustment.objects.filter(entry=entry, is_deleted=False)):
+        EntryAdjustment.objects.create(
+            entry=entry,
+            approval_id=row.approval_id,
+            company_share_delta_pt=-row.company_share_delta_pt,
+            patient_share_delta_pt=-row.patient_share_delta_pt,
+            reason=f"تراجع عن الإجراء: {undo.reason}"[:300],
+            applied_by=user,
+            created_by=user,
+        )
+    # The company's paper follows the reversal: an open month's line is rewritten to zero and
+    # dropped, and the approval that priced this procedure stops standing as its answer. A reversal
+    # that lands after the line already went to the company is marked rather than hidden - the
+    # chart and the paper disagree, and the report has to show it (Youssef, 7 Dec).
     sync_line(entry=entry, user=user)
+    sent = (
+        ClaimLine.objects.filter(entry=entry)
+        .exclude(batch__status=ClaimBatchStatus.OPEN)
+        .exists()
+    )
     ApprovalRequest.objects.filter(entry=entry, reversed_at__isnull=True).update(
-        reversed_at=now, reversed_by=user
+        reversed_at=now, reversed_by=user, reversed_after_sent=sent
     )
     record_audit(
         action="chart.undo.apply",

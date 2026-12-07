@@ -8,15 +8,25 @@ approval that priced the procedure is stamped and leaves the report.
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 from django.utils import timezone
 
+from apps.billing.services.common import today_cairo
 from apps.billing.tests.helpers import code_of
-from apps.chart.models import ProcedureStatus, ToothEntry
-from apps.insurance.models import ApprovalRequest, ClaimBatch, ClaimBatchStatus, ClaimLine, Company
+from apps.chart import services as chart_services
+from apps.chart.models import ProcedureStatus, ToothEntry, UndoRequest
+from apps.insurance.models import (
+    ApprovalRequest,
+    ClaimBatch,
+    ClaimBatchStatus,
+    ClaimLine,
+    Company,
+    EntryAdjustment,
+)
 from apps.insurance.selectors import approvals_for_user
+from apps.insurance.services.claims import sync_line
 from apps.patients.tests.helpers import payload
 
 pytestmark = pytest.mark.django_db
@@ -122,3 +132,95 @@ def test_the_reversal_takes_the_approval_out_of_the_report(world, completed):
     row.refresh_from_db()
     assert row.reversed_at is not None and row.reversed_by_id is not None
     assert not approvals_for_user(world["users"]["auditor"]).filter(pk=row.pk).exists()
+
+
+def test_the_request_side_refuses_too_old_before_a_row_is_written(world, completed):
+    """A doctor holds no chart.undo_direct, so only the request-side check can refuse him."""
+    ToothEntry.objects.filter(pk=completed.pk).update(
+        completed_at=timezone.now() - timedelta(days=70)
+    )
+    completed.refresh_from_db()
+    r = ask(world["c"]["doctor"], completed)
+    assert r.status_code == 409 and code_of(r) == "undo_too_old", r.json()
+    assert not UndoRequest.objects.filter(entry=completed).exists()
+
+
+def test_the_request_side_refuses_a_sent_claim_before_a_row_is_written(world, completed):
+    batch = ClaimBatch.objects.create(
+        company=_company(), month=date(2026, 12, 1), status=ClaimBatchStatus.SUBMITTED
+    )
+    ClaimLine.objects.create(batch=batch, entry=completed, amount_pt=0)
+    r = ask(world["c"]["doctor"], completed)
+    assert r.status_code == 409 and code_of(r) == "entry_on_sent_claim", r.json()
+    assert not UndoRequest.objects.filter(entry=completed).exists()
+
+
+def test_exactly_two_months_is_still_allowed_and_a_day_more_is_not(world, completed, monkeypatch):
+    """The line the owner drew is the calendar date, so the boundary is tested on the date."""
+    monkeypatch.setattr(chart_services, "today_cairo", lambda: date(2026, 12, 7))
+    ToothEntry.objects.filter(pk=completed.pk).update(
+        completed_at=timezone.make_aware(datetime(2026, 10, 7, 10, 0))
+    )
+    completed.refresh_from_db()
+    assert ask(world["c"]["auditor"], completed).status_code == 201
+    # One day further back is past the line.
+    entry2 = completed
+    ToothEntry.objects.filter(pk=entry2.pk).update(
+        status=ProcedureStatus.COMPLETED,
+        completed_at=timezone.make_aware(datetime(2026, 10, 6, 10, 0)),
+    )
+    entry2.refresh_from_db()
+    r = ask(world["c"]["auditor"], entry2)
+    assert r.status_code == 409 and code_of(r) == "undo_too_old", r.json()
+
+
+def test_an_adjustment_row_does_not_leave_the_company_money_on_the_open_claim(world, completed):
+    """The reviewer's own state: completed, one adjustment, an open December line at 5000."""
+    batch = ClaimBatch.objects.create(company=_company(), month=date(2026, 12, 1))
+    ClaimLine.objects.create(batch=batch, entry=completed, amount_pt=5_000)
+    EntryAdjustment.objects.create(
+        entry=completed,
+        company_share_delta_pt=5_000,
+        patient_share_delta_pt=-5_000,
+        reason="قرار متأخر",
+    )
+    assert ask(world["c"]["auditor"], completed).status_code == 201
+    completed.refresh_from_db()
+    assert completed.status == ProcedureStatus.PLANNED
+    # The line the company would be asked to pay is gone, and the patient owes nothing for it.
+    assert not ClaimLine.objects.filter(entry=completed).exists()
+    assert completed.patient_share_pt == 0 and completed.company_share_pt == 0
+    # The ledger keeps both rows and the sums come back to zero.
+    rows = EntryAdjustment.objects.filter(entry=completed)
+    assert sum(r.company_share_delta_pt for r in rows) == 0
+    assert sum(r.patient_share_delta_pt for r in rows) == 0
+
+
+def test_sync_line_reads_a_procedure_that_is_no_longer_done_as_zero(world, completed):
+    batch = ClaimBatch.objects.create(company=_company(), month=date(2026, 12, 1))
+    ClaimLine.objects.create(batch=batch, entry=completed, amount_pt=5_000)
+    ToothEntry.objects.filter(pk=completed.pk).update(
+        company_share_pt=5_000, status=ProcedureStatus.PLANNED
+    )
+    completed.refresh_from_db()
+    sync_line(entry=completed)
+    assert not ClaimLine.objects.filter(entry=completed).exists()
+
+
+def test_an_owners_reversal_after_the_claim_went_out_is_marked(world, completed):
+    company = _company()
+    row = ApprovalRequest.objects.create(
+        patient_id=completed.patient_id,
+        entry=completed,
+        company=company,
+        requested_amount_pt=150_000,
+    )
+    batch = ClaimBatch.objects.create(
+        company=company, month=date(2026, 12, 1), status=ClaimBatchStatus.SUBMITTED
+    )
+    ClaimLine.objects.create(batch=batch, entry=completed, amount_pt=0)
+    assert ask(world["c"]["owner"], completed).status_code == 201
+    row.refresh_from_db()
+    assert row.reversed_at is not None and row.reversed_after_sent is True
+    # The paper shows it instead of the chart quietly disagreeing with it.
+    assert approvals_for_user(world["users"]["owner"]).filter(pk=row.pk).exists()
