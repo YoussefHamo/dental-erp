@@ -150,7 +150,7 @@
   .reports__table th:nth-child(2),
   .reports__table td:nth-child(2) { width: 2.4rem; }
   .reports__table th:nth-child(n + 3),
-  .reports__table td:nth-child(n + 3) { width: 4.4rem; }
+  .reports__table td:nth-child(n + 3) { width: 4.7rem; }
   .reports__table td.num,
   .reports__table th.num { white-space: nowrap; font-size: var(--text-small); }
 }
