@@ -625,6 +625,7 @@ def bill_paper_out(paper: dict) -> dict:
         "total": fmt_egp(paper["total_pt"]),
         "paid": fmt_egp(paper["paid_pt"]),
         "credit": fmt_egp(paper["credit_pt"]),
+        "cancelled": fmt_egp(paper["cancelled_pt"]),
         "remaining_now": fmt_egp(paper["remaining_now_pt"]),
     }
 

@@ -62,7 +62,7 @@ const bill = {
     { payment_id: 5, date: "2026-12-05", kind: "payment", method: "فيزا", amount: "200.00", shift: drawer },
   ],
   gross: "800.00", line_discount: "0.00", invoice_discount: "0.00",
-  total: "800.00", paid: "700.00", credit: "0.00", remaining_now: "100.00",
+  total: "800.00", paid: "700.00", credit: "0.00", cancelled: "0.00", remaining_now: "100.00",
   changed_after_issue: false, is_void: false,
 };
 
@@ -154,7 +154,7 @@ describe("the patient's statement", () => {
     const cancelled = {
       ...bill,
       invoice: { ...bill.invoice, status: "void" as const },
-      paid: "500.00", credit: "500.00", remaining_now: "0.00",
+      paid: "500.00", credit: "500.00", cancelled: "800.00", remaining_now: "0.00",
       changed_after_issue: true, is_void: true,
     };
     server.use(http.get("/api/v1/invoices/42/bill/", () => HttpResponse.json(cancelled)));
@@ -168,7 +168,10 @@ describe("the patient's statement", () => {
     expect(within(sheet).getByTestId("bill-void")).toHaveTextContent(ar["billp.voided"]);
     expect(within(sheet).getByTestId("bill-remaining-now")).toHaveTextContent("0.00");
     expect(within(sheet).getByTestId("bill-credit")).toHaveTextContent("500.00");
-    expect(within(sheet).getByTestId("bill-changed")).toHaveTextContent(ar["billp.changed"]);
+    const changed = within(sheet).getByTestId("bill-changed");
+    expect(changed).toHaveTextContent(ar["billp.changed_before"]);
+    // The note says how much came off, not only that something changed.
+    expect(changed).toHaveTextContent("800.00");
     await waitFor(() => expect(printed).toHaveBeenCalled());
   });
 });

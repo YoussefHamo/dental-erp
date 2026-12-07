@@ -197,11 +197,12 @@ def bill_as_of(payment: Payment) -> dict:
 def bill_paper(patient_id: int, invoice_id: int) -> dict:
     """One bill's own paper, built from the ledger rather than from a stored document.
 
-    The bill's own figures are the ones that stood when it was issued: the lines it was issued
-    with, its discount and its total. What was paid against it is every payment on it, each with
-    the drawer it landed in and when. What is left is the figure as of now, and the paper says so
-    in words rather than leaving the reader to guess which balance they are looking at (Main,
-    8 Dec).
+    The paper prints the bill's lines, its discounts and its total, every payment taken against it
+    with the drawer it landed in and when, and what is left. The one kind of line that can appear
+    after the bill was issued is the doctor's reversal, and it prints: the paper has to close, and
+    a bill that says 3,000 while the ledger says nothing is owed contradicts the system that
+    printed it (review, 8 Dec). The figures that move after issue - what is left, the credit the
+    clinic holds - carry that in words.
     """
     inv = Invoice.objects.select_related("patient", "branch__center", "doctor").get(
         pk=invoice_id, patient_id=patient_id
@@ -210,12 +211,13 @@ def bill_paper(patient_id: int, invoice_id: int) -> dict:
     # draft by its created_at would print an empty bill. For a draft the moment is now; for an
     # issued bill it is the moment it was issued.
     moment = None if inv.status == InvoiceStatus.DRAFT else (inv.issued_at or inv.created_at)
-    all_lines = list(inv.lines.order_by("position"))
-    lines = [line for line in all_lines if moment is None or line.created_at <= moment]
+    # Every line prints. Nothing can be added to an issued bill except a reversal, and a reversal
+    # that did not print would leave the paper's total disagreeing with the invoice's own.
+    lines = list(inv.lines.order_by("position"))
     # The bill's money is read the way the invoice reads its own (totals_from_lines): a charge
     # whose reversal is on the bill no longer stands, and neither its price nor its discount
-    # counts. The paper still shows both lines, with the reversal negative, so the reader sees
-    # what came off; the sums underneath are the bill's own.
+    # counts. The paper prints both lines, the reversal negative, so the lines add up to the
+    # printed gross and the total is the invoice's own.
     reversed_ids = {
         ln.reversal_of_id
         for ln in lines
@@ -247,10 +249,15 @@ def bill_paper(patient_id: int, invoice_id: int) -> dict:
     money = invoice_money(inv)
     # The paper says the bill changed after it was issued, in words, rather than leaving the
     # reader to find out that the work was reversed.
-    changed = inv.status == InvoiceStatus.VOID or any(
-        line.kind == LineKind.REVERSAL and moment is not None and line.created_at > moment
-        for line in all_lines
-    )
+    late_reversals = [
+        line
+        for line in lines
+        if line.kind == LineKind.REVERSAL and moment is not None and line.created_at > moment
+    ]
+    changed = inv.status == InvoiceStatus.VOID or bool(late_reversals)
+    # How much came off the bill after it was issued, in money: the note says the amount rather
+    # than only that something changed.
+    cancelled = sum(-printed_total(line) for line in late_reversals)
     return {
         "invoice": {
             "id": inv.pk,
@@ -300,6 +307,7 @@ def bill_paper(patient_id: int, invoice_id: int) -> dict:
         ],
         "paid_pt": paid,
         "credit_pt": money["credit_pt"],
+        "cancelled_pt": cancelled,
         "remaining_now_pt": money["remaining_pt"],
         "changed_after_issue": changed,
         "is_void": inv.status == InvoiceStatus.VOID,

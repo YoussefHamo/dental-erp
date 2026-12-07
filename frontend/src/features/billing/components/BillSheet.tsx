@@ -111,7 +111,8 @@ export function BillSheet({ data }: { data: BillPaper }) {
       </div>
       {data.changed_after_issue && (
         <p className="bill-print__changed" data-testid="bill-changed">
-          {t("billp.changed")}
+          {t("billp.changed_before")} <b>{formatEgp(data.cancelled)}</b>
+          {t("billp.changed_after")}
         </p>
       )}
       <h3 className="bill-print__h">{t("billp.payments")}</h3>

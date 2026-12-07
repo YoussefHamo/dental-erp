@@ -199,6 +199,8 @@ export interface BillPaper {
   paid: Egp;
   /** The credit the clinic holds on this bill, when an undo left the patient owed money. */
   credit: Egp;
+  /** What came off the bill after it was issued, in money: 0.00 unless a reversal landed later. */
+  cancelled: Egp;
   remaining_now: Egp;
   /** True when the bill changed after it was issued: a reversal landed, or it was cancelled. */
   changed_after_issue: boolean;
