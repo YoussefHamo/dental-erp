@@ -527,6 +527,22 @@ class ReceiptView(GenericAPIView):
         return Response(s.receipt_out(inv, pay, request.user))
 
 
+class InvoiceBillView(GenericAPIView):
+    """One bill's own paper, built from the ledger rather than from a stored document.
+
+    The bill's own figures are as of its issue and never move; what has been paid against it is
+    every payment on it, with the drawer and the day; what is left is current, and the paper says
+    so (Main, 8 Dec).
+    """
+
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.INVOICES_READ}
+
+    def get(self, request, pk):
+        inv = _invoice(request, pk)
+        return Response(s.bill_paper_out(statement.bill_paper(inv.patient_id, inv.pk)))
+
+
 class ShiftListCreateView(GenericAPIView):
     permission_classes = [RolePermission]
     permission_map = {"GET": P.SHIFTS_MANAGE, "POST": P.SHIFTS_MANAGE}

@@ -20,6 +20,7 @@ urlpatterns = [
         name="invoice-plan",
     ),
     path("invoices/<int:pk>/receipt/", views.ReceiptView.as_view(), name="invoice-receipt"),
+    path("invoices/<int:pk>/bill/", views.InvoiceBillView.as_view(), name="invoice-bill"),
     path("refund-requests/", views.RefundRequestListView.as_view(), name="refund-request-list"),
     path(
         "refund-requests/new/",

@@ -598,6 +598,36 @@ def receipt_out(inv: Invoice, payment: Payment | None, user) -> dict:
     }
 
 
+def bill_paper_out(paper: dict) -> dict:
+    """The bill's own paper, money as strings: the figures that are the bill's own are as of its
+    issue, and the one that is current says so."""
+    return {
+        **{k: v for k, v in paper.items() if not k.endswith("_pt")},
+        "lines": [
+            {
+                **{k: v for k, v in line.items() if not k.endswith("_pt")},
+                "unit_price": fmt_egp(line["unit_price_pt"]),
+                "discount": fmt_egp(line["discount_pt"]),
+                "total": fmt_egp(line["total_pt"]),
+            }
+            for line in paper["lines"]
+        ],
+        "payments": [
+            {
+                **{k: v for k, v in pay.items() if not k.endswith("_pt")},
+                "amount": fmt_egp(pay["amount_pt"]),
+            }
+            for pay in paper["payments"]
+        ],
+        "gross": fmt_egp(paper["gross_pt"]),
+        "line_discount": fmt_egp(paper["line_discount_pt"]),
+        "invoice_discount": fmt_egp(paper["invoice_discount_pt"]),
+        "total": fmt_egp(paper["total_pt"]),
+        "paid": fmt_egp(paper["paid_pt"]),
+        "remaining_now": fmt_egp(paper["remaining_now_pt"]),
+    }
+
+
 def advance_out(adv) -> dict:
     left = advance_remaining_pt(adv)
     return {

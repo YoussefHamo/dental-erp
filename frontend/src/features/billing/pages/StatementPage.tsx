@@ -10,8 +10,9 @@ import { useMe } from "../../auth/hooks";
 import { PatientBanner } from "../../patients/components/PatientBanner";
 import { usePatient } from "../../patients/hooks";
 import type { Patient } from "../../patients/types";
+import { BillSheet } from "../components/BillSheet";
 import { Receipt } from "../components/Receipt";
-import { usePatientStatement, useReceipt } from "../hooks";
+import { useBill, usePatientStatement, useReceipt } from "../hooks";
 import { formatEgp } from "../money";
 import type { PatientStatement, StatementKind, StatementRow } from "../types";
 
@@ -28,7 +29,19 @@ const KIND: Record<StatementKind, MessageKey> = {
   credit: "stmt.kind.credit",
 };
 
-function RowCells({ row, onReceipt }: { row: StatementRow; onReceipt?: (row: StatementRow) => void }) {
+/** The rows that are a bill's own lines: their invoice number prints that bill. A payment's
+ *  reference names the bill too, but a payment has its receipt, not a bill, to print. */
+const BILL_KINDS: StatementKind[] = ["charge", "reversal", "discount"];
+
+function RowCells({
+  row,
+  onReceipt,
+  onBill,
+}: {
+  row: StatementRow;
+  onReceipt?: (row: StatementRow) => void;
+  onBill?: (invoiceId: number) => void;
+}) {
   const kind = t(KIND[row.kind]);
   // A credit's own label already says what it is, so the caption is not repeated under it.
   const caption = [row.label === kind ? "" : kind, row.counts ? "" : t("stmt.memo")]
@@ -54,7 +67,19 @@ function RowCells({ row, onReceipt }: { row: StatementRow; onReceipt?: (row: Sta
       <td>
         <span className="stmt__label">{row.label}</span>
         {caption && <span className="stmt__kind">{caption}</span>}
-        {row.reference && <span className="stmt__ref ltr num">{row.reference}</span>}
+        {row.reference &&
+          (onBill && row.invoice_id !== null && BILL_KINDS.includes(row.kind) ? (
+            <button
+              className="stmt__ref stmt__ref--bill ltr num"
+              type="button"
+              onClick={() => onBill(row.invoice_id as number)}
+              aria-label={`${t("billp.print")} ${row.reference}`}
+            >
+              {row.reference}
+            </button>
+          ) : (
+            <span className="stmt__ref ltr num">{row.reference}</span>
+          ))}
         {drawer && (
           <span className="stmt__drawer" data-testid={row.payment_id ? `stmt-drawer-${row.payment_id}` : undefined}>
             {drawer}
@@ -145,15 +170,37 @@ export function StatementPage() {
   // for that payment's own id rather than read off the invoice's latest one.
   const [receiptFor, setReceiptFor] = useState<{ invoice: number; payment: number } | null>(null);
   const receipt = useReceipt(receiptFor?.invoice, receiptFor?.payment);
+  // The one bill whose paper is on screen: one page, A4, printed and then taken down again.
+  const [billFor, setBillFor] = useState<number | null>(null);
+  const bill = useBill(billFor);
   const print = () => {
     setReceiptFor(null);
+    setBillFor(null);
     setPrinting(true);
     // The sheet has to be mounted before the print snapshot, and it brings its own paper.
     window.setTimeout(() => printSurface(A4_SHEET), 60);
   };
+  const printBill = (invoiceId: number) => {
+    setPrinting(false);
+    setReceiptFor(null);
+    setBillFor(invoiceId);
+  };
+  // The bill's paper prints once its own data is here, on A4, and comes down when the dialog
+  // closes: two sheets mounted at once would print on the same paper.
+  useEffect(() => {
+    if (billFor === null || !bill.data) return;
+    const timer = window.setTimeout(() => printSurface(A4_SHEET), 60);
+    const done = () => setBillFor(null);
+    window.addEventListener("afterprint", done, { once: true });
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("afterprint", done);
+    };
+  }, [billFor, bill.data]);
   const printReceipt = (row: StatementRow) => {
     if (row.payment_id === null || row.invoice_id === null) return;
     setPrinting(false);
+    setBillFor(null);
     setReceiptFor({ invoice: row.invoice_id, payment: row.payment_id });
   };
   // The receipt prints once its own data is here, on the 80 mm roll: mounted first, then the
@@ -260,7 +307,7 @@ export function StatementPage() {
                   )}
                   {data.rows.map((row, i) => (
                     <tr key={`${row.kind}-${row.reference}-${i}`}>
-                      <RowCells row={row} onReceipt={printReceipt} />
+                      <RowCells row={row} onReceipt={printReceipt} onBill={printBill} />
                     </tr>
                   ))}
                 </tbody>
@@ -270,6 +317,7 @@ export function StatementPage() {
         )}
       </section>
       {printing && data && createPortal(<Sheet patient={p} data={data} />, document.body)}
+      {billFor !== null && bill.data && createPortal(<BillSheet data={bill.data} />, document.body)}
       {receiptFor && receipt.data?.payment && createPortal(
         <div className="receipt-print">
           <Receipt data={receipt.data} />

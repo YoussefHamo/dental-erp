@@ -20,6 +20,9 @@ export const usePatientInvoices = (patient: number, enabled: boolean) =>
   useQuery({ queryKey: ["invoices", "patient", patient], queryFn: () => api.listPatientInvoices(patient), enabled, retry: false });
 export const useReceipt = (id: number | undefined, payment?: number) =>
   useQuery({ queryKey: ["receipt", id, payment], queryFn: () => api.getReceipt(id as number, payment), enabled: !!id });
+/** One bill's own paper. Fetched when a bill is asked for, because it is printed, not browsed. */
+export const useBill = (id: number | null) =>
+  useQuery({ queryKey: ["bill", id], queryFn: () => api.getBill(id as number), enabled: !!id });
 export const useCurrentShift = (branch: number | undefined) =>
   useQuery({ queryKey: ["shift", "current", branch], queryFn: () => api.currentShift(branch as number), enabled: !!branch });
 

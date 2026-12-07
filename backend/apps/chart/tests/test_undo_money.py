@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from django.utils import timezone
 
+from apps.appointments.services.schedule import CAIRO
 from apps.billing.models import (
     Advance,
     AdvanceUse,
@@ -642,7 +643,8 @@ def test_the_statement_names_the_credit_and_prints_the_real_balance(world, patie
     credit_rows = [r for r in data["rows"] if r["kind"] == "credit"]
     assert len(credit_rows) == 1
     assert credit_rows[0]["amount_pt"] == credit.amount_pt == 300_000
-    assert credit_rows[0]["date"] == credit.created_at.date().isoformat()
+    # The clinic's day, not UTC's: a credit written at 00:30 in Cairo belongs to that day.
+    assert credit_rows[0]["date"] == credit.created_at.astimezone(CAIRO).date().isoformat()
     assert credit_rows[0]["counts"] is False
     assert data["totals"]["remaining_pt"] == patient_balance_pt(world["users"]["owner"], patient)
     assert data["totals"]["remaining_pt"] == -300_000
