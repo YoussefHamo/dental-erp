@@ -58,6 +58,8 @@ export const useBranchCounters = (branch: number | undefined) =>
 
 export const useBillable = (patient: number, enabled: boolean) =>
   useQuery({ queryKey: ["billable", patient], queryFn: () => api.billable(patient), enabled, retry: false });
+export const usePatientStatement = (patient: number, enabled: boolean) =>
+  useQuery({ queryKey: ["statement", patient], queryFn: () => api.patientStatement(patient), enabled, retry: false });
 export const useAdvances = (patient: number, enabled: boolean) =>
   useQuery({ queryKey: ["advances", patient], queryFn: () => api.listAdvances(patient), enabled, retry: false });
 

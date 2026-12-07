@@ -21,6 +21,7 @@ from apps.billing.services import (
     pricing,
     refunds,
     shifts,
+    statement,
 )
 from apps.billing.services.common import branch_has_counters, today_cairo
 from apps.core.api.exception_handler import client_ip
@@ -726,6 +727,46 @@ class PatientBalanceView(GenericAPIView):
             {
                 "patient": patient.pk,
                 "balance": fmt_egp(selectors.patient_balance_pt(request.user, patient.pk)),
+            }
+        )
+
+
+class PatientStatementView(GenericAPIView):
+    """The patient's statement: his own money, oldest first, with the balance after every row.
+
+    The patient's side only (Youssef, 7 Dec): what he owes, what he paid, what is left. The
+    company's share and what the company owes are not here.
+    """
+
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.INVOICES_READ}
+    serializer_class = s.ShiftCloseSerializer
+
+    def get(self, request, pk):
+        patient = get_patient_for_user(request.user, pk)
+        data = statement.patient_statement(patient.pk)
+        totals = data["totals"]
+        return Response(
+            {
+                "patient": patient.pk,
+                "patient_name": patient.full_name,
+                "rows": [
+                    {
+                        "date": row["date"],
+                        "kind": row["kind"],
+                        "label": row["label"],
+                        "reference": row["reference"],
+                        "amount": fmt_egp(row["amount_pt"]),
+                        "counts": row["counts"],
+                        "balance": fmt_egp(row["balance_pt"]),
+                    }
+                    for row in data["rows"]
+                ],
+                "totals": {
+                    "charged": fmt_egp(totals["charged_pt"]),
+                    "paid": fmt_egp(totals["paid_pt"]),
+                    "remaining": fmt_egp(totals["remaining_pt"]),
+                },
             }
         )
 

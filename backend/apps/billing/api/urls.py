@@ -59,6 +59,11 @@ urlpatterns = [
     path("advances/", views.AdvanceListCreateView.as_view(), name="advance-list"),
     path("patients/<int:pk>/balance/", views.PatientBalanceView.as_view(), name="patient-balance"),
     path(
+        "patients/<int:pk>/statement/",
+        views.PatientStatementView.as_view(),
+        name="patient-statement",
+    ),
+    path(
         "patients/<int:pk>/billable/",
         views.PatientBillableView.as_view(),
         name="patient-billable",

@@ -17,6 +17,7 @@ import { BookingPage } from "./features/appointments/pages/BookingPage";
 import { InvoiceListPage } from "./features/billing/pages/InvoiceListPage";
 import { InvoicePage } from "./features/billing/pages/InvoicePage";
 import { ShiftPage } from "./features/billing/pages/ShiftPage";
+import { StatementPage } from "./features/billing/pages/StatementPage";
 import { ShiftReviewPage } from "./features/billing/pages/ShiftReviewPage";
 import { ShiftReviewDetailPage } from "./features/billing/pages/ShiftReviewDetailPage";
 import { HomePage } from "./pages/HomePage";
@@ -54,6 +55,7 @@ export const routes: RouteObject[] = [
       { path: "settings/appointments", element: <AppointmentSettingsPage /> },
       { path: "password", element: <PasswordPage /> },
       { path: "patients/:id", element: <PatientFilePage /> },
+      { path: "patients/:id/statement", element: <StatementPage /> },
     ],
   },
 ];

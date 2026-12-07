@@ -1,0 +1,198 @@
+"""The patient's statement: his own money, oldest first, with the balance after every row.
+
+The statement is the patient's side only (Youssef, 7 Dec). What he owes, what he paid, what is
+left. A corporate patient's row carries his own share; the company's share, its approvals and what
+it owes stay on the approvals screens.
+
+The rows come from what already exists, so the screen owes the model nothing:
+
+- a completed procedure is a charge of the patient's frozen share (`patient_share_pt`);
+- a bill's own line with no chart entry behind it (a hand-built charge) is the patient's whole
+  line, because there is no split to read;
+- a reversal subtracts the same share the charge put on: amounts are always stored positive and
+  the sign comes from the kind (MONEY-RULES 37);
+- a payment adds and a refund subtracts, and both are the money that moved;
+- a deposit is money in when it is taken, and its `AdvanceUse` is that same money paying a named
+  bill, never a fresh payment, so a deposit is never counted twice;
+- an undo that drops a bill below what the patient already paid leaves a `PatientCredit` (rule 37):
+  the clinic holding his money. It is neither a payment nor a deposit, so it is its own line -
+  رصيد لصالح المريض - and it does not move the balance, because the money it names is already on
+  the statement as the payment that carried it. Counting it again would take the same money off
+  the balance twice.
+
+Credit balances and instalment plans are not in this view yet, and the screen says so rather than
+quietly leaving them out.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from apps.billing.models import (
+    Advance,
+    AdvanceUse,
+    InvoiceLine,
+    InvoiceStatus,
+    LineKind,
+    PatientCredit,
+    Payment,
+    PaymentKind,
+)
+from apps.chart.models import ProcedureStatus, ToothEntry
+
+
+@dataclass(frozen=True)
+class Row:
+    """One line of the statement.
+
+    `amount_pt` is what the row shows; `counts` says whether it moves the balance. A deposit's use
+    is the only row that does not: the money was counted when it was taken, so applying it to a
+    bill says where it went, and counting it again would take it off the balance twice.
+    """
+
+    date: object
+    kind: str
+    label: str
+    reference: str
+    amount_pt: int
+    counts: bool = True
+
+    def as_dict(self, balance_pt: int) -> dict:
+        return {
+            "date": self.date.isoformat() if self.date else None,
+            "kind": self.kind,
+            "label": self.label,
+            "reference": self.reference,
+            "amount_pt": self.amount_pt,
+            "counts": self.counts,
+            "balance_pt": balance_pt,
+        }
+
+
+def _tooth(entry: ToothEntry) -> str:
+    return f" · {entry.tooth}" if entry.tooth else ""
+
+
+def patient_statement(patient_id: int) -> dict:
+    """The patient's rows and the three totals, in piasters, oldest first."""
+    rows: list[Row] = []
+
+    for entry in (
+        ToothEntry.objects.filter(patient_id=patient_id, status=ProcedureStatus.COMPLETED)
+        .select_related("procedure_type")
+        .order_by("completed_on", "pk")
+    ):
+        rows.append(
+            Row(
+                date=entry.completed_on,
+                kind="charge",
+                label=f"{entry.procedure_type.name_ar}{_tooth(entry)}",
+                reference=f"#{entry.pk}",
+                amount_pt=entry.patient_share_pt or 0,
+            )
+        )
+
+    for line in (
+        InvoiceLine.objects.filter(
+            invoice__patient_id=patient_id,
+            invoice__status=InvoiceStatus.ISSUED,
+            chart_entries__isnull=True,
+        )
+        .select_related("invoice")
+        .order_by("invoice__invoice_date", "pk")
+    ):
+        sign = 1 if line.kind == LineKind.CHARGE else -1
+        rows.append(
+            Row(
+                date=line.invoice.invoice_date,
+                kind="charge" if sign > 0 else "reversal",
+                label=line.name_ar + (f" · {line.tooth}" if line.tooth else ""),
+                reference=line.invoice.number or "",
+                amount_pt=sign * line.total_pt,
+            )
+        )
+
+    for payment in (
+        Payment.objects.filter(invoice__patient_id=patient_id)
+        .select_related("invoice")
+        .order_by("received_at", "pk")
+    ):
+        # Money in takes the debt down; a refund hands it back and puts it up again.
+        is_payment = payment.kind == PaymentKind.PAYMENT
+        rows.append(
+            Row(
+                date=payment.received_at.date(),
+                kind="payment" if is_payment else "refund",
+                label=payment.get_method_display(),
+                reference=payment.invoice.number or "",
+                amount_pt=-payment.amount_pt if is_payment else payment.amount_pt,
+            )
+        )
+
+    for advance in Advance.objects.filter(patient_id=patient_id, is_deleted=False).order_by(
+        "received_at", "pk"
+    ):
+        rows.append(
+            Row(
+                date=advance.received_at.date(),
+                kind="advance",
+                label=advance.get_method_display(),
+                reference=advance.reference,
+                amount_pt=-advance.amount_pt,
+            )
+        )
+
+    for use in (
+        AdvanceUse.objects.filter(invoice__patient_id=patient_id, is_deleted=False)
+        .select_related("invoice")
+        .order_by("used_at", "pk")
+    ):
+        rows.append(
+            Row(
+                date=use.used_at.date(),
+                kind="advance_used",
+                label="دفعة مقدمة على فاتورة",
+                reference=use.invoice.number or "",
+                amount_pt=use.amount_pt,
+                counts=False,
+            )
+        )
+
+    for credit in (
+        PatientCredit.objects.filter(patient_id=patient_id, is_deleted=False)
+        .select_related("invoice")
+        .order_by("created_at", "pk")
+    ):
+        # The money is already on the statement as the payment that carried it; this line says
+        # where part of it now sits, so it is named and not counted (rule 37).
+        rows.append(
+            Row(
+                date=credit.created_at.date(),
+                kind="credit",
+                label="رصيد لصالح المريض",
+                reference=credit.invoice.number or "",
+                amount_pt=credit.amount_pt,
+                counts=False,
+            )
+        )
+
+    rows.sort(key=lambda r: (r.date, r.kind, r.reference))
+    balance = 0
+    charged = 0
+    paid = 0
+    out = []
+    for row in rows:
+        if row.counts:
+            balance += row.amount_pt
+            if row.kind in ("charge", "reversal"):
+                charged += row.amount_pt
+            else:
+                # Money in is a negative delta on the debt; the total the screen shows is what he
+                # actually handed over, so it is the other way up.
+                paid -= row.amount_pt
+        out.append(row.as_dict(balance))
+    return {
+        "patient": patient_id,
+        "rows": out,
+        "totals": {"charged_pt": charged, "paid_pt": paid, "remaining_pt": balance},
+    }
