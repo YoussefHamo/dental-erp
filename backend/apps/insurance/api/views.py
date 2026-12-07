@@ -271,3 +271,37 @@ class ClaimBatchSettleView(GenericAPIView):
             ip=client_ip(request),
         )
         return Response(s.claim_batch_out(batch))
+
+
+class CompanyCoverageView(GenericAPIView):
+    """The payer's coverage rule: what it carries, and the share that pre-fills the amount."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.COMPANIES_READ, "PUT": P.COMPANIES_MANAGE}
+    serializer_class = s.CoverageSetSerializer
+
+    def get(self, request, pk):
+        company = selectors.company_by_id(pk)
+        if company is None:
+            raise NotFoundInBranch("Not found.")
+        rows = company.coverages.filter(is_deleted=False).order_by("procedure_code")
+        return Response({"rules": [s.coverage_out(r) for r in rows]})
+
+    def put(self, request, pk):
+        company = selectors.company_by_id(pk)
+        if company is None:
+            raise NotFoundInBranch("Not found.")
+        d = s.CoverageSetSerializer(data=request.data)
+        d.is_valid(raise_exception=True)
+        rows = [
+            {
+                "procedure_code": r["procedure_code"],
+                "is_covered": r["is_covered"],
+                "share_percent_bp": percent_to_bp(r.get("share_percent")),
+            }
+            for r in d.validated_data["rules"]
+        ]
+        made = service.set_coverage(
+            user=request.user, company=company, rows=rows, ip=client_ip(request)
+        )
+        return Response({"rules": [s.coverage_out(r) for r in made]})

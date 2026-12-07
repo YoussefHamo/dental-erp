@@ -12,12 +12,16 @@ from apps.insurance.models import (
     ClaimBatch,
     Company,
     CompanyKind,
+    PayerKind,
 )
 
 
 class CompanyCreateSerializer(StrictSerializer):
     name = serializers.CharField(max_length=120)
     kind = serializers.ChoiceField(choices=CompanyKind.choices, default=CompanyKind.PRICE_LIST)
+    payer_kind = serializers.ChoiceField(
+        choices=PayerKind.choices, required=False, default=PayerKind.CORPORATE
+    )
     share_percent = serializers.DecimalField(
         max_digits=6, decimal_places=2, required=False, allow_null=True, default=None
     )
@@ -30,6 +34,7 @@ class CompanyCreateSerializer(StrictSerializer):
 class CompanyUpdateSerializer(StrictSerializer):
     name = serializers.CharField(max_length=120, required=False)
     kind = serializers.ChoiceField(choices=CompanyKind.choices, required=False)
+    payer_kind = serializers.ChoiceField(choices=PayerKind.choices, required=False)
     share_percent = serializers.DecimalField(
         max_digits=6, decimal_places=2, required=False, allow_null=True
     )
@@ -79,12 +84,38 @@ def company_out(c: Company, user) -> dict:
     row = {"id": c.pk, "name": c.name, "is_active": c.is_active, "kind": c.kind}
     if user.has_permission_code(P.COMPANIES_READ):
         row |= {
+            "payer_kind": c.payer_kind,
             "share_percent": bp_to_percent(c.share_percent_bp),
             "contract_start": c.contract_start.isoformat() if c.contract_start else None,
             "contract_end": c.contract_end.isoformat() if c.contract_end else None,
             "contact": c.contact,
         }
     return row
+
+
+class CoverageRuleSerializer(StrictSerializer):
+    """One rule: a procedure code, or blank for the blanket rule over every code."""
+
+    procedure_code = serializers.CharField(
+        max_length=30, required=False, allow_blank=True, default=""
+    )
+    is_covered = serializers.BooleanField(required=False, default=True)
+    # A prefill for the reviewer's insurance amount, never a percentage anyone edits as one.
+    share_percent = serializers.DecimalField(
+        max_digits=6, decimal_places=2, required=False, allow_null=True, default=None
+    )
+
+
+class CoverageSetSerializer(StrictSerializer):
+    rules = CoverageRuleSerializer(many=True)
+
+
+def coverage_out(row) -> dict:
+    return {
+        "procedure_code": row.procedure_code,
+        "is_covered": row.is_covered,
+        "share_percent": bp_to_percent(row.share_percent_bp),
+    }
 
 
 class ApprovalRequestSerializer(StrictSerializer):

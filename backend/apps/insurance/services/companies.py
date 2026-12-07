@@ -18,6 +18,7 @@ FIELDS = (
     "name",
     "is_active",
     "kind",
+    "payer_kind",
     "share_percent_bp",
     "contract_start",
     "contract_end",
@@ -145,3 +146,68 @@ def update_company(
         ip=ip,
     )
     return company
+
+
+@transaction.atomic
+def set_coverage(*, user: User, company: Company, rows: list[dict], ip: str | None = None) -> list:
+    """Replace a payer's coverage rules in one write, and say so in the audit log.
+
+    One blank code is the blanket rule; a code row overrides it. Replacing the set rather than
+    patching one row at a time keeps the rule readable: what the desk sees is what the payer says.
+    """
+    from apps.insurance.models import PayerCoverage
+
+    seen: set[str] = set()
+    for row in rows:
+        code = (row.get("procedure_code") or "").strip()
+        if code in seen:
+            raise ValidationFailed(
+                "Two rules name the same procedure.",
+                field_errors={"rules": [f"{code or 'blanket'} is listed twice."]},
+                code="duplicate_coverage_rule",
+            )
+        seen.add(code)
+    before = [
+        {
+            "procedure_code": r.procedure_code,
+            "is_covered": r.is_covered,
+            "share_percent_bp": r.share_percent_bp,
+        }
+        for r in company.coverages.filter(is_deleted=False).order_by("procedure_code")
+    ]
+    for row in company.coverages.filter(is_deleted=False):
+        row.updated_by = user
+        row.delete()  # soft: the payer's history stays readable
+    made = []
+    for row in rows:
+        made.append(
+            PayerCoverage.objects.create(
+                company=company,
+                procedure_code=(row.get("procedure_code") or "").strip(),
+                is_covered=row.get("is_covered", True),
+                share_percent_bp=row.get("share_percent_bp"),
+                created_by=user,
+                updated_by=user,
+            )
+        )
+    record_audit(
+        action=AuditAction.UPDATE,
+        actor=user,
+        branch=None,
+        object_type="insurance.Company",
+        object_id=company.pk,
+        before={"coverage": before},
+        after={
+            "coverage": [
+                {
+                    "procedure_code": r.procedure_code,
+                    "is_covered": r.is_covered,
+                    "share_percent_bp": r.share_percent_bp,
+                }
+                for r in made
+            ]
+        },
+        reason="coverage rule",
+        ip=ip,
+    )
+    return made

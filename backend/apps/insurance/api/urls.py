@@ -7,6 +7,11 @@ urlpatterns = [
     path("companies/<int:pk>/", views.CompanyDetailView.as_view(), name="company-detail"),
     path("companies/<int:pk>/prices/", views.CompanyPricesView.as_view(), name="company-prices"),
     path(
+        "companies/<int:pk>/coverage/",
+        views.CompanyCoverageView.as_view(),
+        name="company-coverage",
+    ),
+    path(
         "chart/entries/<int:pk>/approval/",
         views.EntryApprovalView.as_view(),
         name="entry-approval",
