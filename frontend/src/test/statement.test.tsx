@@ -42,8 +42,8 @@ const receipt = {
   printed_for: "2026-12-01T11:24:00Z",
   patient: { full_name: patient.full_name, file_number: patient.file_number }, payer: null,
   lines: [{ name_ar: "خلع · 38", tooth: "38", quantity: 1, unit_price: "800.00", discount: "0.00", total: "800.00", kind: "charge" as const, is_reversal: false }],
-  gross: "800.00", discount: "0.00", total: "800.00", paid: "500.00", credit: "0.00", remaining: "300.00",
-  remaining_after: "300.00", drawer,
+  gross: "800.00", discount: "0.00", total: "800.00",
+  bill_remaining_after: "300.00", remaining_after: "300.00", drawer,
   payment: {
     kind: "payment" as const, method: "cash" as const, amount: "500.00", reference: "", payer_name: "",
     late_collection: false, cashier: drawer.cashier, approved_by: "", approved_at: null, voucher: false,

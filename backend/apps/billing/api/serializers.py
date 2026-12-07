@@ -22,7 +22,7 @@ from apps.billing.services.common import advance_remaining_pt, branch_has_counte
 from apps.billing.services.completed import company_share_pt, gross_pt, patient_share_pt
 from apps.billing.services.installments import plan_status
 from apps.billing.services.invoices import LineIn
-from apps.billing.services.statement import balance_after_payment, drawer_block
+from apps.billing.services.statement import balance_after_payment, bill_as_of, drawer_block
 from apps.core.api.base import StrictSerializer
 
 
@@ -515,6 +515,7 @@ def receipt_out(inv: Invoice, payment: Payment | None, user) -> dict:
     under the patient as more money lands (Main, 7 Dec).
     """
     m = selectors.invoice_money(inv)
+    as_of = bill_as_of(payment) if payment is not None else None
     approval = None
     if payment is not None and payment.kind == PaymentKind.REFUND:
         approval = (
@@ -553,12 +554,13 @@ def receipt_out(inv: Invoice, payment: Payment | None, user) -> dict:
             }
             for ln in inv.lines.order_by("position")
         ],
-        "gross": fmt_egp(m["gross_pt"]),
-        "discount": fmt_egp(m["discount_pt"]),
-        "total": fmt_egp(m["total_pt"]),
-        "paid": fmt_egp(m["paid_pt"]),
-        "credit": fmt_egp(m["credit_pt"]),
-        "remaining": fmt_egp(m["remaining_pt"]),
+        # Every figure on the paper is as of the payment, not as of now: the bill as it stood when
+        # the money was taken, and what was left on it and on the patient after. A receipt that
+        # grew as more money landed was the defect (Main, 7 Dec).
+        "gross": fmt_egp(as_of["gross_pt"]) if as_of else fmt_egp(m["gross_pt"]),
+        "discount": fmt_egp(as_of["discount_pt"]) if as_of else fmt_egp(m["discount_pt"]),
+        "total": fmt_egp(as_of["total_pt"]) if as_of else fmt_egp(m["total_pt"]),
+        "bill_remaining_after": None if as_of is None else fmt_egp(as_of["remaining_pt"]),
         "remaining_after": _remaining_after(inv.patient_id, payment),
         # The drawer the money landed in: the shift, its cashier and its counter. Printed on the
         # paper so a payment can be traced to the drawer it went into (Youssef, 7 Dec).

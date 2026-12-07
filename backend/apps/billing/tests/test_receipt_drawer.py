@@ -131,3 +131,23 @@ def test_a_receipt_for_a_payment_in_a_shift_that_has_closed(world):
     assert data["drawer"]["closed_at"] is not None
     assert data["drawer"]["opened_at"] == shift["opened_at"]
     assert data["remaining_after"] == "0.00"
+
+
+def test_a_later_payment_leaves_an_earlier_receipt_untouched(world):
+    open_shift(world, at=a_counter(world))
+    inv = issued(world)  # 850.00
+    paid = pay(world, inv["id"], 50_000)
+    assert paid.status_code == 201, paid.json()
+    payment_id = paid.json()["payments"][-1]["id"]
+
+    before = receipt(world, inv["id"], payment_id)
+    # The rest of the bill is paid afterwards. Not one figure on the first receipt may move: it is
+    # a paper for the moment the 500 was taken (Main, 7 Dec).
+    later = pay(world, inv["id"], 35_000)
+    assert later.status_code == 201, later.json()
+
+    after = receipt(world, inv["id"], payment_id)
+    assert after == before
+    assert after["total"] == "850.00"
+    assert after["bill_remaining_after"] == "350.00"
+    assert after["remaining_after"] == "350.00"

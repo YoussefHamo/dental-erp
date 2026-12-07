@@ -146,6 +146,37 @@ def drawer_block(payment: Payment) -> dict:
     }
 
 
+def bill_as_of(payment: Payment) -> dict:
+    """The bill as it stood when this payment was taken, and what was left on it afterwards.
+
+    The invoice's stored totals are its own arithmetic; this only takes away what did not exist
+    yet at that moment - the lines added later (an undo adds a reversal line rather than editing
+    the old one, so a bill can still change after the money was taken) and the payments that came
+    after this one. A receipt printed from the invoice's figures today would grow after the fact.
+    """
+    inv = payment.invoice
+    gross = inv.gross_pt
+    discount = inv.discount_pt
+    for line in inv.lines.filter(created_at__gt=payment.received_at):
+        sign = 1 if line.kind == LineKind.CHARGE else -1
+        gross -= sign * line.quantity * line.unit_price_pt
+        discount -= sign * line.discount_pt
+    total = gross - discount - inv.invoice_discount_pt
+    paid = 0
+    for other in inv.payments.filter(
+        Q(received_at__lt=payment.received_at)
+        | Q(received_at=payment.received_at, pk__lte=payment.pk)
+    ):
+        paid += other.amount_pt if other.kind == PaymentKind.PAYMENT else -other.amount_pt
+    return {
+        "gross_pt": gross,
+        "discount_pt": discount,
+        "total_pt": total,
+        "paid_pt": paid,
+        "remaining_pt": max(total - paid, 0),
+    }
+
+
 def balance_after_payment(patient_id: int, payment_id: int) -> int | None:
     """What the patient still owed right after that payment, from this ledger's own running balance.
 

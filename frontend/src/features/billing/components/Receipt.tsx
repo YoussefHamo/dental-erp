@@ -1,5 +1,4 @@
 import { t, type MessageKey } from "../../../i18n";
-import { clockFromIso } from "../../../lib/clock";
 import logoUrl from "../../../img/logo.jpg";
 import { code128Bars } from "../barcode";
 import { formatEgp } from "../money";
@@ -7,6 +6,11 @@ import type { Receipt as ReceiptData } from "../types";
 
 const dateFmt = new Intl.DateTimeFormat("ar-EG-u-nu-latn-ca-gregory", {
   day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Cairo",
+});
+/** The clock in Arabic too: a paper that says 10:28 PM in the middle of Arabic text makes the
+ *  reader translate one number (Main, 7 Dec). */
+const timeFmt = new Intl.DateTimeFormat("ar-EG-u-nu-latn-ca-gregory", {
+  hour: "numeric", minute: "2-digit", timeZone: "Africa/Cairo",
 });
 
 /** One module is 0.25 mm: 5 dots at 203 dpi, so no bar is ever rounded to a different width. */
@@ -42,7 +46,7 @@ export function Receipt({ data }: { data: ReceiptData }) {
           <span className="v" data-testid="receipt-date">
             <bdi>{dateFmt.format(new Date(data.printed_for))}</bdi>
             {" · "}
-            <bdi className="num" dir="ltr">{clockFromIso(data.printed_for)}</bdi>
+            <bdi className="num">{timeFmt.format(new Date(data.printed_for))}</bdi>
           </span>
         </div>
         <div><span className="k">المريض</span><span className="v">{data.patient.full_name} · <span className="num ltr">{data.patient.file_number}</span></span></div>
@@ -69,11 +73,11 @@ export function Receipt({ data }: { data: ReceiptData }) {
             <span className="v" data-testid="receipt-shift-window">
               <bdi className="date">{dateFmt.format(new Date(data.drawer.opened_at))}</bdi>
               {" · "}
-              <bdi className="num" dir="ltr">{clockFromIso(data.drawer.opened_at)}</bdi>
+              <bdi className="num">{timeFmt.format(new Date(data.drawer.opened_at))}</bdi>
               {data.drawer.closed_at ? (
                 <>
                   {" - "}
-                  <bdi className="num" dir="ltr">{clockFromIso(data.drawer.closed_at)}</bdi>
+                  <bdi className="num">{timeFmt.format(new Date(data.drawer.closed_at))}</bdi>
                   {" · "}
                   {t("receipt.shift_closed")}
                 </>
@@ -109,20 +113,14 @@ export function Receipt({ data }: { data: ReceiptData }) {
             <span className="v">{formatEgp(p.amount)}</span>
           </div>
         )}
-        {/* The bill's running total, named for what it is: the payments taken on this bill up to
-            now, which on a second payment includes money taken after this receipt's. The only
-            figure on this paper that says "after this payment" is the one below it. */}
-        {(!p || Number(data.paid) !== Number(p.amount)) && (
-          <div data-testid="receipt-paid"><span>{t("receipt.paid_so_far")}</span><span className="v">{formatEgp(data.paid)}</span></div>
+        {/* What is left on this bill after the payment, and on the patient after it. Both are
+            the figures as of this payment: nothing here is today's number (Main, 7 Dec). */}
+        {data.bill_remaining_after !== null && (
+          <div data-testid="receipt-bill-remaining-after">
+            <span>{t("receipt.remaining_bill_after")}</span>
+            <span className="v">{formatEgp(data.bill_remaining_after)}</span>
+          </div>
         )}
-        {Number(data.credit) > 0 && <div><span>{t("bill.credit")}</span><span className="v">{formatEgp(data.credit)}</span></div>}
-        {/* Two different figures, and each says which one it is: what is left on this bill as of
-            now, and what the patient still owed at the moment this payment was taken. A receipt
-            that printed only "المتبقي" left the reader to guess (Main, 7 Dec). */}
-        <div>
-          <span>{t("receipt.remaining_bill")}</span>
-          <span className="v">{formatEgp(data.remaining)}</span>
-        </div>
         {data.remaining_after !== null && (
           <div className="strong" data-testid="receipt-remaining-after">
             <span>{t("receipt.remaining_after")}</span>

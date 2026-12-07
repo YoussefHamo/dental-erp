@@ -105,9 +105,10 @@ export interface Receipt {
   patient: { full_name: string; file_number: string };
   payer: null | { company: string; medical_card_number: string };
   lines: { name_ar: string; tooth: string; quantity: number; unit_price: Egp; discount: Egp; total: Egp; kind: "charge" | "reversal"; is_reversal: boolean }[];
-  gross: Egp; discount: Egp; total: Egp; paid: Egp; credit: Egp; remaining: Egp;
-  /** What the patient still owed right after this payment, from the statement's own running
-   *  balance - not `remaining`, which is the bill's as of now. Null when there is no payment. */
+  /** Every money figure is as of this payment: the bill as it stood when the money was taken, and
+   *  what was left on it and on the patient right after. Nothing here moves later. */
+  gross: Egp; discount: Egp; total: Egp;
+  bill_remaining_after: Egp | null;
   remaining_after: Egp | null;
   drawer: Drawer | null;
   payment: null | {
