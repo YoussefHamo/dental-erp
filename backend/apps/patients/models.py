@@ -85,6 +85,9 @@ class Patient(BranchScopedModel):
         "insurance.Company", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
     medical_card_number = models.CharField(max_length=30, blank=True, default="")
+    # The card's expiry, used for one thing: a warning when the desk books (Youssef, 7 Dec). It
+    # never blocks a booking and never changes a price.
+    card_expiry = models.DateField(null=True, blank=True)
     # The share of the company's listed price the card covers (MONEY-RULES 33): 10000 means the
     # company carries the whole price and the patient nothing, which is the usual case (Youssef,
     # voice 59382664). Only a corporate patient has a card; a cash patient keeps the whole 100%.

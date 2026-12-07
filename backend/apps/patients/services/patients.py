@@ -55,6 +55,7 @@ EDITABLE_FIELDS = (
     "payer_type",
     "company_id",
     "medical_card_number",
+    "card_expiry",
     "coverage_percent_bp",
 )
 MEDICAL_WRITE_FIELDS = (

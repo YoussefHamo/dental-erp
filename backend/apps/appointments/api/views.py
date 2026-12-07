@@ -22,6 +22,7 @@ from apps.core.api.exception_handler import client_ip
 from apps.core.errors import NotFoundInBranch, PermissionDeniedForRole, ValidationFailed
 from apps.core.permissions import RolePermission
 from apps.core.permissions_registry import P
+from apps.patients.services.cards import card_warnings
 from apps.patients.services.patients import get_patient_for_user
 
 
@@ -153,7 +154,10 @@ class AppointmentCreateView(GenericAPIView):
             source=source,
             ip=client_ip(request),
         )
-        return Response(appointment_out(_reload(request, appt.pk)), status=201)
+        out = appointment_out(_reload(request, appt.pk))
+        # Warnings, never a refusal: the booking is already made (Youssef, 7 Dec).
+        out["warnings"] = card_warnings(patient)
+        return Response(out, status=201)
 
 
 def _reload(request, pk):
