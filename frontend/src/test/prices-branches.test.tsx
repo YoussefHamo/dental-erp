@@ -1,3 +1,4 @@
+import { beforeEach } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -16,6 +17,13 @@ const accountant = {
   ...receptionMe,
   permissions: ["pricing.read", "branches.read"],
 };
+const procedureTypes = {
+  types: [
+    { id: 5, code: "root_canal", name_ar: "علاج لب", color: "#D97706", sort: 4, xray_note: true },
+    { id: 6, code: "crown", name_ar: "تركيبات زيركون", color: "#7C3AED", sort: 5, xray_note: false },
+  ],
+};
+
 const signedIn = (me: typeof receptionMe) =>
   http.get("/api/v1/auth/me/", () => HttpResponse.json(me));
 
@@ -68,6 +76,10 @@ const book = {
     },
   ],
 };
+
+beforeEach(() => {
+  server.use(http.get("/api/v1/chart/procedure-types/", () => HttpResponse.json(procedureTypes)));
+});
 
 describe("Settings > Prices", () => {
   it("shows each price with where it came from, and a queued change under it", async () => {
@@ -354,5 +366,41 @@ describe("Settings > Prices, a row load that fails", () => {
     expect(await screen.findByText(ar["pr.error"])).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "أخصائي" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "استشاري" })).toBeInTheDocument();
+  });
+});
+
+describe("Settings > Procedure types, the X-ray note", () => {
+  it("flips the note with pricing.manage, one flag at a time", async () => {
+    let patched: unknown = null;
+    server.use(
+      signedIn(owner),
+      http.get("/api/v1/billing/prices/", () => HttpResponse.json(book)),
+      http.patch("/api/v1/chart/procedure-types/6/", async ({ request }) => {
+        patched = await request.json();
+        return HttpResponse.json({ ...procedureTypes.types[1], xray_note: true });
+      }),
+    );
+    renderApp("/settings/prices");
+    const card = (await screen.findByText(ar["pr.types.title"])).closest(".card") as HTMLElement;
+    const row = (await within(card).findByText("تركيبات زيركون")).closest("tr") as HTMLElement;
+    const box = within(row).getByRole("checkbox");
+    expect(box).not.toBeChecked();
+    await userEvent.click(box);
+    await waitFor(() => expect(patched).toEqual({ xray_note: true }));
+  });
+
+  it("shows the note read-only to someone who may read prices but not change them", async () => {
+    server.use(
+      signedIn(accountant),
+      http.get("/api/v1/billing/prices/", () => HttpResponse.json(book)),
+    );
+    renderApp("/settings/prices");
+    const card = (await screen.findByText(ar["pr.types.title"])).closest(".card") as HTMLElement;
+    await within(card).findByText("تركيبات زيركون");
+    const boxes = within(card).getAllByRole("checkbox");
+    expect(boxes.length).toBe(2);
+    for (const box of boxes) expect(box).toBeDisabled();
+    // and it still says which types need one
+    expect(within(card).getByText(ar["pr.types.on"])).toBeInTheDocument();
   });
 });

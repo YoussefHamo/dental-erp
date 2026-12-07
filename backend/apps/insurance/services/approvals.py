@@ -254,7 +254,11 @@ def decide_approval(
             field_errors={"approved_percent": ["Between 0 and 100."]},
             code="bad_approval_percent",
         )
-    if status == ApprovalStatus.PARTIAL and not 100 <= (approved_percent_bp or 0) < 10_000:
+    if (
+        status == ApprovalStatus.PARTIAL
+        and amount is None
+        and not 100 <= (approved_percent_bp or 0) < 10_000
+    ):
         raise ValidationFailed(
             "A partial approval is a percent from 1 to 99; 100 is a full approval.",
             field_errors={"approved_percent": ["Between 1 and 99."]},
@@ -382,13 +386,23 @@ def _gross_today(entry: ToothEntry) -> int:
     procedure = entry.procedure_type.billing_procedure
     if procedure is None or entry.doctor_id is None:
         return 0
+    # A price-list company is priced from its own list, a percent company and cash from the
+    # center's: the same rule completion freezes by, so the figure shown is the figure charged.
+    patient = entry.patient
+    company = (
+        patient.company
+        if patient.payer_type == "corporate"
+        and patient.company is not None
+        and patient.company.kind == CompanyKind.PRICE_LIST
+        else None
+    )
     try:
         row = price_for(
             procedure,
             entry.branch_id,
             grade_of(entry.doctor_id),
             timezone.localdate(),
-            company=None,
+            company=company,
         )
     except InvariantViolation:
         return 0

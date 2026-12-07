@@ -179,10 +179,14 @@ class ApprovalDecisionView(GenericAPIView):
             status=values.get("status"),
             approved_percent_bp=percent_to_bp(values.get("approved_percent")),
             company_percent_bp=percent_to_bp(values.get("company_percent")),
+            # The serializer hands back a Decimal; parse_egp speaks in the strings the screen
+            # sends, so the figure is fixed to two places before it becomes piasters.
             insurance_amount_pt=(
-                None if share is None else parse_egp(share, field="insurance_amount")
+                None if share is None else parse_egp(f"{share:.2f}", field="insurance_amount")
             ),
-            total_override_pt=None if total is None else parse_egp(total, field="total_amount"),
+            total_override_pt=(
+                None if total is None else parse_egp(f"{total:.2f}", field="total_amount")
+            ),
             reason=values.get("reason", ""),
             ip=client_ip(request),
         )

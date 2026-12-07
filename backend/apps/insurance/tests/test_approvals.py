@@ -7,6 +7,7 @@ colour, and a rejection leaves the patient the whole price when the procedure is
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -16,7 +17,8 @@ from apps.chart.models import ProcedureType
 from apps.chart.services import record_entry, set_entry_status
 from apps.core.errors import InvariantViolation
 from apps.core.tests.helpers import logged_in_client
-from apps.insurance.models import ApprovalStatus, Company, CompanyKind
+from apps.insurance.models import ApprovalRequest, ApprovalStatus, Company, CompanyKind
+from apps.insurance.services.approvals import claim_band
 from apps.patients.models import Patient
 from apps.patients.tests.helpers import payload
 
@@ -538,3 +540,121 @@ def test_a_branch_with_no_reviewer_tells_the_owner(world, priced_type):
     assert not Notification.objects.filter(
         kind="approval_requested", user=world["users"]["auditor"]
     ).exists()
+
+
+# ---- the reviewer types the amounts (Youssef, 7 Dec) -------------------------------------------
+
+
+def chart_row(world, patient_id, entry_pk):
+    rows = world["c"]["reception"].get(f"/api/v1/patients/{patient_id}/chart/").json()["entries"]
+    return next(e for e in rows if e["id"] == entry_pk)
+
+
+def test_the_insurance_amount_is_the_answer_and_the_patient_carries_the_rest(
+    world, priced_type, reviewer
+):
+    # 2,500 is the company's listed price; 1,500 of it leaves 1,000 with the patient.
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    request_id = ask(world, entry).json()["id"]
+    r = decide(reviewer, request_id, insurance_amount="1500.00")
+    assert r.status_code == 200, r.json()
+    body = r.json()
+    assert body["status"] == ApprovalStatus.PARTIAL
+    assert Decimal(body["approved_amount"]) == Decimal("1500.00")
+    assert Decimal(body["patient_amount"]) == Decimal("1000.00")
+    assert Decimal(body["total_amount"]) == Decimal("2500.00")
+    assert body["total_overridden"] is False
+    set_entry_status(user=world["doctor"], entry=entry, status="completed")
+    entry.refresh_from_db()
+    assert entry.gross_pt == 250_000
+    assert entry.company_share_pt == 150_000
+    assert entry.patient_share_pt == 100_000
+
+
+def test_an_amount_that_covers_the_whole_price_is_an_approval_and_paints_green(
+    world, priced_type, reviewer
+):
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    request_id = ask(world, entry).json()["id"]
+    r = decide(reviewer, request_id, insurance_amount="2500.00")
+    assert r.status_code == 200, r.json()
+    assert r.json()["status"] == ApprovalStatus.APPROVED
+    assert Decimal(r.json()["patient_amount"]) == Decimal("0.00")
+    entry.refresh_from_db()
+    assert claim_band(entry) == "full"
+    set_entry_status(user=world["doctor"], entry=entry, status="completed")
+    entry.refresh_from_db()
+    assert entry.patient_share_pt == 0
+
+
+def test_a_total_typed_for_one_procedure_never_touches_the_price_list(world, priced_type, reviewer):
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    request_id = ask(world, entry).json()["id"]
+    r = decide(reviewer, request_id, total_amount="2000.00", insurance_amount="2000.00")
+    assert r.status_code == 200, r.json()
+    body = r.json()
+    assert Decimal(body["total_amount"]) == Decimal("2000.00")
+    assert body["total_overridden"] is True
+    assert Decimal(body["patient_amount"]) == Decimal("0.00")
+    # the approvals row says the total is not the book price (the screen shows the marker)
+    listed = reviewer.get("/api/v1/approvals/?status=approved").json()
+    assert next(a for a in listed if a["id"] == request_id)["total_overridden"] is True
+    set_entry_status(user=world["doctor"], entry=entry, status="completed")
+    entry.refresh_from_db()
+    assert entry.gross_pt == 200_000
+    assert entry.company_share_pt == 200_000
+    assert entry.patient_share_pt == 0
+    # and the list every other patient is priced from still says 2,500
+    assert ProcedurePrice.objects.get(company__isnull=False).amount_pt == 250_000
+
+
+def test_an_amount_over_the_total_leaves_the_patient_nothing(world, priced_type, reviewer):
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    request_id = ask(world, entry).json()["id"]
+    r = decide(reviewer, request_id, total_amount="2000.00", insurance_amount="3000.00")
+    assert r.status_code == 200, r.json()
+    assert Decimal(r.json()["patient_amount"]) == Decimal("0.00")
+    set_entry_status(user=world["doctor"], entry=entry, status="completed")
+    entry.refresh_from_db()
+    assert entry.gross_pt == 200_000
+    assert entry.patient_share_pt == 0
+
+
+def test_a_zero_amount_is_a_rejection_and_still_needs_the_reason(world, priced_type, reviewer):
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    request_id = ask(world, entry).json()["id"]
+    refused = decide(reviewer, request_id, insurance_amount="0.00")
+    assert refused.status_code == 400, refused.json()
+    ok = decide(reviewer, request_id, insurance_amount="0.00", reason="غير مغطى في العقد")
+    assert ok.status_code == 200, ok.json()
+    assert ok.json()["status"] == ApprovalStatus.REJECTED
+    entry.refresh_from_db()
+    assert claim_band(entry) == "rejected"
+
+
+def test_a_negative_amount_never_reaches_the_request(world, priced_type, reviewer):
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    request_id = ask(world, entry).json()["id"]
+    r = decide(reviewer, request_id, insurance_amount="-1.00")
+    assert r.status_code == 400, r.json()
+    assert ApprovalRequest.objects.get(pk=request_id).status == ApprovalStatus.REQUESTED
+
+
+def test_the_colour_is_read_off_the_money_not_the_status(world, priced_type, reviewer):
+    # A ninety percent approval is an approval and still leaves the patient a tenth, so the chart
+    # must not paint it green.
+    _, patient_id = company_patient(world, coverage="90.00")
+    entry = planned(world, priced_type, patient_id)
+    assert claim_band(entry) == "none"
+    request_id = ask(world, entry).json()["id"]
+    entry.refresh_from_db()
+    assert claim_band(entry) == "waiting"
+    decide(reviewer, request_id, insurance_amount="2250.00")
+    entry.refresh_from_db()
+    assert claim_band(entry) == "share"
