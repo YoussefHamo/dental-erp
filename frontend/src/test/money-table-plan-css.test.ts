@@ -88,6 +88,20 @@ describe("nothing on a money screen is cut mid-token at rest", () => {
     expect(phone).toMatch(/\.lines-scroll,\s*\n?\s*\.table-scroll\s*\{[\s\S]*?background-attachment:\s*local,\s*local,\s*scroll,\s*scroll/);
   });
 
+  it("a table that hides its header row puts the header's words on the cells", () => {
+    // إجراءات was cut to إجراءا in a 38px header at 360, because the column was fixed narrower than
+    // the word and a fixed width beats content. Where the header row goes away, the label rides on
+    // the cell and the cell takes its own width, so the same word cannot be cut the same way.
+    const reports = readFileSync(resolve(process.cwd(), "src/styles/reports.css"), "utf8");
+    const phone = block(reports, "@media (max-width: 560px)");
+    expect(phone).not.toBe("");
+    expect(phone).toMatch(/\.reports__table thead\s*\{\s*display:\s*none/);
+    expect(phone).toMatch(/td\[data-label\]::before[^{]*\{[^}]*content:\s*attr\(data-label\)/);
+    // and the cell is never squeezed below its own label and figure
+    expect(phone).toMatch(/flex:\s*0 0 auto/);
+    expect(phone).not.toMatch(/table-layout:\s*fixed/);
+  });
+
   it("a figure is never shortened with an ellipsis", () => {
     for (const { sel, body } of rules(components)) {
       if (!/money-table|\.cell-num|\.num\b/.test(sel)) continue;
@@ -162,11 +176,12 @@ describe("a money table's figure goes through the shared money formatter", () =>
 /** A money component is a file that formats money: it calls `formatEgp`. A figure built with
  *  `toFixed` is a string that looks like money and is not grouped like the rest of the app, and the
  *  approvals page had four of them beside properly formatted figures (reviewer + Main, 7 Dec). */
-const moneyComponents = readdirSync(resolve(process.cwd(), "src/features"), { recursive: true, encoding: "utf8" })
+const moneyComponents = readdirSync(resolve(process.cwd(), "src"), { recursive: true, encoding: "utf8" })
   .filter((file) => file.endsWith(".ts") || file.endsWith(".tsx"))
+  .filter((file) => !file.startsWith("test/") && !file.startsWith("test\\"))
   .map((file) => ({
     path: file,
-    src: readFileSync(resolve(process.cwd(), "src/features", file), "utf8"),
+    src: readFileSync(resolve(process.cwd(), "src", file), "utf8"),
   }))
   .filter((file) => /\bformatEgp\b/.test(file.src));
 

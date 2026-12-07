@@ -7,7 +7,7 @@ import { useBranch } from "../features/shell/branchContext";
 import { useReports } from "../features/reports/hooks";
 import type { Report, ReportMoneyRow } from "../features/reports/types";
 import { addDays, cairoToday } from "../features/appointments/time";
-import { formatEgp } from "../features/billing/money";
+import { formatEgp, fromPiasters, toPiasters } from "../features/billing/money";
 import { t } from "../i18n";
 import { formatLongDate } from "../lib/format";
 import { LoadError } from "../design-system/LoadError";
@@ -26,8 +26,9 @@ const previousMonthStart = (day: string) => {
 const periodText = (start: string, end: string) =>
   start === end ? longDay(start) : `${longDay(start)} - ${longDay(end)}`;
 
+/** A column total, added up in piasters so it is the sum of the rows and not of their rounding. */
 const sumOf = (rows: ReportMoneyRow[], field: "gross" | "patient" | "company") =>
-  formatEgp(rows.reduce((total, row) => total + Number(row[field]), 0).toFixed(2));
+  formatEgp(fromPiasters(rows.reduce((total, row) => total + toPiasters(row[field]), 0)));
 
 function PeriodPill({ start, end }: { start: string; end: string }) {
   return (
@@ -99,10 +100,18 @@ function MoneyTable({
                     {row.name}
                     {withCode && row.code && <span className="muted"> · {row.code}</span>}
                   </td>
-                  <td className="cell-num num">{row.procedures}</td>
-                  <td className="cell-num num">{formatEgp(row.gross)}</td>
-                  <td className="cell-num num">{formatEgp(row.patient)}</td>
-                  <td className="cell-num num">{formatEgp(row.company)}</td>
+                  <td className="cell-num num" data-label={t("reports.col.procedures")}>
+                    {row.procedures}
+                  </td>
+                  <td className="cell-num num" data-label={t("reports.col.gross")}>
+                    {formatEgp(row.gross)}
+                  </td>
+                  <td className="cell-num num" data-label={t("reports.col.patient")}>
+                    {formatEgp(row.patient)}
+                  </td>
+                  <td className="cell-num num" data-label={t("reports.col.company")}>
+                    {formatEgp(row.company)}
+                  </td>
                 </tr>
               ))
             )}
@@ -110,11 +119,19 @@ function MoneyTable({
           {rows.length > 0 && (
             <tfoot>
               <tr>
-                <th>{t("reports.col.total")}</th>
-                <th className="cell-num num">{rows.reduce((n, row) => n + row.procedures, 0)}</th>
-                <th className="cell-num num">{sumOf(rows, "gross")}</th>
-                <th className="cell-num num">{sumOf(rows, "patient")}</th>
-                <th className="cell-num num">{sumOf(rows, "company")}</th>
+                <th>{t("reports.col.grand_total")}</th>
+                <th className="cell-num num" data-label={t("reports.col.procedures")}>
+                  {rows.reduce((n, row) => n + row.procedures, 0)}
+                </th>
+                <th className="cell-num num" data-label={t("reports.col.gross")}>
+                  {sumOf(rows, "gross")}
+                </th>
+                <th className="cell-num num" data-label={t("reports.col.patient")}>
+                  {sumOf(rows, "patient")}
+                </th>
+                <th className="cell-num num" data-label={t("reports.col.company")}>
+                  {sumOf(rows, "company")}
+                </th>
               </tr>
             </tfoot>
           )}

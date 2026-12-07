@@ -24,22 +24,41 @@ describe("the reports tables on a phone", () => {
   const reports = readFileSync(resolve(process.cwd(), "src/styles/reports.css"), "utf8");
   const components = readFileSync(resolve(process.cwd(), "src/styles/components.css"), "utf8");
 
-  it("drops the 460px floor that made every total a sideways scroll", () => {
+  it("drops the fixed column plan that painted one cell over the next", () => {
+    // Five columns need 384px at the phone type size and the card gives the table 302px at 360:
+    // a fixed plan can only fit them by drawing إجراءات over الإجمالي, which is what it did, and by
+    // running the totals row over itself (360 and 390, 7 Dec).
     const phone = block(reports, "@media (max-width: 560px)");
     expect(phone).not.toBe("");
-    expect(phone).toMatch(/\.reports__table\s*\{[^}]*min-width:\s*0/);
-    expect(phone).toMatch(/\.reports__table\s*\{[^}]*table-layout:\s*fixed/);
+    expect(phone).not.toMatch(/table-layout:\s*fixed/);
+    expect(phone).not.toMatch(/nth-child\(n \+ 3\)/);
     // The wrap stops being a scroller on a phone: nothing is hidden off the edge of the card.
     expect(phone).toMatch(/\.reports__table-wrap\s*\{[^}]*overflow-x:\s*visible/);
   });
 
-  it("keeps a width for the figure columns, so the numbers stay whole", () => {
+  it("stacks a row, and a cell takes the width of its own label and figure", () => {
     const phone = block(reports, "@media (max-width: 560px)");
-    // Column 2 is the procedure count; every column after it is money.
-    expect(phone).toMatch(/\.reports__table th:nth-child\(n \+ 3\)/);
-    expect(phone).toMatch(/\.reports__table td\.num[^}]*white-space:\s*nowrap/);
-    // The name column is the one that wraps, never a figure.
-    expect(phone).toMatch(/\.reports__table th,\s*\n?\s*\.reports__table td\s*\{[^}]*white-space:\s*normal/);
+    expect(phone).toMatch(/\.reports__table tbody tr,\s*\n?\s*\.reports__table tfoot tr\s*\{[^}]*display:\s*flex/);
+    // never shrunk below its content: that is what keeps a figure whole without a column width
+    expect(phone).toMatch(/flex:\s*0 0 auto/);
+    expect(phone).toMatch(/\.reports__table thead\s*\{\s*display:\s*none/);
+  });
+
+  it("carries every column's name on the cells, because the header row is gone", () => {
+    const page = readFileSync(resolve(process.cwd(), "src/pages/ReportsPage.tsx"), "utf8");
+    const labels = new Set(
+      [...page.matchAll(/data-label=\{t\("(reports\.col\.[a-z_]+)"\)\}/g)].map((m) => m[1]),
+    );
+    expect(labels).toEqual(
+      new Set([
+        "reports.col.procedures",
+        "reports.col.gross",
+        "reports.col.patient",
+        "reports.col.company",
+      ]),
+    );
+    const phone = block(reports, "@media (max-width: 560px)");
+    expect(phone).toMatch(/content:\s*attr\(data-label\)/);
   });
 
   it("lets a status pill wrap instead of pushing its table past the card", () => {
