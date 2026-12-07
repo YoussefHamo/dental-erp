@@ -223,14 +223,17 @@ def test_39_the_reviewer_queue_carries_what_he_checks(world):
     assert row["requested_by"]["full_name"] and row["requested_at"]
     assert row["can_decide"] is True and row["can_execute"] is False
     assert row["can_cancel"] is False  # the reviewer does not cancel; the manager does
-    # The reviewer does not hold the asking right at all: he answers, he does not ask.
-    assert (
-        world["c"]["auditor"]
-        .post(
-            "/api/v1/refund-requests/new/",
-            {"payment": pid, "amount": "1.00", "reason": "سبب"},
-            format="json",
-        )
-        .status_code
-        == 403
+    # The reviewer carries reception's set now (owner, 7 Dec), so he asks as well as answers. Asking
+    # is all it is: his own ask is one he cannot decide, and one he decided is one he cannot pay out
+    # (rule 39 stays two people).
+    inv = issued(world)
+    pay(world, inv["id"], 50_000)
+    second = Payment.objects.latest("pk").pk
+    own = refund_request(world, second, 10_000, who="auditor", reason="سبب")
+    assert own.status_code == 201, own.json()
+    refused = world["c"]["auditor"].post(
+        f"/api/v1/refund-requests/{own.json()['id']}/decide/",
+        {"decision": "approve"},
+        format="json",
     )
+    assert refused.status_code == 403 and code_of(refused) == "refund_self_decision"
