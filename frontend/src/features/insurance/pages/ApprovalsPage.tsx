@@ -77,16 +77,16 @@ function DecisionForm({ row, onDone }: { row: ApprovalRow; onDone: () => void })
   // The two figures he controls for this procedure (Youssef, 7 Dec): the insurance share he types,
   // and the total when he sets one for this instance alone. Both start where the row already is,
   // so a plain full approval is one click and nothing typed twice.
-  const [total, setTotal] = useState<string>(row.total_amount);
+  const [totalText, setTotal] = useState<string>(row.total_amount);
   const [insurance, setInsurance] = useState<string>(row.approved_amount ?? row.requested_amount);
   const [reason, setReason] = useState("");
   const [msg, setMsg] = useState("");
 
   // Money is added up in piasters and printed by the one formatter, the way every other figure in
   // the app is.
-  const totalPt = toPiasters(total || "0.00");
+  const totalPt = toPiasters(totalText || "0.00");
   const insurancePt = toPiasters(insurance || "0.00");
-  const valid = total.trim() !== "" && insurance.trim() !== "" && totalPt >= 0 && insurancePt >= 0;
+  const valid = totalText.trim() !== "" && insurance.trim() !== "" && totalPt >= 0 && insurancePt >= 0;
   const patientAmount = valid ? formatEgp(fromPiasters(Math.max(totalPt - insurancePt, 0))) : "—";
   const outcome: ApprovalStatus | null = !valid
     ? null
@@ -103,7 +103,7 @@ function DecisionForm({ row, onDone }: { row: ApprovalRow; onDone: () => void })
     if (!valid) return setMsg(t("approvals.err.split"));
     if (insurancePt === 0 && !reason.trim()) return setMsg(t("approvals.err.reason"));
     decide.mutate(
-      { total_amount: total.trim(), insurance_amount: insurance.trim(), reason },
+      { total_amount: totalText.trim(), insurance_amount: insurance.trim(), reason },
       { onSuccess: onDone, onError: (err) => setMsg(errorText(err)) },
     );
   };
@@ -138,7 +138,7 @@ function DecisionForm({ row, onDone }: { row: ApprovalRow; onDone: () => void })
                 id={`tot-${row.id}`}
                 inputMode="decimal"
                 dir="ltr"
-                value={total}
+                value={totalText}
                 onChange={(e) => setTotal(e.target.value)}
               />
             </div>
