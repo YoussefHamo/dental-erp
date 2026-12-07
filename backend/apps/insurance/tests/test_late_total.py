@@ -26,7 +26,7 @@ from apps.billing.tests.conftest import world as billing_world  # noqa: F401  (r
 from apps.chart.models import ProcedureType
 from apps.chart.services import record_entry, set_entry_status
 from apps.core.tests.helpers import logged_in_client
-from apps.insurance.models import Company, CompanyKind, EntryAdjustment
+from apps.insurance.models import ApprovalRequest, Company, CompanyKind, EntryAdjustment
 from apps.insurance.services.approvals import claim_band, entry_money
 from apps.patients.models import Patient
 from apps.patients.tests.helpers import payload
@@ -280,6 +280,75 @@ def test_typing_the_total_the_row_already_shows_is_not_an_edit(world, priced_typ
     assert r.json()["total_overridden"] is False
     assert Decimal(r.json()["total_amount"]) == Decimal("2500.00")
     assert Decimal(r.json()["patient_amount"]) == Decimal("500.00")
+
+
+def test_a_total_with_no_share_typed_prices_a_planned_procedure(world, priced_type, reviewer):
+    """A field that was sent is never dropped in silence (Main, 7 Dec).
+
+    A total on its own is a decision: it prices this procedure and the company's percentage splits
+    it. Nothing is refused, nothing is lost.
+    """
+    _, patient_id = company_patient(world, coverage="80.00")
+    entry = record_entry(
+        user=world["doctor"],
+        patient=Patient.objects.get(pk=patient_id),
+        dentition="permanent",
+        tooth="16",
+        procedure_type_id=priced_type.pk,
+        status="planned",
+    )
+    request_id = (
+        world["c"]["reception"].post(f"/api/v1/chart/entries/{entry.pk}/approval/").json()["id"]
+    )
+    r = decide(reviewer, request_id, total_amount="3000.00")
+    assert r.status_code == 200, r.json()
+    body = r.json()
+    assert Decimal(body["total_amount"]) == Decimal("3000.00")
+    assert Decimal(body["company_amount"]) == Decimal("2400.00")
+    assert Decimal(body["patient_amount"]) == Decimal("600.00")
+    assert body["total_overridden"] is True
+    # the total is on the record, not just in the answer
+    stored = ApprovalRequest.objects.get(pk=request_id)
+    assert stored.total_override_pt == 300_000
+    assert stored.approved_amount_pt == 240_000
+    # and the completion freezes at the edited total, split the same way
+    set_entry_status(user=world["doctor"], entry=entry, status="completed")
+    entry.refresh_from_db()
+    assert (entry.gross_pt, entry.company_share_pt, entry.patient_share_pt) == (
+        300_000,
+        240_000,
+        60_000,
+    )
+    # the list every other patient is priced from is untouched
+    assert ProcedurePrice.objects.get(company__isnull=False).amount_pt == 250_000
+
+
+def test_a_total_with_no_share_typed_moves_a_completed_procedure(world, priced_type, reviewer):
+    """The same total alone, arriving after the freeze: the money moves and the edit is marked."""
+    _, patient_id = company_patient(world, coverage="80.00")
+    entry, first = completed(world, priced_type, patient_id)
+    decide(reviewer, first, insurance_amount="2000.00")
+    set_entry_status(user=world["doctor"], entry=entry, status="completed")
+    entry.refresh_from_db()
+    assert (entry.gross_pt, entry.company_share_pt, entry.patient_share_pt) == (
+        250_000,
+        200_000,
+        50_000,
+    )
+
+    second = ask_again(world, entry)
+    r = decide(reviewer, second, total_amount="3000.00")
+    assert r.status_code == 200, r.json()
+    body = r.json()
+    assert Decimal(body["total_amount"]) == Decimal("3000.00")
+    assert Decimal(body["company_amount"]) == Decimal("2400.00")
+    assert Decimal(body["patient_amount"]) == Decimal("600.00")
+    assert body["total_overridden"] is True
+    entry.refresh_from_db()
+    assert entry.gross_pt == 250_000  # the freeze is untouched
+    assert entry_money(entry) == (300_000, 240_000, 60_000)
+    assert ApprovalRequest.objects.get(pk=second).total_override_pt == 300_000
+    assert claim_band(entry) == "share"
 
 
 def test_the_shares_of_an_adjustment_must_add_up_to_the_price_change(world, priced_type, reviewer):

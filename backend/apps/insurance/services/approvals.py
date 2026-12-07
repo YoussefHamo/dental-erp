@@ -31,6 +31,14 @@ def _company_of(entry: ToothEntry):
     return patient.company
 
 
+def _coverage_bp(entry: ToothEntry) -> int:
+    """The company's percentage: its own for a percent company, else the patient's card coverage."""
+    company = entry.patient.company
+    if company is not None and company.kind == CompanyKind.PERCENT:
+        return company.share_percent_bp or 0
+    return entry.patient.coverage_percent_bp
+
+
 def _expected_company_share(entry: ToothEntry, company) -> int:
     """The company's share at today's prices, or 0 while no price applies yet."""
     procedure = entry.procedure_type.billing_procedure
@@ -179,6 +187,7 @@ def decide_approval(
     """
     amount: int | None = None
     override: int | None = None
+    standing = _gross_today(request.entry)
     if total_override_pt is not None:
         override = int(total_override_pt)
         if override < 0:
@@ -187,6 +196,9 @@ def decide_approval(
                 field_errors={"total_amount": ["Zero or more."]},
                 code="bad_total_override",
             )
+        if override == standing:
+            # Typing the figure the row already shows is not an edit: nothing is marked overridden.
+            override = None
     if insurance_amount_pt is not None:
         amount = int(insurance_amount_pt)
         if amount < 0:
@@ -195,10 +207,6 @@ def decide_approval(
                 field_errors={"insurance_amount": ["Zero or more."]},
                 code="bad_insurance_amount",
             )
-        standing = _gross_today(request.entry)
-        if override is not None and override == standing:
-            # Typing the figure the row already shows is not an edit: nothing is marked overridden.
-            override = None
         total = override if override is not None else standing
         status = (
             ApprovalStatus.REJECTED
@@ -206,6 +214,14 @@ def decide_approval(
             else ApprovalStatus.APPROVED
             if total > 0 and amount >= total
             else ApprovalStatus.PARTIAL
+        )
+    elif status is None and company_percent_bp is None and approved_percent_bp is None:
+        # A total on its own is still a decision (Main, 7 Dec): it prices this procedure and the
+        # company's percentage splits it, so a field that was sent is never dropped in silence.
+        total = override if override is not None else standing
+        amount = min(total * _coverage_bp(request.entry) // 10_000, total)
+        status = (
+            ApprovalStatus.APPROVED if total > 0 and amount >= total else ApprovalStatus.PARTIAL
         )
     if company_percent_bp is not None:
         if not 0 <= company_percent_bp <= 10_000:
@@ -274,11 +290,13 @@ def decide_approval(
     request.decided_at = timezone.now()
     request.decided_by = user
     request.updated_by = user
+    # A total that was given is stored whatever else came with it: an answer that names a price
+    # must leave that price on the record, not lose it because no share was typed (Main, 7 Dec).
+    request.total_override_pt = override
     if amount is not None:
         # The insurance amount is the decision: stored exactly as typed, no percentage beside it.
         request.approved_amount_pt = amount
         request.approved_percent_bp = None
-        request.total_override_pt = override
     elif status == ApprovalStatus.APPROVED:
         # A full approval is the company carrying the whole gross: the split is the answer, and the
         # card's coverage is not applied on top of it (Youssef, 5 Dec: "يغطي زي ما المراجع بيقول").
