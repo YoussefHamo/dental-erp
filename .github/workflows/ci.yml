@@ -1,7 +1,8 @@
 name: CI
 on:
+  # Every branch, not only main: a branch push is where a gate has to speak, and a branch with no
+  # pull request never triggered this workflow at all, so the gates ran by hand and never in CI.
   push:
-    branches: [main, foundation-slice]
   pull_request:
 
 permissions:
