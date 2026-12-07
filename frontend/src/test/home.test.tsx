@@ -24,6 +24,7 @@ const teamDay: Home = {
     rows: [],
   },
   money: { collected: "12450.00", cash: "8000.00", refunded: "0.00", outstanding: "3200.00", invoices_issued: 12 },
+  approvals_waiting: null,
   branches: [
     { id: 1, code: "MI", name_ar: "ميامي", appointments: 30, collected: "9000.00" },
     { id: 2, code: "SM", name_ar: "سموحة", appointments: 12, collected: "3450.00" },
@@ -47,6 +48,7 @@ const doctorDay: Home = {
     rows: [appt(1, 9, "done", "سلمى محمود"), appt(2, 14, "confirmed", "محمد فتحي"), appt(3, 15, "booked", "هدى علي")],
   },
   money: null,
+  approvals_waiting: null,
   branches: [{ id: 1, code: "MI", name_ar: "ميامي", appointments: 3, collected: null }],
 };
 
@@ -54,6 +56,29 @@ const asOwner = () => http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...
 const asManager = () => http.get("/api/v1/auth/me/", () => HttpResponse.json(managerMe));
 
 describe("the home screen", () => {
+  it("lists the reviewer's waiting requests above the day, and draws nothing when there are none", async () => {
+    const waiting = {
+      count: 2,
+      rows: [
+        { id: 11, patient_name: "نورهان سيد", company: "شركة النيل", procedure: "علاج عصب", tooth: "16", sent_at: "2026-12-05T09:00:00+02:00" },
+        { id: 12, patient_name: "هدى علي", company: "شركة النيل", procedure: "تركيبات زيركون", tooth: "26", sent_at: null },
+      ],
+    };
+    server.use(asOwner(), http.get("/api/v1/home/", () => HttpResponse.json({ ...teamDay, approvals_waiting: waiting })));
+    renderApp("/");
+    const block = await screen.findByTestId("home-approvals");
+    expect(block).toHaveTextContent("نورهان سيد");
+    expect(block).toHaveTextContent("هدى علي");
+    expect(screen.getByRole("link", { name: ar["home.approvals.open"] })).toHaveAttribute("href", "/approvals");
+  });
+
+  it("draws no approvals block when the count is zero", async () => {
+    server.use(asOwner(), http.get("/api/v1/home/", () => HttpResponse.json({ ...teamDay, approvals_waiting: { count: 0, rows: [] } })));
+    renderApp("/");
+    await screen.findByText("42");
+    expect(screen.queryByTestId("home-approvals")).toBeNull();
+  });
+
   it("shows the day's numbers, the branches and the next visits", async () => {
     server.use(asOwner(), http.get("/api/v1/home/", () => HttpResponse.json(teamDay)));
     renderApp("/");

@@ -108,6 +108,10 @@ class ApprovalRequest(BaseModel):
     # The decision: the percent of the gross the company takes and the amount it comes to.
     approved_percent_bp = models.PositiveIntegerField(null=True, blank=True)
     approved_amount_pt = models.BigIntegerField(null=True, blank=True)
+    # The total he set for this one procedure, when he set one (Youssef, 7 Dec). A one-off for this
+    # instance, never a price change: the settings price stays exactly as it is, and the next
+    # procedure of the same kind comes in at the book price as normal.
+    total_override_pt = models.BigIntegerField(null=True, blank=True)
     reason = models.CharField(max_length=300, blank=True, default="")
     # Why the company is being asked again after a rejection (MONEY-RULES 35).
     reask_reason = models.CharField(max_length=300, blank=True, default="")
@@ -162,6 +166,9 @@ class EntryAdjustment(BaseModel):
     )
     company_share_delta_pt = models.BigIntegerField()
     patient_share_delta_pt = models.BigIntegerField()
+    # A late answer that also edits the total moves the procedure's whole price: the two shares then
+    # add up to this instead of to zero (Youssef, 7 Dec). Zero for every row that only re-split.
+    gross_delta_pt = models.BigIntegerField(default=0)
     reason = models.CharField(max_length=300, blank=True, default="")
     applied_at = models.DateTimeField(default=timezone.now)
     applied_by = models.ForeignKey(
@@ -171,10 +178,15 @@ class EntryAdjustment(BaseModel):
     class Meta:
         ordering = ["-applied_at", "-pk"]
         constraints = [
-            # The money only moves between the company and the patient.
+            # The two shares move the price by exactly what the row says it moved: nothing when the
+            # money only changes hands between company and patient, the difference when the total
+            # itself was edited.
             models.CheckConstraint(
-                condition=Q(company_share_delta_pt=-1 * models.F("patient_share_delta_pt")),
-                name="adjustment_moves_between_the_two",
+                condition=Q(
+                    company_share_delta_pt=models.F("gross_delta_pt")
+                    - models.F("patient_share_delta_pt")
+                ),
+                name="adjustment_shares_add_up_to_the_price_change",
             ),
         ]
 

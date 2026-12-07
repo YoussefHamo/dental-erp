@@ -34,6 +34,9 @@ const APPROVALS = [
     company: { id: 3, name: "شركة النيل" },
     status: "requested",
     requested_amount: "1200.00",
+    total_amount: "1200.00",
+    total_overridden: false,
+    patient_amount: "1200.00",
     approved_percent: null,
     approved_amount: null,
     reason: "",
@@ -53,6 +56,9 @@ const APPROVALS = [
     company: { id: 3, name: "شركة النيل" },
     status: "rejected",
     requested_amount: "600.00",
+    total_amount: "600.00",
+    total_overridden: false,
+    patient_amount: "600.00",
     approved_percent: null,
     approved_amount: null,
     reason: "مش مغطاة في العقد",
@@ -99,6 +105,8 @@ const entry = (id: number, tooth: string, claim: string | null) => ({
   doctor: { id: 4, name: "د. أحمد سمير" },
   note: "",
   claim_status: claim,
+  // the band the server reads off the money: rejected stays red, none stays muted
+  claim_band: claim === "rejected" ? "rejected" : claim === "none" ? "none" : "waiting",
   created_at: "2026-12-01T09:00:00Z",
 });
 
@@ -127,6 +135,19 @@ describe("approvals", () => {
     expect(within(panel).getByText(ar["approvals.reversed_after_sent"])).toBeInTheDocument();
   });
 
+  it("draws no decision form on a card the server would refuse", async () => {
+    // A reversed-after-sent row is still requested on paper, but deciding it answers 404, so the
+    // form must not be there to be pressed (Youssef, 7 Dec).
+    mockApprovals([{ ...APPROVALS[0]!, reversed_after_sent: true }]);
+    renderApp("/approvals");
+    const row = (await screen.findByText("علاج عصب")).closest("tr") as HTMLElement;
+    await userEvent.click(within(row).getByRole("button", { name: ar["perm.view"] }));
+    const panel = await screen.findByRole("dialog");
+    expect(within(panel).getByText(ar["approvals.reversed_after_sent"])).toBeInTheDocument();
+    expect(within(panel).queryByLabelText(ar["approvals.split_company"])).toBeNull();
+    expect(within(panel).queryByRole("button", { name: ar["approvals.cancel_request"] })).toBeNull();
+  });
+
   it("keeps that line off a card whose reversal was ordinary", async () => {
     mockApprovals();
     renderApp("/approvals");
@@ -141,16 +162,15 @@ describe("approvals", () => {
     renderApp("/approvals");
     const row = (await screen.findByText("علاج عصب")).closest("tr") as HTMLElement;
     // the API sends "1200.00"; every other money figure in the app prints it as "1,200.00"
-    expect(within(row).getByText("1,200.00")).toBeInTheDocument();
+    expect(within(row).getAllByText("1,200.00").length).toBeGreaterThan(0);
     expect(within(row).queryByText("1200.00")).not.toBeInTheDocument();
     // and the same figure in the drawer, with the split beside it
     await userEvent.click(within(row).getByRole("button", { name: ar["perm.view"] }));
     const panel = await screen.findByRole("dialog");
-    expect(within(panel).getAllByText("1,200.00").length).toBeGreaterThan(0);
-    const company = within(panel).getByLabelText(ar["approvals.split_company"]);
-    await userEvent.clear(company);
-    await userEvent.type(company, "60");
-    expect(within(panel).getByText("720.00")).toBeInTheDocument();
+    expect(within(panel).getByLabelText(ar["approvals.total"])).toHaveValue("1200.00");
+    const insurance = within(panel).getByLabelText(ar["approvals.insurance"]);
+    await userEvent.clear(insurance);
+    await userEvent.type(insurance, "720");
     expect(within(panel).getByText("480.00")).toBeInTheDocument();
   });
 
@@ -168,16 +188,18 @@ describe("approvals", () => {
     const row = (await screen.findByText("علاج عصب")).closest("tr") as HTMLElement;
     await user.click(within(row).getByRole("button", { name: ar["perm.view"] }));
     const panel = await screen.findByRole("dialog");
-    const company = within(panel).getByLabelText(ar["approvals.split_company"]);
-    await user.clear(company);
-    await user.type(company, "60");
-    // The patient's side is the remainder, read live, and the answer is named from the split.
-    expect(within(panel).getByText("40")).toBeInTheDocument();
+    const insurance = within(panel).getByLabelText(ar["approvals.insurance"]);
+    await user.clear(insurance);
+    await user.type(insurance, "720");
+    // The patient's side is the remainder, read live, and the answer is named from the amounts.
+    expect(within(panel).getByText("480.00")).toBeInTheDocument();
     expect(within(panel).getByText(ar["approvals.status.partial"])).toBeInTheDocument();
     await user.type(within(panel).getByLabelText(ar["approvals.reason"]), "باقي المبلغ على المريض");
     await user.click(within(panel).getByRole("button", { name: ar["approvals.save_answer"] }));
     await waitFor(() => expect(body).not.toBeNull());
-    expect(body).toMatchObject({ company_percent: "60", reason: "باقي المبلغ على المريض" });
+    expect(body).toMatchObject({ insurance_amount: "720", reason: "باقي المبلغ على المريض" });
+    // the total on the row was not edited, so it does not travel and nothing is marked overridden
+    expect(body).not.toHaveProperty("total_amount");
   });
 
   it("refuses a zero share without the reason the company gave", async () => {
@@ -194,12 +216,42 @@ describe("approvals", () => {
     const row = (await screen.findByText("علاج عصب")).closest("tr") as HTMLElement;
     await user.click(within(row).getByRole("button", { name: ar["perm.view"] }));
     const panel = await screen.findByRole("dialog");
-    const company = within(panel).getByLabelText(ar["approvals.split_company"]);
-    await user.clear(company);
-    await user.type(company, "0");
+    const insurance = within(panel).getByLabelText(ar["approvals.insurance"]);
+    await user.clear(insurance);
+    await user.type(insurance, "0");
     await user.click(within(panel).getByRole("button", { name: ar["approvals.save_answer"] }));
     expect(await within(panel).findByText(ar["approvals.err.reason"])).toBeInTheDocument();
     expect(called).toBe(false);
+  });
+
+  it("prices one procedure at a total that is not the book price, and floors the patient at zero", async () => {
+    mockApprovals();
+    let body: unknown = null;
+    server.use(
+      http.post("/api/v1/approvals/11/decide/", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({ ...APPROVALS[0], status: "approved" });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/approvals");
+    const row = (await screen.findByText("علاج عصب")).closest("tr") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: ar["perm.view"] }));
+    const panel = await screen.findByRole("dialog");
+    const total = within(panel).getByLabelText(ar["approvals.total"]);
+    await user.clear(total);
+    await user.type(total, "1000");
+    // a total that is not the book price says so on the form, so nobody reads it as the price list
+    expect(within(panel).getByText(ar["approvals.overridden"])).toBeInTheDocument();
+    const insurance = within(panel).getByLabelText(ar["approvals.insurance"]);
+    await user.clear(insurance);
+    await user.type(insurance, "1500");
+    // the company cannot carry more than the total, so the patient owes nothing
+    expect(within(panel).getByText("0.00")).toBeInTheDocument();
+    expect(within(panel).getByText(ar["approvals.status.approved"])).toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: ar["approvals.save_answer"] }));
+    await waitFor(() => expect(body).not.toBeNull());
+    expect(body).toMatchObject({ total_amount: "1000", insurance_amount: "1500" });
   });
 
   it("takes a waiting request back after a confirm", async () => {

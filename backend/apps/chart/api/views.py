@@ -8,6 +8,7 @@ from apps.chart.api.serializers import (
     EntryCreateSerializer,
     EntryStatusSerializer,
     PlanCreateSerializer,
+    ProcedureTypeNoteSerializer,
     ToothConditionSerializer,
     UndoCreateSerializer,
     UndoDecisionSerializer,
@@ -20,6 +21,7 @@ from apps.chart.api.serializers import (
 from apps.chart.models import (
     Dentition,
     ProcedureStatus,
+    ProcedureType,
     Surface,
     ToothCondition,
     ToothEntry,
@@ -53,7 +55,12 @@ class PatientChartView(GenericAPIView):
         patient = get_patient_for_user(request.user, pk)
         self.check_object_permissions(request, patient)
         dentition = request.query_params.get("dentition") or None
-        entries = selectors.entries_for_patient(request.user, patient.pk, dentition)
+        entries = list(selectors.entries_for_patient(request.user, patient.pk, dentition))
+        # The claim colours of the whole patient in one pass, so the list does not ask per row.
+        from apps.insurance.services.approvals import claim_colours
+
+        colours = claim_colours(entries)
+        selectors.attach_latest_undo(entries)
         conditions = selectors.conditions_for_patient(request.user, patient.pk)
         if dentition in Dentition.values:
             conditions = conditions.filter(dentition=dentition)
@@ -61,7 +68,7 @@ class PatientChartView(GenericAPIView):
             {
                 "patient": patient.pk,
                 "dentition": dentition,
-                "entries": [entry_out(e, request.user) for e in entries],
+                "entries": [entry_out(e, request.user, colours) for e in entries],
                 "tooth_conditions": [condition_out(c) for c in conditions],
                 "procedure_types": [type_out(t) for t in selectors.active_procedure_types()],
                 "choices": {
@@ -338,3 +345,41 @@ class UndoCancelView(GenericAPIView):
         row = _undo_for_user(request.user, pk)
         row = services.cancel_undo(user=request.user, undo=row, ip=client_ip(request))
         return Response(undo_out(row))
+
+
+class ProcedureTypeListView(GenericAPIView):
+    """The chart's procedure types, for the settings screen that edits them.
+
+    Reading them needs only the price book's read right: the settings screen shows them beside the
+    prices, and every role that may quote a price may see what the types are.
+    """
+
+    permission_classes = [RolePermission]
+    permission_map = {"GET": P.PRICING_READ}
+
+    def get(self, request):
+        rows = ProcedureType.objects.filter(is_deleted=False).order_by("sort", "code")
+        return Response({"types": [type_out(row) for row in rows]})
+
+
+class ProcedureTypeUpdateView(GenericAPIView):
+    """Edit a procedure type's own settings. Today that is the X-ray note (Youssef, 7 Dec).
+
+    A warning only: nothing refuses a booking or a completion because of it, so this screen can
+    never take work away from the clinic.
+    """
+
+    permission_classes = [RolePermission]
+    permission_map = {"PATCH": P.PRICING_MANAGE}
+    serializer_class = ProcedureTypeNoteSerializer
+
+    def patch(self, request, pk):
+        d = ProcedureTypeNoteSerializer(data=request.data)
+        d.is_valid(raise_exception=True)
+        row = services.set_type_note(
+            user=request.user,
+            type_id=pk,
+            xray_note=d.validated_data["xray_note"],
+            ip=client_ip(request),
+        )
+        return Response(type_out(row))

@@ -138,6 +138,15 @@ class ApprovalRequestSerializer(StrictSerializer):
 
 
 class ApprovalDecisionSerializer(StrictSerializer):
+    # The reviewer's two figures for this procedure (Youssef, 7 Dec): the insurance share he types
+    # and, when he wants one, a one-off total for this instance. The percent fields stay for the
+    # callers that already speak in splits.
+    insurance_amount = serializers.DecimalField(
+        max_digits=12, decimal_places=2, required=False, allow_null=True, default=None
+    )
+    total_amount = serializers.DecimalField(
+        max_digits=12, decimal_places=2, required=False, allow_null=True, default=None
+    )
     # The split is the decision (Youssef, 5 Dec); `status` stays for callers that speak in outcomes.
     status = serializers.ChoiceField(
         choices=[
@@ -182,6 +191,19 @@ class ApprovalDecisionSerializer(StrictSerializer):
 
 def approval_out(request: ApprovalRequest) -> dict:
     from apps.billing.money import fmt_egp
+    from apps.insurance.services.approvals import _book_price, _last_answer, entry_money
+
+    # The card reads the same money the bill and the claim read, never the override: for the
+    # procedure's latest answer that is the entry's own figures, and an older request shows what
+    # it itself gave against the same total.
+    total, company_pt, patient_pt = entry_money(request.entry)
+    last = _last_answer(request.entry)
+    if last is None or last.pk != request.pk:
+        company_pt = min(request.approved_amount_pt or 0, total)
+        patient_pt = total - company_pt
+    # An override equal to the book price is a plain total: nothing is marked.
+    override = request.total_override_pt
+    overridden = override is not None and override != _book_price(request.entry)
 
     return {
         "id": request.pk,
@@ -201,6 +223,13 @@ def approval_out(request: ApprovalRequest) -> dict:
         "approved_amount": None
         if request.approved_amount_pt is None
         else fmt_egp(request.approved_amount_pt),
+        # The three figures the row shows (Youssef, 7 Dec): the total, what the company carries and
+        # what the patient carries. `total_overridden` says the total is a one-off for this
+        # procedure, not the book price, so nobody mistakes one for the other.
+        "total_amount": fmt_egp(total),
+        "total_overridden": overridden,
+        "company_amount": fmt_egp(company_pt),
+        "patient_amount": fmt_egp(patient_pt),
         "reason": request.reason,
         # A reversal that landed after the line went to the company: the report and the company
         # screen show it instead of the chart path quietly disagreeing with the paper.

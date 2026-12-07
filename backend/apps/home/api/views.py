@@ -42,6 +42,7 @@ def home_out(data: dict) -> dict:
         "scope": data["scope"],
         "appointments": data["appointments"],
         "money": _money_out(data["money"]),
+        "approvals_waiting": data["approvals_waiting"],
         "branches": [
             {
                 "id": b["id"],

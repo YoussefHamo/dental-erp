@@ -269,3 +269,14 @@ export interface DoctorOption {
   full_name: string;
   days: number;
 }
+
+/** One row of the procedure-type list the chart draws from. `xray_note` is the setting the
+ *  prices screen edits: the chart shows "بحاجة لأشعة" on that type's rows, and never blocks. */
+export interface ProcedureTypeRow {
+  id: number;
+  code: string;
+  name_ar: string;
+  color: string;
+  sort: number;
+  xray_note: boolean;
+}

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { t } from "../../../i18n";
 import { shortDate } from "../../../lib/format";
 import { ApiError } from "../../../lib/http";
-import { ClaimPill } from "../../insurance/components/ClaimPill";
+import { ClaimBandPill } from "./ClaimBandPill";
 import { useRequestApproval } from "../../insurance/hooks";
 import type { ApprovalRow } from "../../insurance/types";
 import { useRequestUndo } from "../hooks";
@@ -129,7 +129,8 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
           {entries.map((entry) => {
             const answer = answers.get(entry.id);
             const claim = entry.claim_status;
-            const rejected = claim === "rejected";
+            const band = entry.claim_band;
+            const rejected = band === "rejected";
             const askable = canRequest && (claim === "none" || rejected);
             return (
               <tr key={entry.id} className={rejected ? "is-rejected" : undefined}>
@@ -138,6 +139,11 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
                 </td>
                 <td>
                   <b>{entry.procedure_type.name_ar}</b>
+                  {entry.procedure_type.xray_note && (
+                    // A warning, never a gate: the visit can be booked and the procedure
+                    // completed whether or not the X-ray happened (Youssef, 7 Dec).
+                    <div className="chart-entries__note">{t("pt.chart.xray")}</div>
+                  )}
                   {rejected && answer && (
                     <div className="chart-entries__why">
                       {t("pt.chart.rejected_reason")}: {answer.reason || "—"}{" "}
@@ -148,7 +154,7 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
                 <td>{t(`chart.status.${entry.status}` as Parameters<typeof t>[0])}</td>
                 <td>{entry.doctor?.name ?? "—"}</td>
                 <td>
-                  {claim && claim !== "none" ? <ClaimPill status={claim} /> : <span className="muted">{t("pt.chart.claim_none")}</span>}
+                  {band ? <ClaimBandPill band={band} /> : <span className="muted">{t("pt.chart.claim_none")}</span>}
                   {/* Waiting on the reviewer is the reason this row cannot be completed, so it
                       says so in words next to the colour (Youssef, 5 Dec). */}
                   {claim === "requested" && <div className="chart-entries__why">{t("pt.chart.awaiting_reviewer")}</div>}

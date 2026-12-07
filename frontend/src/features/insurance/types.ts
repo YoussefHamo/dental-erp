@@ -62,6 +62,11 @@ export interface ApprovalRow {
   requested_amount: string;
   approved_percent: string | null;
   approved_amount: string | null;
+  /** The three figures the row shows (Youssef, 7 Dec): the total, the insurance share, the patient. */
+  total_amount: string;
+  /** The total is a one-off for this procedure, not the book price. */
+  total_overridden: boolean;
+  patient_amount: string;
   reason: string;
   sent_at: string;
   decided_at: string | null;
@@ -73,6 +78,10 @@ export interface ApprovalRow {
 }
 
 export interface ApprovalDecisionBody {
+  /** The insurance share he types; the patient carries the rest of the total, floored at zero. */
+  insurance_amount?: string | null;
+  /** A one-off total for this procedure. It never changes the settings price. */
+  total_amount?: string | null;
   /** The split is the answer: the company's share, and the patient carries the rest. */
   company_percent?: string | null;
   status?: "approved" | "partial" | "rejected";

@@ -14,7 +14,8 @@ from apps.chart.models import (
     TreatmentPlan,
     UndoStatus,
 )
-from apps.insurance.services.approvals import claim_status_of
+from apps.core.api.base import StrictSerializer
+from apps.insurance.services.approvals import claim_band, claim_status_of
 
 
 class EntryCreateSerializer(serializers.Serializer):
@@ -55,10 +56,28 @@ class ToothConditionSerializer(serializers.Serializer):
 
 
 def type_out(t: ProcedureType) -> dict:
-    return {"id": t.pk, "code": t.code, "name_ar": t.name_ar, "color": t.color, "sort": t.sort}
+    return {
+        "id": t.pk,
+        "code": t.code,
+        "name_ar": t.name_ar,
+        "color": t.color,
+        "sort": t.sort,
+        # The chart row says "بحاجة لأشعة" for a type that needs one first (Youssef, 7 Dec).
+        "xray_note": t.xray_note,
+    }
 
 
-def entry_out(e: ToothEntry, user=None) -> dict:
+def entry_out(e: ToothEntry, user=None, colours: dict | None = None) -> dict:
+    """One row of the chart.
+
+    `colours` is the whole patient's claim colours, read in bulk by `claim_colours`: the list asks
+    the database a fixed number of times whatever the number of procedures, instead of eleven
+    times a row (reviewer, 7 Dec).
+    """
+    if colours is None:
+        claim_status, band = claim_status_of(e), claim_band(e)
+    else:
+        claim_status, band = colours.get(e.pk) or (claim_status_of(e), claim_band(e))
     undo = undo_out(e.latest_undo) if e.latest_undo else None
     if undo is not None and user is not None and undo["status"] == "requested":
         # The waiting line names its decider and says "your reply" when it is the viewer's
@@ -77,7 +96,11 @@ def entry_out(e: ToothEntry, user=None) -> dict:
         "appointment": e.appointment_id,
         # The claim colour next to the procedure (spec 04): none, requested, partial, approved,
         # rejected. Cash patients have none.
-        "claim_status": claim_status_of(e),
+        "claim_status": claim_status,
+        # The colour the chart actually paints, read off the money (Youssef, 7 Dec): green only
+        # when the company covers the whole price, yellow when the patient carries a share, blue
+        # while the request is out, red on a rejection, and the muted dash when nobody asked.
+        "claim_band": band,
         # The undo, right on the entry (spec 04): the next doctor who opens this tooth sees that
         # a completion was undone and why, without opening the audit.
         "undo": undo,
@@ -144,3 +167,9 @@ def plan_out(p: TreatmentPlan) -> dict:
 
 def condition_out(c: ToothConditionRow) -> dict:
     return {"id": c.pk, "dentition": c.dentition, "tooth": c.tooth, "condition": c.condition}
+
+
+class ProcedureTypeNoteSerializer(StrictSerializer):
+    """The one setting this surface edits: does the procedure need an X-ray first."""
+
+    xray_note = serializers.BooleanField()

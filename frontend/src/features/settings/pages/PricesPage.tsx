@@ -11,6 +11,7 @@ import { useBranch } from "../../shell/branchContext";
 import { useAddPrice, useGradeList, usePriceBook } from "../hooks";
 import type { PriceBookRow, PriceSource } from "../types";
 import { LoadError } from "../../../design-system/LoadError";
+import { TypeNotesPanel } from "../components/TypeNotesPanel";
 
 /** "سعر الفرع" or "سعر المركز": where the number on the row came from (MONEY-RULES 4). */
 function SourceLabel({ source }: { source: PriceSource }) {
@@ -317,6 +318,8 @@ export function PricesPage() {
           </div>
         )}
       </div>
+
+      <TypeNotesPanel canManage={canManage} />
     </main>
   );
 }

@@ -15,6 +15,7 @@ import type {
   PriceBody,
   PriceBook,
   PriceBookRow,
+  ProcedureTypeRow,
   RoleBody,
   RoleOption,
   RoleRow,
@@ -36,6 +37,7 @@ export const settingsKeys = {
   schedule: ["settings", "schedule"] as const,
   doctorWeek: ["settings", "doctor-week"] as const,
   statuses: ["settings", "statuses"] as const,
+  procedureTypes: ["settings", "procedure-types"] as const,
 };
 
 interface Page<T> {
@@ -149,3 +151,11 @@ export const fetchBranchDoctors = (branchId: number) =>
 
 export const fetchGrades = () =>
   http.get<{ code: string; name_ar: string }[]>("/billing/grades/");
+
+/** The procedure types as the chart knows them, for the X-ray note setting. */
+export const fetchProcedureTypes = () =>
+  http.get<{ types: ProcedureTypeRow[] }>("/chart/procedure-types/");
+
+/** One flag, one write: the type keeps its name, colour and price. */
+export const setProcedureTypeNote = (id: number, xrayNote: boolean) =>
+  http.patch<ProcedureTypeRow>(`/chart/procedure-types/${id}/`, { xray_note: xrayNote });

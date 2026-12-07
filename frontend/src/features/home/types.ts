@@ -45,6 +45,21 @@ export interface HomeAppointments {
   rows: HomeAppointment[];
 }
 
+export interface HomeApprovalRow {
+  id: number;
+  patient_name: string;
+  company: string;
+  procedure: string;
+  tooth: string;
+  sent_at: string | null;
+}
+
+/** The reviewer's unanswered requests; null for anyone who cannot decide. */
+export interface HomeApprovals {
+  count: number;
+  rows: HomeApprovalRow[];
+}
+
 export interface Home {
   date: string;
   today: string;
@@ -52,5 +67,6 @@ export interface Home {
   scope: { all_branches: boolean; branches: { id: number; code: string; name_ar: string }[] };
   appointments: HomeAppointments | null;
   money: HomeMoney | null;
+  approvals_waiting: HomeApprovals | null;
   branches: HomeBranchRow[];
 }

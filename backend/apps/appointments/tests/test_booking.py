@@ -292,7 +292,8 @@ def test_moving_into_a_taken_slot_is_409_and_leaves_the_original_intact(world):
     assert response.status_code == 409
     assert AppointmentSlot.objects.filter(appointment_id=other).count() == 2
     kept = world["reception"].get(f"{URL}{other}/").json()
-    assert kept["start"] == iso(MONDAY, 11) or kept["start"].startswith("2026-12-07T09:00")
+    # the same instant, whatever offset the API prints it in
+    assert datetime.fromisoformat(kept["start"]) == datetime.fromisoformat(iso(MONDAY, 11))
 
 
 def test_moving_outside_hours_is_409(world):
