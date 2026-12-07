@@ -406,6 +406,8 @@ def test_a_total_on_its_own_with_a_zero_share_is_a_rejection(world, priced_type,
     stored = ApprovalRequest.objects.get(pk=request_id)
     assert stored.approved_amount_pt == 0
     assert stored.total_override_pt == 300_000
+    # the colour the chart paints comes from the money too, and it is the same red
+    assert claim_band(entry) == "rejected"
     # and the completion freezes the book price, none of it on the company
     set_entry_status(user=world["doctor"], entry=entry, status="completed")
     entry.refresh_from_db()
