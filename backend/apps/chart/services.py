@@ -1085,9 +1085,7 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
     # chart and the paper disagree, and the report has to show it (Youssef, 7 Dec).
     sync_line(entry=entry, user=user)
     sent = (
-        ClaimLine.objects.filter(entry=entry)
-        .exclude(batch__status=ClaimBatchStatus.OPEN)
-        .exists()
+        ClaimLine.objects.filter(entry=entry).exclude(batch__status=ClaimBatchStatus.OPEN).exists()
     )
     ApprovalRequest.objects.filter(entry=entry, reversed_at__isnull=True).update(
         reversed_at=now, reversed_by=user, reversed_after_sent=sent
