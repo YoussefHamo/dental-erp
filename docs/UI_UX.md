@@ -170,7 +170,7 @@ Before any screen is called done, it passes every item:
    with the same color semantics everywhere; no invented per-screen colors.
 5. **Alignment**: columns align across cards on the same screen; table numbers
    right-align (tabular figures), money formatted identically everywhere
-   (`formatMoney` in `lib/`, never per-component).
+   (`formatEgp` in `features/billing/money.ts`, never per-component).
 6. **RTL proof**: browser screenshot in Arabic attached to the PR; mirrored icons
    verified; no clipped Arabic diacritics.
 7. **Focus tour**: keyboard through the screen shows a visible focus state at every

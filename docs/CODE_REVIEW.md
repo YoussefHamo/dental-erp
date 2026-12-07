@@ -11,8 +11,8 @@ owner in writing.
 - [ ] Multi-row writes are inside `transaction.atomic()`.
 - [ ] Invariants hold under concurrency: DB constraints for uniqueness,
       `select_for_update` for money/stock rows.
-- [ ] Money: Decimal everywhere, no float on any path; totals recomputed in the
-      service, not trusted from the client.
+- [ ] Money: whole piasters everywhere (`BigIntegerField`, suffix `_pt`), no float
+      on any path; totals recomputed in the service, not trusted from the client.
 - [ ] State transitions (invoice, appointment, lab order, stock movement) follow the
       state machine; illegal transitions raise domain errors with stable codes.
 - [ ] Soft delete only; audit fields set from the acting user, not the payload.
@@ -73,3 +73,7 @@ section is implied by a green run, and a green run is never evidence that a revi
 - Ran by hand (what no run proves: the mutation, the money path, the render):
 - Items failed and how resolved:
 - Residual risks accepted (needs owner sign-off):
+
+## 6. Rules layer checked
+
+- Skills checked against (the six in `skills/`; name each that applied, and what it required here):

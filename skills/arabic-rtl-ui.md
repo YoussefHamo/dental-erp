@@ -64,7 +64,7 @@ the longest realistic patient names.
 
 **Do not**: mirror charts where direction carries magnitude, like a money bar chart.
 
-**Do**: keep `formatMoney` output direction-stable: `٢٥٠` is never used; output is
+**Do**: keep `formatEgp` output direction-stable: `٢٥٠` is never used; output is
 `250.00 EGP` (or the i18n label) in LTR isolation inside RTL sentences.
 
 **Do not**: let amounts inherit the paragraph direction and end up with the currency

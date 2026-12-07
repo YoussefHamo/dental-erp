@@ -53,7 +53,7 @@ stable code from ARCHITECTURE.md section 6), show `message` to the user.
 **Do not**: `if (error.message.includes('paid'))`. Message text is for humans; codes
 are for code.
 
-**Do**: pass money through `formatMoney` from `src/lib/` at the last moment before
+**Do**: pass money through `formatEgp` from `src/features/billing/money.ts` at the last moment before
 rendering.
 
 **Do not**: `Number(amount).toFixed(2)` anywhere. Floats near money are a defect.
@@ -72,7 +72,7 @@ assertions to hit a deadline. Fix the type or report the blocker.
 - [ ] All four states implemented and seen in the browser.
 - [ ] Form schemas mirror serializers; server field errors land on the right inputs.
 - [ ] No optimistic mutation on money, stock, or medical data.
-- [ ] Money rendered via `formatMoney`; no `number` math on amounts.
+- [ ] Money rendered via `formatEgp`; no `number` math on amounts.
 - [ ] New/changed strings in the i18n files, Arabic first.
 - [ ] RTL rendered and screenshot taken (load `arabic-rtl-ui` if layout changed).
 - [ ] Feature route lazy-loaded; no unexplained bundle growth.

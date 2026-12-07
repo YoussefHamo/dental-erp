@@ -70,12 +70,12 @@ module looks the same, so a developer (or agent) who knows one module knows them
 
 ## 6. Money
 
-- `DecimalField(max_digits=12, decimal_places=2)` for all amounts; the currency is
+- `BigIntegerField` in whole piasters for all amounts (suffix `_pt`); the currency is
   EGP for phase 1, stored as a `CharField(3)` defaulting to `"EGP"` on every money
   row so resale/multi-currency is not blocked (per-center currency is a settings
   value).
 - **No float anywhere near money**: no `FloatField`, no `float()` casts, no
-  arithmetic in serializers or views. All money math in services with `Decimal`.
+  arithmetic in serializers or views. All money math in services, in whole piasters.
 - Line items store `unit_price` and `quantity`; totals are computed and stored
   (denormalized) on the invoice with a service-side recomputation check, so reports
   never sum floats and historical rows survive price-list changes.
@@ -121,7 +121,7 @@ A backend change is review-clean when:
 1. Structure matches section 1 (view thin, serializer validating, service writing).
 2. Every new/changed endpoint has: permission class, branch scoping, input
    serializer, tests including the IDOR case.
-3. Money touched? Decimal confirmed, state machine respected, audit row written.
+3. Money touched? Whole piasters confirmed, state machine respected, audit row written.
 4. Query counts considered; indexes added for new filters.
 5. Migrations minimal, reversible where data moves.
 6. No raw SQL, no floats, no `__all__`, no hard delete, no swallowed exceptions,

@@ -19,8 +19,8 @@ drift a stock ledger - and to keep the gate in TESTING.md section 6 honest.
 2. **Every endpoint gets the security trio**: unauthenticated rejected, wrong role
    denied, wrong branch 404 (IDOR). Scaffold these per resource; they are cheap and
    catch the worst bugs.
-3. **Money tests are exactness tests**: `Decimal("0.10") + Decimal("0.20") ==
-   Decimal("0.30")` style assertions on invoice totals, refund caps, imprest
+3. **Money tests are exactness tests**: whole-piaster assertions (`250_00` is
+   `"250.00"`, never a float) on invoice totals, refund caps, imprest
    balances. Assert the audit row exists and its before/after is correct.
 4. **Stock ledger reconciliation**: after any movement test, sum the ledger and
    compare to the stored quantity, per branch. A drift means the service is wrong.
@@ -51,7 +51,7 @@ view, stock items list).
 **Do not**: ship an N+1 and discover it when branch 6 has real data.
 
 **Do**: use factories with explicit overrides per test
-(`InvoiceFactory(branch=b, total=Decimal("500.00"))`).
+(`InvoiceFactory(branch=b, total=50_000)` - piasters, as the row stores them).
 
 **Do not**: build god-fixtures where every test shares a mutated world.
 
