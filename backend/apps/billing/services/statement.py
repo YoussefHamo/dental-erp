@@ -15,7 +15,10 @@ The rows come from what already exists, so the screen owes the model nothing:
 - a deposit is money in when it is taken, and its `AdvanceUse` is that same money paying a named
   bill, never a fresh payment, so a deposit is never counted twice;
 - a discount taken off the bill itself comes off what he owes, as its own خصم row: a statement
-  that ignored it would print a balance higher than the real one;
+  that ignored it would print a balance higher than the real one. It carries the bill's whole
+  discount, and a corporate patient's charge rows carry his frozen share, so the two do not net
+  there: prorating it is an open question for the owner (docs/spec/08-open-questions.md), not a
+  rule this module invents;
 - a decision that lands after the procedure was completed moves the money beside the freeze
   (rule 35), and shows as its own تسوية row on the day it landed;
 - an undo that drops a bill below what the patient already paid leaves a `PatientCredit` (rule 37):
