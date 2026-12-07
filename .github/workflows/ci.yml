@@ -115,5 +115,7 @@ jobs:
             python3 scripts/ci/no_skip_gate.py --base HEAD~1
           fi
       - name: This head carries a review form
-        if: github.event_name == 'pull_request'
-        run: python3 scripts/ci/review_form.py --head "${{ github.event.pull_request.head.sha }}"
+        # Both events: we merge by pushing to main, so a pull_request-only gate never runs.
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 scripts/ci/review_form.py --head "$HEAD_SHA"
