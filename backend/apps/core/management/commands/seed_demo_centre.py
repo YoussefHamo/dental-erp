@@ -71,7 +71,7 @@ from apps.billing.models import (
 from apps.billing.services import payments as payment_service
 from apps.billing.services import refunds as refund_service
 from apps.billing.services import shifts as shift_service
-from apps.billing.services.pricing import ensure_billing_row
+from apps.billing.services.pricing import ensure_billing_row, grade_of, price_for
 from apps.chart.models import ProcedureType, Surface, ToothEntry
 from apps.chart.services import record_entry, set_entry_status
 from apps.core.errors import DomainError
@@ -99,7 +99,7 @@ from apps.core.management.commands._demo_centre_data import (
 from apps.core.management.commands._demo_chart_links import LINKS
 from apps.core.management.commands.seed_demo_users import check_demo_allowed
 from apps.core.models import Branch, Role, User
-from apps.insurance.models import ApprovalRequest, Company
+from apps.insurance.models import ApprovalRequest, Company, CompanyKind
 from apps.insurance.services import approvals as approval_service
 from apps.insurance.services import companies as company_service
 from apps.patients.models import Patient
@@ -630,7 +630,30 @@ class Command(BaseCommand):
         bills = 0
         for index, visit in enumerate(done):
             row = rows[index % len(rows)]
-            entry = self._record(visit, row)
+            # A completed procedure has to be priceable by the patient's payer. When it is not -
+            # a price-list company with no price for it - the visit keeps its patient and its
+            # appointment, the procedure stays planned on it, and the completion and its money go
+            # to a patient in the branch whose payer can price it. The demo is never blocked by a
+            # price list that is his, and never adds a price to it.
+            target, with_appointment = visit.patient, True
+            if row[4] == "completed":
+                procedure = self._procedure_for(row[0])
+                today = timezone.localdate()
+                if procedure is not None and not self._completion_bills(
+                    target, visit.doctor, procedure, today
+                ):
+                    target = next(
+                        (
+                            other
+                            for other in patients
+                            if self._completion_bills(other, visit.doctor, procedure, today)
+                        ),
+                        None,
+                    )
+                    if target is None:
+                        continue
+                    with_appointment = False
+            entry = self._record(visit, row, patient=target, with_appointment=with_appointment)
             if entry is None:
                 continue
             if row[4] != "completed" or entry.invoice_line_id is None:
@@ -674,23 +697,69 @@ class Command(BaseCommand):
                 payer_name=invoice.patient.full_name,
             )
 
-    def _record(self, visit: Appointment, row) -> ToothEntry | None:
+    @staticmethod
+    def _can_price(patient, doctor, procedure, day) -> bool:
+        """Whether this patient's payer has a price for this procedure on this day.
+
+        A price-list company is the owner's own data. The demo never adds to it and is never
+        blocked by it: a procedure it has no price for is simply not completed on its patient.
+        """
+        company = patient.company if patient.payer_type == "corporate" else None
+        try:
+            price_for(procedure, patient.branch_id, grade_of(doctor.pk), day, company=company)
+        except DomainError:
+            return False
+        return True
+
+    def _completion_bills(self, patient, doctor, procedure, day) -> bool:
+        """Whether completing this procedure on this patient issues a bill it can pay.
+
+        Two things have to hold, and the live centre is why. The payer must have a price for the
+        procedure, because freezing the price raises without one and the demo must never refuse on
+        a price list that is his. And the patient's share of that price must be more than nothing,
+        because a card that covers the whole price bills nobody: the branch would keep the
+        completion and lose the bill.
+        """
+        if not self._can_price(patient, doctor, procedure, day):
+            return False
+        company = patient.company if patient.payer_type == "corporate" else None
+        if company is None:
+            return True
+        coverage = (
+            patient.coverage_percent_bp
+            if company.kind == CompanyKind.PRICE_LIST
+            else (company.share_percent_bp or 0)
+        )
+        return coverage < 10_000
+
+    def _procedure_for(self, billing_code: str) -> Procedure | None:
+        """The billing procedure a catalogue code prices as."""
+        type_id = self._type_for(billing_code)
+        if type_id is None:
+            return None
+        found = ProcedureType.objects.filter(pk=type_id).first()
+        return found.billing_procedure if found is not None else None
+
+    def _record(
+        self, visit: Appointment, row, *, patient=None, with_appointment: bool = True
+    ) -> ToothEntry | None:
         code, tooth, dentition, surface, status = row
         type_id = self._type_for(code)
         if type_id is None:
             return None
+        patient = patient or visit.patient
         if ToothEntry.objects.filter(
-            patient=visit.patient, tooth=tooth, procedure_type_id=type_id
+            patient=patient, tooth=tooth, procedure_type_id=type_id
         ).exists():
             return None
         entry = record_entry(
             user=visit.doctor,
-            patient=visit.patient,
+            patient=patient,
             dentition=dentition,
             tooth=tooth,
             procedure_type_id=type_id,
             surface=surface if surface in Surface.values else Surface.WHOLE,
-            appointment_id=visit.pk,
+            appointment_id=visit.pk if with_appointment else None,
         )
         if status in ("completed", "in_progress"):
             entry = set_entry_status(user=visit.doctor, entry=entry, status=status)
@@ -717,8 +786,17 @@ class Command(BaseCommand):
         cancelled, and one reversed after it had gone to the company."""
         reception, reviewer = staff["REC"], staff["REV"]
         corporate = [p for p in patients if p.payer_type == "corporate"] or patients
+        day = timezone.localdate()
         for index, (state, code, tooth) in enumerate(APPROVALS):
-            patient = corporate[index % len(corporate)]
+            procedure = self._procedure_for(code)
+            if procedure is None:
+                continue
+            # The same rule as a completion: a patient whose payer cannot price this procedure is
+            # not asked about it, because the request would be a zero the owner never set.
+            able = [p for p in corporate if self._can_price(p, staff["DOC1"], procedure, day)]
+            if not able:
+                continue
+            patient = able[index % len(able)]
             if ApprovalRequest.objects.filter(patient=patient, entry__tooth=tooth).exists():
                 continue
             type_id = self._type_for(code)
