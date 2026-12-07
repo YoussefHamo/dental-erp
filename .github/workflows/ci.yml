@@ -119,3 +119,5 @@ jobs:
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python3 scripts/ci/review_form.py --head "$HEAD_SHA"
+      - name: The gates refuse what they say they refuse
+        run: python3 scripts/ci/selftest.py

@@ -2,13 +2,18 @@
 
 The reviewer signs a commit: `docs/reviews/<sha>.md` carries the boxes they ticked and names who
 did it. The form cannot be named for the commit that carries it, because adding the form moves the
-head, so a form counts when it names any commit the head is built on - short sha or full - and that
-commit is reachable from the head. A form for a commit that is not behind this head is not a sign
-for it.
+head, so a form counts when it names the head or the head's first parent - one step back, which is
+all the `git am` that adds the form needs - and nothing further back. A form naming an older commit
+is a sign for that older commit, not for this head: accepting it would let one old form sign every
+branch built on main from then on, which is the opposite of what this gate is for.
 
-The reviewer named in the form must not be the branch author, and that check is not a whole-string
-comparison: an author whose name is "Youssef Mohamed Builder" cannot sign as "Builder", so a form
-whose reviewer text contains any part of the author's name or the author's address is refused.
+Two checks on the form itself, because a name is not an identity:
+
+  * The reviewer line must not be, or contain, any part of the branch author: their name words,
+    their address, or their initials (`Y.M.` for `Youssef Mohamed Builder`).
+  * The commit that added the form must not be authored by the branch author's own address. That
+    is the check a string cannot do: an author who signs in another script, or under their name in
+    Arabic, is still the same address in git.
 
 Usage:
     python3 scripts/ci/review_form.py --head "$(git rev-parse HEAD)"
@@ -24,7 +29,8 @@ import sys
 from pathlib import Path
 
 FORM_DIR = Path("docs/reviews")
-UNTICKED = re.compile(r"^\s*[-*]\s*\[ \]\s*\S")
+# `- [ ]` counts as unticked whether or not there is text after it.
+UNTICKED = re.compile(r"^\s*[-*]\s*\[ \]")
 REVIEWER = re.compile(
     r"^\s*(?:[-*]\s*)?\**reviewer\**\s*:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE
 )
@@ -53,44 +59,68 @@ def _resolve(rev: str) -> str | None:
     return done.stdout.strip() or None if done.returncode == 0 else None
 
 
-def _is_ancestor(commit: str, head: str) -> bool:
-    return _run("merge-base", "--is-ancestor", commit, head).returncode == 0
+def _signed_commits(head: str) -> list[str]:
+    """The head, then its first parent: the two commits a form may name."""
+    resolved = _resolve(head) or head
+    allowed = [resolved]
+    parent = _run("rev-parse", "--verify", "--quiet", f"{resolved}^1").stdout.strip()
+    if parent:
+        allowed.append(parent)
+    return allowed
+
+
+def _author_name(author: str) -> str:
+    return re.sub(r"<[^>]*>", "", author).strip().lower()
+
+
+def _author_email(author: str) -> str:
+    address = re.search(r"<([^>]+)>", author)
+    return address.group(1).strip().lower() if address else author.strip().lower()
 
 
 def _author_tokens(author: str) -> set[str]:
     """Every part of the author a reviewer could copy: name words of three letters, and the address."""
     tokens: set[str] = set()
-    address = re.search(r"<([^>]+)>", author)
-    if address:
-        tokens.add(address.group(1).strip().lower())
-    name = re.sub(r"<[^>]*>", "", author).strip().lower()
-    tokens.update(part for part in re.split(r"[^0-9a-z@._-]+", name) if len(part) >= 3)
+    tokens.add(_author_email(author))
+    tokens.update(
+        part for part in re.split(r"[^0-9a-z@._-]+", _author_name(author)) if len(part) >= 3
+    )
     return tokens
 
 
+def _author_initials(author: str) -> set[str]:
+    return {word[0] for word in re.split(r"[^a-z]+", _author_name(author)) if word}
+
+
 def _signs_as_author(reviewer: str, author: str) -> bool:
-    """True when the reviewer text is, or contains, any part of the author."""
+    """True when the reviewer text is, contains, or initials any part of the author."""
     text = reviewer.strip().lower()
-    whole = author.strip().lower()
-    if text == whole:
+    if text == author.strip().lower():
         return True
-    return any(token in text for token in _author_tokens(author))
+    if any(token in text for token in _author_tokens(author)):
+        return True
+    letters = re.sub(r"[^a-z]", "", text)
+    return len(letters) >= 2 and set(letters) <= _author_initials(author)
+
+
+def _form_author(form: Path) -> str:
+    """The address that committed the form."""
+    return _run("log", "-1", "--format=%ae", "--", str(form)).stdout.strip().lower()
 
 
 def _forms(head: str) -> list[Path]:
-    """Forms naming a commit the head is built on, the head's own name first."""
-    resolved_head = _resolve(head) or head
+    """Forms naming the head or its first parent, the head's own name first."""
+    signed = _signed_commits(head)
     found: list[Path] = []
     if not FORM_DIR.is_dir():
         return found
     for form in sorted(FORM_DIR.glob("*.md")):
         if not SHA_STEM.match(form.stem):
             continue
-        commit = _resolve(form.stem)
-        if commit is None or not _is_ancestor(commit, resolved_head):
+        if _resolve(form.stem) not in signed:
             continue
         found.append(form)
-    found.sort(key=lambda form: _resolve(form.stem) != resolved_head)
+    found.sort(key=lambda form: _resolve(form.stem) != signed[0])
     return found
 
 
@@ -108,13 +138,21 @@ def _form_problems(form: Path, author: str) -> list[str]:
             f"{form}: the reviewer ({match.group(1)}) is, or names part of, the branch author "
             f"({author})"
         )
+    committer = _form_author(form)
+    if committer and committer == _author_email(author):
+        problems.append(
+            f"{form}: the form was committed by the branch author's own address ({committer}); "
+            f"the reviewer commits the form"
+        )
     return problems
 
 
 def check(head: str, author: str) -> list[str]:
     forms = _forms(head)
     if not forms:
-        return [f"{FORM_DIR}: no form names a commit reachable from {head}"]
+        return [
+            f"{FORM_DIR}: no form names {head} or its first parent: this head has no review form"
+        ]
     problems: list[str] = []
     for form in forms:
         found = _form_problems(form, author)
