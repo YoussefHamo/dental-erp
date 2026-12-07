@@ -91,8 +91,9 @@ def test_the_branch_holds_every_role_and_its_week(seeded, monkeypatch):
     run(monkeypatch)
 
     held = set(
-        User.objects.filter(branches__code=BRANCH, employee_id__startswith=f"EMP-{BRANCH}-")
-        .values_list("role__code", flat=True)
+        User.objects.filter(
+            branches__code=BRANCH, employee_id__startswith=f"EMP-{BRANCH}-"
+        ).values_list("role__code", flat=True)
     )
     # Every role the roles screen defines except the owner, who is one person over all branches.
     assert held == {
