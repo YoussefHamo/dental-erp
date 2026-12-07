@@ -4,7 +4,7 @@ from rest_framework.generics import GenericAPIView
 from rest_framework.response import Response
 
 from apps.billing import selectors as billing_selectors
-from apps.billing.money import fmt_egp
+from apps.billing.money import fmt_egp, parse_egp
 from apps.billing.services import pricing
 from apps.core.api.exception_handler import client_ip
 from apps.core.errors import NotFoundInBranch
@@ -171,12 +171,18 @@ class ApprovalDecisionView(GenericAPIView):
         d = s.ApprovalDecisionSerializer(data=request.data)
         d.is_valid(raise_exception=True)
         values = d.validated_data
+        share = values.get("insurance_amount")
+        total = values.get("total_amount")
         made = approval_service.decide_approval(
             user=request.user,
             request=_scoped_approval(request.user, pk),
             status=values.get("status"),
             approved_percent_bp=percent_to_bp(values.get("approved_percent")),
             company_percent_bp=percent_to_bp(values.get("company_percent")),
+            insurance_amount_pt=(
+                None if share is None else parse_egp(share, field="insurance_amount")
+            ),
+            total_override_pt=None if total is None else parse_egp(total, field="total_amount"),
             reason=values.get("reason", ""),
             ip=client_ip(request),
         )

@@ -138,6 +138,15 @@ class ApprovalRequestSerializer(StrictSerializer):
 
 
 class ApprovalDecisionSerializer(StrictSerializer):
+    # The reviewer's two figures for this procedure (Youssef, 7 Dec): the insurance share he types
+    # and, when he wants one, a one-off total for this instance. The percent fields stay for the
+    # callers that already speak in splits.
+    insurance_amount = serializers.DecimalField(
+        max_digits=12, decimal_places=2, required=False, allow_null=True, default=None
+    )
+    total_amount = serializers.DecimalField(
+        max_digits=12, decimal_places=2, required=False, allow_null=True, default=None
+    )
     # The split is the decision (Youssef, 5 Dec); `status` stays for callers that speak in outcomes.
     status = serializers.ChoiceField(
         choices=[
@@ -182,6 +191,9 @@ class ApprovalDecisionSerializer(StrictSerializer):
 
 def approval_out(request: ApprovalRequest) -> dict:
     from apps.billing.money import fmt_egp
+    from apps.insurance.services.approvals import approval_total_pt
+
+    total = approval_total_pt(request.entry)
 
     return {
         "id": request.pk,
@@ -201,6 +213,12 @@ def approval_out(request: ApprovalRequest) -> dict:
         "approved_amount": None
         if request.approved_amount_pt is None
         else fmt_egp(request.approved_amount_pt),
+        # The three figures the row shows (Youssef, 7 Dec): the total, what the company carries and
+        # what the patient carries. `total_overridden` says the total is a one-off for this
+        # procedure, not the book price, so nobody mistakes one for the other.
+        "total_amount": fmt_egp(total),
+        "total_overridden": request.total_override_pt is not None,
+        "patient_amount": fmt_egp(max(total - (request.approved_amount_pt or 0), 0)),
         "reason": request.reason,
         # A reversal that landed after the line went to the company: the report and the company
         # screen show it instead of the chart path quietly disagreeing with the paper.

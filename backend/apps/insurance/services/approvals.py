@@ -161,16 +161,48 @@ def decide_approval(
     status: str | None = None,
     approved_percent_bp: int | None = None,
     company_percent_bp: int | None = None,
+    insurance_amount_pt: int | None = None,
+    total_override_pt: int | None = None,
     reason: str = "",
     ip: str | None = None,
 ) -> ApprovalRequest:
-    """The reviewer answers, and the split is theirs to set (Youssef, 5 Dec).
+    """The reviewer answers with the insurance amount (Youssef, 7 Dec).
 
-    The split is the decision: the company's share is a percent of the price, the patient carries
-    the rest, and the answer is read from that percent - 100 is a full approval, anything between
-    is a partial, and 0 means the company carries nothing. `status` stays accepted for the screens
-    and tests that already speak in outcomes.
+    He types one figure per procedure: the insurance share. Nothing is frozen at that moment and
+    no percentage is written for a new decision. The answer is read off that amount against the
+    procedure's price at the moment he answers - 0 is a rejection, the whole price or more is an
+    approval, anything between is a partial - and the patient carries the rest, floored at zero,
+    computed against whatever the total is when the figure is shown.
+
+    `status`, `company_percent_bp` and `approved_percent_bp` stay for the callers that already
+    speak in outcomes and splits; a request that carries a percent is read exactly as it was.
     """
+    amount: int | None = None
+    override: int | None = None
+    if total_override_pt is not None:
+        override = int(total_override_pt)
+        if override < 0:
+            raise ValidationFailed(
+                "The total cannot be negative.",
+                field_errors={"total_amount": ["Zero or more."]},
+                code="bad_total_override",
+            )
+    if insurance_amount_pt is not None:
+        amount = int(insurance_amount_pt)
+        if amount < 0:
+            raise ValidationFailed(
+                "The insurance amount cannot be negative.",
+                field_errors={"insurance_amount": ["Zero or more."]},
+                code="bad_insurance_amount",
+            )
+        total = override if override is not None else _gross_today(request.entry)
+        status = (
+            ApprovalStatus.REJECTED
+            if amount == 0
+            else ApprovalStatus.APPROVED
+            if total > 0 and amount >= total
+            else ApprovalStatus.PARTIAL
+        )
     if company_percent_bp is not None:
         if not 0 <= company_percent_bp <= 10_000:
             raise ValidationFailed(
@@ -210,7 +242,7 @@ def decide_approval(
             field_errors={"reason": ["Required."]},
             code="reject_reason_required",
         )
-    if status == ApprovalStatus.PARTIAL and approved_percent_bp is None:
+    if status == ApprovalStatus.PARTIAL and approved_percent_bp is None and amount is None:
         raise ValidationFailed(
             "A partial approval needs the percent the company takes.",
             field_errors={"approved_percent": ["Required."]},
@@ -234,7 +266,12 @@ def decide_approval(
     request.decided_at = timezone.now()
     request.decided_by = user
     request.updated_by = user
-    if status == ApprovalStatus.APPROVED:
+    if amount is not None:
+        # The insurance amount is the decision: stored exactly as typed, no percentage beside it.
+        request.approved_amount_pt = amount
+        request.approved_percent_bp = None
+        request.total_override_pt = override
+    elif status == ApprovalStatus.APPROVED:
         # A full approval is the company carrying the whole gross: the split is the answer, and the
         # card's coverage is not applied on top of it (Youssef, 5 Dec: "يغطي زي ما المراجع بيقول").
         request.approved_percent_bp = approved_percent_bp
@@ -249,9 +286,17 @@ def decide_approval(
     entry = request.entry
     if entry.status == ProcedureStatus.COMPLETED and entry.gross_pt is not None:
         # The money is already frozen: it moves in a row beside the snapshot, never inside it.
-        request.approved_amount_pt = _apply_late_decision(
-            request, entry, status, approved_percent_bp, user, ip=ip
+        share = _apply_late_decision(
+            request,
+            entry,
+            status,
+            approved_percent_bp,
+            user,
+            ip=ip,
+            company_share_pt=None if amount is None else min(amount, entry.gross_pt),
         )
+        if amount is None:
+            request.approved_amount_pt = share
     request.save(
         update_fields=[
             "status",
@@ -260,6 +305,7 @@ def decide_approval(
             "decided_by",
             "approved_percent_bp",
             "approved_amount_pt",
+            "total_override_pt",
             "updated_by",
             "updated_at",
         ]
@@ -325,6 +371,63 @@ def prior_approval_for(*, patient_id: int, tooth: str, procedure_type_id: int):
     )
 
 
+def _gross_today(entry: ToothEntry) -> int:
+    """The procedure's whole price: the frozen one once it is completed, else today's list price.
+
+    A planned procedure has no frozen gross yet and the colour still has to say something true
+    about the money, so the list price of the day stands in for it.
+    """
+    if entry.gross_pt is not None:
+        return entry.gross_pt
+    procedure = entry.procedure_type.billing_procedure
+    if procedure is None or entry.doctor_id is None:
+        return 0
+    try:
+        row = price_for(
+            procedure,
+            entry.branch_id,
+            grade_of(entry.doctor_id),
+            timezone.localdate(),
+            company=None,
+        )
+    except InvariantViolation:
+        return 0
+    return row.amount_pt
+
+
+def claim_band(entry: ToothEntry) -> str | None:
+    """The chart's colour, read off the money (Youssef, 7 Dec).
+
+    The decision's own status is not enough: an approval of ninety percent is `approved` and still
+    leaves the patient paying a tenth, and the chart must not paint that green. So the colour asks
+    what the company actually carries against the procedure's whole price - green only when it
+    covers all of it, yellow when the patient carries any share, red on a rejection, blue while the
+    request is out and unanswered, and the muted dash when nothing was ever asked.
+
+    None for a cash patient: there is no claim to colour.
+    """
+    if entry.patient.payer_type != "corporate":
+        return None
+    last = _last_answer(entry)
+    if last is None:
+        return "none"
+    if last.status == ApprovalStatus.REQUESTED:
+        return "waiting"
+    if last.status == ApprovalStatus.REJECTED:
+        return "rejected"
+    total = _gross_today(entry)
+    if total <= 0:
+        # No price to compare against: the patient may still owe something, so it is not green.
+        return "share"
+    if last.approved_amount_pt is not None:
+        company = last.approved_amount_pt
+    elif last.approved_percent_bp is not None:
+        company = total * last.approved_percent_bp // 10_000
+    else:
+        company = total * entry.patient.coverage_percent_bp // 10_000
+    return "full" if company >= total else "share"
+
+
 def coverage_from_approval(entry: ToothEntry, card_coverage: int) -> int:
     """What the company actually carries: the decision wins over the card (rules 34-35).
 
@@ -340,6 +443,43 @@ def coverage_from_approval(entry: ToothEntry, card_coverage: int) -> int:
     if last.approved_percent_bp is not None:
         return last.approved_percent_bp
     return card_coverage
+
+
+def company_share_from_approval(entry: ToothEntry, gross_pt: int, card_coverage_bp: int) -> int:
+    """What the company carries, in piasters: the typed amount, or the split, or the card.
+
+    An amount decision (Youssef, 7 Dec) is money already: the company carries it, capped at the
+    total, and the patient carries the rest floored at zero. A decision made as a split, and a card
+    nobody answered, are still read as a percent of the gross.
+    """
+    last = _last_answer(entry)
+    if last is None:
+        return gross_pt * card_coverage_bp // 10_000
+    if last.status == ApprovalStatus.REJECTED:
+        return 0
+    if last.approved_amount_pt is not None:
+        return min(last.approved_amount_pt, gross_pt)
+    if last.approved_percent_bp is not None:
+        return gross_pt * last.approved_percent_bp // 10_000
+    return gross_pt * card_coverage_bp // 10_000
+
+
+def total_override_for(entry: ToothEntry) -> int | None:
+    """The one-off total the reviewer set for this procedure, when he set one.
+
+    It prices this instance and nothing else: the settings price is untouched, and the next
+    procedure of the same kind comes in at the book price as normal (Youssef, 7 Dec).
+    """
+    last = _last_answer(entry)
+    if last is None or last.status == ApprovalStatus.REJECTED:
+        return None
+    return last.total_override_pt
+
+
+def approval_total_pt(entry: ToothEntry) -> int:
+    """The total the decision is measured against: the one-off override when he set one."""
+    override = total_override_for(entry)
+    return override if override is not None else _gross_today(entry)
 
 
 @transaction.atomic
@@ -383,6 +523,7 @@ def _apply_late_decision(
     approved_percent_bp: int | None,
     user: User,
     ip: str | None = None,
+    company_share_pt: int | None = None,
 ) -> int:
     """Move the frozen share of a completed procedure when the answer arrives late (rule 35).
 
@@ -404,18 +545,22 @@ def _apply_late_decision(
             "This month's claim was already sent to the company.", code="claim_batch_sent"
         )
     company = request.company
-    if approved_percent_bp is not None and status != ApprovalStatus.REJECTED:
-        # The reviewer's split is the share, whether the answer is full or partial.
-        coverage = approved_percent_bp
-    elif status == ApprovalStatus.REJECTED:
-        coverage = 0
-    elif status == ApprovalStatus.PARTIAL:
-        coverage = approved_percent_bp or 0
-    elif company.kind == CompanyKind.PERCENT:
-        coverage = company.share_percent_bp or 0
+    if company_share_pt is not None:
+        # The amount he typed is the share: it is what the patient does not carry.
+        company_share = company_share_pt
     else:
-        coverage = entry.patient.coverage_percent_bp
-    company_share = entry.gross_pt * coverage // 10_000
+        if approved_percent_bp is not None and status != ApprovalStatus.REJECTED:
+            # The reviewer's split is the share, whether the answer is full or partial.
+            coverage = approved_percent_bp
+        elif status == ApprovalStatus.REJECTED:
+            coverage = 0
+        elif status == ApprovalStatus.PARTIAL:
+            coverage = approved_percent_bp or 0
+        elif company.kind == CompanyKind.PERCENT:
+            coverage = company.share_percent_bp or 0
+        else:
+            coverage = entry.patient.coverage_percent_bp
+        company_share = entry.gross_pt * coverage // 10_000
     carried = entry.company_share_pt + (
         entry.adjustments.aggregate(t=Sum("company_share_delta_pt"))["t"] or 0
     )

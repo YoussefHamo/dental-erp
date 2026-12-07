@@ -36,6 +36,17 @@ function archTeeth(dentition: Dentition, quadrant: string) {
   return numbers;
 }
 
+/**
+ * The money band as the tooth's existing colour modifier (Youssef, 7 Dec): the chart paints green
+ * only when the company covers the whole price, so an approved ninety percent reads yellow.
+ */
+const BAND_CLASS: Record<string, string> = {
+  waiting: "requested",
+  full: "approved",
+  share: "partial",
+  rejected: "rejected",
+};
+
 function latestByTooth(entries: ToothEntry[]): Map<string, ToothEntry> {
   const map = new Map<string, ToothEntry>();
   for (const e of entries) {
@@ -171,10 +182,10 @@ export function ChartTab({ patient, appointment }: { patient: Patient; appointme
           />
         )}
         <span className="tooth__no">{label(dentition, n)}</span>
-        {entry?.claim_status && entry.claim_status !== "none" && (
+        {entry?.claim_band && entry.claim_band !== "none" && (
           <span
-            className={`tooth__claim tooth__claim--${entry.claim_status}`}
-            title={t(`approvals.status.${entry.claim_status}` as Parameters<typeof t>[0])}
+            className={`tooth__claim tooth__claim--${BAND_CLASS[entry.claim_band]}`}
+            title={t(`chart.band.${entry.claim_band}` as Parameters<typeof t>[0])}
           />
         )}
       </button>

@@ -74,32 +74,36 @@ function errorText(err: unknown): string {
 /** The answer form: the reviewer sets the split, and the answer is read from it (Youssef, 5 Dec). */
 function DecisionForm({ row, onDone }: { row: ApprovalRow; onDone: () => void }) {
   const decide = useDecideApproval(row.id);
-  // The reviewer's number starts where the card left it: 100 only when there is no card to beat,
-  // or a click-through would have the company paying everything on a 50% card (Main, 5 Dec).
-  const [company, setCompany] = useState<string>(
-    row.approved_percent ?? row.coverage_percent ?? "100",
-  );
+  // The two figures he controls for this procedure (Youssef, 7 Dec): the insurance share he types,
+  // and the total when he sets one for this instance alone. Both start where the row already is,
+  // so a plain full approval is one click and nothing typed twice.
+  const [total, setTotal] = useState<string>(row.total_amount);
+  const [insurance, setInsurance] = useState<string>(row.approved_amount ?? row.requested_amount);
   const [reason, setReason] = useState("");
   const [msg, setMsg] = useState("");
 
-  // The split is money, so it is added up in piasters and printed by the one formatter, the same
-  // way every other figure in the app is (Main, 7 Dec: the queue printed 1200.00 beside a batch
-  // table that printed 4,200.00).
-  const totalPt = toPiasters(row.requested_amount || "0.00");
-  const pct = company.trim() === "" ? NaN : Number(company);
-  const valid = Number.isFinite(pct) && pct >= 0 && pct <= 100;
-  const companyPt = valid ? Math.round((totalPt * pct) / 100) : 0;
-  const companyAmount = valid ? formatEgp(fromPiasters(companyPt)) : "—";
-  const patientAmount = valid ? formatEgp(fromPiasters(totalPt - companyPt)) : "—";
-  const patientPct = valid ? String(Math.round((100 - pct) * 100) / 100) : "—";
-  const outcome: ApprovalStatus | null = !valid ? null : pct >= 100 ? "approved" : pct > 0 ? "partial" : "rejected";
+  // Money is added up in piasters and printed by the one formatter, the way every other figure in
+  // the app is.
+  const totalPt = toPiasters(total || "0.00");
+  const insurancePt = toPiasters(insurance || "0.00");
+  const valid = total.trim() !== "" && insurance.trim() !== "" && totalPt >= 0 && insurancePt >= 0;
+  const patientAmount = valid ? formatEgp(fromPiasters(Math.max(totalPt - insurancePt, 0))) : "—";
+  const outcome: ApprovalStatus | null = !valid
+    ? null
+    : insurancePt === 0
+      ? "rejected"
+      : totalPt > 0 && insurancePt >= totalPt
+        ? "approved"
+        : "partial";
+  // A total that is not the book price is an override for this procedure, and it says so.
+  const overridden = valid && totalPt !== toPiasters(row.total_amount);
 
   const submit = () => {
     setMsg("");
     if (!valid) return setMsg(t("approvals.err.split"));
-    if (pct === 0 && !reason.trim()) return setMsg(t("approvals.err.reason"));
+    if (insurancePt === 0 && !reason.trim()) return setMsg(t("approvals.err.reason"));
     decide.mutate(
-      { company_percent: company.trim(), reason },
+      { total_amount: total.trim(), insurance_amount: insurance.trim(), reason },
       { onSuccess: onDone, onError: (err) => setMsg(errorText(err)) },
     );
   };
@@ -125,30 +129,42 @@ function DecisionForm({ row, onDone }: { row: ApprovalRow; onDone: () => void })
         )}
         <div className="split-grid">
           <div className="split-box">
-            <label className="field__label" htmlFor={`co-${row.id}`}>
-              {t("approvals.split_company")}
+            <label className="field__label" htmlFor={`tot-${row.id}`}>
+              {t("approvals.total")}
             </label>
             <div className="split-line">
               <input
                 className="input input--num"
-                id={`co-${row.id}`}
+                id={`tot-${row.id}`}
                 inputMode="decimal"
-                value={company}
-                onChange={(e) => setCompany(e.target.value)}
+                dir="ltr"
+                value={total}
+                onChange={(e) => setTotal(e.target.value)}
               />
-              <span className="split-pct">%</span>
             </div>
-            <div className="split-amount num">{companyAmount}</div>
+            {overridden && <div className="split-amount">{t("approvals.overridden")}</div>}
           </div>
           <div className="split-box">
-            <span className="field__label">{t("approvals.split_patient")}</span>
+            <label className="field__label" htmlFor={`ins-${row.id}`}>
+              {t("approvals.insurance")}
+            </label>
             <div className="split-line">
-              <span className="split-read num">{patientPct}</span>
-              <span className="split-pct">%</span>
+              <input
+                className="input input--num"
+                id={`ins-${row.id}`}
+                inputMode="decimal"
+                dir="ltr"
+                value={insurance}
+                onChange={(e) => setInsurance(e.target.value)}
+              />
             </div>
+          </div>
+          <div className="split-box">
+            <span className="field__label">{t("approvals.patient_share")}</span>
             <div className="split-amount num">{patientAmount}</div>
           </div>
         </div>
+        <p className="field__hint">{t("approvals.total_hint")}</p>
         {outcome && (
           <p className="split-outcome">
             {t("approvals.split_outcome")} <strong>{t(STATUS_KEY[outcome])}</strong>
@@ -158,7 +174,7 @@ function DecisionForm({ row, onDone }: { row: ApprovalRow; onDone: () => void })
       <div className="field">
         <label className="field__label" htmlFor={`why-${row.id}`}>
           {t("approvals.reason")}
-          {pct === 0 && <span className="req" aria-hidden="true">*</span>}
+          {outcome === "rejected" && <span className="req" aria-hidden="true">*</span>}
         </label>
         <input
           className="input"
@@ -470,7 +486,18 @@ export function ApprovalsPage() {
                       <span className="num">{row.tooth}</span>
                     </td>
                     <td className="cell-num" data-label={t("approvals.amount")}>
-                      <span className="num">{formatEgp(row.requested_amount)}</span>
+                      <div className="num" title={t("approvals.total")}>
+                        {formatEgp(row.total_amount)}
+                      </div>
+                      <div className="num muted" title={t("approvals.insurance")}>
+                        {row.approved_amount ? formatEgp(row.approved_amount) : "—"}
+                      </div>
+                      <div className="num muted" title={t("approvals.patient_share")}>
+                        {formatEgp(row.patient_amount)}
+                      </div>
+                      {row.total_overridden && (
+                        <div className="muted">{t("approvals.overridden")}</div>
+                      )}
                     </td>
                     <td>
                       <ClaimPill status={row.status} />

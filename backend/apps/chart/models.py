@@ -105,6 +105,10 @@ class ProcedureType(BaseModel):
     color = models.CharField(max_length=7)
     sort = models.PositiveSmallIntegerField(default=0)
     is_active = models.BooleanField(default=True)
+    # This procedure needs an X-ray first, so the chart row carries "بحاجة لأشعة" beside it
+    # (Youssef, 7 Dec). A setting the centre edits per type, and a warning only: it never blocks a
+    # booking, a completion or anything else.
+    xray_note = models.BooleanField(default=False)
     # Priced through this billing procedure once the completed-procedure money model lands.
     billing_procedure = models.ForeignKey(
         "billing.Procedure", null=True, blank=True, on_delete=models.PROTECT, related_name="+"

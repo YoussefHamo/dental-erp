@@ -108,6 +108,10 @@ class ApprovalRequest(BaseModel):
     # The decision: the percent of the gross the company takes and the amount it comes to.
     approved_percent_bp = models.PositiveIntegerField(null=True, blank=True)
     approved_amount_pt = models.BigIntegerField(null=True, blank=True)
+    # The total he set for this one procedure, when he set one (Youssef, 7 Dec). A one-off for this
+    # instance, never a price change: the settings price stays exactly as it is, and the next
+    # procedure of the same kind comes in at the book price as normal.
+    total_override_pt = models.BigIntegerField(null=True, blank=True)
     reason = models.CharField(max_length=300, blank=True, default="")
     # Why the company is being asked again after a rejection (MONEY-RULES 35).
     reask_reason = models.CharField(max_length=300, blank=True, default="")

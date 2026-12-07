@@ -14,7 +14,7 @@ from apps.chart.models import (
     TreatmentPlan,
     UndoStatus,
 )
-from apps.insurance.services.approvals import claim_status_of
+from apps.insurance.services.approvals import claim_band, claim_status_of
 
 
 class EntryCreateSerializer(serializers.Serializer):
@@ -55,7 +55,15 @@ class ToothConditionSerializer(serializers.Serializer):
 
 
 def type_out(t: ProcedureType) -> dict:
-    return {"id": t.pk, "code": t.code, "name_ar": t.name_ar, "color": t.color, "sort": t.sort}
+    return {
+        "id": t.pk,
+        "code": t.code,
+        "name_ar": t.name_ar,
+        "color": t.color,
+        "sort": t.sort,
+        # The chart row says "بحاجة لأشعة" for a type that needs one first (Youssef, 7 Dec).
+        "xray_note": t.xray_note,
+    }
 
 
 def entry_out(e: ToothEntry, user=None) -> dict:
@@ -78,6 +86,10 @@ def entry_out(e: ToothEntry, user=None) -> dict:
         # The claim colour next to the procedure (spec 04): none, requested, partial, approved,
         # rejected. Cash patients have none.
         "claim_status": claim_status_of(e),
+        # The colour the chart actually paints, read off the money (Youssef, 7 Dec): green only
+        # when the company covers the whole price, yellow when the patient carries a share, blue
+        # while the request is out, red on a rejection, and the muted dash when nobody asked.
+        "claim_band": claim_band(e),
         # The undo, right on the entry (spec 04): the next doctor who opens this tooth sees that
         # a completion was undone and why, without opening the audit.
         "undo": undo,
@@ -144,3 +156,9 @@ def plan_out(p: TreatmentPlan) -> dict:
 
 def condition_out(c: ToothConditionRow) -> dict:
     return {"id": c.pk, "dentition": c.dentition, "tooth": c.tooth, "condition": c.condition}
+
+
+class ProcedureTypeNoteSerializer(serializers.Serializer):
+    """The one setting this surface edits: does the procedure need an X-ray first."""
+
+    xray_note = serializers.BooleanField()

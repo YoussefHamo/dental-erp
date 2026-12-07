@@ -27,8 +27,13 @@ from apps.chart.models import (
     UndoRequest,
     UndoStatus,
 )
-from apps.core.errors import InvariantViolation, PermissionDeniedForRole, ValidationFailed
-from apps.core.models import User
+from apps.core.errors import (
+    InvariantViolation,
+    NotFoundInBranch,
+    PermissionDeniedForRole,
+    ValidationFailed,
+)
+from apps.core.models import AuditAction, User
 from apps.core.permissions_registry import P, RoleCode
 from apps.core.services.audit import record_audit
 from apps.core.services.notifications import holders_of, notify
@@ -454,8 +459,21 @@ def _freeze_price(entry: ToothEntry, user: User) -> None:
         from apps.insurance.services.approvals import coverage_from_approval
 
         coverage = coverage_from_approval(entry, coverage or 0)
+    from apps.insurance.services.approvals import company_share_from_approval, total_override_for
+
     gross = row.amount_pt
-    company_share = gross * (coverage or 0) // 10_000
+    # A one-off total the reviewer set for this procedure prices this instance only (Youssef,
+    # 7 Dec). The settings price is untouched: the row above is still the list's, and the next
+    # procedure of the same kind comes in at the book price as usual.
+    override = total_override_for(entry)
+    if override is not None:
+        gross = override
+    if company is None:
+        company_share = 0
+    else:
+        company_share = company_share_from_approval(entry, gross, coverage or 0)
+        # The percent kept on the entry is the share as it landed, not a second decision.
+        coverage = company_share * 10_000 // gross if gross else 0
     patient_share = gross - company_share
     entry.gross_pt = gross
     entry.discount_pt = 0
@@ -1123,3 +1141,41 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
         branch=entry.branch,
     )
     return undo
+
+
+@transaction.atomic
+def set_type_note(
+    *, user: User, type_id: int, xray_note: bool, ip: str | None = None
+) -> ProcedureType:
+    """Turn the "بحاجة لأشعة" note on or off for one procedure type (Youssef, 7 Dec).
+
+    A setting, edited from the settings screen, and a warning only: nothing here refuses a
+    booking, a completion or an invoice, so the note can never take work away from the clinic.
+    """
+    if not user.has_permission_code(P.PRICING_MANAGE):
+        raise PermissionDeniedForRole(
+            "تعديل أنواع الإجراءات من إعدادات الأسعار.", code="type_settings_denied"
+        )
+    row = (
+        ProcedureType.objects.select_for_update(of=("self",))
+        .filter(pk=type_id, is_deleted=False)
+        .first()
+    )
+    if row is None:
+        raise NotFoundInBranch("Not found.")
+    before = row.xray_note
+    if before != xray_note:
+        row.xray_note = xray_note
+        row.updated_by = user
+        row.save(update_fields=["xray_note", "updated_by", "updated_at"])
+        record_audit(
+            action=AuditAction.UPDATE,
+            actor=user,
+            branch=None,
+            object_type="chart.ProcedureType",
+            object_id=row.pk,
+            before={"xray_note": before},
+            after={"xray_note": row.xray_note},
+            ip=ip,
+        )
+    return row

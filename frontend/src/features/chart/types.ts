@@ -8,6 +8,8 @@ export interface ProcedureType {
   name_ar: string;
   color: string;
   sort: number;
+  /** This procedure needs an X-ray first: the row carries "بحاجة لأشعة". A warning, never a gate. */
+  xray_note: boolean;
 }
 
 export type UndoStatus = "requested" | "approved" | "refused" | "cancelled";
@@ -53,12 +55,20 @@ export interface ToothEntry {
   note: string;
   /** Spec 04's claim colour: null for a cash patient, else the last answer's status. */
   claim_status: ClaimStatus | null;
+  /**
+   * The colour the chart paints, read off the money (Youssef, 7 Dec): green only when the company
+   * covers the whole price, yellow when the patient carries a share, blue while the request is out,
+   * red on a rejection, the muted dash when nobody asked.
+   */
+  claim_band: ClaimBand | null;
   /** The latest undo that was not taken back; null when none was ever asked. */
   undo: UndoRow | null;
   created_at: string;
 }
 
 export type ClaimStatus = "none" | "requested" | "partial" | "approved" | "rejected";
+
+export type ClaimBand = "none" | "waiting" | "full" | "share" | "rejected";
 
 export interface ToothCondition {
   id: number;

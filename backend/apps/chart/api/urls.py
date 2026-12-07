@@ -38,4 +38,10 @@ urlpatterns = [
         views.ToothConditionView.as_view(),
         name="patient-chart-tooth",
     ),
+    path("chart/procedure-types/", views.ProcedureTypeListView.as_view(), name="chart-types"),
+    path(
+        "chart/procedure-types/<int:pk>/",
+        views.ProcedureTypeUpdateView.as_view(),
+        name="chart-type",
+    ),
 ]

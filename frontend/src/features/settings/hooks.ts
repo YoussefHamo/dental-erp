@@ -22,10 +22,12 @@ import {
   fetchBranches,
   fetchCatalogue,
   fetchPriceBook,
+  fetchProcedureTypes,
   fetchRoleOptions,
   fetchRoles,
   fetchStaff,
   saveOverrides,
+  setProcedureTypeNote,
   settingsKeys,
   createClinic,
   renameClinic,
@@ -65,6 +67,7 @@ import type {
   PriceBody,
   PriceBook,
   PriceBookRow,
+  ProcedureTypeRow,
 } from "./types";
 
 /** `enabled` keeps the screen from asking for data the person may not see yet. */
@@ -340,4 +343,22 @@ export function useCounterActions(branchId: number) {
       mutationFn: (ids) => reorderCounters(branchId, ids), onSettled: done,
     }),
   };
+}
+
+/** The procedure-type list, cached under the price-book family: it is the same settings screen. */
+export const useProcedureTypes = (enabled = true) =>
+  useQuery<ProcedureTypeRow[], ApiError>({
+    queryKey: settingsKeys.procedureTypes,
+    queryFn: () => fetchProcedureTypes().then((r) => r.types),
+    retry: false,
+    enabled,
+  });
+
+/** Flipping the note is one PATCH; the list is refetched so a refused write shows as unchanged. */
+export function useSetTypeNote() {
+  const qc = useQueryClient();
+  return useMutation<ProcedureTypeRow, ApiError, { id: number; xray_note: boolean }>({
+    mutationFn: ({ id, xray_note }) => setProcedureTypeNote(id, xray_note),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: settingsKeys.procedureTypes }),
+  });
 }
