@@ -107,7 +107,7 @@ export function ShiftReviewDetailPage() {
             {/* Five money columns do not fit this column at 900: scroll them rather than clip a
                 figure a manager has to reconcile. */}
             <div className="table-scroll">
-            <table className="lines money-table">
+            <table className="lines money-table drawer-methods">
               <thead>
                 <tr>
                   <th>{t("shift.review.method")}</th>
@@ -121,10 +121,10 @@ export function ShiftReviewDetailPage() {
                 {METHODS.map((m) => (
                   <tr key={m}>
                     <td>{t(`bill.method.${m}` as MessageKey)}</td>
-                    <td className="cell-num">{formatEgp(s.by_method[m].payments)}</td>
-                    <td className="cell-num">{formatEgp(s.by_method[m].refunds)}</td>
-                    <td className="cell-num">{formatEgp(s.by_method[m].deposits ?? "0.00")}</td>
-                    <td className="cell-num">{formatEgp(fromPiasters(toPiasters(s.by_method[m].net) + toPiasters(s.by_method[m].deposits ?? "0.00")))}</td>
+                    <td className="cell-num" data-label={t("shift.review.payments")}>{formatEgp(s.by_method[m].payments)}</td>
+                    <td className="cell-num" data-label={t("shift.review.refunds")}>{formatEgp(s.by_method[m].refunds)}</td>
+                    <td className="cell-num" data-label={t("shift.review.deposits")}>{formatEgp(s.by_method[m].deposits ?? "0.00")}</td>
+                    <td className="cell-num" data-label={t("shift.review.in_drawer")}>{formatEgp(fromPiasters(toPiasters(s.by_method[m].net) + toPiasters(s.by_method[m].deposits ?? "0.00")))}</td>
                   </tr>
                 ))}
               </tbody>

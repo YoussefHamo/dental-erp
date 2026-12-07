@@ -698,3 +698,52 @@
   .approvals__queue tbody td:nth-child(8) { font-size: 11px; color: var(--color-text-secondary); }
   .approvals__queue tbody td:nth-child(9) { margin-inline-start: auto; }
 }
+
+/* The review queue is nine columns: the date, the branch and the state on the first line, who opened
+   and closed it under that, then the three figures with their names. The state is what a reviewer
+   sorts by, so it never sits behind a swipe (hosting, 7 Dec). */
+@media (max-width: 560px) {
+  .shift-list thead { display: none; }
+  .shift-list tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+    padding: 8px 4px;
+    border-block-end: 1px solid var(--color-border);
+  }
+  .shift-list tbody td { display: block; padding: 0; white-space: normal; }
+  .shift-list tbody td:nth-child(1) { font-weight: var(--weight-medium); }
+  .shift-list tbody td:nth-child(3),
+  .shift-list tbody td:nth-child(4) { font-size: 11px; color: var(--color-text-secondary); }
+  .shift-list tbody td:nth-child(5)::before,
+  .shift-list tbody td:nth-child(6)::before,
+  .shift-list tbody td:nth-child(7)::before {
+    content: attr(data-label) " ";
+    color: var(--color-text-muted);
+    font-size: 11px;
+  }
+  .shift-list tbody td:nth-child(9) { margin-inline-start: auto; }
+}
+
+/* The drawer by method: the method on one line, its four figures under it with their names. Five
+   columns of Arabic labels do not fit 360px, and a cut figure in a drawer reconciliation is a wrong
+   reading (hosting, 7 Dec). */
+@media (max-width: 560px) {
+  .drawer-methods thead { display: none; }
+  .drawer-methods tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+    padding: 6px 4px;
+    border-block-end: 1px solid var(--color-border);
+  }
+  .drawer-methods tbody td { display: block; padding: 0; white-space: normal; }
+  .drawer-methods tbody td:first-child { flex: 1 0 100%; font-weight: var(--weight-medium); }
+  .drawer-methods tbody td.cell-num::before {
+    content: attr(data-label) " ";
+    color: var(--color-text-muted);
+    font-size: 11px;
+  }
+}

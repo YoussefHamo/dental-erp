@@ -97,7 +97,7 @@ describe("nothing on a money screen is cut mid-token at rest", () => {
   });
 
   it("the two tables that cannot fit declare a row layout instead of a swipe", () => {
-    for (const table of ["invoice-list", "approvals__queue"]) {
+    for (const table of ["invoice-list", "approvals__queue", "shift-list", "drawer-methods"]) {
       const row = rules(components).find((r) => r.sel.includes(`.${table} tbody tr`));
       expect(row?.body).toMatch(/flex-wrap:\s*wrap/);
       const head = rules(components).find((r) => r.sel.trim() === `.${table} thead`);
