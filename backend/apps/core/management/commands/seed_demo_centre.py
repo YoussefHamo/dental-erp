@@ -14,7 +14,15 @@ nothing new, so a fresh database comes up the same way as an existing one.
 What it made is marked, so it can be taken away again: every account is EMP-<branch>-<slot>, every
 patient carries source="DEMO-CENTRE", and the clinics and counters it adds are named ... ديمو.
 Nothing else is touched - the two companies, the patients already in the database, the owner's
-account and the price lists stay exactly as they are.
+account and the price lists stay exactly as they are, and a price he already has for a company,
+branch, grade and procedure is never written over.
+
+--purge takes the demo away again, in one transaction. It removes the demo patients, their
+appointments, the approval queue, the doctors' week and the demo clinics and counters, and it
+deactivates the accounts. It does not remove money: every invoice, its lines, every payment, the
+drawers those payments were taken in, the refund queue that names them and the chart entries
+behind them stay, because a payment is append-only in this system. It prints what it removed and
+what it kept, row type by row type.
 
     DEMO_USERS_ENABLED=1 DEMO_USER_PASSWORD=... manage.py seed_demo_centre
     DEMO_USERS_ENABLED=1 DEMO_USER_PASSWORD=... manage.py seed_demo_centre --purge
@@ -160,7 +168,12 @@ class Command(BaseCommand):
         parser.add_argument(
             "--purge",
             action="store_true",
-            help="remove exactly the rows this command made (patients, accounts, demo clinics)",
+            help=(
+                "take the demo away: its patients, appointments, approval queue, doctor week "
+                "and demo clinics, and deactivate its accounts. Money is never removed - "
+                "invoices, their lines, payments, the shifts they were taken in, the refund "
+                "queue and the chart entries behind them stay, and are counted out"
+            ),
         )
 
     def handle(self, *args, **options):
@@ -245,7 +258,7 @@ class Command(BaseCommand):
             self._refunds(branch, staff, patients)
         self._summary(day, per_branch)
 
-    def _companies(self, password: str) -> tuple[dict[str, tuple[Company, int]], User]:
+    def _companies(self, password: str) -> tuple[dict[str, tuple[Company, int | None]], User]:
         """The two contracted companies, and the percent of the cash price each one pays.
 
         They are the ones seed_demo makes; a database that has never run it gets them here. This
@@ -268,7 +281,7 @@ class Command(BaseCommand):
                 full_name="مالك المركز التجريبي",
                 role=Role.objects.get(code="owner"),
             )
-        made: dict[str, tuple[Company, int]] = {}
+        made: dict[str, tuple[Company, int | None]] = {}
         for name, percent in COMPANIES:
             company = Company.objects.filter(name=name, is_deleted=False).first()
             if company is None:
@@ -285,7 +298,10 @@ class Command(BaseCommand):
                         "share_percent_bp": percent * 100,
                     },
                 )
-            made[name] = (company, percent)
+            # The percentage is the company's own, never the demo's idea of it: on live the two
+            # companies are the owner's and their share is what he contracted. A price-list
+            # company has none, and the demo has no basis to invent one.
+            made[name] = (company, company.share_percent_bp)
         return made, owner
 
     def _week_to_eleven(self) -> None:
@@ -308,31 +324,47 @@ class Command(BaseCommand):
                     },
                 )
 
-    def _price_lists(self, companies: dict[str, tuple[Company, int]]) -> None:
-        """Each company's list in every branch, at the same numbers seed_demo uses for Miami.
+    def _price_lists(self, companies: dict[str, tuple[Company, int | None]]) -> None:
+        """Each company's list in every branch, at its own share of the centre's price.
 
-        Without a company price for its own branch a corporate patient in Smouha has nothing to be
-        priced at, and the reviewer's request would be for zero.
+        Without a company price for its own branch a corporate patient has nothing to be priced
+        at, and the reviewer's request would come out at zero - which is the gap this closes.
+
+        One key at a time: a price that already exists for that company, branch, grade and
+        procedure is his, whatever its date, and is never written over. A key with no price at all
+        is written, because a missing price is the zero the demo is here to avoid. A price-list
+        company is skipped: its list is his own data, and its patients are priced from it.
         """
         cash = {code: (spec, cons) for code, _n, _c, spec, cons in CATALOGUE}
         grades = list(DoctorGrade.objects.all())
         procedures = {p.code: p for p in Procedure.objects.all()}
         for code in BRANCHES:
             branch = Branch.objects.get(code=code)
-            for company, percent in companies.values():
+            for company, percent_bp in companies.values():
+                if not percent_bp:
+                    continue
                 for grade in grades:
                     for proc_code, procedure in procedures.items():
                         amounts = cash.get(proc_code)
                         if amounts is None:
                             continue
-                        egp = amounts[0] if grade.code == "specialist" else amounts[1]
-                        ProcedurePrice.objects.get_or_create(
+                        if ProcedurePrice.objects.filter(
+                            procedure=procedure,
+                            branch=branch,
+                            grade=grade,
+                            company=company,
+                        ).exists():
+                            continue
+                        # The catalogue's numbers are pounds; money is piasters, and the
+                        # company's share is basis points (8000 = 80%).
+                        pounds = amounts[0] if grade.code == "specialist" else amounts[1]
+                        ProcedurePrice.objects.create(
                             procedure=procedure,
                             branch=branch,
                             grade=grade,
                             company=company,
                             effective_from=date(2026, 1, 1),
-                            defaults={"amount_pt": egp * percent},
+                            amount_pt=pounds * 100 * percent_bp // 10_000,
                         )
 
     # ------------------------------------------------------------------ people
@@ -418,7 +450,7 @@ class Command(BaseCommand):
         branch: Branch,
         reception: User,
         per_branch: int,
-        companies: dict[str, tuple[Company, int]],
+        companies: dict[str, tuple[Company, int | None]],
     ) -> list[Patient]:
         """This branch's demo patients, made once and found again on a second run.
 
@@ -448,16 +480,16 @@ class Command(BaseCommand):
                 "source": DEMO_SOURCE,
             }
             if index < CORPORATE_PER_BRANCH:
-                company, percent = partners[index % len(partners)]
+                company, percent_bp = partners[index % len(partners)]
                 data["payer_type"] = "corporate"
                 data["company_id"] = company.pk
-                if company.kind == "price_list":
+                if company.kind == "price_list" and percent_bp:
                     # Only a price-list company reads the coverage off the card. On live the two
                     # companies are the owner's own, and a card that covers everything would leave
                     # every completion with nothing for the patient to pay, so the card carries the
                     # company's own percent instead. A percent company keeps the card at 100%: its
                     # share is its own, and the patient service refuses a percent on the card.
-                    data["coverage_percent_bp"] = percent * 100
+                    data["coverage_percent_bp"] = percent_bp
                 data["medical_card_number"] = f"{branch.code}-{n:04d}"
                 data["card_expiry"] = date(2027, 12, 31)
             existing.append(patient_service.create_patient(user=reception, data=data))
@@ -525,6 +557,17 @@ class Command(BaseCommand):
         """
         doctors = [staff[slot] for slot in DOCTOR_SLOTS]
         reception = staff["REC"]
+        # The day belongs to the whole list, a company patient and a cash one in turn: a branch's
+        # morning is not twelve company patients and then a crowd of cash ones, and a company
+        # whose card covers the whole price bills nothing, so the money rows need both.
+        corporate = [p for p in patients if p.payer_type == "corporate"]
+        cash = [p for p in patients if p.payer_type != "corporate"]
+        order: list[Patient] = []
+        for position in range(max(len(corporate), len(cash))):
+            if position < len(cash):
+                order.append(cash[position])
+            if position < len(corporate):
+                order.append(corporate[position])
         made: list[Appointment] = []
         for index, (which, hour, minute, minutes, status, reason) in enumerate(plan):
             doctor = doctors[which % len(doctors)]
@@ -537,7 +580,7 @@ class Command(BaseCommand):
             if appointment is None:
                 appointment = booking.create_appointment(
                     user=reception,
-                    patient=patients[index % len(patients)],
+                    patient=order[index % len(order)],
                     doctor_id=doctor.pk,
                     start=start,
                     end=start + timedelta(minutes=minutes),
@@ -663,13 +706,17 @@ class Command(BaseCommand):
             type_id = self._type_for(code)
             if type_id is None:
                 continue
-            entry = record_entry(
-                user=staff["DOC1"],
-                patient=patient,
-                dentition="permanent",
-                tooth=tooth,
-                procedure_type_id=type_id,
-            )
+            # The row it made before is found again: the chart is not part of what a purge takes,
+            # so a rebuild must not stack a second procedure on the same tooth.
+            entry = ToothEntry.objects.filter(patient=patient, tooth=tooth).order_by("id").first()
+            if entry is None:
+                entry = record_entry(
+                    user=staff["DOC1"],
+                    patient=patient,
+                    dentition="permanent",
+                    tooth=tooth,
+                    procedure_type_id=type_id,
+                )
             request = approval_service.request_approval(
                 user=reception, entry=entry, reason="موافقة شركة على الإجراء"
             )
@@ -703,13 +750,17 @@ class Command(BaseCommand):
         three different people doing the three steps.
         """
         reception, reviewer = staff["REC"], staff["REV"]
+        # The payments with no live refund request on them. Joining through `refund_requests`
+        # would count a purged one (that join reads every row, deleted or not), and a purge leaves
+        # nothing behind but the money - so the queue would never refill after one.
+        claimed = RefundRequest.objects.values("payment_id")
         payments = list(
             Payment.objects.filter(
                 invoice__patient__branch=branch,
                 invoice__patient__source=DEMO_SOURCE,
                 kind="payment",
-                refund_requests__isnull=True,
             )
+            .exclude(pk__in=claimed)
             .select_related("invoice")
             .order_by("id")[: len(REFUND_STATES)]
         )
@@ -718,7 +769,9 @@ class Command(BaseCommand):
         start = BRANCHES.index(branch.code)
         for index, (payment, state) in enumerate(zip(payments, REFUND_STATES, strict=False)):
             state = REFUND_STATES[(start + index) % len(REFUND_STATES)]
-            if RefundRequest.all_objects.filter(payment=payment).exists():
+            # The same view the purge leaves behind: a purged queue is gone, so a rebuild fills
+            # it again instead of finding rows no screen can see and skipping every payment.
+            if RefundRequest.objects.filter(payment=payment).exists():
                 continue
             amount = min(int(payment.amount_pt), 5_000)
             row = refund_service.request_refund(
@@ -759,70 +812,76 @@ class Command(BaseCommand):
             row.delete()
 
     def _purge(self) -> None:
-        """Remove exactly what this command made, and say what went.
+        """Take the demo's people, their day and the queues away, and leave the money where it is.
 
         The marks are the account ids (EMP-<branch>-<slot>), the patient source (DEMO-CENTRE) and
-        the demo clinics' names. Every row that hangs off a demo patient or a demo account goes
-        with them, in dependency order, and nothing else is read or written.
+        the demo clinics' names. One transaction: a purge either happens or it does not.
+
+        What it takes: the patients, their appointments, the approval queue, the doctors' week,
+        the demo clinics and their counters. The accounts stay, deactivated, because the audit log
+        names them and that log is append-only.
+
+        What it leaves: every invoice, its lines, every payment, the drawers those payments were
+        taken in, the refund queue that names them, and the chart entries the lines came from.
+        Money is append-only in this system, so a purge that cleared the ledger would contradict
+        the rule it is meant to respect. Every kept row is counted out below, so what a purge
+        leaves behind is read, not guessed.
         """
-        marked = list(
-            User.objects.filter(
-                employee_id__in=[f"EMP-{code}-{slot}" for code in BRANCHES for slot in ROLES]
+        with transaction.atomic():
+            marked = list(
+                User.objects.filter(
+                    employee_id__in=[f"EMP-{code}-{slot}" for code in BRANCHES for slot in ROLES]
+                )
             )
-        )
-        patients = Patient.all_objects.filter(source=DEMO_SOURCE)
-        invoices = Invoice.all_objects.filter(patient__in=patients)
-        payments = Payment.all_objects.filter(invoice__in=invoices)
-        refunds = RefundRequest.all_objects.filter(payment__in=payments)
-        counts = {
-            "refund requests": refunds.count(),
-            "payments": payments.count(),
-            "invoices": invoices.count(),
-            "approval requests": ApprovalRequest.all_objects.filter(patient__in=patients).count(),
-            "chart entries": ToothEntry.all_objects.filter(patient__in=patients).count(),
-            "appointments": Appointment.all_objects.filter(patient__in=patients).count(),
-            "shifts": Shift.all_objects.filter(user__in=marked).count(),
-            "patients": patients.count(),
-        }
-        # The order is the order the foreign keys demand: a refund request points at its payment
-        # and at the invoice, a payment at its invoice, an entry at its invoice line, a booking at
-        # its slot. A purge that runs out of order is a PROTECT error halfway through.
-        self._remove(refunds)
-        self._remove(Payment.all_objects.filter(invoice__in=invoices, kind="refund"))
-        self._remove(Payment.all_objects.filter(invoice__in=invoices))
-        self._remove(ApprovalRequest.all_objects.filter(patient__in=patients))
-        self._remove(ToothEntry.all_objects.filter(patient__in=patients))
-        self._remove(InvoiceLine.all_objects.filter(invoice__in=invoices))
-        self._remove(invoices)
-        self._remove(Appointment.all_objects.filter(patient__in=patients))
-        # A drawer is closed before it goes: the one-open-shift rule keys on the closed date, not
-        # on the soft delete, so a deleted open shift would block the next run's drawer.
-        Shift.all_objects.filter(user__in=marked, closed_at__isnull=True).update(
-            closed_at=timezone.now()
-        )
-        self._remove(Shift.all_objects.filter(user__in=marked))
-        self._remove(DoctorHours.all_objects.filter(doctor__in=marked))
-        # The doctor's billing row stays: it carries the grade the owner set, which is the
-        # person's, not the demo day's - and its one-to-one would collide with a fresh row.
-        self._remove(patients)
-        for code in BRANCHES:
-            branch = Branch.objects.get(code=code)
-            # The counter first: its join rows cascade, and a clinic a counter still holds is
-            # protected from deletion.
-            self._remove(Counter.all_objects.filter(branch=branch, name_ar=DEMO_COUNTER))
-            self._remove(Clinic.all_objects.filter(branch=branch, name_ar__startswith=DEMO_CLINIC))
-        # The accounts stay, deactivated and unassigned, because the audit log names them and that
-        # log is append-only (SECURITY.md s8). Every screen lists live users only, and a later run
-        # of this command brings them back instead of colliding with the ids they still hold.
-        for user in marked:
-            user.branches.clear()
-        User.objects.filter(pk__in=[user.pk for user in marked]).update(is_active=False)
-        for label, count in counts.items():
+            patients = Patient.objects.filter(source=DEMO_SOURCE)
+            invoices = Invoice.objects.filter(patient__in=patients)
+            payments = Payment.objects.filter(invoice__in=invoices)
+            kept = {
+                "invoices": invoices.count(),
+                "invoice lines": InvoiceLine.objects.filter(invoice__in=invoices).count(),
+                "payments": payments.count(),
+                "refund requests": RefundRequest.objects.filter(payment__in=payments).count(),
+                "shifts": Shift.objects.filter(user__in=marked).count(),
+                "chart entries": ToothEntry.objects.filter(patient__in=patients).count(),
+            }
+            removed = {
+                "approval requests": ApprovalRequest.objects.filter(patient__in=patients).count(),
+                "appointments": Appointment.objects.filter(patient__in=patients).count(),
+                "patients": patients.count(),
+            }
+            # The refund queue stays with the money it names; the approval queue is not money and
+            # goes, so a rebuild fills it again.
+            self._remove(ApprovalRequest.objects.filter(patient__in=patients))
+            self._remove(Appointment.objects.filter(patient__in=patients))
+            # The drawers stay with the payments: a payment names the shift it was taken in, and
+            # a refund paid out later reads that shift. Removing it under a kept payment is the
+            # same contradiction as removing the payment itself.
+            self._remove(DoctorHours.objects.filter(doctor__in=marked))
+            # The doctor's billing row stays: it carries the grade the owner set, which is the
+            # person's, not the demo day's - and its one-to-one would collide with a fresh row.
+            self._remove(patients)
+            for code in BRANCHES:
+                branch = Branch.objects.get(code=code)
+                # The counter first: its join rows cascade, and a clinic a counter still holds is
+                # protected from deletion.
+                self._remove(Counter.objects.filter(branch=branch, name_ar=DEMO_COUNTER))
+                self._remove(Clinic.objects.filter(branch=branch, name_ar__startswith=DEMO_CLINIC))
+            # The accounts stay, deactivated and unassigned, because the audit log names them and
+            # that log is append-only (SECURITY.md s8). Every screen lists live users only, and a
+            # later run brings them back instead of colliding with the ids they still hold.
+            for user in marked:
+                user.branches.clear()
+            User.objects.filter(pk__in=[user.pk for user in marked]).update(is_active=False)
+        for label, count in removed.items():
             self.stdout.write(f"removed {count} {label}")
         self.stdout.write(
             f"deactivated {len(marked)} demo accounts (kept for the audit log, signed out of every "
             f"branch)"
         )
+        # Named one by one: a purge that says only "the ledger stayed" leaves the reader to guess
+        # what that covers.
+        for label, count in kept.items():
+            self.stdout.write(f"kept {count} {label} (money is never removed)")
 
     # ------------------------------------------------------------------ summary
     def _summary(self, day: date, per_branch: int) -> None:
