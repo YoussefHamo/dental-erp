@@ -11,9 +11,15 @@ from apps.insurance.models import Company, PayerCoverage
 
 
 def coverage_row(company: Company, procedure_code: str) -> PayerCoverage | None:
-    """The row that decides this code: the one naming it, else the blanket row."""
+    """The row that decides this code: the one naming it, else the blanket row.
+
+    The code is normalised on the way in as well as at the edge, so a caller that asks about
+    `fill` finds the stored FILL instead of falling through to the blanket row - which is the
+    opposite answer when the blanket row is the one that excludes.
+    """
+    code = (procedure_code or "").strip().upper()
     rows = {row.procedure_code: row for row in company.coverages.filter(is_deleted=False)}
-    return rows.get(procedure_code) or rows.get("")
+    return rows.get(code) or rows.get("")
 
 
 def covers(company: Company, procedure_code: str) -> bool:

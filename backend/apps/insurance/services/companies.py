@@ -155,11 +155,22 @@ def set_coverage(*, user: User, company: Company, rows: list[dict], ip: str | No
     One blank code is the blanket rule; a code row overrides it. Replacing the set rather than
     patching one row at a time keeps the rule readable: what the desk sees is what the payer says.
     """
+    from apps.billing.models import Procedure
     from apps.insurance.models import PayerCoverage
 
+    # Normalised once, here, so the stored code and the code a reader asks about are the same
+    # shape: `fill` and `FILL` are one rule, not two.
+    normalised = [
+        {
+            "procedure_code": (row.get("procedure_code") or "").strip().upper(),
+            "is_covered": row.get("is_covered", True),
+            "share_percent_bp": row.get("share_percent_bp"),
+        }
+        for row in rows
+    ]
     seen: set[str] = set()
-    for row in rows:
-        code = (row.get("procedure_code") or "").strip()
+    for row in normalised:
+        code = row["procedure_code"]
         if code in seen:
             raise ValidationFailed(
                 "Two rules name the same procedure.",
@@ -167,6 +178,18 @@ def set_coverage(*, user: User, company: Company, rows: list[dict], ip: str | No
                 code="duplicate_coverage_rule",
             )
         seen.add(code)
+    # A code nothing in the price book answers to would become a rule that never matches, and the
+    # blanket row would silently decide instead: the desk would think it excluded a procedure the
+    # payer still carries. One query for the whole set, not one per rule.
+    named = {code for code in seen if code}
+    known = set(Procedure.objects.filter(code__in=named).values_list("code", flat=True))
+    unknown = sorted(named - known)
+    if unknown:
+        raise ValidationFailed(
+            "No procedure in the price book has that code.",
+            field_errors={"rules": [f"{code} is not a procedure code." for code in unknown]},
+            code="unknown_procedure_code",
+        )
     before = [
         {
             "procedure_code": r.procedure_code,
@@ -180,13 +203,13 @@ def set_coverage(*, user: User, company: Company, rows: list[dict], ip: str | No
         row.deleted_by = user  # saved by the soft delete, so the history says who removed it
         row.delete()  # soft: the payer's history stays readable
     made = []
-    for row in rows:
+    for row in normalised:
         made.append(
             PayerCoverage.objects.create(
                 company=company,
-                procedure_code=(row.get("procedure_code") or "").strip(),
-                is_covered=row.get("is_covered", True),
-                share_percent_bp=row.get("share_percent_bp"),
+                procedure_code=row["procedure_code"],
+                is_covered=row["is_covered"],
+                share_percent_bp=row["share_percent_bp"],
                 created_by=user,
                 updated_by=user,
             )

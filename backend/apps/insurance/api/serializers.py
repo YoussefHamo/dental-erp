@@ -107,20 +107,6 @@ class CoverageRuleSerializer(StrictSerializer):
         max_digits=6, decimal_places=2, required=False, allow_null=True, default=None
     )
 
-    def validate_procedure_code(self, value: str) -> str:
-        """A code names a real procedure, spelled the way the price book spells it.
-
-        A typo would otherwise become a rule for a code nothing matches, which falls back to the
-        blanket row: the desk would think it excluded a procedure and the payer would still carry
-        it. Normalising here also stops `fill` and `FILL` from being two rules for one procedure.
-        """
-        from apps.billing.models import Procedure
-
-        code = (value or "").strip().upper()
-        if code and not Procedure.objects.filter(code=code).exists():
-            raise serializers.ValidationError("No procedure in the price book has that code.")
-        return code
-
     def validate_share_percent(self, value):
         """A share is a percent of the price, so it lives between 0 and 100.
 

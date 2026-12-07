@@ -81,3 +81,17 @@ def test_a_covering_blanket_covers_the_codes_it_does_not_name_and_an_exclusion_s
     PayerCoverage.objects.create(company=payer, procedure_code="ENDO", is_covered=False)
     assert covers(payer, "FILL") is True  # nothing names FILL: the blanket row decides it
     assert covers(payer, "ENDO") is False  # the code row overrides the blanket row
+
+
+def test_the_lookup_normalises_the_code_it_is_asked_about():
+    """A caller that asks about `fill` must find the stored FILL, not the blanket row - which is
+    the opposite answer when the blanket row is the one that excludes (reviewer, 7 Dec)."""
+    payer = a_payer()
+    PayerCoverage.objects.create(company=payer, procedure_code="", is_covered=False)
+    PayerCoverage.objects.create(
+        company=payer, procedure_code="FILL", is_covered=True, share_percent_bp=7000
+    )
+    assert covers(payer, "fill") is True
+    assert covers(payer, " FILL ") is True
+    assert prefill_share_bp(payer, "fill") == 7000
+    assert covers(payer, "RCT") is False

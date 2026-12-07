@@ -173,15 +173,21 @@ def test_a_soft_deleted_row_keeps_who_deleted_it(world):
     assert gone.deleted_at is not None
 
 
-def test_a_code_that_names_no_procedure_is_a_400_and_a_typo_never_falls_back(world):
+def test_a_code_that_names_no_procedure_is_a_400_on_the_rules_field(world):
     """A rule for a code nothing matches would fall through to the blanket row, so the desk would
-    think it excluded a procedure the payer still carries. The write is refused instead."""
+    think it excluded a procedure the payer still carries. The service refuses the write, names the
+    field the screen marks, and writes nothing."""
     company, _ = company_patient(world)
     owner = logged_in_client(world["users"]["owner"])
     typo = owner.put(
-        coverage_url(company.pk), {"rules": [{"procedure_code": "FIL"}]}, format="json"
+        coverage_url(company.pk),
+        {"rules": [{"procedure_code": "FILL"}, {"procedure_code": "FIL"}]},
+        format="json",
     )
     assert typo.status_code == 400, typo.json()
+    error = typo.json()["error"]
+    assert error["code"] == "unknown_procedure_code"
+    assert error["field_errors"]["rules"] == ["FIL is not a procedure code."]
     assert PayerCoverage.objects.filter(company=company, is_deleted=False).count() == 0
 
     # A code typed in another case is the same procedure, not a second rule for it.
@@ -190,3 +196,18 @@ def test_a_code_that_names_no_procedure_is_a_400_and_a_typo_never_falls_back(wor
     )
     assert ok.status_code == 200, ok.json()
     assert [r["procedure_code"] for r in ok.json()["rules"]] == ["FILL"]
+
+
+def test_the_price_book_is_read_once_however_many_rules_are_set(world):
+    """The code check is one query for the whole set, not one per row (reviewer, 7 Dec)."""
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    company, _ = company_patient(world)
+    owner = logged_in_client(world["users"]["owner"])
+    body = {"rules": [{"procedure_code": code} for code in ("FILL", "RCT", "CROWN", "EXAM")]}
+    with CaptureQueriesContext(connection) as captured:
+        put = owner.put(coverage_url(company.pk), body, format="json")
+    assert put.status_code == 200, put.json()
+    reads = [q for q in captured.captured_queries if 'FROM "billing_procedure"' in q["sql"]]
+    assert len(reads) == 1
