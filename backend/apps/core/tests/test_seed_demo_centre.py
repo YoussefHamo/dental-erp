@@ -13,6 +13,7 @@ time.
 from __future__ import annotations
 
 import io
+from datetime import date
 
 import pytest
 from django.core.management import call_command
@@ -26,11 +27,19 @@ from apps.appointments.models import (
     CounterClinic,
     DoctorHours,
 )
-from apps.billing.models import Invoice, InvoiceLine, Payment, RefundRequest
+from apps.billing.models import (
+    DoctorGrade,
+    Invoice,
+    InvoiceLine,
+    Payment,
+    Procedure,
+    ProcedurePrice,
+    RefundRequest,
+)
 from apps.chart.models import ToothEntry
 from apps.core.errors import DomainError
 from apps.core.models import Role, User
-from apps.insurance.models import ApprovalRequest
+from apps.insurance.models import ApprovalRequest, Company
 from apps.patients.models import Patient
 
 PASSWORD = "local-demo-passphrase-1"
@@ -216,3 +225,52 @@ def test_a_run_that_fails_writes_nothing(seeded, monkeypatch):
         "refund requests": 0,
         "chart entries": 0,
     }
+
+
+def test_a_gap_in_a_company_price_list_costs_its_patient_not_the_day(seeded, monkeypatch):
+    """His price list is his: a gap in it costs that company's patient one completion, nothing more.
+
+    Live, مجموعة الدلتا الصحية had twelve rows that were not the full six by two, and the build
+    refused on تاج زيركون with nothing written. The rule the demo owes him instead: the visit keeps
+    its patient, its appointment and its planned procedure, the completion and its money go to a
+    payer that can price it, the branch still gets its day, and the missing key is never written to
+    his list.
+    """
+    _env(monkeypatch)
+    # The procedures and the centre's cash list come first: a company's own list is rows against
+    # procedures that already exist.
+    call_command("seed_demo_billing", verbosity=0)
+    company = Company.objects.create(
+        name="مجموعة الدلتا الصحية", kind="price_list", share_percent_bp=None
+    )
+    unpriced = Procedure.objects.get(code="CROWN-ZR")
+    grades = list(DoctorGrade.objects.all())
+    for procedure in Procedure.objects.exclude(pk=unpriced.pk):
+        for grade in grades:
+            ProcedurePrice.objects.create(
+                procedure=procedure,
+                grade=grade,
+                branch=None,
+                company=company,
+                amount_pt=300_000,
+                effective_from=date(2025, 6, 1),
+            )
+    his_rows = ProcedurePrice.objects.filter(company=company).count()
+    assert his_rows == 10  # six procedures by two grades, less the two keys he never set
+
+    run(monkeypatch)
+
+    # The build finished and the branch still has the work and the money it is here to show.
+    assert ToothEntry.objects.filter(status="completed").count() > 0
+    assert Invoice.objects.count() > 0
+    theirs = Patient.objects.filter(company=company)
+    assert Appointment.objects.filter(patient__in=theirs, status="done").exists()
+    # The procedure it cannot price was not completed for its patient...
+    assert not ToothEntry.objects.filter(
+        patient__in=theirs,
+        status="completed",
+        procedure_type__billing_procedure=unpriced,
+    ).exists()
+    # ...and its key is still missing from his list: the demo never adds a price that is his.
+    assert ProcedurePrice.objects.filter(company=company).count() == his_rows
+    assert not ProcedurePrice.objects.filter(company=company, procedure=unpriced).exists()
