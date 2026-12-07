@@ -18,7 +18,14 @@ import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
-from apps.appointments.models import Appointment, BranchHours
+from apps.appointments.models import (
+    Appointment,
+    BranchHours,
+    Clinic,
+    Counter,
+    CounterClinic,
+    DoctorHours,
+)
 from apps.billing.models import Invoice, InvoiceLine, Payment, RefundRequest
 from apps.chart.models import ToothEntry
 from apps.core.errors import DomainError
@@ -70,6 +77,12 @@ def counts() -> dict[str, int]:
         "invoices": Invoice.objects.count(),
         "approvals": ApprovalRequest.objects.count(),
         "refunds": RefundRequest.objects.count(),
+        # The furniture a purge takes and a rebuild has to bring back: a branch whose doctors sit
+        # in a clinic no screen shows is the failure this list is here to catch.
+        "clinics": Clinic.objects.filter(branch__code=BRANCH).count(),
+        "counters": Counter.objects.filter(branch__code=BRANCH).count(),
+        "counter clinics": CounterClinic.objects.filter(counter__branch__code=BRANCH).count(),
+        "doctor hours": DoctorHours.objects.filter(branch__code=BRANCH).count(),
     }
 
 
@@ -191,6 +204,10 @@ def test_a_run_that_fails_writes_nothing(seeded, monkeypatch):
         "invoices": 0,
         "approvals": 0,
         "refunds": 0,
+        "clinics": 0,
+        "counters": 0,
+        "counter clinics": 0,
+        "doctor hours": 0,
     }
     assert ledger() == {
         "invoices": 0,

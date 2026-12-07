@@ -427,17 +427,35 @@ class Command(BaseCommand):
             staff[slot] = user
         return staff
 
+    @staticmethod
+    def _live_or_revived(model, defaults: dict | None = None, **lookup):
+        """The row if it is live, the same row brought back if it was purged, else a new one.
+
+        A purge soft-deletes. A rebuild must neither keep pointing at a row no screen shows nor
+        make a second copy of the same furniture, so a row that exists only deleted is revived in
+        place - the same move _restore makes for a patient.
+        """
+        row = model.objects.filter(**lookup).first()
+        if row is not None:
+            return row
+        row = model.all_objects.filter(**lookup).first()
+        if row is not None:
+            model.all_objects.filter(pk=row.pk).update(is_deleted=False, deleted_at=None)
+            row.is_deleted = False
+            return row
+        return model.objects.create(**lookup, **(defaults or {}))
+
     def _demo_clinics(self, branch: Branch) -> dict[str, tuple[Clinic, int]]:
         """Three clinics in one counter, one per doctor, named as demo furniture."""
-        counter = Counter.all_objects.filter(branch=branch, name_ar=DEMO_COUNTER).first()
-        if counter is None:
-            counter = Counter.objects.create(branch=branch, name_ar=DEMO_COUNTER, sort_order=90)
+        counter = self._live_or_revived(
+            Counter, {"sort_order": 90}, branch=branch, name_ar=DEMO_COUNTER
+        )
         made: dict[str, tuple[Clinic, int]] = {}
         for number, slot in enumerate(DOCTOR_SLOTS, start=1):
             name = f"{DEMO_CLINIC} {number}"
-            clinic = Clinic.all_objects.filter(branch=branch, name_ar=name).first()
-            if clinic is None:
-                clinic = Clinic.objects.create(branch=branch, name_ar=name, sort_order=90 + number)
+            clinic = self._live_or_revived(
+                Clinic, {"sort_order": 90 + number}, branch=branch, name_ar=name
+            )
             CounterClinic.objects.get_or_create(
                 counter=counter, clinic=clinic, defaults={"position": number}
             )
@@ -863,7 +881,8 @@ class Command(BaseCommand):
             for code in BRANCHES:
                 branch = Branch.objects.get(code=code)
                 # The counter first: its join rows cascade, and a clinic a counter still holds is
-                # protected from deletion.
+                # protected from deletion. The join rows are not money and are removed outright.
+                CounterClinic.objects.filter(counter__branch=branch).delete()
                 self._remove(Counter.objects.filter(branch=branch, name_ar=DEMO_COUNTER))
                 self._remove(Clinic.objects.filter(branch=branch, name_ar__startswith=DEMO_CLINIC))
             # The accounts stay, deactivated and unassigned, because the audit log names them and
