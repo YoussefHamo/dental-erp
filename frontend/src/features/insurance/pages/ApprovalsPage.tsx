@@ -491,14 +491,23 @@ export function ApprovalsPage() {
                       <span className="num">{row.tooth}</span>
                     </td>
                     <td className="cell-num" data-label={t("approvals.amount")}>
-                      <div className="num" title={t("approvals.total")}>
-                        {formatEgp(row.total_amount)}
-                      </div>
-                      <div className="num muted" title={t("approvals.insurance")}>
-                        {row.approved_amount ? formatEgp(row.approved_amount) : "—"}
-                      </div>
-                      <div className="num muted" title={t("approvals.patient_share")}>
-                        {formatEgp(row.patient_amount)}
+                      {/* The three figures are numbers and numbers are inline-block, so without a
+                          separator they ran together as "3,000,002,400.00600.00" (reviewer, 7 Dec):
+                          total / what the company carries / what the patient carries. */}
+                      <div className="num approvals__figures" title={t("approvals.total")}>
+                        <span>{formatEgp(row.total_amount)}</span>
+                        <span className="approvals__sep" aria-hidden="true">
+                          /
+                        </span>
+                        <span className="muted" title={t("approvals.insurance")}>
+                          {row.approved_amount ? formatEgp(row.approved_amount) : "—"}
+                        </span>
+                        <span className="approvals__sep" aria-hidden="true">
+                          /
+                        </span>
+                        <span className="muted" title={t("approvals.patient_share")}>
+                          {formatEgp(row.patient_amount)}
+                        </span>
                       </div>
                       {row.total_overridden && (
                         <div className="muted">{t("approvals.overridden")}</div>
