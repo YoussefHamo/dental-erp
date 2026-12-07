@@ -220,8 +220,15 @@ def decide_approval(
         # company's percentage splits it, so a field that was sent is never dropped in silence.
         total = override if override is not None else standing
         amount = min(total * _coverage_bp(request.entry) // 10_000, total)
+        # Read off the amount the same way a typed insurance amount is: nothing for the company is
+        # a rejection, not a partial. A company at zero percent, or a card that covers nothing,
+        # came back partial with its figures right and its band wrong (reviewer, 7 Dec).
         status = (
-            ApprovalStatus.APPROVED if total > 0 and amount >= total else ApprovalStatus.PARTIAL
+            ApprovalStatus.REJECTED
+            if amount == 0
+            else ApprovalStatus.APPROVED
+            if total > 0 and amount >= total
+            else ApprovalStatus.PARTIAL
         )
     if company_percent_bp is not None:
         if not 0 <= company_percent_bp <= 10_000:

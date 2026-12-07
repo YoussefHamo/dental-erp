@@ -6,7 +6,7 @@ import { resolve } from "node:path";
  *  reading the code - a `min-width: 460px` written after the phone block that held at 360, and a
  *  one-column rule written before its own base rule that never applied (sweep, 7 Dec). This test
  *  fails if a `max-width` media block ever sits above a top-level rule with the same selector. */
-type Rule = { sel: string; index: number; media: string | null; props: string[] };
+type Rule = { sel: string; index: number; media: string | null; props: string[]; col0: boolean };
 
 const parse = (css: string): Rule[] => {
   const clean = css.replace(/\/\*[\s\S]*?\*\//g, " ");
@@ -22,7 +22,10 @@ const parse = (css: string): Rule[] => {
         stack.push({ media: head, sel: null });
       } else {
         stack.push({ media: cur.media, sel: head });
-        out.push({ sel: head, index: i, media: cur.media, props: [] });
+        // A rule inside a block is indented; one written at column 0 inside a block landed there
+        // by accident - it was pasted into the wrong place and only that block ever sees it.
+        const lastLine = buf.slice(buf.lastIndexOf("\n") + 1);
+        out.push({ sel: head, index: i, media: cur.media, props: [], col0: !/^\s/.test(lastLine) });
       }
       buf = "";
     } else if (ch === "}") {
@@ -61,6 +64,16 @@ describe("a phone rule comes after the rule it overrides", () => {
         if (later) offenders.push(`${rule.sel} (phone rule at ${rule.index}, base rule at ${later.index})`);
       }
       expect(offenders).toEqual([]);
+    });
+  }
+});
+
+describe("a rule inside a block is indented, so it did not land there by accident", () => {
+  for (const file of files) {
+    it(file, () => {
+      const rules = parse(readFileSync(resolve(process.cwd(), file), "utf8"));
+      const strays = rules.filter((rule) => rule.media !== null && rule.col0);
+      expect(strays.map((rule) => `${rule.media} > ${rule.sel}`)).toEqual([]);
     });
   }
 });
