@@ -449,10 +449,10 @@ export function ApprovalsPage() {
                     </td>
                     <td>{row.company.name}</td>
                     <td>{row.procedure}</td>
-                    <td>
+                    <td className="cell-num" data-label={t("approvals.tooth")}>
                       <span className="num">{row.tooth}</span>
                     </td>
-                    <td data-label={t("approvals.amount")}>
+                    <td className="cell-num" data-label={t("approvals.amount")}>
                       <span className="num">{row.requested_amount}</span>
                     </td>
                     <td>

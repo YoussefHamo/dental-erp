@@ -656,25 +656,32 @@
     padding: 8px 4px;
     border-block-end: 1px solid var(--color-border);
   }
-  .lines.money-table--rows tbody td { display: block; padding: 0; white-space: normal; }
-  /* The first two cells are what the row is: a number and a name, a patient and a company, a method.
-     They take a line each; everything after them shares what is left. */
-  .lines.money-table--rows tbody td:nth-child(1),
-  .lines.money-table--rows tbody td:nth-child(2) { flex: 1 0 100%; }
+  .lines.money-table--rows tbody td { display: block; padding: 0; white-space: normal; border: 0; }
+  /* A cell with nothing in it collapses instead of painting an empty box. */
+  .lines.money-table--rows tbody td:empty { display: none; }
   /* A figure carries its own name, so a wrapped row still says which figure is which. */
-  .lines.money-table--rows tbody td.cell-num[data-label]::before {
+  .lines.money-table--rows tbody td[data-label]::before {
     content: attr(data-label) " ";
     color: var(--color-text-muted);
     font-size: 11px;
   }
+  /* The first cell leads the row: it is the patient, the bill, the date or the method. */
+  .lines.money-table--rows tbody td:nth-child(1) { flex: 1 1 auto; font-weight: var(--weight-medium); }
   .lines.money-table--rows tbody td:last-child { margin-inline-start: auto; }
 
   /* The tables that need something of their own say so here, and only type and colour - the layout
      is the shared rule's. */
-  /* invoices list: the doctor and the date are context, not the row. */
+  /* invoices list: the bill and the patient each take a line, then the doctor, the date and the
+     money. */
+  .invoice-list tbody td:nth-child(1),
+  .invoice-list tbody td:nth-child(2) { flex: 1 0 100%; }
+  .invoice-list tbody td:nth-child(1) { font-weight: var(--weight-regular); }
+  /* the doctor and the date are context, not the row. */
   .invoice-list tbody td:nth-child(3),
   .invoice-list tbody td:nth-child(4) { font-size: 11px; color: var(--color-text-secondary); }
-  /* approvals queue: the company, the procedure and the two dates are context. */
+  /* approvals queue: the patient and the company share the first line, because both are identity
+     and the eye scans for the name; the procedure and the two dates are context. */
+  .approvals__queue tbody td:nth-child(2) { font-size: 11px; color: var(--color-text-secondary); }
   .approvals__queue tbody td:nth-child(3),
   .approvals__queue tbody td:nth-child(4),
   .approvals__queue tbody td:nth-child(7),
