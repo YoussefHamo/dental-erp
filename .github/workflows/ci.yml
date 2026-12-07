@@ -108,6 +108,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      # First: a gate that fails its own tests must not report as a gate finding. When this ran
+      # last, a broken gate looked exactly like a branch that broke a rule, and its own tests
+      # never ran at all.
+      - name: The gates refuse what they say they refuse
+        run: python3 scripts/ci/selftest.py
       - name: No skip or only added without a reason on the same line
         run: |
           if [ -n "${{ github.base_ref }}" ]; then
@@ -120,5 +125,3 @@ jobs:
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python3 scripts/ci/review_form.py --head "$HEAD_SHA"
-      - name: The gates refuse what they say they refuse
-        run: python3 scripts/ci/selftest.py
