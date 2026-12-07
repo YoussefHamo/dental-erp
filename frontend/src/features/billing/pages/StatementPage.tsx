@@ -58,7 +58,7 @@ function Sheet({ patient, data }: { patient: Patient; data: PatientStatement }) 
         </div>
         <div className="print-sheet__logo">{t("print.clinic_mark")}</div>
       </header>
-      <div className="print-sheet__meta">
+      <div className="print-sheet__meta stmt-print__meta">
         <span>{patient.full_name}</span>
         <span>
           {t("patients.rx.file")}: {patient.file_number}

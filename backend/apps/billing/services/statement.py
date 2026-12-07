@@ -69,6 +69,21 @@ class Row:
         }
 
 
+# The order a reader follows the money in: what he was charged, the correction to it, the deposit
+# he left, what that deposit paid, the money that actually moved, then the credit that names an
+# excess. Sorting by the kind's name instead put a payment above the reversal that explains it, and
+# the screen read as "you owe 3000 and are owed 3000" at the same time.
+_ORDER = {
+    "charge": 0,
+    "reversal": 1,
+    "advance": 2,
+    "advance_used": 3,
+    "payment": 4,
+    "refund": 5,
+    "credit": 6,
+}
+
+
 def _tooth(entry: ToothEntry) -> str:
     return f" · {entry.tooth}" if entry.tooth else ""
 
@@ -176,7 +191,7 @@ def patient_statement(patient_id: int) -> dict:
             )
         )
 
-    rows.sort(key=lambda r: (r.date, r.kind, r.reference))
+    rows.sort(key=lambda r: (r.date, _ORDER[r.kind], r.reference))
     balance = 0
     charged = 0
     paid = 0

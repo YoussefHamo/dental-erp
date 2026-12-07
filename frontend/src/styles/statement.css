@@ -11,9 +11,11 @@
   background: var(--color-surface, #fff);
 }
 .stmt__total-label { font-size: 12px; color: var(--color-text-secondary); }
+/* The figure keeps LTR order inside the RTL card, so a credit reads -3,000.00 and not 3,000.00-. */
 .stmt__total-value {
   font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  direction: ltr; unicode-bidi: isolate; text-align: right;
 }
 .stmt__total--remaining .stmt__total-value { color: var(--color-danger); }
 .stmt__note { margin: 0; padding-inline: 2px; font-size: 12px; line-height: 1.7; color: var(--color-text-secondary); }
@@ -21,6 +23,9 @@
    money columns into a strip (sweep, 7 Dec). */
 .stmt__table { border-collapse: collapse; table-layout: fixed; }
 .stmt__table td { vertical-align: top; }
+/* A statement row is as tall as its longest cell: the invoice table's fixed 42px cell height made
+   the label overflow its own cell, and the rule under the row broke where it did. */
+.stmt__table tbody td { height: auto; }
 .stmt__table th:nth-child(1), .stmt__table td:nth-child(1) { width: 92px; }
 .stmt__table th:nth-child(3), .stmt__table td:nth-child(3),
 .stmt__table th:nth-child(4), .stmt__table td:nth-child(4) { width: 104px; }
@@ -33,7 +38,13 @@
    came in, so it reads quieter than the rows that move the balance. */
 .stmt__memo td { color: var(--color-text-secondary); }
 .stmt-print__totals { display: flex; flex-wrap: wrap; gap: 8mm; font-size: 11pt; margin-block-end: 4mm; }
-.stmt-print__totals b { font-size: 13pt; }
+/* The paper keeps its own spacing: the shared meta row packed the file number against the print
+   date, and its money cells are outside .lines, so they lost the LTR isolation amounts need. */
+.stmt-print__meta { display: flex; flex-wrap: wrap; gap: 6mm; }
+.stmt-print__table .cell-num {
+  direction: ltr; unicode-bidi: isolate; text-align: right; white-space: nowrap;
+}
+.stmt-print__totals b { font-size: 13pt; direction: ltr; unicode-bidi: isolate; }
 .stmt-print__note { font-size: 9pt; margin-block-start: 5mm; }
 
 @media (max-width: 560px) {

@@ -638,6 +638,7 @@ def test_the_statement_names_the_credit_and_prints_the_real_balance(world, patie
 
     data = patient_statement(patient)
 
+    assert [r["kind"] for r in data["rows"]] == ["charge", "reversal", "payment", "credit"]
     credit_rows = [r for r in data["rows"] if r["kind"] == "credit"]
     assert len(credit_rows) == 1
     assert credit_rows[0]["amount_pt"] == credit.amount_pt == 300_000
@@ -665,12 +666,22 @@ def test_a_part_undo_keeps_the_charge_and_names_only_the_overpayment(world, pati
 
     data = patient_statement(patient)
 
-    assert sorted(r["kind"] for r in data["rows"]) == [
+    # The money's own order: both charges, the reversal that cancels one of them, then the
+    # payment, and the credit last, naming the excess the payment left behind.
+    assert [r["kind"] for r in data["rows"]] == [
         "charge",
         "charge",
-        "credit",
-        "payment",
         "reversal",
+        "payment",
+        "credit",
+    ]
+    assert data["rows"][-1]["counts"] is False
+    assert [r["balance_pt"] for r in data["rows"]] == [
+        300_000,
+        600_000,
+        300_000,
+        -300_000,
+        -300_000,
     ]
     assert data["totals"] == {"charged_pt": 300_000, "paid_pt": 600_000, "remaining_pt": -300_000}
     assert data["totals"]["remaining_pt"] == patient_balance_pt(world["users"]["owner"], patient)
