@@ -26,8 +26,9 @@ function CompanyForm({ company, onDone }: { company?: Company; onDone: (c: Compa
   const [active, setActive] = useState(company?.is_active ?? true);
   const [kind, setKind] = useState<CompanyKind>(company?.kind ?? "price_list");
   // Required on create: an insurance company and a corporate with a transfer letter are different
-  // payers, so the form asks instead of letting the server pick one for it.
-  const [payerKind, setPayerKind] = useState<PayerKind>(company?.payer_kind ?? "corporate");
+  // payers, so the form asks instead of letting the server pick one for it. It opens on nothing on
+  // purpose: a pre-selected kind is exactly the guess the server rule exists to stop (reviewer, 7 Dec).
+  const [payerKind, setPayerKind] = useState<PayerKind | "">(company?.payer_kind ?? "");
   const [percent, setPercent] = useState(company?.share_percent ?? "");
   const [msg, setMsg] = useState("");
 
@@ -35,6 +36,7 @@ function CompanyForm({ company, onDone }: { company?: Company; onDone: (c: Compa
     const s = start ? dmyToIso(start) : null;
     const e = end ? dmyToIso(end) : null;
     if (!name.trim()) return setMsg(t("patients.err.required"));
+    if (!payerKind) return setMsg(t("co.err.payer_kind"));
     if ((start && s === null) || (end && e === null)) return setMsg(t("co.dates_hint"));
     if (s && e && e < s) return setMsg(t("co.err.dates"));
     const share = kind === "percent" ? parseAmountInput(percent) : null;
@@ -79,7 +81,8 @@ function CompanyForm({ company, onDone }: { company?: Company; onDone: (c: Compa
         </div>
         <div className="field">
           <label className="field__label" htmlFor="co-payer-kind">{t("co.payer_kind")}<span className="req" aria-hidden="true">*</span></label>
-          <select className="input" id="co-payer-kind" value={payerKind} onChange={(e) => setPayerKind(e.target.value as PayerKind)}>
+          <select className="input" id="co-payer-kind" value={payerKind} onChange={(e) => setPayerKind(e.target.value as PayerKind | "")}>
+            <option value="">{t("co.payer_kind.choose")}</option>
             <option value="insurance">{t("co.payer_kind.insurance")}</option>
             <option value="corporate">{t("co.payer_kind.corporate")}</option>
           </select>
