@@ -68,6 +68,8 @@ export interface ApprovalRow {
   decided_by: { id: number; full_name: string } | null;
   reask_reason: string;
   previous_rejection: { reason: string; decided_at: string | null } | null;
+  /** The procedure was taken back after its line had already gone to the company. */
+  reversed_after_sent?: boolean;
 }
 
 export interface ApprovalDecisionBody {

@@ -204,7 +204,11 @@ def sync_line(*, entry: ToothEntry, user: User | None = None) -> None:
     """Keep an open batch's line on the share the entry actually carries (rule 36).
 
     A late decision changes what the company owes for the month, so the line follows it: rewritten
-    to the new share, or dropped when the company owes nothing (a rejection)."""
+    to the new share, or dropped when the company owes nothing (a rejection).
+
+    A procedure that is no longer completed owes nothing whatever its frozen share still says: the
+    un-complete leaves the snapshot on the undo row, not on the entry, and a line for work that was
+    taken back must not stay on a month the company will be asked to pay (reviewer, 7 Dec)."""
     line = (
         ClaimLine.objects.filter(entry=entry, batch__status=ClaimBatchStatus.OPEN)
         .select_related("batch")
@@ -213,7 +217,7 @@ def sync_line(*, entry: ToothEntry, user: User | None = None) -> None:
     if line is None:
         return
     batch = line.batch
-    amount = company_share_pt(entry)
+    amount = company_share_pt(entry) if entry.status == ProcedureStatus.COMPLETED else 0
     if amount <= 0:
         line.delete()
         _recount(batch, user or batch.created_by)

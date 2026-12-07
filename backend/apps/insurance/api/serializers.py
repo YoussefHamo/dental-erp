@@ -202,6 +202,9 @@ def approval_out(request: ApprovalRequest) -> dict:
         if request.approved_amount_pt is None
         else fmt_egp(request.approved_amount_pt),
         "reason": request.reason,
+        # A reversal that landed after the line went to the company: the report and the company
+        # screen show it instead of the chart path quietly disagreeing with the paper.
+        "reversed_after_sent": request.reversed_after_sent,
         "sent_at": request.sent_at.isoformat(),
         "decided_at": request.decided_at.isoformat() if request.decided_at else None,
         "decided_by": None

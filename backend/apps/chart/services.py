@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import calendar
 import re
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 
 from django.db import transaction
 from django.utils import timezone
@@ -584,24 +585,77 @@ def _undo_reason(reason: str | None) -> str:
     return text
 
 
-def _refuse_company_money(entry: ToothEntry) -> None:
+def _refuse_company_money(entry: ToothEntry, user: User) -> None:
     """A third party's money is never moved by a doctor's undo (MONEY-RULES 37).
 
     A company share, an adjustment row beside the freeze, or a line on a month's claim all mean
     the company is part of this procedure's money, so the undo stops here and points at the
     companies screen. A rejected approval is not this: its share is zero and the patient carries
     the gross, so the undo may proceed and the approval stays answered.
-    """
-    from apps.insurance.models import ClaimLine
 
-    if (
-        entry.company_share_pt > 0
-        or entry.adjustments.exists()
-        or ClaimLine.objects.filter(entry=entry).exists()
-    ):
+    The company reviewer owns the company's money side (Youssef, 7 Dec): with approvals.decide a
+    share or an adjustment row does not stop him - the reversal takes the share to zero and
+    sync_line follows the entry. A line on a batch that has already gone to the company is the one
+    thing he cannot move from here, and that is _refuse_sent_claim.
+    """
+    if user.has_permission_code(P.APPROVALS_DECIDE):
+        return
+    if entry.company_share_pt > 0 or entry.adjustments.exists():
         raise InvariantViolation(
             "الإجراء عليه حصة شركة. اتعامل معاه من شاشة الشركات.",
             code="entry_company_share",
+        )
+
+
+def _two_months_after(day: date) -> date:
+    """The same day two calendar months later, clamped to the month's length."""
+    month = day.month + 2
+    year = day.year + (month - 1) // 12
+    month = (month - 1) % 12 + 1
+    return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
+
+
+def _is_owner(user: User) -> bool:
+    return user.role_id is not None and user.role.code == RoleCode.OWNER.value
+
+
+def _refuse_too_old(user: User, entry: ToothEntry) -> None:
+    """Past two calendar months a reversal is the owner's alone (Youssef, 7 Dec).
+
+    By then the month's claim has been built, sent and answered, and reversing a line is a books
+    correction rather than a clinical one. Two calendar months, not sixty days: the boundary is a
+    date a person reads off the calendar, and it is the completed date that starts it.
+    """
+    if _is_owner(user):
+        return
+    done = entry.completed_at
+    if done is None:
+        return
+    if timezone.is_aware(done):
+        done = timezone.localtime(done)
+    if today_cairo() > _two_months_after(done.date()):
+        raise InvariantViolation(
+            "الإجراء ده مكتمل من أكتر من شهرين، والتراجع عنه للمالك بس.",
+            code="undo_too_old",
+        )
+
+
+def _refuse_sent_claim(user: User, entry: ToothEntry) -> None:
+    """A line the payer has already been asked for is not reversed from the chart (Youssef, 7 Dec).
+
+    An open month's batch follows the entry: sync_line rewrites the line or drops it when the share
+    goes to zero. A batch that has been sent or answered is the company's paper, and changing a
+    month the company already holds is a correction, not an undo. The owner makes it.
+    """
+    from apps.insurance.models import ClaimBatchStatus, ClaimLine
+
+    if _is_owner(user):
+        return
+    line = ClaimLine.objects.filter(entry=entry).select_related("batch").first()
+    if line is not None and line.batch.status != ClaimBatchStatus.OPEN:
+        raise InvariantViolation(
+            "الإجراء ده في مطالبة اترسلت خلاص، والتراجع عنه من شاشة الشركات.",
+            code="entry_on_sent_claim",
         )
 
 
@@ -615,7 +669,9 @@ def request_undo(
     text = _undo_reason(reason)
     if entry.status != ProcedureStatus.COMPLETED:
         raise InvariantViolation("الإجراء مش مكتمل.", code="entry_not_completed")
-    _refuse_company_money(entry)
+    _refuse_company_money(entry, user)
+    _refuse_too_old(user, entry)
+    _refuse_sent_claim(user, entry)
     if UndoRequest.objects.filter(entry=entry, status=UndoStatus.REQUESTED).exists():
         raise InvariantViolation("فيه طلب تراجع مفتوح للإجراء ده.", code="undo_open")
     direct = user.has_permission_code(P.CHART_UNDO_DIRECT)
@@ -843,7 +899,9 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
     entry = ToothEntry.objects.select_for_update().get(pk=undo.entry_id)
     if entry.status != ProcedureStatus.COMPLETED:
         raise InvariantViolation("الإجراء مش مكتمل.", code="entry_not_completed")
-    _refuse_company_money(entry)
+    _refuse_company_money(entry, user)
+    _refuse_too_old(user, entry)
+    _refuse_sent_claim(user, entry)
     line = entry.invoice_line
     if line is not None:
         # The pointer must name a live line of its invoice: a draft edit rewrites the draft's
@@ -994,6 +1052,44 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
     entry.completed_by = None
     entry.updated_by = user
     entry.save()
+    # An adjustment row is a later decision sitting beside the freeze (rule 35). Taking the
+    # procedure off would leave its money on the company's open claim, so the reversal cancels each
+    # live row with its exact opposite in this same transaction: the ledger keeps both rows, and
+    # the sums the claim and the patient's balance read come back to zero (reviewer, 7 Dec).
+    from apps.insurance.models import (
+        ApprovalRequest,
+        ClaimBatchStatus,
+        ClaimLine,
+        EntryAdjustment,
+    )
+    from apps.insurance.services.claims import sync_line
+
+    live = list(EntryAdjustment.objects.filter(entry=entry, is_deleted=False))
+    net_company = sum(row.company_share_delta_pt for row in live)
+    net_patient = sum(row.patient_share_delta_pt for row in live)
+    if net_company or net_patient:
+        # One row cancels the net, not one per row: a second reversal of the same procedure finds
+        # the net at zero and writes nothing, instead of piling a mirror on every mirror.
+        EntryAdjustment.objects.create(
+            entry=entry,
+            approval_id=next((row.approval_id for row in reversed(live) if row.approval_id), None),
+            company_share_delta_pt=-net_company,
+            patient_share_delta_pt=-net_patient,
+            reason=f"تراجع عن الإجراء: {undo.reason}"[:300],
+            applied_by=user,
+            created_by=user,
+        )
+    # The company's paper follows the reversal: an open month's line is rewritten to zero and
+    # dropped, and the approval that priced this procedure stops standing as its answer. A reversal
+    # that lands after the line already went to the company is marked rather than hidden - the
+    # chart and the paper disagree, and the report has to show it (Youssef, 7 Dec).
+    sync_line(entry=entry, user=user)
+    sent = (
+        ClaimLine.objects.filter(entry=entry).exclude(batch__status=ClaimBatchStatus.OPEN).exists()
+    )
+    ApprovalRequest.objects.filter(entry=entry, reversed_at__isnull=True).update(
+        reversed_at=now, reversed_by=user, reversed_after_sent=sent
+    )
     record_audit(
         action="chart.undo.apply",
         actor=user,

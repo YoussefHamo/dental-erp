@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 
 from apps.core.selectors import for_user
 from apps.insurance.models import ApprovalRequest, Company
@@ -36,6 +36,10 @@ def approvals_for_user(user, *, patient_id=None, status=None) -> QuerySet[Approv
             branch_field="entry__branch",
         )
         .filter(is_deleted=False)
+        # A reversed procedure's approval is history: the un-complete stamped it and the report
+        # leaves it out - except one reversed after its line had already gone to the company, which
+        # stays, flagged, so the paper shows what the chart did (Youssef, 7 Dec).
+        .filter(Q(reversed_at__isnull=True) | Q(reversed_after_sent=True))
         .order_by("-sent_at", "-pk")
     )
     if patient_id:
@@ -46,7 +50,10 @@ def approvals_for_user(user, *, patient_id=None, status=None) -> QuerySet[Approv
 
 
 def approval_for_user(user, pk: int) -> ApprovalRequest | None:
-    return approvals_for_user(user).filter(pk=pk).first()
+    """One request the user may answer. A reversed row is never answerable, even the one the report
+    keeps because its line had already gone to the company: answering it would re-price a procedure
+    that is no longer completed (reviewer, 7 Dec)."""
+    return approvals_for_user(user).filter(pk=pk, reversed_at__isnull=True).first()
 
 
 def entry_for_user(user, pk: int):
