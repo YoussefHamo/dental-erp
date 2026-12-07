@@ -88,7 +88,6 @@
 @media (max-width: 720px) {
   .inv { grid-template-columns: minmax(0, 1fr); }
   .inv-main, .inv-side { min-width: 0; }
-  .lines { font-size: 11.5px; }
   .lines thead th, .lines tbody td { padding-inline: 6px; }
   /* The row number, the line discount and the pre-discount total are the three a cashier can do
      without at phone width; the net column still carries what a discount did to the line. */
@@ -121,8 +120,6 @@
      with min-height 0 the grid was squeezed to the frame and its cards collapsed into each other. */
   .inv { flex: none; height: auto; }
   .inv-main > *, .inv-side > * { flex: none; }
-  .receipt-wrap { flex: none; }
-  .receipt-scroll { flex: none; overflow: visible; }
 }
 
 /* ---- line items ------------------------------------------------------ */
@@ -443,6 +440,10 @@
 @media (max-width: 720px) {
   .pay__body { grid-template-columns: minmax(0, 1fr); }
   .pay__row { grid-template-columns: minmax(0, 1fr); }
+  /* The invoice's own type on a phone, and the receipt's box: both were written above their base
+     rules and lost, so the lines table stayed at 12.5px and the receipt kept a scroll box on a
+     phone (sweep, 7 Dec). */
+  .lines { font-size: 11.5px; }
 }
 
 @media print {

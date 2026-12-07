@@ -9,6 +9,7 @@ import { ClaimPill } from "../components/ClaimPill";
 import { useApprovals, useCancelApproval, useClaimBatches, useCompanies, useDecideApproval } from "../hooks";
 import { formatEgp } from "../../billing/money";
 import { shortDate } from "../../../lib/format";
+import { PhoneDate } from "../../../design-system/PhoneDate";
 import { Link } from "react-router-dom";
 import type { ApprovalRow, ApprovalStatus } from "../types";
 import { LoadError } from "../../../design-system/LoadError";
@@ -363,7 +364,7 @@ export function ApprovalsPage() {
                     <td><span className="date">{monthText(b.month)}</span></td>
                     <td><span className="num">{b.lines_count}</span></td>
                     <td className="cell-num"><span className="num">{formatEgp(b.claimed)}</span></td>
-                    <td><span className="date">{shortDate(b.submitted_at?.slice(0, 10))}</span></td>
+                    <td><PhoneDate iso={b.submitted_at} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -458,10 +459,10 @@ export function ApprovalsPage() {
                       <ClaimPill status={row.status} />
                     </td>
                     <td>
-                      <span className="date">{day(row.sent_at)}</span>
+                      <PhoneDate iso={row.sent_at} />
                     </td>
                     <td>
-                      <span className="date">{day(row.decided_at)}</span>
+                      <PhoneDate iso={row.decided_at} />
                     </td>
                     <td>
                       <button

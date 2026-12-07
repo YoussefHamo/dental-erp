@@ -25,7 +25,7 @@ const block = (css: string, query: string, from = 0) => {
 
 /** Every rule selector in a stylesheet, with its declaration body. */
 const rules = (css: string) =>
-  [...css.matchAll(/([^{}@]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }));
+  [...css.matchAll(/([^{}@]+)\{([^{}]*)\}/g)].map((m) => ({ sel: (m[1] ?? "").trim(), body: m[2] ?? "" }));
 
 describe("the money table plan", () => {
   const phone = block(components, "@media (max-width: 560px)");
@@ -54,7 +54,7 @@ describe("no money table silently inherits another table's plan", () => {
     // The failure this pins: a rule that sizes every `.lines` table means the next money table to
     // arrive gets a column plan nobody chose for it.
     for (const { sel, body } of rules(components)) {
-      if (!/(^|,)\s*\.lines\s*(\{|,)/.test(sel + ",")) continue;
+      if (!/(^|,)\s*\.lines\s*(\{|,)/.test(`${sel},`)) continue;
       expect(`${sel} ${body}`).not.toMatch(/table-layout:\s*fixed/);
     }
   });
@@ -75,6 +75,6 @@ describe("no money table silently inherits another table's plan", () => {
     const floor = rules(invoice).find((r) => /min-width:\s*460px/.test(r.body));
     expect(floor).toBeDefined();
     const desk = block(invoice, "@media (min-width: 721px)");
-    expect(desk).toContain(floor!.sel);
+    expect(desk).toContain(floor?.sel ?? "");
   });
 });

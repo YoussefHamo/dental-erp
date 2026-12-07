@@ -8,7 +8,7 @@ import { LoadError } from "../../../design-system/LoadError";
 import { useLoadFailure } from "../../../design-system/useLoadFailure";
 import { useBranchCounters, useCurrentShift, useInvoices } from "../hooks";
 import { formatEgp } from "../money";
-import { shortDate } from "../../../lib/format";
+import { PhoneDate } from "../../../design-system/PhoneDate";
 import type { Counter } from "../types";
 
 /** One page of the list. A full page means older bills exist that this screen never saw. */
@@ -146,7 +146,7 @@ export function InvoiceListPage() {
                   <td><Link className="ltr num" to={`/invoices/${r.id}`}>{r.number ?? t("bill.no_number")}</Link></td>
                   <td>{r.patient.full_name} <span className="muted num ltr">{r.patient.file_number}</span></td>
                   <td>{r.doctor.full_name}</td>
-                  <td><span className="date">{shortDate(r.invoice_date)}</span></td>
+                  <td><PhoneDate iso={r.invoice_date} /></td>
                   <td className="cell-num">{formatEgp(r.total)}</td>
                   <td className="cell-num">{formatEgp(r.paid)}</td>
                   {/* The page is about the money still to collect, so the row says it outright
