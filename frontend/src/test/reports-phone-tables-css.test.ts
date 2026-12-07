@@ -41,10 +41,40 @@ describe("the reports tables on a phone", () => {
     expect(phone).toMatch(/\.reports__table tbody tr,\s*\n?\s*\.reports__table tfoot tr\s*\{[^}]*display:\s*grid/);
     // Two columns, each as wide as its widest label and figure: content decides, so nothing is
     // squeezed below its own words the way the header was.
-    expect(phone).toMatch(/grid-template-columns:\s*max-content max-content/);
+    expect(phone).toMatch(/grid-template-columns:\s*max-content minmax\(max-content, 1fr\)/);
     // The name, and the totals row's own name, take a full line above the square.
     expect(phone).toMatch(/grid-column:\s*1 \/ -1/);
     expect(phone).toMatch(/\.reports__table thead\s*\{\s*display:\s*none/);
+  });
+
+  it("draws one divider across the row, not a segment under each column", () => {
+    // The shared .table rule gives every cell a bottom border; in the stacked row those borders show
+    // as two segments of different lengths instead of one rule (reviewer, 7 Dec).
+    const phone = block(reports, "@media (max-width: 560px)");
+    expect(phone).toMatch(
+      /\.reports__table tbody td,\s*\n?\s*\.reports__table tfoot th\s*\{\s*border-block-end:\s*0/,
+    );
+    // and the one rule that is drawn comes from the name cell, which spans the row: a border on the
+    // row itself does not paint once the table is a block
+    expect(phone).toMatch(
+      /\.reports__table tbody td:nth-child\(1\),[\s\S]{0,240}border-block-start:\s*1px solid/,
+    );
+  });
+
+  it("takes its space and its type from the tokens, as the design rules require", () => {
+    // ui-ux-pro rule 1 and arabic-rtl-ui rule 2: every space, size and weight comes from tokens.css,
+    // and spacing is written on logical sides. A hairline border is the one raw px the system keeps.
+    const phone = block(reports, "@media (max-width: 560px)");
+    const space = [...phone.matchAll(/(?:padding|gap)[a-z-]*:\s*([^;]+);/g)].map((m) => (m[1] ?? "").trim());
+    const type = [...phone.matchAll(/font-size:\s*([^;]+);/g)].map((m) => (m[1] ?? "").trim());
+    expect(space.length).toBeGreaterThan(0);
+    expect(type.length).toBeGreaterThan(0);
+    // a bare 0 is the absence of a value, not a dimension
+    expect(space.filter((v) => v !== "0" && !v.startsWith("var("))).toEqual([]);
+    expect(type.filter((v) => !v.startsWith("var("))).toEqual([]);
+    // and the spacing is written on logical sides, so it mirrors with the language
+    expect(phone).toMatch(/padding-block:\s*var\(--space-2\)/);
+    expect(phone).toMatch(/padding-inline:\s*var\(--space-1\)/);
   });
 
   it("carries every column's name on the cells, because the header row is gone", () => {

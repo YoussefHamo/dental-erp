@@ -156,12 +156,15 @@
   .reports__table tbody tr,
   .reports__table tfoot tr {
     display: grid;
-    grid-template-columns: max-content max-content;
+    /* The second column takes the rest of the line, so the row-spanning name cell - and the one
+       divider it draws - is as wide as the row. Its minimum is its own content, so a figure is
+       never squeezed. */
+    grid-template-columns: max-content minmax(max-content, 1fr);
     justify-content: start;
-    column-gap: 14px;
-    row-gap: 3px;
-    padding: 8px 4px;
-    border-block-end: 1px solid var(--color-border);
+    column-gap: var(--space-3);
+    row-gap: var(--space-1);
+    padding-block: var(--space-2);
+    padding-inline: var(--space-1);
   }
   /* Four figures land as a square - إجراءات and الإجمالي on the first line, على المريض and
      على الشركة on the second, and the same on the totals row - because the grid has exactly two
@@ -177,18 +180,29 @@
     white-space: nowrap;
     text-align: start;
   }
+  /* The shared table rule gives every cell its own bottom border. In a stacked row that shows as a
+     segment under each column, of two different lengths, instead of one rule across the row
+     (reviewer, 7 Dec). The row draws the divider; the cells draw none. */
+  .reports__table tbody td,
+  .reports__table tfoot th { border-block-end: 0; }
   .reports__table td.num,
   .reports__table th.num { font-size: var(--text-small); }
-  /* The name, and the totals row's own name, take the first line. */
+  /* The name, and the totals row's own name, take the first line - and they draw the row's single
+     divider. A border on the row itself does not paint once the table is a block, and a border on
+     each cell paints as a segment under each column, of two different lengths (reviewer, 7 Dec). */
   .reports__table tbody td:nth-child(1),
-  .reports__table tfoot th:nth-child(1) { grid-column: 1 / -1; white-space: normal; }
+  .reports__table tfoot th:nth-child(1) {
+    grid-column: 1 / -1;
+    white-space: normal;
+    border-block-start: 1px solid var(--color-border);
+  }
   .reports__table tbody td:nth-child(1) { font-weight: var(--weight-medium); }
   /* Each figure says which column it came from, because there is no header row to say it. */
   .reports__table td[data-label]::before,
   .reports__table tfoot th[data-label]::before {
     content: attr(data-label) " ";
     color: var(--color-text-muted);
-    font-size: 11px;
-    font-weight: 400;
+    font-size: var(--text-caption);
+    font-weight: var(--weight-regular);
   }
 }
