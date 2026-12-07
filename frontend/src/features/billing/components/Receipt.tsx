@@ -109,10 +109,11 @@ export function Receipt({ data }: { data: ReceiptData }) {
             <span className="v">{formatEgp(p.amount)}</span>
           </div>
         )}
-        {/* The running total is only worth a line when it says more than the payment above it:
-            on a first and only payment the two are the same number. */}
+        {/* The bill's running total, named for what it is: the payments taken on this bill up to
+            now, which on a second payment includes money taken after this receipt's. The only
+            figure on this paper that says "after this payment" is the one below it. */}
         {(!p || Number(data.paid) !== Number(p.amount)) && (
-          <div data-testid="receipt-paid"><span>{t("bill.paid")}</span><span className="v">{formatEgp(data.paid)}</span></div>
+          <div data-testid="receipt-paid"><span>{t("receipt.paid_so_far")}</span><span className="v">{formatEgp(data.paid)}</span></div>
         )}
         {Number(data.credit) > 0 && <div><span>{t("bill.credit")}</span><span className="v">{formatEgp(data.credit)}</span></div>}
         {/* Two different figures, and each says which one it is: what is left on this bill as of

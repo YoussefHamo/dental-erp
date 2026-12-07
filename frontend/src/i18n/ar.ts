@@ -1081,6 +1081,7 @@ export const ar = {
   "receipt.shift": "الوردية",
   "receipt.shift_open": "مفتوحة",
   "receipt.shift_closed": "مقفولة",
+  "receipt.paid_so_far": "المدفوع على الفاتورة حتى الآن",
   "receipt.remaining_bill": "المتبقي على الفاتورة",
   "receipt.remaining_after": "المتبقي على المريض بعد الدفعة",
   "pt.plan.title": "خطط العلاج",
