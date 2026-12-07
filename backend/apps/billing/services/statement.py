@@ -206,8 +206,12 @@ def bill_paper(patient_id: int, invoice_id: int) -> dict:
     inv = Invoice.objects.select_related("patient", "branch__center", "doctor").get(
         pk=invoice_id, patient_id=patient_id
     )
-    moment = inv.issued_at or inv.created_at
-    lines = [line for line in inv.lines.order_by("position") if line.created_at <= moment]
+    # A draft has no issue moment yet, and its row is written before its own lines, so filtering a
+    # draft by its created_at would print an empty bill. For a draft the moment is now; for an
+    # issued bill it is the moment it was issued.
+    moment = None if inv.status == InvoiceStatus.DRAFT else (inv.issued_at or inv.created_at)
+    all_lines = list(inv.lines.order_by("position"))
+    lines = [line for line in all_lines if moment is None or line.created_at <= moment]
     # The bill's money is read the way the invoice reads its own (totals_from_lines): a charge
     # whose reversal is on the bill no longer stands, and neither its price nor its discount
     # counts. The paper still shows both lines, with the reversal negative, so the reader sees
@@ -226,7 +230,7 @@ def bill_paper(patient_id: int, invoice_id: int) -> dict:
         """A charge prints the price before its line discount; a reversal prints its charge's net,
         negative, the way the invoice's own paper does."""
         if line.kind == LineKind.REVERSAL:
-            return -line.total_pt
+            return -(line.quantity * line.unit_price_pt)
         return line.quantity * line.unit_price_pt
 
     paid_rows = [
@@ -235,6 +239,18 @@ def bill_paper(patient_id: int, invoice_id: int) -> dict:
         if row.invoice_id == inv.pk and row.kind in ("payment", "refund")
     ]
     paid = -sum(row.amount_pt for row in paid_rows)
+    # What is left is the invoice's own current figure, never this paper's as-issued arithmetic:
+    # a bill whose work was undone owes nothing and may owe the patient money, and a cancelled
+    # bill asks for nothing at all.
+    from apps.billing.selectors import invoice_money
+
+    money = invoice_money(inv)
+    # The paper says the bill changed after it was issued, in words, rather than leaving the
+    # reader to find out that the work was reversed.
+    changed = inv.status == InvoiceStatus.VOID or any(
+        line.kind == LineKind.REVERSAL and moment is not None and line.created_at > moment
+        for line in all_lines
+    )
     return {
         "invoice": {
             "id": inv.pk,
@@ -283,7 +299,10 @@ def bill_paper(patient_id: int, invoice_id: int) -> dict:
             for row in paid_rows
         ],
         "paid_pt": paid,
-        "remaining_now_pt": max(total - paid, 0),
+        "credit_pt": money["credit_pt"],
+        "remaining_now_pt": money["remaining_pt"],
+        "changed_after_issue": changed,
+        "is_void": inv.status == InvoiceStatus.VOID,
     }
 
 

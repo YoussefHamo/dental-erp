@@ -32,6 +32,11 @@ export function BillSheet({ data }: { data: BillPaper }) {
         </div>
         <div className="print-sheet__logo">{t("billp.title")}</div>
       </header>
+      {data.is_void && (
+        <p className="bill-print__void" data-testid="bill-void">
+          {t("billp.void_banner")} · {t("billp.voided")}
+        </p>
+      )}
       <div className="print-sheet__meta bill-print__meta">
         <span>
           {t("bill.number")} <b className="num ltr">{data.invoice.number}</b>
@@ -92,13 +97,23 @@ export function BillSheet({ data }: { data: BillPaper }) {
           {t("billp.total")}: <b>{formatEgp(data.total)}</b>
         </span>
         <span>
-          {t("bill.paid")}: <b>{formatEgp(data.paid)}</b>
+          {t("billp.paid_so_far")}: <b>{formatEgp(data.paid)}</b>
         </span>
         {/* The only figure on this paper that moves after the bill was issued, and it says so. */}
         <span className="bill-print__now" data-testid="bill-remaining-now">
           {t("billp.remaining_now")}: <b>{formatEgp(data.remaining_now)}</b>
         </span>
+        {data.credit !== "0.00" && (
+          <span data-testid="bill-credit">
+            {t("billp.credit")}: <b>{formatEgp(data.credit)}</b>
+          </span>
+        )}
       </div>
+      {data.changed_after_issue && (
+        <p className="bill-print__changed" data-testid="bill-changed">
+          {t("billp.changed")}
+        </p>
+      )}
       <h3 className="bill-print__h">{t("billp.payments")}</h3>
       {data.payments.length === 0 ? (
         <p className="bill-print__none">{t("billp.no_payments")}</p>

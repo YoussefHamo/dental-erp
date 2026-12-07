@@ -102,3 +102,9 @@
 .bill-print__h { font-size: 12pt; margin-block: 7mm 2mm; }
 .bill-print__none { font-size: 11pt; margin-block-start: 2mm; }
 .bill-print__note { font-size: 9pt; margin-block-start: 5mm; }
+/* A bill that runs long must not split a row across two sheets, and the reader of the second
+   sheet has to know which columns they are looking at. */
+.bill-print__lines thead, .bill-print__payments thead { display: table-header-group; }
+.bill-print__lines tr, .bill-print__payments tr { break-inside: avoid; page-break-inside: avoid; }
+.bill-print__void { margin: 0 0 4mm; padding: 2mm 3mm; border: 2px solid #000; font-size: 13pt; font-weight: 700; }
+.bill-print__changed { margin-block-start: 4mm; font-size: 10.5pt; font-weight: 600; }

@@ -62,7 +62,8 @@ const bill = {
     { payment_id: 5, date: "2026-12-05", kind: "payment", method: "فيزا", amount: "200.00", shift: drawer },
   ],
   gross: "800.00", line_discount: "0.00", invoice_discount: "0.00",
-  total: "800.00", paid: "700.00", remaining_now: "100.00",
+  total: "800.00", paid: "700.00", credit: "0.00", remaining_now: "100.00",
+  changed_after_issue: false, is_void: false,
 };
 
 beforeEach(() =>
@@ -145,6 +146,29 @@ describe("the patient's statement", () => {
     const now = within(sheet).getByTestId("bill-remaining-now");
     expect(now).toHaveTextContent(ar["billp.remaining_now"]);
     expect(now).toHaveTextContent("100.00");
+    await waitFor(() => expect(printed).toHaveBeenCalled());
+  });
+  it("prints a cancelled bill as cancelled, and says the bill changed after it was issued", async () => {
+    const printed = vi.fn();
+    Object.defineProperty(window, "print", { value: printed, configurable: true, writable: true });
+    const cancelled = {
+      ...bill,
+      invoice: { ...bill.invoice, status: "void" as const },
+      paid: "500.00", credit: "500.00", remaining_now: "0.00",
+      changed_after_issue: true, is_void: true,
+    };
+    server.use(http.get("/api/v1/invoices/42/bill/", () => HttpResponse.json(cancelled)));
+    renderApp("/patients/7/statement");
+
+    await userEvent.click(await screen.findByRole("button", { name: `${ar["billp.print"]} INV-2026-0042` }));
+
+    const sheet = await screen.findByRole("document", { name: ar["billp.title"] });
+    // A cancelled bill asks for nothing, and the paper says so in its own line rather than
+    // leaving the reader to find a quiet word in the header.
+    expect(within(sheet).getByTestId("bill-void")).toHaveTextContent(ar["billp.voided"]);
+    expect(within(sheet).getByTestId("bill-remaining-now")).toHaveTextContent("0.00");
+    expect(within(sheet).getByTestId("bill-credit")).toHaveTextContent("500.00");
+    expect(within(sheet).getByTestId("bill-changed")).toHaveTextContent(ar["billp.changed"]);
     await waitFor(() => expect(printed).toHaveBeenCalled());
   });
 });

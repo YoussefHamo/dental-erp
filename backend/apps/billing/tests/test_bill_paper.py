@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from apps.billing.tests.helpers import issued, open_shift, pay
+from apps.billing.tests.helpers import draft, issued, open_shift, pay
 
 pytestmark = pytest.mark.django_db
 
@@ -54,3 +54,36 @@ def test_a_bill_with_a_discount(world):
     assert data["invoice_discount"] == "100.00"
     assert data["total"] == "750.00"
     assert data["remaining_now"] == "750.00"
+
+
+def test_a_draft_bill_prints_its_own_lines(world):
+    """A draft has no issue moment yet, and its row is written before its lines: the paper is the
+    bill's lines as they stand now, not an empty page (review, 8 Dec)."""
+    open_shift(world)
+    r = draft(world)
+    assert r.status_code == 201, r.json()
+    inv = r.json()
+
+    data = paper(world, inv["id"])
+    assert len(data["lines"]) == 1
+    assert data["total"] == "850.00"
+    assert data["remaining_now"] == "850.00"
+    assert data["invoice"]["status"] == "draft"
+
+
+def test_a_void_bill_asks_for_nothing(world):
+    """A cancelled bill prints what it was, and says it is cancelled: asking for 850 on a cancelled
+    invoice is a bill the desk would chase by mistake (review, 8 Dec)."""
+    open_shift(world)
+    open_shift(world, "manager")
+    inv = issued(world, who="manager")
+    v = world["c"]["manager"].post(
+        f"/api/v1/invoices/{inv['id']}/void/", {"reason": "خطأ في الإدخال"}, format="json"
+    )
+    assert v.status_code == 200, v.json()
+
+    data = paper(world, inv["id"])
+    assert data["total"] == "850.00"
+    assert data["remaining_now"] == "0.00"
+    assert data["is_void"] is True
+    assert data["changed_after_issue"] is True

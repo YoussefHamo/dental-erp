@@ -197,7 +197,12 @@ export interface BillPaper {
   invoice_discount: Egp;
   total: Egp;
   paid: Egp;
+  /** The credit the clinic holds on this bill, when an undo left the patient owed money. */
+  credit: Egp;
   remaining_now: Egp;
+  /** True when the bill changed after it was issued: a reversal landed, or it was cancelled. */
+  changed_after_issue: boolean;
+  is_void: boolean;
 }
 
 /** The patient's own money, oldest first: what he was charged, what he paid, what is left. */
