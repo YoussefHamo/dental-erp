@@ -43,6 +43,15 @@ def company_share_pt(entry: ToothEntry) -> int:
     return entry.company_share_pt + delta
 
 
+def gross_pt(entry: ToothEntry) -> int:
+    """The procedure's whole price: the frozen total plus any later decision that edited it.
+
+    A late answer that edits the total moves the price itself (Youssef, 7 Dec), so the figure the
+    bill shows is the snapshot plus the adjustments beside it, the same sum the card reads."""
+    delta = entry.adjustments.aggregate(t=Sum("gross_delta_pt"))["t"] or 0
+    return (entry.gross_pt or 0) + delta
+
+
 def billable_entries(patient) -> list[ToothEntry]:
     """Completed, priced, patient-billable and not yet on an invoice."""
     return list(

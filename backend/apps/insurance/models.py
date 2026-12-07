@@ -166,6 +166,9 @@ class EntryAdjustment(BaseModel):
     )
     company_share_delta_pt = models.BigIntegerField()
     patient_share_delta_pt = models.BigIntegerField()
+    # A late answer that also edits the total moves the procedure's whole price: the two shares then
+    # add up to this instead of to zero (Youssef, 7 Dec). Zero for every row that only re-split.
+    gross_delta_pt = models.BigIntegerField(default=0)
     reason = models.CharField(max_length=300, blank=True, default="")
     applied_at = models.DateTimeField(default=timezone.now)
     applied_by = models.ForeignKey(
@@ -175,10 +178,15 @@ class EntryAdjustment(BaseModel):
     class Meta:
         ordering = ["-applied_at", "-pk"]
         constraints = [
-            # The money only moves between the company and the patient.
+            # The two shares move the price by exactly what the row says it moved: nothing when the
+            # money only changes hands between company and patient, the difference when the total
+            # itself was edited.
             models.CheckConstraint(
-                condition=Q(company_share_delta_pt=-1 * models.F("patient_share_delta_pt")),
-                name="adjustment_moves_between_the_two",
+                condition=Q(
+                    company_share_delta_pt=models.F("gross_delta_pt")
+                    - models.F("patient_share_delta_pt")
+                ),
+                name="adjustment_shares_add_up_to_the_price_change",
             ),
         ]
 

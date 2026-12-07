@@ -103,7 +103,12 @@ function DecisionForm({ row, onDone }: { row: ApprovalRow; onDone: () => void })
     if (!valid) return setMsg(t("approvals.err.split"));
     if (insurancePt === 0 && !reason.trim()) return setMsg(t("approvals.err.reason"));
     decide.mutate(
-      { total_amount: totalText.trim(), insurance_amount: insurance.trim(), reason },
+      {
+        // Only an edited total travels: the figure the row already shows is not an override.
+        ...(overridden ? { total_amount: totalText.trim() } : {}),
+        insurance_amount: insurance.trim(),
+        reason,
+      },
       { onSuccess: onDone, onError: (err) => setMsg(errorText(err)) },
     );
   };

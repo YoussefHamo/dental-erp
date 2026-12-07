@@ -67,7 +67,17 @@ def type_out(t: ProcedureType) -> dict:
     }
 
 
-def entry_out(e: ToothEntry, user=None) -> dict:
+def entry_out(e: ToothEntry, user=None, colours: dict | None = None) -> dict:
+    """One row of the chart.
+
+    `colours` is the whole patient's claim colours, read in bulk by `claim_colours`: the list asks
+    the database a fixed number of times whatever the number of procedures, instead of eleven
+    times a row (reviewer, 7 Dec).
+    """
+    if colours is None:
+        claim_status, band = claim_status_of(e), claim_band(e)
+    else:
+        claim_status, band = colours.get(e.pk) or (claim_status_of(e), claim_band(e))
     undo = undo_out(e.latest_undo) if e.latest_undo else None
     if undo is not None and user is not None and undo["status"] == "requested":
         # The waiting line names its decider and says "your reply" when it is the viewer's
@@ -86,11 +96,11 @@ def entry_out(e: ToothEntry, user=None) -> dict:
         "appointment": e.appointment_id,
         # The claim colour next to the procedure (spec 04): none, requested, partial, approved,
         # rejected. Cash patients have none.
-        "claim_status": claim_status_of(e),
+        "claim_status": claim_status,
         # The colour the chart actually paints, read off the money (Youssef, 7 Dec): green only
         # when the company covers the whole price, yellow when the patient carries a share, blue
         # while the request is out, red on a rejection, and the muted dash when nobody asked.
-        "claim_band": claim_band(e),
+        "claim_band": band,
         # The undo, right on the entry (spec 04): the next doctor who opens this tooth sees that
         # a completion was undone and why, without opening the audit.
         "undo": undo,

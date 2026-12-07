@@ -19,7 +19,7 @@ from apps.billing.models import (
 )
 from apps.billing.money import fmt_egp, parse_egp
 from apps.billing.services.common import advance_remaining_pt, branch_has_counters
-from apps.billing.services.completed import company_share_pt, patient_share_pt
+from apps.billing.services.completed import company_share_pt, gross_pt, patient_share_pt
 from apps.billing.services.installments import plan_status
 from apps.billing.services.invoices import LineIn
 from apps.core.api.base import StrictSerializer
@@ -596,7 +596,8 @@ def billable_row(entry) -> dict:
         "procedure_type": entry.procedure_type.code,
         "name_ar": entry.procedure_type.name_ar,
         "completed_at": entry.updated_at.isoformat(),
-        "gross": fmt_egp(entry.gross_pt or 0),
+        # The frozen total plus a decision that landed later, as the card reads it.
+        "gross": fmt_egp(gross_pt(entry)),
         # The frozen snapshot plus a decision that landed later, as the invoice reads it.
         "company_share": fmt_egp(company_share_pt(entry)),
         "patient_share": fmt_egp(patient_share_pt(entry)),

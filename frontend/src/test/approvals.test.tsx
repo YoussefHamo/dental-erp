@@ -197,11 +197,9 @@ describe("approvals", () => {
     await user.type(within(panel).getByLabelText(ar["approvals.reason"]), "باقي المبلغ على المريض");
     await user.click(within(panel).getByRole("button", { name: ar["approvals.save_answer"] }));
     await waitFor(() => expect(body).not.toBeNull());
-    expect(body).toMatchObject({
-      total_amount: "1200.00",
-      insurance_amount: "720",
-      reason: "باقي المبلغ على المريض",
-    });
+    expect(body).toMatchObject({ insurance_amount: "720", reason: "باقي المبلغ على المريض" });
+    // the total on the row was not edited, so it does not travel and nothing is marked overridden
+    expect(body).not.toHaveProperty("total_amount");
   });
 
   it("refuses a zero share without the reason the company gave", async () => {

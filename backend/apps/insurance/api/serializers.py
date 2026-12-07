@@ -191,9 +191,19 @@ class ApprovalDecisionSerializer(StrictSerializer):
 
 def approval_out(request: ApprovalRequest) -> dict:
     from apps.billing.money import fmt_egp
-    from apps.insurance.services.approvals import approval_total_pt
+    from apps.insurance.services.approvals import _book_price, _last_answer, entry_money
 
-    total = approval_total_pt(request.entry)
+    # The card reads the same money the bill and the claim read, never the override: for the
+    # procedure's latest answer that is the entry's own figures, and an older request shows what
+    # it itself gave against the same total.
+    total, company_pt, patient_pt = entry_money(request.entry)
+    last = _last_answer(request.entry)
+    if last is None or last.pk != request.pk:
+        company_pt = min(request.approved_amount_pt or 0, total)
+        patient_pt = total - company_pt
+    # An override equal to the book price is a plain total: nothing is marked.
+    override = request.total_override_pt
+    overridden = override is not None and override != _book_price(request.entry)
 
     return {
         "id": request.pk,
@@ -217,8 +227,9 @@ def approval_out(request: ApprovalRequest) -> dict:
         # what the patient carries. `total_overridden` says the total is a one-off for this
         # procedure, not the book price, so nobody mistakes one for the other.
         "total_amount": fmt_egp(total),
-        "total_overridden": request.total_override_pt is not None,
-        "patient_amount": fmt_egp(max(total - (request.approved_amount_pt or 0), 0)),
+        "total_overridden": overridden,
+        "company_amount": fmt_egp(company_pt),
+        "patient_amount": fmt_egp(patient_pt),
         "reason": request.reason,
         # A reversal that landed after the line went to the company: the report and the company
         # screen show it instead of the chart path quietly disagreeing with the paper.

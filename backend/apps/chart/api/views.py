@@ -55,7 +55,12 @@ class PatientChartView(GenericAPIView):
         patient = get_patient_for_user(request.user, pk)
         self.check_object_permissions(request, patient)
         dentition = request.query_params.get("dentition") or None
-        entries = selectors.entries_for_patient(request.user, patient.pk, dentition)
+        entries = list(selectors.entries_for_patient(request.user, patient.pk, dentition))
+        # The claim colours of the whole patient in one pass, so the list does not ask per row.
+        from apps.insurance.services.approvals import claim_colours
+
+        colours = claim_colours(entries)
+        selectors.attach_latest_undo(entries)
         conditions = selectors.conditions_for_patient(request.user, patient.pk)
         if dentition in Dentition.values:
             conditions = conditions.filter(dentition=dentition)
@@ -63,7 +68,7 @@ class PatientChartView(GenericAPIView):
             {
                 "patient": patient.pk,
                 "dentition": dentition,
-                "entries": [entry_out(e, request.user) for e in entries],
+                "entries": [entry_out(e, request.user, colours) for e in entries],
                 "tooth_conditions": [condition_out(c) for c in conditions],
                 "procedure_types": [type_out(t) for t in selectors.active_procedure_types()],
                 "choices": {
