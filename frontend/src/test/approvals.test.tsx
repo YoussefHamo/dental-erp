@@ -116,6 +116,24 @@ describe("approvals", () => {
     expect(within(row).getByText(ar["approvals.status.rejected"])).toBeInTheDocument();
   });
 
+  it("prints a money figure through the shared formatter, so it matches the batch table above it", async () => {
+    mockApprovals();
+    renderApp("/approvals");
+    const row = (await screen.findByText("علاج عصب")).closest("tr") as HTMLElement;
+    // the API sends "1200.00"; every other money figure in the app prints it as "1,200.00"
+    expect(within(row).getByText("1,200.00")).toBeInTheDocument();
+    expect(within(row).queryByText("1200.00")).not.toBeInTheDocument();
+    // and the same figure in the drawer, with the split beside it
+    await userEvent.click(within(row).getByRole("button", { name: ar["perm.view"] }));
+    const panel = await screen.findByRole("dialog");
+    expect(within(panel).getAllByText("1,200.00").length).toBeGreaterThan(0);
+    const company = within(panel).getByLabelText(ar["approvals.split_company"]);
+    await userEvent.clear(company);
+    await userEvent.type(company, "60");
+    expect(within(panel).getByText("720.00")).toBeInTheDocument();
+    expect(within(panel).getByText("480.00")).toBeInTheDocument();
+  });
+
   it("sends the split the reviewer sets, and the patient carries the rest", async () => {
     mockApprovals();
     let body: unknown = null;

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 
 /** One plan for the money tables, declared by the tables that want it. It exists because the
@@ -120,5 +120,65 @@ describe("nothing on a money screen is cut mid-token at rest", () => {
 
   it("the table whose first column is a company name says so", () => {
     expect(phone).toMatch(/\.approvals__batches[^{]*\{[^}]*min-width:\s*0/);
+  });
+});
+
+/** The pages that put their table in the row layout. A money figure on one of them is printed by
+ *  `formatEgp`, the one formatter the app uses: the approvals queue printed 1200.00 next to a batch
+ *  table that printed 4,200.00, because that table formatted the number itself (Main, 7 Dec). This
+ *  is a source guard, not a render: the render is proven in approvals.test.tsx. */
+const moneyTablePages = [
+  "src/features/insurance/pages/ApprovalsPage.tsx",
+  "src/features/billing/pages/InvoiceListPage.tsx",
+  "src/features/billing/pages/ShiftReviewPage.tsx",
+  "src/features/billing/pages/ShiftReviewDetailPage.tsx",
+].map((path) => ({ path, src: readFileSync(resolve(process.cwd(), path), "utf8") }));
+
+const MONEY_FIELDS = [
+  "requested_amount",
+  "approved_amount",
+  "claimed",
+  "expected_cash",
+  "counted_cash",
+  "total",
+  "paid",
+  "remaining",
+];
+
+describe("a money table's figure goes through the shared money formatter", () => {
+  it.each(moneyTablePages)("$path imports formatEgp", ({ src }) => {
+    expect(src).toMatch(/import \{[^}]*\bformatEgp\b[^}]*\} from "[^"]*money"/);
+  });
+
+  it.each(moneyTablePages)("$path never prints a raw money field into JSX", ({ src }) => {
+    // a bare `{row.requested_amount}` is a number formatted by the browser; `{formatEgp(row.x)}` is not
+    const bare = [...src.matchAll(/\{\s*([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*\}/g)]
+      .map((m) => m[1] ?? "")
+      .filter((expr) => MONEY_FIELDS.includes(expr.split(".").pop() ?? ""));
+    expect(bare).toEqual([]);
+  });
+});
+
+/** A money component is a file that formats money: it calls `formatEgp`. A figure built with
+ *  `toFixed` is a string that looks like money and is not grouped like the rest of the app, and the
+ *  approvals page had four of them beside properly formatted figures (reviewer + Main, 7 Dec). */
+const moneyComponents = readdirSync(resolve(process.cwd(), "src/features"), { recursive: true, encoding: "utf8" })
+  .filter((file) => file.endsWith(".ts") || file.endsWith(".tsx"))
+  .map((file) => ({
+    path: file,
+    src: readFileSync(resolve(process.cwd(), "src/features", file), "utf8"),
+  }))
+  .filter((file) => /\bformatEgp\b/.test(file.src));
+
+describe("no money component formats a figure by hand", () => {
+  it("finds the money components at all", () => {
+    expect(moneyComponents.length).toBeGreaterThan(3);
+  });
+
+  it("no money component builds a money string with toFixed", () => {
+    const offenders = moneyComponents
+      .filter((file) => /\.toFixed\(\s*2\s*\)/.test(file.src))
+      .map((file) => file.path);
+    expect(offenders).toEqual([]);
   });
 });
