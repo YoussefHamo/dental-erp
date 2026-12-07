@@ -99,7 +99,7 @@ describe("nothing on a money screen is cut mid-token at rest", () => {
     expect(phone).toMatch(/td\[data-label\]::before[^{]*\{[^}]*content:\s*attr\(data-label\)/);
     // and the cell is never squeezed below its own label and figure: the columns are max-content,
     // so the content decides the width and no fixed plan can win over it
-    expect(phone).toMatch(/grid-template-columns:\s*max-content max-content/);
+    expect(phone).toMatch(/grid-template-columns:\s*max-content minmax\(max-content, 1fr\)/);
     expect(phone).not.toMatch(/table-layout:\s*fixed/);
   });
 
