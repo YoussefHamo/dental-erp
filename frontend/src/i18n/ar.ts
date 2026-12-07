@@ -1066,6 +1066,8 @@ export const ar = {
   "stmt.printed": "تاريخ الطباعة",
   "stmt.kind.charge": "مستحق",
   "stmt.kind.reversal": "إلغاء",
+  "stmt.kind.discount": "خصم",
+  "stmt.kind.adjustment": "تسوية",
   "stmt.kind.payment": "دفعة",
   "stmt.kind.refund": "استرداد",
   "stmt.kind.advance": "دفعة مقدمة",

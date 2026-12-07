@@ -740,7 +740,6 @@ class PatientStatementView(GenericAPIView):
 
     permission_classes = [RolePermission]
     permission_map = {"GET": P.INVOICES_READ}
-    serializer_class = s.ShiftCloseSerializer
 
     def get(self, request, pk):
         patient = get_patient_for_user(request.user, pk)

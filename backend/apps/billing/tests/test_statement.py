@@ -10,6 +10,7 @@ from __future__ import annotations
 import pytest
 
 from apps.billing.models import Invoice, InvoiceLine, LineKind
+from apps.billing.selectors import patient_balance_pt
 from apps.billing.services import advances, statement
 from apps.billing.tests.helpers import egp, issued, open_shift, pay
 from apps.patients.models import Patient
@@ -124,3 +125,26 @@ def test_another_branch_patient_is_not_readable_from_this_one(seeded, world):
     )
     # The owner reads every branch, so the same URL is a statement for him.
     assert world["c"]["owner"].get(f"/api/v1/patients/{elsewhere}/statement/").status_code == 200
+
+
+def test_a_discount_on_the_bill_comes_off_what_the_statement_owes(seeded, world):
+    """The bill's own discount is in the bill's total, and the balance reads that total. A
+    statement that ignored it would print a balance higher than the real one (reviewer, 7 Dec)."""
+    # Reception cannot give a discount and the manager has a limit, so the owner gives this one;
+    # reception takes the payment. Each of them needs their own drawer for the part they do.
+    open_shift(world, "owner")
+    open_shift(world, "reception")
+    invoice = issued(
+        world, who="owner", invoice_discount="100.00", discount_reason="خصم على الإجمالي"
+    )
+    pay(world, invoice["id"], 50_000, who="reception")
+
+    data = rows_for(world["patient"])
+
+    assert [r["kind"] for r in data["rows"]] == ["charge", "discount", "payment"]
+    assert data["rows"][1]["amount_pt"] == -10_000
+    assert [r["balance_pt"] for r in data["rows"]] == [85_000, 75_000, 25_000]
+    assert data["totals"] == {"charged_pt": 75_000, "paid_pt": 50_000, "remaining_pt": 25_000}
+    assert data["totals"]["remaining_pt"] == patient_balance_pt(
+        world["users"]["owner"], world["patient"]
+    )

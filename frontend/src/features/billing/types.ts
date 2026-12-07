@@ -127,7 +127,16 @@ export interface InvoiceBody {
 /** One line of a patient's statement: what happened, what it did to his money, and the balance
  *  after it. `counts` is false where a line names money already on the statement - a deposit
  *  paying a bill, or the credit an undo left with the clinic - so the balance never moves twice. */
-export type StatementKind = "charge" | "reversal" | "payment" | "refund" | "advance" | "advance_used" | "credit";
+export type StatementKind =
+  | "charge"
+  | "reversal"
+  | "discount"
+  | "adjustment"
+  | "payment"
+  | "refund"
+  | "advance"
+  | "advance_used"
+  | "credit";
 export interface StatementRow {
   date: string | null;
   kind: StatementKind;

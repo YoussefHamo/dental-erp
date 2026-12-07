@@ -14,6 +14,10 @@ The rows come from what already exists, so the screen owes the model nothing:
 - a payment adds and a refund subtracts, and both are the money that moved;
 - a deposit is money in when it is taken, and its `AdvanceUse` is that same money paying a named
   bill, never a fresh payment, so a deposit is never counted twice;
+- a discount taken off the bill itself comes off what he owes, as its own خصم row: a statement
+  that ignored it would print a balance higher than the real one;
+- a decision that lands after the procedure was completed moves the money beside the freeze
+  (rule 35), and shows as its own تسوية row on the day it landed;
 - an undo that drops a bill below what the patient already paid leaves a `PatientCredit` (rule 37):
   the clinic holding his money. It is neither a payment nor a deposit, so it is its own line -
   رصيد لصالح المريض - and it does not move the balance, because the money it names is already on
@@ -28,9 +32,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from django.db.models import Q
+
 from apps.billing.models import (
     Advance,
     AdvanceUse,
+    Invoice,
     InvoiceLine,
     InvoiceStatus,
     LineKind,
@@ -76,11 +83,13 @@ class Row:
 _ORDER = {
     "charge": 0,
     "reversal": 1,
-    "advance": 2,
-    "advance_used": 3,
-    "payment": 4,
-    "refund": 5,
-    "credit": 6,
+    "discount": 2,
+    "adjustment": 3,
+    "advance": 4,
+    "advance_used": 5,
+    "payment": 6,
+    "refund": 7,
+    "credit": 8,
 }
 
 
@@ -94,15 +103,20 @@ def patient_statement(patient_id: int) -> dict:
 
     for entry in (
         ToothEntry.objects.filter(patient_id=patient_id, status=ProcedureStatus.COMPLETED)
-        .select_related("procedure_type")
+        .select_related("procedure_type", "invoice_line__invoice")
         .order_by("completed_on", "pk")
     ):
+        # One date basis for a charge and the reversal that cancels it: a billed procedure is
+        # dated by its bill, so a bill dated before the completion can never put the correction
+        # above the row it corrects (reviewer, 7 Dec).
+        line = entry.invoice_line
+        billed = line is not None and line.invoice.status == InvoiceStatus.ISSUED
         rows.append(
             Row(
-                date=entry.completed_on,
+                date=line.invoice.invoice_date if billed else entry.completed_on,
                 kind="charge",
                 label=f"{entry.procedure_type.name_ar}{_tooth(entry)}",
-                reference=f"#{entry.pk}",
+                reference=(line.invoice.number or f"#{entry.pk}") if billed else f"#{entry.pk}",
                 amount_pt=entry.patient_share_pt or 0,
             )
         )
@@ -124,6 +138,42 @@ def patient_statement(patient_id: int) -> dict:
                 label=line.name_ar + (f" · {line.tooth}" if line.tooth else ""),
                 reference=line.invoice.number or "",
                 amount_pt=sign * line.total_pt,
+            )
+        )
+
+    for invoice in Invoice.objects.filter(
+        patient_id=patient_id,
+        status=InvoiceStatus.ISSUED,
+        invoice_discount_pt__gt=0,
+    ).order_by("invoice_date", "pk"):
+        rows.append(
+            Row(
+                date=invoice.invoice_date,
+                kind="discount",
+                label="خصم",
+                reference=invoice.number or "",
+                amount_pt=-invoice.invoice_discount_pt,
+            )
+        )
+
+    # A late decision on a procedure no issued bill carries: the balance adds it beside the
+    # freeze (rule 35), so the statement shows it on the day it landed instead of only in the
+    # balance.
+    from apps.insurance.models import EntryAdjustment
+
+    unbilled = ToothEntry.objects.filter(
+        patient_id=patient_id, status=ProcedureStatus.COMPLETED
+    ).filter(Q(invoice_line__isnull=True) | Q(invoice_line__invoice__status=InvoiceStatus.DRAFT))
+    for adjustment in EntryAdjustment.objects.filter(entry__in=unbilled, is_deleted=False).order_by(
+        "applied_at", "pk"
+    ):
+        rows.append(
+            Row(
+                date=adjustment.applied_at.date(),
+                kind="adjustment",
+                label="تسوية",
+                reference="",
+                amount_pt=adjustment.patient_share_delta_pt,
             )
         )
 
@@ -199,7 +249,9 @@ def patient_statement(patient_id: int) -> dict:
     for row in rows:
         if row.counts:
             balance += row.amount_pt
-            if row.kind in ("charge", "reversal"):
+            if row.kind in ("charge", "reversal", "discount", "adjustment"):
+                # What he was billed: the charges, the reversals that took them back, the discount
+                # the bill carried and any late decision on it.
                 charged += row.amount_pt
             else:
                 # Money in is a negative delta on the debt; the total the screen shows is what he

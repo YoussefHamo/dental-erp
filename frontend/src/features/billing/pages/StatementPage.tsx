@@ -18,6 +18,8 @@ import type { PatientStatement, StatementKind, StatementRow } from "../types";
 const KIND: Record<StatementKind, MessageKey> = {
   charge: "stmt.kind.charge",
   reversal: "stmt.kind.reversal",
+  discount: "stmt.kind.discount",
+  adjustment: "stmt.kind.adjustment",
   payment: "stmt.kind.payment",
   refund: "stmt.kind.refund",
   advance: "stmt.kind.advance",
