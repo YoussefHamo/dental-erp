@@ -42,6 +42,13 @@ describe("the reports tables on a phone", () => {
     expect(phone).toMatch(/\.reports__table th,\s*\n?\s*\.reports__table td\s*\{[^}]*white-space:\s*normal/);
   });
 
+  it("lets a status pill wrap instead of pushing its table past the card", () => {
+    // "متعاقدة (نشطة)" is one unbreakable word: in a 43px column it was the last 12px of the
+    // companies table, and the table could not fit its card until the pill could wrap.
+    const phone = block(components, "@media (max-width: 560px)");
+    expect(phone).toMatch(/\.lines-scroll > \.lines \.pill\s*\{[^}]*white-space:\s*normal/);
+  });
+
   it("tightens the gutter of the money tables that only just overflowed", () => {
     const phone = block(components, "@media (max-width: 560px)");
     expect(phone).not.toBe("");

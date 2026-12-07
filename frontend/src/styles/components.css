@@ -580,4 +580,11 @@
 @media (max-width: 560px) {
   .lines-scroll > .lines th,
   .lines-scroll > .lines td { padding-inline: 4px; }
+  /* Nothing is dropped and nothing is hidden: the type comes down a notch so the columns a money
+     table needs fit the card it is in. Padding alone left the approvals table 27px wide of its card
+     and the companies table 12px (hosting, 7 Dec). */
+  .lines-scroll > .lines { font-size: 11.5px; }
+  /* A status pill was one unbreakable word: "متعاقدة (نشطة)" in a 43px column was the last 12px of
+     the companies table. It wraps inside its cell instead of pushing the table past the card. */
+  .lines-scroll > .lines .pill { white-space: normal; text-align: center; }
 }
