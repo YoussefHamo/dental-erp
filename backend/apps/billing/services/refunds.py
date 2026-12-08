@@ -146,6 +146,130 @@ def request_refund(
     return row
 
 
+def _settle_reason(reason: str) -> str:
+    """The reason the refunds screen shows, long enough to clear the desk's own rule."""
+    from apps.billing.services.invoices import MIN_REASON
+
+    base = "باقي المستحق للمريض على الفاتورة بعد قرار الشركة"
+    text = (reason or "").strip()
+    out = text or base
+    return out[:300] if len(out) >= MIN_REASON else base
+
+
+@transaction.atomic
+def settle_owed_back(
+    *, invoice_id: int, user: User, reason: str = "", ip: str | None = None
+) -> int:
+    """Ask for whatever the clinic is still holding for the patient on this bill.
+
+    Two callers, one function, so they cannot drift apart (Main, 8 Dec): a late company decision
+    that takes money off the bill, and a refund request on that bill that stopped blocking the rest
+    because it was paid or cancelled. The bill's position is read after every drop it carries, and
+    the deposit it spent is released before any cash is asked for. A promise the reviewer already
+    approved is never raised here: the remainder waits for it to clear and is asked then.
+
+    Returns what it newly asked for.
+    """
+    from apps.billing.models import AdvanceUse
+    from apps.billing.services.common import late_drops_pt, paid_toward
+
+    invoice = Invoice.objects.select_for_update(of=("self",)).get(pk=invoice_id)
+    total_drop = sum(drop["amount_pt"] for drop in late_drops_pt([invoice]))
+    owed_back = paid_toward(invoice.pk) - max(invoice.total_pt - total_drop, 0)
+    if owed_back <= 0:
+        return 0
+    asked = (
+        RefundRequest.objects.filter(
+            invoice=invoice, status__in=(RefundStatus.REQUESTED, RefundStatus.APPROVED)
+        ).aggregate(t=Sum("amount_pt"))["t"]
+        or 0
+    )
+    left = owed_back - int(asked)
+    if left <= 0:
+        return 0
+    text = _settle_reason(reason)
+    newly = 0
+
+    # A deposit the bill took is the clinic's to hand straight back: no cash leaves, so it is
+    # released first, oldest application first, and only as much as he is owed.
+    for use in AdvanceUse.objects.filter(invoice=invoice, is_deleted=False).order_by(
+        "used_at", "pk"
+    ):
+        if left <= 0:
+            break
+        amount = min(left, use.amount_pt)
+        if amount >= use.amount_pt:
+            use.delete()
+        else:
+            use.amount_pt -= amount
+            use.updated_by = user
+            use.save(update_fields=["amount_pt", "updated_by", "updated_at"])
+        left -= amount
+
+    for payment in Payment.objects.filter(invoice=invoice, kind=PaymentKind.PAYMENT).order_by(
+        "received_at", "pk"
+    ):
+        if left <= 0:
+            break
+        room = left_to_refund_pt(payment)
+        if room <= 0:
+            continue
+        open_row = RefundRequest.objects.filter(
+            payment=payment, status__in=(RefundStatus.REQUESTED, RefundStatus.APPROVED)
+        ).first()
+        if open_row is not None:
+            # An approved amount is the reviewer's promise, not something this path rewrites; an
+            # asked one is raised, because the money it names is still the patient's.
+            if open_row.status != RefundStatus.REQUESTED:
+                continue
+            promised = promised_pt(payment, exclude=open_row)
+            top_up = min(left, payment.amount_pt - promised - open_row.amount_pt, room)
+            if top_up <= 0:
+                continue
+            before = _snapshot(open_row)
+            open_row.amount_pt += top_up
+            open_row.reason = text
+            open_row.updated_by = user
+            open_row.save(update_fields=["amount_pt", "reason", "updated_by", "updated_at"])
+            record_audit(
+                action=AuditAction.UPDATE,
+                actor=user,
+                branch=open_row.branch,
+                object_type="refund_request",
+                object_id=open_row.pk,
+                before=before,
+                after=_snapshot(open_row),
+                reason=text,
+                ip=ip,
+            )
+            left -= top_up
+            newly += top_up
+            continue
+        amount = min(left, room)
+        row = RefundRequest.objects.create(
+            branch=invoice.branch,
+            invoice=invoice,
+            payment=payment,
+            amount_pt=amount,
+            reason=text,
+            requested_by=user,
+            created_by=user,
+        )
+        record_audit(
+            action=AuditAction.CREATE,
+            actor=user,
+            branch=row.branch,
+            object_type="refund_request",
+            object_id=row.pk,
+            after=_snapshot(row),
+            reason=row.reason,
+            ip=ip,
+        )
+        left -= amount
+        newly += amount
+    return newly
+
+
 def _lock(row: RefundRequest) -> RefundRequest:
     locked = (
         RefundRequest.objects.select_for_update(of=("self",))
@@ -258,6 +382,9 @@ def execute_refund(*, user: User, request_id: int, ip: str | None = None) -> Ref
     row.paid_at = paid.received_at
     row.updated_by = user
     row.save()
+    # The promise stopped holding its money, so the bill is settled again: whatever the patient is
+    # still owed beyond it is asked now, without waiting for another decision (Main, 8 Dec).
+    settle_owed_back(invoice_id=row.invoice_id, user=user, ip=ip)
     record_audit(
         action=AuditAction.UPDATE,
         actor=user,
@@ -297,6 +424,8 @@ def cancel_refund(
     row.cancel_note = note.strip()[:300]
     row.updated_by = user
     row.save()
+    # The ask is gone, so nothing holds the rest any more: settle the bill again (Main, 8 Dec).
+    settle_owed_back(invoice_id=row.invoice_id, user=user, ip=ip)
     record_audit(
         action=AuditAction.UPDATE,
         actor=user,

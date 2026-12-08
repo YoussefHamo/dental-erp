@@ -28,17 +28,16 @@ def net_paid(invoice_id: int) -> int:
 
 
 def late_drops_pt(invoices) -> list[dict]:
-    """What a late company decision took back off each issued bill, oldest decision first.
+    """Every drop a late company decision put beside these bills, oldest decision first.
 
-    The bill itself is never edited (rule 35), so the drop sits beside it. It can only eat what the
-    patient still owes on that bill: money he already handed over is given back through a refund
-    request, and counting it here as well would leave him a balance below zero that this ledger has
-    no row for. Returns `[{"adjustment": row, "amount_pt": counted}]` for the decisions that count.
+    The bill itself is never edited (rule 35), so its own total still asks for money these rows
+    took off. The full amount of each row is returned: the statement prints what the company took
+    back, and what the patient handed over beyond that is settled as a refund request, so the rows
+    and the balance tell one story (Main, 8 Dec). `[{"adjustment": row, "amount_pt": counted}]`.
     """
     from apps.insurance.models import EntryAdjustment
 
     bills = list(invoices)
-    room = {inv.pk: max(inv.total_pt - paid_toward(inv.pk), 0) for inv in bills}
     out: list[dict] = []
     drops = (
         EntryAdjustment.objects.filter(
@@ -50,12 +49,7 @@ def late_drops_pt(invoices) -> list[dict]:
         .order_by("applied_at", "pk")
     )
     for adjustment in drops:
-        invoice_id = adjustment.entry.invoice_line.invoice_id
-        amount = min(-adjustment.patient_share_delta_pt, room.get(invoice_id, 0))
-        if amount <= 0:
-            continue
-        room[invoice_id] -= amount
-        out.append({"adjustment": adjustment, "amount_pt": amount})
+        out.append({"adjustment": adjustment, "amount_pt": -adjustment.patient_share_delta_pt})
     return out
 
 

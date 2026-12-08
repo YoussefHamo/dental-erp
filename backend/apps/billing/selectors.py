@@ -228,6 +228,8 @@ def patient_balance_pt(user: User, patient_id: int) -> int:
         unpaid += max(inv.total_pt - paid_toward(inv.pk), 0)
     # A decision that took money back off an issued bill is never written into the bill, so the
     # drop comes off here: it is what the company now carries instead of the patient (Main, 8 Dec).
+    # The whole drop comes off, so what he paid beyond the bill's new ask shows as a credit the
+    # refund requests name, never as money that silently vanished.
     unpaid -= sum(drop["amount_pt"] for drop in late_drops_pt(invoices))
     # Whatever of a deposit the invoices have not used yet is still the patient's money.
     deposits = Advance.objects.filter(patient_id=patient_id, is_deleted=False)

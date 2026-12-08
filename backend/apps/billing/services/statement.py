@@ -438,8 +438,9 @@ def _rows(patient_id: int) -> list[Row]:
                 exists_at=adjustment.applied_at,
             )
         )
-    # The same decision on a bill that is already out: the row shows only what came off what he
-    # still owed, the rest went back to him as a refund request, so the rows still add up.
+    # The same decision on a bill that is already out: the row carries the whole drop, and what he
+    # paid beyond the bill's new ask is a credit the refund requests name, so the rows add up to
+    # the same figure the balance does.
     for drop in late_drops_pt(issued):
         adjustment = drop["adjustment"]
         rows.append(
