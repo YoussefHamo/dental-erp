@@ -112,9 +112,12 @@ export function XrayTab({ patient, canWrite }: { patient: number; canWrite: bool
                   <a href={xrayFileUrl(patient, row.id)} target="_blank" rel="noreferrer">
                     {row.name}
                   </a>
+                  {row.kind && row.kind !== "imaging" ? (
+                    <span className="muted"> · {label("patients.xray.kind", row.kind)}</span>
+                  ) : null}
                 </td>
                 <td>
-                  {row.kind === "dicom" && row.dicom ? (
+                  {row.file_kind === "dicom" && row.dicom ? (
                     <div data-testid="dicom-details">
                       <div>
                         {label("patients.xray.modality", row.dicom.modality) || "DICOM"}

@@ -17,6 +17,7 @@ from apps.core.api.serializers import AuditLogOutSerializer
 from apps.core.permissions import RolePermission
 from apps.core.permissions_registry import P
 from apps.patients import selectors
+from apps.patients.models import DocumentKind
 from apps.patients.services import clinical
 from apps.patients.services import patients as service
 
@@ -31,7 +32,9 @@ def document_out(doc) -> dict:
         "note": doc.note,
         "uploaded_by": doc.created_by.full_name if doc.created_by else "",
         "uploaded_at": doc.created_at.isoformat(),
-        "kind": "dicom" if doc.is_dicom else ("pdf" if doc.ext == "pdf" else "image"),
+        # What the document is, and separately what the file is: a transfer letter can be a PDF.
+        "kind": doc.kind,
+        "file_kind": "dicom" if doc.is_dicom else ("pdf" if doc.ext == "pdf" else "image"),
         # Only the whitelisted facts (services/dicom.py): never the DICOM patient name.
         "dicom": (
             {
@@ -95,6 +98,10 @@ class DocumentUploadSerializer(StrictSerializer):
     file = serializers.FileField(allow_empty_file=True)
     taken_on = serializers.DateField(required=False, allow_null=True)
     note = serializers.CharField(max_length=300, required=False, allow_blank=True)
+    # The tab that uploads today is the x-ray tab, so a file that names no kind is an image of one.
+    kind = serializers.ChoiceField(
+        choices=DocumentKind.choices, required=False, default=DocumentKind.IMAGING
+    )
 
 
 class DocumentDeleteSerializer(StrictSerializer):
@@ -155,6 +162,7 @@ class XrayListCreateView(PatientScopedView):
             upload=data.validated_data["file"],
             taken_on=data.validated_data.get("taken_on"),
             note=data.validated_data.get("note", ""),
+            kind=data.validated_data.get("kind", DocumentKind.IMAGING),
             ip=client_ip(request),
         )
         return Response(document_out(doc), status=201)

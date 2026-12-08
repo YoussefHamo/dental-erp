@@ -223,7 +223,7 @@ def test_the_list_carries_the_whitelisted_facts_and_never_the_dicom_patient(make
         created = put(doctor, pid, build(gradient16()))
         listing = doctor.get(f"/api/v1/patients/{pid}/xrays/")
     row = listing.json()["results"][0]
-    assert row["kind"] == "dicom"
+    assert row["file_kind"] == "dicom"
     assert row["dicom"] == {
         "modality": "PX",
         "study_date": "2026-12-01",
@@ -408,7 +408,7 @@ def test_a_jpg_and_a_dicom_sit_side_by_side_in_the_list(make_user):
     assert upload(doctor, pid, JPG, "bitewing.jpg").status_code == 201
     assert put(doctor, pid, build(gradient16())).status_code == 201
     kinds = sorted(
-        r["kind"] for r in doctor.get(f"/api/v1/patients/{pid}/xrays/").json()["results"]
+        r["file_kind"] for r in doctor.get(f"/api/v1/patients/{pid}/xrays/").json()["results"]
     )
     assert kinds == ["dicom", "image"]
 

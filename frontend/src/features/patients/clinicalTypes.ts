@@ -15,7 +15,10 @@ export interface XrayRow {
   note: string;
   uploaded_by: string;
   uploaded_at: string;
-  kind?: "image" | "pdf" | "dicom";
+  /** What the document is: the letter is the only way a transfer is told apart from an x-ray. */
+  kind?: "imaging" | "approval_letter" | "transfer_letter" | "other";
+  /** What the file itself is, whatever the document says. */
+  file_kind?: "image" | "pdf" | "dicom";
   dicom?: {
     modality: string;
     study_date: string;

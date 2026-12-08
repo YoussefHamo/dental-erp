@@ -142,6 +142,19 @@ class Patient(BranchScopedModel):
         return self.file_number
 
 
+class DocumentKind(models.TextChoices):
+    """What a file on the medical file is (spec 04, point 9).
+
+    The letter is uploaded as a document and carries no approval number and no letter number, so the
+    kind is the only thing that tells a transfer letter apart from an x-ray. `other` is the default
+    because a row that was uploaded before this field existed never said what it was."""
+
+    IMAGING = "imaging", "أشعة"
+    APPROVAL_LETTER = "approval_letter", "خطاب موافقة"
+    TRANSFER_LETTER = "transfer_letter", "خطاب تحويل"
+    OTHER = "other", "مستند تاني"
+
+
 class PatientDocument(BranchScopedModel):
     """An image or PDF on the patient's medical file (spec 04: الأشعة). The bytes never live under
     a static path: they are read only through the authenticated endpoint that checks the file's
@@ -158,6 +171,9 @@ class PatientDocument(BranchScopedModel):
     preview_bytes = models.PositiveIntegerField(default=0)  # counts toward the patient's total
     original_name = models.CharField(max_length=160)
     size_bytes = models.PositiveIntegerField()
+    kind = models.CharField(
+        max_length=16, choices=DocumentKind.choices, default=DocumentKind.OTHER, db_index=True
+    )
     taken_on = models.DateField(null=True, blank=True)  # when the image was taken, if known
     note = models.CharField(max_length=300, blank=True, default="")
     # A delete keeps the row and the reason, so the file's history stays readable.

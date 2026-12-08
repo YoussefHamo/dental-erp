@@ -111,6 +111,7 @@ def _document_snapshot(doc: PatientDocument) -> dict:
         "name": doc.original_name,
         "mime": doc.mime_type,
         "size": doc.size_bytes,
+        "kind": doc.kind,
         "taken_on": doc.taken_on.isoformat() if doc.taken_on else None,
     }
 
@@ -123,6 +124,7 @@ def add_document(
     upload,
     taken_on: date | None = None,
     note: str = "",
+    kind: str = PatientDocument._meta.get_field("kind").default,
     ip: str | None = None,
 ) -> PatientDocument:
     ext, mime, size = validated_upload(upload)
@@ -146,6 +148,7 @@ def add_document(
         size_bytes=size,
         taken_on=taken_on,
         note=note[:300],
+        kind=kind,
         created_by=user,
         updated_by=user,
     )

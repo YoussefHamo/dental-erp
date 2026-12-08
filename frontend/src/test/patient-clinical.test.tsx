@@ -289,12 +289,12 @@ describe("the medical file's clinical documents", () => {
             {
               id: 5, name: "بانوراما.jpg", mime_type: "image/jpeg", size_bytes: 204800,
               taken_on: "2026-12-01", note: "", uploaded_by: "د. أحمد سمير",
-              uploaded_at: "2026-12-02T09:00:00Z", kind: "image", dicom: null,
+              uploaded_at: "2026-12-02T09:00:00Z", file_kind: "image", dicom: null,
             },
             {
               id: 6, name: "pano.dcm", mime_type: "application/dicom", size_bytes: 8_400_000,
               taken_on: null, note: "", uploaded_by: "د. أحمد سمير",
-              uploaded_at: "2026-12-03T09:00:00Z", kind: "dicom",
+              uploaded_at: "2026-12-03T09:00:00Z", file_kind: "dicom",
               dicom: {
                 modality: "PX", study_date: "2026-12-01", body_part: "JAW",
                 device: "Acme Dental Pano 3000", number_of_frames: 3,
@@ -322,6 +322,36 @@ describe("the medical file's clinical documents", () => {
     );
   });
 
+  it("shows what a document is, so a transfer letter is not just another x-ray", async () => {
+    server.use(
+      ...base,
+      http.get("/api/v1/patients/7/xrays/", () =>
+        HttpResponse.json(
+          page([
+            {
+              id: 11, name: "خطاب التحويل.pdf", mime_type: "application/pdf", size_bytes: 12000,
+              taken_on: "2026-12-02", note: "", uploaded_by: "د. أحمد سمير",
+              uploaded_at: "2026-12-02T09:00:00Z", kind: "transfer_letter", file_kind: "pdf",
+              dicom: null,
+            },
+            {
+              id: 12, name: "panorama.jpg", mime_type: "image/jpeg", size_bytes: 204800,
+              taken_on: "2026-12-01", note: "", uploaded_by: "د. أحمد سمير",
+              uploaded_at: "2026-12-02T09:00:00Z", kind: "imaging", file_kind: "image",
+              dicom: null,
+            },
+          ]),
+        ),
+      ),
+    );
+    await openTab("patients.tab.xray");
+    const rows = await screen.findAllByRole("row");
+    const letter = rows.find((row) => row.textContent?.includes("خطاب التحويل.pdf"));
+    expect(letter?.textContent).toContain(ar["patients.xray.kind.transfer_letter"]);
+    const xray = rows.find((row) => row.textContent?.includes("panorama.jpg"));
+    expect(xray?.textContent).not.toContain(ar["patients.xray.kind.transfer_letter"]);
+  });
+
   it("keeps the x-ray table inside the card for a 160-character name", async () => {
     const hostile = `${"a".repeat(156)}.jpg`;
     server.use(
@@ -332,7 +362,7 @@ describe("the medical file's clinical documents", () => {
             {
               id: 9, name: hostile, mime_type: "image/jpeg", size_bytes: 204800,
               taken_on: "2026-12-01", note: "", uploaded_by: "د. أحمد سمير",
-              uploaded_at: "2026-12-02T09:00:00Z", kind: "image", dicom: null,
+              uploaded_at: "2026-12-02T09:00:00Z", file_kind: "image", dicom: null,
             },
           ]),
         ),
