@@ -86,22 +86,28 @@
    The table scrolls sideways inside its card rather than shrinking a column below the width of its
    numbers (Youssef, 8 Dec). */
 .chart-entries__scroll { overflow-x: auto; overscroll-behavior-x: contain; }
-.chart-entries { table-layout: fixed; min-width: 940px; }
-/* 9% of the 940px floor is 84px, which is what "2,500.00" needs; the actions column carries the
-   undo and ask controls. A header stays on one line because the floor is what holds it there. */
-.chart-entries .c-tooth { width: 5%; }
-.chart-entries .c-procedure { width: 16%; }
-.chart-entries .c-surface { width: 8%; }
+.chart-entries { table-layout: fixed; min-width: 1000px; }
+/* 9% of the 1000px floor is 90px, which is what "2,500.00" needs; the act column holds the three
+   icon buttons and the actions column carries the undo and ask controls. A header stays on one
+   line because the floor is what holds it there. */
+.chart-entries .c-act { width: 9%; }
+.chart-entries .c-tooth { width: 4.5%; }
+.chart-entries .c-procedure { width: 14.5%; }
+.chart-entries .c-surface { width: 7.5%; }
 .chart-entries .c-amount { width: 9%; }
 .chart-entries .c-company { width: 9%; }
 .chart-entries .c-patient { width: 9%; }
-.chart-entries .c-status { width: 8%; }
-.chart-entries .c-doctor { width: 10%; }
-.chart-entries .c-claim { width: 7.5%; }
-.chart-entries .c-actions { width: 18.5%; }
+.chart-entries .c-status { width: 7.5%; }
+.chart-entries .c-doctor { width: 9%; }
+.chart-entries .c-claim { width: 6.5%; }
+.chart-entries .c-actions { width: 14.5%; }
 .chart-entries th,
 .chart-entries__money { white-space: nowrap; }
-.chart-entries__actions { white-space: normal; }
+.chart-entries__actions,
+.chart-entries__act { white-space: normal; }
+/* The three small buttons that act on the procedure itself, in the order they read right to left:
+   complete, take it back, delete (Youssef, 8 Dec). */
+.chart-entries__actrow { display: flex; gap: 2px; align-items: center; }
 
 /* A rejected procedure stays visible in red, with its reason and date (spec 04). */
 .chart-entries tbody tr.is-rejected td { background: var(--color-danger-bg); }

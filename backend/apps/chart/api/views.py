@@ -162,7 +162,12 @@ class ChartEntryCreateView(GenericAPIView):
 
 class ChartEntryStatusView(GenericAPIView):
     permission_classes = [RolePermission, BranchScopedPermission]
-    permission_map = {"PATCH": P.CHART_WRITE}
+    # Leaving completed, and deleting the entry outright, is the money side of a completion: any one
+    # of the two rights will do, and the service says which act needs which (Youssef, 8 Dec).
+    permission_map = {
+        "PATCH": P.CHART_WRITE,
+        "DELETE": (P.CHART_UNCOMPLETE, P.CHART_COMPLETE),
+    }
     serializer_class = EntryStatusSerializer
 
     def patch(self, request, pk):
@@ -177,6 +182,14 @@ class ChartEntryStatusView(GenericAPIView):
             ip=client_ip(request),
         )
         return Response(entry_out(entry, request.user))
+
+    def delete(self, request, pk):
+        """Take the procedure off the chart. A soft delete: the audit row keeps what it was."""
+        entry = _entry_for_user(request.user, pk)
+        self.check_object_permissions(request, entry)
+        reason = str(request.data.get("reason", "") or "")[:300]
+        services.delete_entry(user=request.user, entry=entry, reason=reason, ip=client_ip(request))
+        return Response(status=204)
 
 
 class ToothConditionView(GenericAPIView):

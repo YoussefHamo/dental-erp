@@ -26,6 +26,12 @@ export function useSetEntryStatus(patient: number) {
   return useMutation({ mutationFn: (v: { entry: number; status: string }) => api.setEntryStatus(v.entry, v.status), onSuccess: invalidate });
 }
 
+/** Take a procedure off the chart. The chart refetches; the statement drops it on its own side. */
+export function useDeleteEntry(patient: number) {
+  const invalidate = useInvalidate(patient);
+  return useMutation({ mutationFn: (entry: number) => api.deleteEntry(entry), onSuccess: invalidate });
+}
+
 /** Was this procedure approved on this tooth before? Asked at the moment a tooth is charted, so it
  *  is a call the click makes, not a query a render runs. */
 export function usePriorApproval(patient: number) {

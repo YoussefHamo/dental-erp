@@ -1,13 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { Icon } from "../../../design-system/Icon";
 import { t } from "../../../i18n";
 import { shortDate } from "../../../lib/format";
 import { ApiError } from "../../../lib/http";
+import { Dialog } from "../../appointments/components/Dialog";
 import { ClaimBandPill } from "./ClaimBandPill";
 import { useRequestApproval } from "../../insurance/hooks";
 import type { ApprovalRow } from "../../insurance/types";
-import { useRequestUndo } from "../hooks";
+import { useDeleteEntry, useRequestUndo, useSetEntryStatus } from "../hooks";
 import type { ToothEntry, UndoRow } from "../types";
 
 interface Props {
@@ -16,6 +18,10 @@ interface Props {
   approvals: ApprovalRow[];
   canRequest: boolean;
   canUndo: boolean;
+  /** chart.complete: finish a recorded procedure. A permission, not the doctor role (Youssef, 8 Dec). */
+  canComplete: boolean;
+  /** chart.uncomplete: take a completion back, or delete the entry outright. */
+  canUncomplete: boolean;
 }
 
 function errorText(err: unknown): string {
@@ -30,8 +36,9 @@ function errorText(err: unknown): string {
       bad_approval_percent: "approvals.err.percent",
       entry_not_planned: "approvals.err.not_planned",
       entry_not_priced: "approvals.err.not_priced",
-      entry_invoiced: "approvals.err.invoiced",
+      entry_invoiced: "pt.chart.err.invoiced",
       claim_batch_sent: "approvals.err.batch_sent",
+      approval_pending: "pt.chart.err.approval_open",
       undo_reason_required: "undo.err.reason",
       undo_open: "undo.err.open",
       entry_not_completed: "undo.err.not_completed",
@@ -67,10 +74,22 @@ const day = (iso: string | null) => (iso ? shortDate(iso.slice(0, 10)) : "");
  * The procedures on this chart, with the company's answer beside each one (spec 04). A rejected
  * procedure keeps its reason and date visible here, and this is where a request is asked for.
  */
-export function EntriesTable({ patient, entries, approvals, canRequest, canUndo }: Props) {
+export function EntriesTable({
+  patient,
+  entries,
+  approvals,
+  canRequest,
+  canUndo,
+  canComplete,
+  canUncomplete,
+}: Props) {
   const qc = useQueryClient();
   const request = useRequestApproval();
   const undoRequest = useRequestUndo(patient);
+  const statusSet = useSetEntryStatus(patient);
+  const removeEntry = useDeleteEntry(patient);
+  const [deleting, setDeleting] = useState<ToothEntry | null>(null);
+  const [deleteErr, setDeleteErr] = useState("");
   const [asking, setAsking] = useState<number | null>(null);
   const [reason, setReason] = useState("");
   const [undoing, setUndoing] = useState<number | null>(null);
@@ -108,6 +127,21 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
     );
   };
 
+  /** Finish or take back a recorded procedure, from the row itself (Youssef, 8 Dec). */
+  const setStatus = (entry: number, status: string) => {
+    setMsg("");
+    statusSet.mutate({ entry, status }, { onError: (err) => setMsg(errorText(err)) });
+  };
+
+  const removeNow = () => {
+    if (!deleting) return;
+    setDeleteErr("");
+    removeEntry.mutate(deleting.id, {
+      onSuccess: () => setDeleting(null),
+      onError: (err) => setDeleteErr(errorText(err)),
+    });
+  };
+
   if (entries.length === 0) {
     return <div className="card__body muted">{t("pt.chart.entries_empty")}</div>;
   }
@@ -120,6 +154,7 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
             columns come from here and nowhere else, so a header cell and a body cell cannot size
             the same column differently (Youssef, 8 Dec). */}
         <colgroup>
+          <col className="c-act" />
           <col className="c-tooth" />
           <col className="c-procedure" />
           <col className="c-surface" />
@@ -133,6 +168,9 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
         </colgroup>
         <thead>
           <tr>
+            {/* The act column carries no label, like the actions column at the end, and it is
+                written on every row so no row can come up a cell short of its header. */}
+            <th />
             <th>{t("pt.chart.tooth")}</th>
             <th>{t("approvals.procedure")}</th>
             <th>{t("pt.chart.surface")}</th>
@@ -154,6 +192,49 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
             const askable = canRequest && (claim === "none" || rejected);
             return (
               <tr key={entry.id} className={rejected ? "is-rejected" : undefined}>
+                <td className="chart-entries__act">
+                  <div className="chart-entries__actrow">
+                    {canComplete && (entry.status === "planned" || entry.status === "in_progress") && (
+                      <button
+                        className="icon-btn icon-btn--sm"
+                        type="button"
+                        aria-label={t("pt.chart.complete")}
+                        title={claim === "requested" ? t("pt.chart.complete_waiting") : t("pt.chart.complete")}
+                        disabled={claim === "requested" || statusSet.isPending}
+                        onClick={() => setStatus(entry.id, "completed")}
+                      >
+                        <Icon name="check" />
+                      </button>
+                    )}
+                    {canUncomplete && (entry.status === "completed" || entry.status === "completed_outside") && (
+                      <button
+                        className="icon-btn icon-btn--sm"
+                        type="button"
+                        aria-label={t("pt.chart.revert")}
+                        title={t("pt.chart.revert")}
+                        disabled={statusSet.isPending}
+                        onClick={() => setStatus(entry.id, "planned")}
+                      >
+                        <Icon name="history" />
+                      </button>
+                    )}
+                    {(canUncomplete || canComplete) && (
+                      <button
+                        className="icon-btn icon-btn--sm"
+                        type="button"
+                        aria-label={t("pt.chart.delete")}
+                        title={t("pt.chart.delete")}
+                        disabled={removeEntry.isPending}
+                        onClick={() => {
+                          setDeleteErr("");
+                          setDeleting(entry);
+                        }}
+                      >
+                        <Icon name="x" />
+                      </button>
+                    )}
+                  </div>
+                </td>
                 <td>
                   <span className="num">{entry.tooth}</span>
                 </td>
@@ -289,6 +370,42 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
         <p className="field__error pt-pad" role="alert">
           {msg}
         </p>
+      )}
+      {deleting && (
+        <Dialog
+          title={t("pt.chart.delete_title")}
+          onClose={() => {
+            if (!removeEntry.isPending) setDeleting(null);
+          }}
+          footer={
+            <>
+              <button
+                className="btn btn--secondary"
+                type="button"
+                onClick={() => setDeleting(null)}
+                disabled={removeEntry.isPending}
+              >
+                {t("common.cancel")}
+              </button>
+              <button className="btn btn--danger" type="button" onClick={removeNow} disabled={removeEntry.isPending}>
+                {t("pt.chart.delete_confirm")}
+              </button>
+            </>
+          }
+        >
+          {/* The confirmation names the procedure and the tooth, and says where the record goes. */}
+          <p>{t("pt.chart.delete_ask")}</p>
+          <p>
+            <b>{deleting.procedure_type.name_ar}</b> · {t("pt.chart.tooth")}{" "}
+            <span className="num">{deleting.tooth}</span>
+          </p>
+          <p className="muted">{t("pt.chart.delete_keeps")}</p>
+          {deleteErr && (
+            <p className="field__error" role="alert">
+              {deleteErr}
+            </p>
+          )}
+        </Dialog>
       )}
     </>
   );

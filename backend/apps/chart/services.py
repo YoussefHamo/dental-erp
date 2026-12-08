@@ -201,13 +201,19 @@ def set_entry_status(
 ) -> ToothEntry:
     if status not in ProcedureStatus.values:
         raise ValidationFailed("Unknown status.", code="bad_status")
-    # Leaving Completed through the status endpoint stays the doctor's call; the undo path
-    # (MONEY-RULES 37) is the only other way out, and it goes through apply_undo below.
-    if status in (ProcedureStatus.COMPLETED, ProcedureStatus.COMPLETED_OUTSIDE) or entry.status in (
-        ProcedureStatus.COMPLETED,
-        ProcedureStatus.COMPLETED_OUTSIDE,
-    ):
+    # Entering Completed is the clinician's call (chart.complete). Leaving it is the money side of
+    # the same act, so chart.complete or chart.uncomplete answers for it (Youssef, 8 Dec). The undo
+    # path (MONEY-RULES 37) is the other way out, and it still goes through apply_undo below.
+    entering_completed = status in (ProcedureStatus.COMPLETED, ProcedureStatus.COMPLETED_OUTSIDE)
+    was_completed = entry.status in (ProcedureStatus.COMPLETED, ProcedureStatus.COMPLETED_OUTSIDE)
+    if entering_completed:
         _require_doctor_for_completion(user)
+    elif was_completed and not (
+        user.has_permission_code(P.CHART_COMPLETE) or user.has_permission_code(P.CHART_UNCOMPLETE)
+    ):
+        raise PermissionDeniedForRole(
+            "Taking a completion back needs chart.complete or chart.uncomplete."
+        )
     before = entry.status
     if before == status:
         return entry
@@ -281,6 +287,72 @@ def set_entry_status(
         object_id=entry.pk,
         before={"status": before},
         after={"status": status},
+        ip=ip,
+    )
+    return entry
+
+
+@transaction.atomic
+def delete_entry(
+    *, user: User, entry: ToothEntry, reason: str = "", ip: str | None = None
+) -> ToothEntry:
+    """Take a recorded procedure off the chart.
+
+    A soft delete, never a row disappearing: the entry leaves the chart and the statement, and the
+    audit row keeps who deleted it, when, and what its status and money were (Youssef, 8 Dec). The
+    two refusals are the ones the money already has - an issued or paid invoice, and an approval the
+    company has not answered yet - because deleting either one would leave the payer holding a
+    document for a procedure that no longer exists.
+    """
+    if not (
+        user.has_permission_code(P.CHART_UNCOMPLETE) or user.has_permission_code(P.CHART_COMPLETE)
+    ):
+        raise PermissionDeniedForRole(
+            "Deleting a procedure needs chart.uncomplete or chart.complete."
+        )
+    from apps.insurance.models import ApprovalRequest, ApprovalStatus
+
+    if ApprovalRequest.objects.filter(
+        entry=entry, status=ApprovalStatus.REQUESTED, is_deleted=False
+    ).exists():
+        raise InvariantViolation(
+            "الإجراء مستني موافقة الشركة. الغِ الطلب الأول وبعدها امسحه.",
+            code="approval_pending",
+        )
+    if entry.invoice_line_id is not None:
+        from apps.billing.services.completed import release_completion_line
+
+        # The same release the revert does: a draft that nothing is paid on lets the line go, an
+        # issued or paid one refuses and says so.
+        # Open, and named so the reviewer sees it rather than finds it: a completion issues its own
+        # bill, so a priced completion answers entry_invoiced here until that bill is voided. The
+        # route that keeps a reversal line is the undo request; whether this button should take that
+        # route instead is Youssef's money decision (raised, 8 Dec).
+        if not release_completion_line(entry, actor=user, ip=ip):
+            raise InvariantViolation(
+                "This procedure is on an invoice. Void the invoice first.",
+                code="entry_invoiced",
+            )
+        entry.refresh_from_db()
+    before = {
+        "status": entry.status,
+        "tooth": entry.tooth,
+        "procedure": entry.procedure_type.name_ar,
+        "gross_pt": entry.gross_pt,
+        "company_share_pt": entry.company_share_pt,
+        "patient_share_pt": entry.patient_share_pt,
+    }
+    entry.updated_by = user
+    entry.deleted_by = user
+    entry.delete()
+    record_audit(
+        action="chart.entry.delete",
+        actor=user,
+        branch=entry.branch,
+        object_type="chart.ToothEntry",
+        object_id=entry.pk,
+        before=before,
+        reason=reason,
         ip=ip,
     )
     return entry

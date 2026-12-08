@@ -38,6 +38,9 @@ export const fetchPriorApproval = (patient: number, tooth: string, procedureType
 export const setEntryStatus = (entry: number, status: string) =>
   http.patch<ToothEntry>(`/chart/entries/${entry}/`, { status });
 
+/** Take a procedure off the chart. A soft delete: the change log keeps what it was (Youssef, 8 Dec). */
+export const deleteEntry = (entry: number) => http.delete<void>(`/chart/entries/${entry}/`);
+
 export const setToothCondition = (
   patient: number,
   body: { dentition: Dentition; tooth: string; condition: string },
