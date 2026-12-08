@@ -391,10 +391,9 @@ def test_the_undo_leaves_the_late_decision_standing_to_the_piaster(world, priced
     assert sum(row.company_share_delta_pt for row in live) == 0
     # The late drop, the answer, and exactly one row cancelling both - never a mirror per row.
     assert live.count() == 3
-    # To the piaster: the ledger is back to zero, and what the patient still owes is the late
-    # decision's own charge on its bill line. The chart undo does not reverse that line today;
-    # that is a separate hole in the approvals path, reported rather than fixed here.
-    assert patient_balance_pt(owner, patient_id) == 50_000
+    # To the piaster: the ledger is back to zero and so is the bill, including the charge the late
+    # decision itself had put on it (the approvals slice, decision of 8 Dec).
+    assert patient_balance_pt(owner, patient_id) == 0
 
 
 def test_reversing_the_answer_alone_leaves_the_late_decision_in_place(world, priced_type, reviewer):

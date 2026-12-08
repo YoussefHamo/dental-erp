@@ -1104,6 +1104,14 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
     # that lands after the line already went to the company is marked rather than hidden - the
     # chart and the paper disagree, and the report has to show it (Youssef, 7 Dec).
     sync_line(entry=entry, user=user)
+    # A decision that pushed part of this procedure onto the patient's bill is taken back with it:
+    # the work came off the chart, so nothing for it may be left owing, and the bill still shows
+    # why the charge went away (قرار تنفيذي، 8 Dec).
+    from apps.billing.services.completed import reverse_decision_charges
+
+    reverse_decision_charges(
+        entry=entry, reason=f"تراجع عن الإجراء: {undo.reason}"[:300], actor=user, ip=ip
+    )
     sent = (
         ClaimLine.objects.filter(entry=entry).exclude(batch__status=ClaimBatchStatus.OPEN).exists()
     )

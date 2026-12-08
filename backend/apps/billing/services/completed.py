@@ -573,3 +573,81 @@ def reverse_moved_charge(
         ip=ip,
     )
     return inv
+
+
+def decision_charges(entry: ToothEntry) -> list[InvoiceLine]:
+    """The extra charges a company decision put on this patient's bill, that still stand.
+
+    The adjustment row the decision wrote carries the pointer to the bill line it put on the
+    patient, so the charge is found from the books, never by reading the audit table. The audit row
+    stays the record of what happened, not the index (قرار تنفيذي، 8 Dec).
+    """
+    from apps.billing.models import InvoiceLine
+    from apps.insurance.models import EntryAdjustment
+
+    ids = set(
+        EntryAdjustment.objects.filter(entry=entry, charge_invoice_line__isnull=False).values_list(
+            "charge_invoice_line_id", flat=True
+        )
+    )
+    if not ids:
+        return []
+    lines = list(InvoiceLine.objects.filter(pk__in=ids).select_related("invoice"))
+    return [
+        line
+        for line in lines
+        if not InvoiceLine.all_objects.filter(reversal_of=line, is_deleted=False).exists()
+    ]
+
+
+def reverse_decision_charges(
+    entry: ToothEntry, *, reason: str, actor: User, ip: str | None = None
+) -> list[Invoice]:
+    """Take back every charge a company decision left on this patient's bill for this procedure."""
+    reversed_invoices = []
+    for line in decision_charges(entry):
+        invoice = reverse_moved_charge(line, reason=reason, actor=actor, ip=ip)
+        if invoice is not None:
+            reversed_invoices.append(invoice)
+    return reversed_invoices
+
+
+def backfill_decision_charge_pointers() -> tuple[int, int, int]:
+    """Point the adjustments already on the books at the charge each one put on a patient's bill.
+
+    Before the pointer existed the only record of a charge was the audit row this module writes
+    when it makes one, invoice.charge_from_decision, carrying the entry and the line. This reads
+    those rows once, matches each to the one adjustment for that entry whose patient share is
+    exactly the charge, and points it. Anything it cannot match with certainty is left alone and
+    counted, never guessed: an unmatched charge keeps standing, and the migration reports the
+    count rather than failing on it. Returns (found, matched, unmatched).
+    """
+    from apps.billing.models import InvoiceLine
+    from apps.core.models import AuditLog
+    from apps.insurance.models import EntryAdjustment
+
+    found = matched = unmatched = 0
+    for row in AuditLog.objects.filter(action="invoice.charge_from_decision").order_by("pk"):
+        after = row.after or {}
+        entry_id, line_id = after.get("entry"), after.get("line")
+        if not entry_id or not line_id:
+            continue
+        found += 1
+        line = InvoiceLine.all_objects.filter(pk=line_id).first()
+        if line is None:
+            unmatched += 1
+            continue
+        candidates = list(
+            EntryAdjustment.objects.filter(
+                entry_id=entry_id,
+                charge_invoice_line__isnull=True,
+                patient_share_delta_pt=line.total_pt,
+            )
+        )
+        if len(candidates) != 1:
+            unmatched += 1
+            continue
+        candidates[0].charge_invoice_line_id = line.pk
+        candidates[0].save(update_fields=["charge_invoice_line", "updated_at"])
+        matched += 1
+    return found, matched, unmatched

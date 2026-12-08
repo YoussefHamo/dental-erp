@@ -769,8 +769,9 @@ def _apply_late_decision(
     patient_delta = patient_share - carried_patient
     gross_delta = gross - carried_gross
     invoiced = entry.invoice_line_id is not None
+    adjustment = None
     if company_delta or patient_delta or gross_delta:
-        EntryAdjustment.objects.create(
+        adjustment = EntryAdjustment.objects.create(
             entry=entry,
             approval=request,
             company_share_delta_pt=company_delta,
@@ -786,7 +787,11 @@ def _apply_late_decision(
         # charge on their own bill (Youssef, 7 Dec).
         from apps.billing.services.completed import charge_moved_to_patient
 
-        charge_moved_to_patient(entry, patient_delta, actor=user, ip=ip)
+        charged = charge_moved_to_patient(entry, patient_delta, actor=user, ip=ip)
+        if charged is not None and adjustment is not None:
+            # The pointer the undo follows to take the charge back with the procedure.
+            adjustment.charge_invoice_line = charged
+            adjustment.save(update_fields=["charge_invoice_line", "updated_at"])
     if invoiced and patient_delta < 0:
         # The company took back money the issued bill already asks the patient for. The bill is
         # never edited: the adjustment row above is the record, his balance follows it, and money
