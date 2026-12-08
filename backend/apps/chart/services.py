@@ -366,10 +366,10 @@ def delete_entry(
         from apps.billing.services.completed import release_completion_line
 
         # The same release the revert does: a draft that nothing is paid on lets the line go, an
-        # issued or paid one refuses and says so. Settled by Youssef on 8 Dec: a completion issues
-        # its own bill, a freshly completed row has no line, a draft line is released, and only an
-        # issued bill refuses - there the honest routes are voiding the invoice or the undo request,
-        # and this button takes neither.
+        # issued or paid one refuses and says so. A completion issues its own bill, so a freshly
+        # completed row has no line and a draft line is released; on an issued bill this button
+        # stops and the desk is sent to voiding the invoice or to the undo request, and it takes
+        # neither route itself.
         if not release_completion_line(entry, actor=user, ip=ip):
             raise InvariantViolation(
                 "This procedure is on an invoice. Void the invoice first.",

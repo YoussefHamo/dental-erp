@@ -354,8 +354,9 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     word: they are refused (409 `entry_company_share`) and told the undo request is the route.
     Youssef, 07:53, 8 Dec: if the owner is the one deleting, the undo is made at once with nobody's
     acceptance, because he is the highest role. A delete runs the reversal first and then takes the
-    row off the chart, so a live claim line never outlives the entry it points at; a revert leaves
-    the row on the chart at planned with the reversal beside it. Each effect keeps its own audit row,
+    row off the chart, so a live claim line never outlives the entry it points at; a line on a month
+    already with the company is marked at zero and kept, so the paper shows what was taken back; a
+    revert leaves the row on the chart at planned with the reversal beside it. Each effect keeps its own audit row,
     and the delete's reason is on it. Until 8 Dec this rule read the other way, with the undo request
     as the only way out of completed; Youssef made the row a second way out (07:30, 8 Dec) so a
     procedure recorded on the wrong tooth is fixed from the chart without a request, a decision and
