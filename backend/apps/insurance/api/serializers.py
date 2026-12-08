@@ -12,6 +12,7 @@ from apps.insurance.models import (
     ApprovalRequest,
     ApprovalStatus,
     ClaimBatch,
+    ClaimLineStatus,
     Company,
     CompanyKind,
     PayerKind,
@@ -274,6 +275,14 @@ class ClaimBatchSettleSerializer(StrictSerializer):
     notes = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
 
 
+class ClaimLineSettleSerializer(StrictSerializer):
+    """The payer's answer on one line (Youssef, 7 Dec): paid, paid less, or rejected."""
+
+    status = serializers.ChoiceField(choices=ClaimLineStatus.choices)
+    paid = EgpField(required=False)
+    reason = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
+
+
 def claim_line_out(line) -> dict:
     from apps.billing.money import fmt_egp
     from apps.insurance.services.approvals import claim_status_of
@@ -287,6 +296,9 @@ def claim_line_out(line) -> dict:
         "procedure": entry.procedure_type.name_ar,
         "amount": fmt_egp(line.amount_pt),
         "claim_status": claim_status_of(entry),
+        "status": line.status,
+        "settled": fmt_egp(line.settled_pt),
+        "reason": line.reason,
     }
 
 
