@@ -120,19 +120,22 @@ def test_the_reviewer_takes_back_a_company_share_in_one_step(world, completed):
     assert completed.company_share_pt == 0
 
 
-def test_the_request_door_names_the_approval_it_is_waiting_for(world, completed):
-    """The request door refuses in its own words (Youssef, 8 Dec).
+def test_the_request_door_says_the_undo_is_the_company_reviewers_approval(world, completed):
+    """The request door refuses in its own words (reviewer, 8 Dec).
 
     The direct-door line tells the reader to file an undo request. On the request door that is the
-    sentence they just acted on, so the refusal there names what the request waits for instead.
+    sentence they just acted on, and no request is written there at all, so the refusal says where
+    the undo does happen: the company reviewer's approval, on the companies screen.
     """
     ToothEntry.objects.filter(pk=completed.pk).update(company_share_pt=12_000)
     completed.refresh_from_db()
     r = ask(world["c"]["doctor"], completed)
     assert r.status_code == 409 and code_of(r) == "entry_company_share"
     line = r.json()["error"]["message"]
-    assert "اعتماد الشركات" in line
+    assert "مراجع الشركات" in line and "شاشة الشركات" in line
     assert "ابعت طلب تراجع" not in line
+    assert "بيستنى" not in line
+    assert not UndoRequest.objects.filter(entry=completed).exists()
     # The direct door still names the request, because there the request is the route that works.
     direct = world["c"]["doctor"].patch(
         f"/api/v1/chart/entries/{completed.pk}/",

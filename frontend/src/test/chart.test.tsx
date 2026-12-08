@@ -501,12 +501,12 @@ describe("the buttons that act on a recorded procedure", () => {
     expect(await within(dialog).findByText(refusal)).toBeInTheDocument();
   });
 
-  it("answers the request door with the approval it is waiting for, not with itself", async () => {
-    // Youssef, 8 Dec: on the request door the direct-door line ("file an undo request") is the
-    // sentence the reader just acted on. The server gives this door its own line, and the desk
-    // must see that one rather than a generic failure.
+  it("tells the request door the undo is the company reviewer's approval", async () => {
+    // Reviewer, 8 Dec: on the request door the direct-door line ("file an undo request") is the
+    // sentence the reader just acted on, and no request is written from there at all. The server
+    // gives this door its own line, and the desk must see that one rather than a generic failure.
     const waiting =
-      "الإجراء عليه حصة شركة. التراجع مش هيتنفذ بالطلب لوحده: محتاج موافقة اللي معاه اعتماد الشركات (مراجع الشركات)، والطلب بيستنى الموافقة دي قبل ما حصة الشركة تتحرك.";
+      "الإجراء عليه حصة شركة. مش هينفع تطلب تراجعه من هنا: التراجع بيتم باعتماد مراجع الشركات من شاشة الشركات.";
     const requester = { ...managerMe, permissions: [...managerMe.permissions, "chart.undo_request"] };
     server.use(
       ...base(requester),

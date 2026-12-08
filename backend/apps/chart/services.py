@@ -761,17 +761,17 @@ def _company_money_refusal(user: User) -> str:
 
 
 def _company_money_request_refusal() -> str:
-    """What the request door says on a row that carries company money (Youssef, 8 Dec).
+    """What the request door says on a row that carries company money (reviewer, 8 Dec).
 
     The direct-door line tells the reader to file an undo request. On the request door that is the
-    thing they just tried to do, so it reads as a circle. What the request is actually waiting for
-    is the company side's decision: apply_undo runs _refuse_company_money too, so an undo of a
-    company-money row is applied only by someone holding approvals.decide. That is what this line
-    says instead.
+    thing they just tried, and it cannot be done from there at all: the request is refused before a
+    row is written, and the roles that could file one hold approvals.decide, which never see this
+    line. So the request door says where the undo actually happens - the company reviewer's
+    approval, on the companies screen - instead of naming a request that cannot exist.
     """
     return (
-        "الإجراء عليه حصة شركة. التراجع مش هيتنفذ بالطلب لوحده: محتاج موافقة اللي معاه "
-        "اعتماد الشركات (مراجع الشركات)، والطلب بيستنى الموافقة دي قبل ما حصة الشركة تتحرك."
+        "الإجراء عليه حصة شركة. مش هينفع تطلب تراجعه من هنا: التراجع بيتم باعتماد مراجع "
+        "الشركات من شاشة الشركات."
     )
 
 
@@ -798,9 +798,9 @@ def _refuse_company_money(entry: ToothEntry, user: User, *, door: str = "direct"
     A company share, an adjustment row beside the freeze, or a line on a month's claim all mean
     the company is part of this procedure's money, so the undo stops here and each door gets the
     line that is true where it is read: the direct and delete doors name the undo request, the
-    request door names the approval the request is waiting for. A rejected approval is not this:
-    its share is zero and the patient carries the gross, so the undo may proceed and the approval
-    stays answered.
+    request door says the undo happens by the company reviewer's approval on the companies screen.
+    A rejected approval is not this: its share is zero and the patient carries the gross, so the
+    undo may proceed and the approval stays answered.
 
     The company reviewer owns the company's money side (Youssef, 7 Dec): with approvals.decide a
     share or an adjustment row does not stop him - the reversal takes the share to zero and
