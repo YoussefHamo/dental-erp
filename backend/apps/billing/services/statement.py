@@ -358,6 +358,11 @@ def _rows(patient_id: int) -> list[Row]:
         # above the row it corrects (reviewer, 7 Dec).
         line = entry.invoice_line
         billed = line is not None and line.invoice.status == InvoiceStatus.ISSUED
+        # A procedure the company covers in full carries none of the patient's money: a 0.00 row
+        # would put the company's procedure on his statement and tell him he owes nothing for it.
+        # What the company pays stays on the approvals screens (Youssef, 8 Dec).
+        if not (entry.patient_share_pt or 0):
+            continue
         rows.append(
             Row(
                 date=line.invoice.invoice_date if billed else entry.completed_on,

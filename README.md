@@ -102,6 +102,24 @@ demo password. `DEMO_USERS_ENABLED=1` and `DEMO_DATABASE_CONFIRMED=1` are set fo
 only - the second says the database is a demo one, and nothing infers it from the settings. Do not
 use the demo on a real server.
 
+### Giving a demo database its real owner
+
+The demo seed creates a placeholder owner (`EMP-CENTRE-OWNER`, "مالك المركز التجريبي") only when the
+database has no owner at all, and gives it the demo password. Before a demo database is promoted, or
+used for anything real, run:
+
+```
+OWNER_PASSWORD='...' python manage.py seed_owner --username <sign-in> --full-name '<owner name>'
+```
+
+`seed_owner` adopts that account rather than making a second one: the row and the staff id
+`EMP-CENTRE-OWNER` stay, and the username, display name and password are replaced, so the demo
+password stops working. The staff id stays because `--employee-id` applies only when the account is
+created, and the staff screen cannot change it; if the id matters, run `seed_owner` on a database
+that has no owner yet, so the account is created with the id you want. Until `seed_owner` has run, a
+promoted demo database carries an owner-role account whose password is the one the seed printed. That
+is the step that ends it.
+
 ## Running it
 
 Docker (full stack, serves the app on http://localhost:8080):
