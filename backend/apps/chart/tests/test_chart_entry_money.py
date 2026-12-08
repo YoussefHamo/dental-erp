@@ -106,12 +106,16 @@ def cash_entries(world, ctype, patient, teeth):
         )
 
 
-def test_a_cash_row_has_no_company_share_at_all(world, ctype):
-    """A cash chart has nothing to claim, so the row answers no money rather than a zero share."""
+def test_a_cash_row_shows_its_price_and_no_company_share(world, ctype):
+    """A cash patient has a price and pays it; only the company's share is genuinely nothing."""
     patient = cash_patient(world)
     cash_entries(world, ctype, patient, ["16"])
     row = chart_rows(world, patient)[0]
-    assert row["money"] is None
+    money = row["money"]
+    assert money is not None
+    assert money["company"] is None
+    assert piasters(money["total"]) > 0
+    assert piasters(money["patient"]) == piasters(money["total"])
     assert row["claim_band"] is None
 
 

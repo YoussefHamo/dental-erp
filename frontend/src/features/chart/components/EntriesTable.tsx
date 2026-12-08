@@ -114,7 +114,8 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
 
   return (
     <>
-      <table className="lines chart-entries">
+      <div className="chart-entries__scroll">
+        <table className="lines chart-entries">
         <thead>
           <tr>
             <th>{t("pt.chart.tooth")}</th>
@@ -160,7 +161,7 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
                     number and the pill beside it can never disagree. A procedure nobody priced
                     shows a dash: zero and unpriced are different rows (Youssef, 8 Dec). */}
                 <td className="num">{entry.money ? entry.money.total : "—"}</td>
-                <td className="num">{entry.money ? entry.money.company : "—"}</td>
+                <td className="num">{entry.money?.company ?? "—"}</td>
                 <td className="num">{entry.money ? entry.money.patient : "—"}</td>
                 <td>{t(`chart.status.${entry.status}` as Parameters<typeof t>[0])}</td>
                 <td>{entry.doctor?.name ?? "—"}</td>
@@ -256,7 +257,8 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
             );
           })}
         </tbody>
-      </table>
+        </table>
+      </div>
       {msg && (
         <p className="field__error pt-pad" role="alert">
           {msg}
