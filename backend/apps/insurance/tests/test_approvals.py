@@ -690,3 +690,31 @@ def test_the_block_stays_inside_the_reviewers_branches(world, priced_type, make_
     ask(world, planned(world, priced_type, patient_id))
     elsewhere = logged_in_client(make_user("insurance_auditor", ["SM"]))
     assert elsewhere.get("/api/v1/home/").json()["approvals_waiting"]["count"] == 0
+
+
+def test_an_older_request_answered_by_percent_still_shows_its_share(world, priced_type, reviewer):
+    """The list row reads that request's own answer, a percent answer included (reviewer, 8 Dec).
+
+    The first ask was answered 60%, the second was rejected, and the first row read 0.00 approved
+    with the whole price on the patient: the row read `approved_amount`, which a percent answer
+    leaves null. The percent is that request's own share of the same total.
+    """
+    _, patient_id = company_patient(world)
+    entry = planned(world, priced_type, patient_id)
+    first = ask(world, entry).json()["id"]
+    r = decide(reviewer, first, company_percent="60")
+    assert r.status_code == 200, r.json()
+    again = world["c"]["reception"].post(
+        f"/api/v1/chart/entries/{entry.pk}/approval/",
+        {"reason": "مراجعة تانية"},
+        format="json",
+    )
+    r = decide(reviewer, again.json()["id"], status="rejected", reason="غير مغطى")
+    assert r.status_code == 200, r.json()
+
+    rows = reviewer.get(f"/api/v1/approvals/?patient={patient_id}").json()
+    row = next(x for x in rows if x["id"] == first)
+    assert row["approved_amount"] is None  # a percent answer, as the record has it
+    assert Decimal(row["total_amount"]) == Decimal("2500.00")
+    assert Decimal(row["company_amount"]) == Decimal("1500.00")
+    assert Decimal(row["patient_amount"]) == Decimal("1000.00")

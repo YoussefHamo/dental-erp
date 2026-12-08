@@ -190,6 +190,24 @@ class ApprovalDecisionSerializer(StrictSerializer):
     reason = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
 
 
+def _own_share(request: ApprovalRequest, total: int) -> int:
+    """What this request itself gave of the price, a money answer or a percent answer alike.
+
+    An older request shows its own figure against the same total. A percent answer leaves
+    `approved_amount_pt` null, and reading that field alone showed 0.00 approved with the whole
+    price on the patient for a company that had answered 60% (reviewer, 8 Dec): the row read
+    nothing where the request had given a share of the price. A rejection gives nothing, whatever
+    its percent says.
+    """
+    if request.status == ApprovalStatus.REJECTED:
+        return 0
+    if request.approved_amount_pt is not None:
+        return min(request.approved_amount_pt, total)
+    if request.approved_percent_bp is not None:
+        return total * request.approved_percent_bp // 10_000
+    return 0
+
+
 def approval_out(request: ApprovalRequest) -> dict:
     from apps.billing.money import fmt_egp
     from apps.insurance.services.approvals import _book_price, _last_answer, entry_money
@@ -200,7 +218,7 @@ def approval_out(request: ApprovalRequest) -> dict:
     total, company_pt, patient_pt = entry_money(request.entry)
     last = _last_answer(request.entry)
     if last is None or last.pk != request.pk:
-        company_pt = min(request.approved_amount_pt or 0, total)
+        company_pt = _own_share(request, total)
         patient_pt = total - company_pt
     # An override equal to the book price is a plain total: nothing is marked.
     override = request.total_override_pt
