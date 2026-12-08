@@ -274,7 +274,7 @@ describe("the money on a chart row", () => {
     claim_status: money ? "approved" : "none", claim_band: money ? "full" : "none", money,
   });
 
-  it("prints the three figures and the surface beside the colour", async () => {
+  it("prints each figure in its own column, and a dash in each when there is no price", async () => {
     server.use(
       ...base(doctorMe),
       http.get("/api/v1/patients/7/chart/", () =>
@@ -288,14 +288,25 @@ describe("the money on a chart row", () => {
     );
     await openChart();
     const rows = await screen.findAllByRole("row");
-    const priced = rows.find((r) => r.textContent?.includes("16"));
-    expect(priced?.textContent).toContain("2,500.00");
-    expect(priced?.textContent).toContain("whole");
+    const cells = (tooth: string) => {
+      const found = rows.find((r) => within(r).queryAllByRole("cell")[0]?.textContent === tooth);
+      expect(found).toBeTruthy();
+      return within(found!).getAllByRole("cell");
+    };
 
-    // A procedure nobody has priced shows a dash in all three columns, never 0.00: an unpriced row
-    // and a row priced at zero are different things.
-    const unpriced = rows.find((r) => r.textContent?.includes("26"));
-    expect(unpriced?.textContent).not.toContain("0.00");
-    expect((unpriced?.textContent?.match(/—/g) ?? []).length).toBeGreaterThanOrEqual(4);
+    // tooth, procedure, surface, amount, company, patient, status, doctor, claim, actions
+    const priced = cells("16");
+    expect(priced[2]?.textContent).toBe("whole");
+    expect(priced[3]?.textContent).toBe("2,500.00");
+    expect(priced[4]?.textContent).toBe("2,500.00");
+    expect(priced[5]?.textContent).toBe("0.00");
+
+    // A procedure nobody has priced answers a dash in each of the three columns, never 0.00: an
+    // unpriced row and a row priced at zero are different things.
+    const unpriced = cells("26");
+    expect(unpriced[2]?.textContent).toBe("—");
+    expect(unpriced[3]?.textContent).toBe("—");
+    expect(unpriced[4]?.textContent).toBe("—");
+    expect(unpriced[5]?.textContent).toBe("—");
   });
 });

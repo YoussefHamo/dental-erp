@@ -6,6 +6,8 @@ cannot tell whether the server sends the figures at all: a mutation that dropped
 every row passed the whole chart suite before this file existed.
 """
 
+# ruff: noqa: F811  (fixtures reused from test_chart_queries are also test arguments)
+
 from __future__ import annotations
 
 import pytest
@@ -79,3 +81,54 @@ def test_a_procedure_nobody_priced_shows_no_figure_at_all(world, ctype):
     row = chart_rows(world, patient)[0]
     # Null, never zero: a row priced at zero and a row never priced are different things.
     assert row["money"] is None
+
+
+def cash_patient(world, name="نقدي بلا شركة"):
+    from apps.chart.tests.test_chart_queries import _phones
+    from apps.patients.models import Patient
+    from apps.patients.tests.helpers import payload
+
+    body = payload(full_name=name, phone_raw=next(_phones), payer_type="cash")
+    r = world["c"]["reception"].post("/api/v1/patients/", body, format="json")
+    assert r.status_code == 201, r.json()
+    return Patient.objects.get(pk=r.json()["id"])
+
+
+def cash_entries(world, ctype, patient, teeth):
+    for tooth in teeth:
+        record_entry(
+            user=world["doctor"],
+            patient=patient,
+            dentition="permanent",
+            tooth=tooth,
+            procedure_type_id=ctype.pk,
+            status="planned",
+        )
+
+
+def test_a_cash_row_has_no_company_share_at_all(world, ctype):
+    """A cash chart has nothing to claim, so the row answers no money rather than a zero share."""
+    patient = cash_patient(world)
+    cash_entries(world, ctype, patient, ["16"])
+    row = chart_rows(world, patient)[0]
+    assert row["money"] is None
+    assert row["claim_band"] is None
+
+
+def test_a_cash_chart_does_not_price_its_rows(world, ctype):
+    """The reviewer's count: the columns must not add a lookup to every cash chart load."""
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    patient = cash_patient(world)
+    cash_entries(world, ctype, patient, ["16"])
+    with CaptureQueriesContext(connection) as one:
+        assert (
+            world["c"]["reception"].get(f"/api/v1/patients/{patient.pk}/chart/").status_code == 200
+        )
+    cash_entries(world, ctype, patient, ["17", "18", "26", "27", "28"])
+    with CaptureQueriesContext(connection) as six:
+        assert (
+            world["c"]["reception"].get(f"/api/v1/patients/{patient.pk}/chart/").status_code == 200
+        )
+    assert len(six) == len(one), f"1 cash entry {len(one)} queries, 6 entries {len(six)}"

@@ -603,6 +603,12 @@ def claim_colours(entries) -> dict[int, tuple[str | None, str | None]]:
     prices: dict[tuple, int] = {}
     out: dict[int, tuple[str | None, str | None, tuple[int, int, int] | None]] = {}
     for entry in entries:
+        if entry.patient.payer_type != "corporate":
+            # Cash carries no claim, so the row has no company share to show and nothing to price
+            # here: pricing it would cost the cash chart a lookup per load for figures the claim
+            # columns do not use (reviewer, 8 Dec).
+            out[entry.pk] = (None, None, None)
+            continue
         answer = answers.get(entry.pk)
         if entry.gross_pt is not None:
             total, company, patient = _money_from(entry, answer, deltas.get(entry.pk, (0, 0, 0)), 0)
@@ -613,11 +619,10 @@ def claim_colours(entries) -> dict[int, tuple[str | None, str | None]]:
             total, company, patient = _money_from(entry, answer, (0, 0, 0), prices[key])
         # The row's money travels with its colour, from the same tuple the colour is read off, so a
         # screen can never show a number that disagrees with the pill beside it (Youssef, 8 Dec).
-        # None when the procedure has no price at all: an unpriced row is not a row priced at zero.
+        # None when the total comes out at zero. That covers a procedure with no price row and, for
+        # now, a price the list genuinely sets at 0.00: `_book_price` answers 0 for both, so this
+        # code cannot tell them apart and does not claim to (reviewer, 8 Dec).
         money = None if total <= 0 else (total, company, patient)
-        if entry.patient.payer_type != "corporate":
-            out[entry.pk] = (None, None, money)
-            continue
         out[entry.pk] = (
             answer.status if answer is not None else "none",
             _band_of(answer, total, company),
