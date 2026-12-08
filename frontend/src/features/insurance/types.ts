@@ -62,6 +62,11 @@ export interface ApprovalRow {
   requested_amount: string;
   approved_percent: string | null;
   approved_amount: string | null;
+  /**
+   * What the company carries, the figure the bill and the claim read. `approved_amount` is null
+   * when the reviewer answered with a percentage, so this is the one the row shows.
+   */
+  company_amount: string;
   /** The three figures the row shows (Youssef, 7 Dec): the total, the insurance share, the patient. */
   total_amount: string;
   /** The total is a one-off for this procedure, not the book price. */
