@@ -224,6 +224,39 @@ describe("approvals", () => {
     expect(called).toBe(false);
   });
 
+  it("tells the reviewer the frozen money does not add up instead of failing blind", async () => {
+    // Main, 8 Dec: a row whose frozen shares do not add up to its own price cannot take an answer,
+    // and the reviewer gets a sentence rather than a crash.
+    mockApprovals();
+    server.use(
+      http.post("/api/v1/approvals/11/decide/", () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: "frozen_money_does_not_add_up",
+              message: "frozen money",
+              field_errors: {},
+              trace_id: "trace",
+            },
+          },
+          { status: 409 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp("/approvals");
+    const row = (await screen.findByText("علاج عصب")).closest("tr") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: ar["perm.view"] }));
+    const panel = await screen.findByRole("dialog");
+    const insurance = within(panel).getByLabelText(ar["approvals.insurance"]);
+    await user.clear(insurance);
+    await user.type(insurance, "720");
+    await user.click(within(panel).getByRole("button", { name: ar["approvals.save_answer"] }));
+    expect(
+      await within(panel).findByText(ar["approvals.err.frozen_money"]),
+    ).toBeInTheDocument();
+  });
+
   it("prices one procedure at a total that is not the book price, and floors the patient at zero", async () => {
     mockApprovals();
     let body: unknown = null;

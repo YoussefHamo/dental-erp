@@ -62,6 +62,7 @@ function errorText(err: unknown): string {
       entry_not_priced: "approvals.err.not_priced",
       entry_invoiced: "approvals.err.invoiced",
       claim_batch_sent: "approvals.err.batch_sent",
+      frozen_money_does_not_add_up: "approvals.err.frozen_money",
     };
     const key = known[err.code];
     if (key) return t(key as Parameters<typeof t>[0]);
