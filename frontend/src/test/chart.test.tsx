@@ -266,3 +266,47 @@ describe("treatment plans", () => {
     expect(await screen.findByText(ar["pt.plan.denied"])).toBeInTheDocument();
   });
 });
+
+describe("the money on a chart row", () => {
+  const row = (id: number, tooth: string, surface: string, money: unknown) => ({
+    id, dentition: "permanent", tooth, procedure_type: types[0], surface, status: "planned",
+    doctor: { id: 4, name: "د. أحمد سمير" }, note: "", created_at: "2026-12-04T10:00:00Z",
+    claim_status: money ? "approved" : "none", claim_band: money ? "full" : "none", money,
+  });
+
+  it("prints each figure in its own column, and a dash in each when there is no price", async () => {
+    server.use(
+      ...base(doctorMe),
+      http.get("/api/v1/patients/7/chart/", () =>
+        HttpResponse.json(
+          chart([
+            row(1, "16", "whole", { total: "2,500.00", company: "2,500.00", patient: "0.00" }),
+            row(2, "26", "", null),
+          ]),
+        ),
+      ),
+    );
+    await openChart();
+    const rows = await screen.findAllByRole("row");
+    const cells = (tooth: string) => {
+      const found = rows.find((r) => within(r).queryAllByRole("cell")[0]?.textContent === tooth);
+      expect(found).toBeTruthy();
+      return within(found!).getAllByRole("cell");
+    };
+
+    // tooth, procedure, surface, amount, company, patient, status, doctor, claim, actions
+    const priced = cells("16");
+    expect(priced[2]?.textContent).toBe("whole");
+    expect(priced[3]?.textContent).toBe("2,500.00");
+    expect(priced[4]?.textContent).toBe("2,500.00");
+    expect(priced[5]?.textContent).toBe("0.00");
+
+    // A procedure nobody has priced answers a dash in each of the three columns, never 0.00: an
+    // unpriced row and a row priced at zero are different things.
+    const unpriced = cells("26");
+    expect(unpriced[2]?.textContent).toBe("—");
+    expect(unpriced[3]?.textContent).toBe("—");
+    expect(unpriced[4]?.textContent).toBe("—");
+    expect(unpriced[5]?.textContent).toBe("—");
+  });
+});

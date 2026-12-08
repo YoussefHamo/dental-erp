@@ -119,6 +119,10 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
           <tr>
             <th>{t("pt.chart.tooth")}</th>
             <th>{t("approvals.procedure")}</th>
+            <th>{t("pt.chart.surface")}</th>
+            <th>{t("pt.chart.amount")}</th>
+            <th>{t("pt.chart.company_share")}</th>
+            <th>{t("pt.chart.patient_share")}</th>
             <th>{t("pt.chart.status")}</th>
             <th>{t("pt.chart.doctor")}</th>
             <th>{t("pt.chart.claim")}</th>
@@ -151,6 +155,13 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
                     </div>
                   )}
                 </td>
+                <td>{entry.surface || "—"}</td>
+                {/* The figures come from the server, the same tuple the colour is read off, so a
+                    number and the pill beside it can never disagree. A procedure nobody priced
+                    shows a dash: zero and unpriced are different rows (Youssef, 8 Dec). */}
+                <td className="num">{entry.money ? entry.money.total : "—"}</td>
+                <td className="num">{entry.money ? entry.money.company : "—"}</td>
+                <td className="num">{entry.money ? entry.money.patient : "—"}</td>
                 <td>{t(`chart.status.${entry.status}` as Parameters<typeof t>[0])}</td>
                 <td>{entry.doctor?.name ?? "—"}</td>
                 <td>
