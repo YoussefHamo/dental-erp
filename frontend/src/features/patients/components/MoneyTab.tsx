@@ -126,7 +126,12 @@ export function MoneyTab({ patient }: { patient: Patient }) {
             <>
               <p className="caption muted">{`${t("bill.remaining")}: ${formatEgp(target.remaining)}`}</p>
               <PaymentPanel value={pay.pay} onChange={pay.setPay} remainingPt={toPiasters(target.remaining)}>
-                {pay.error && <p className="lock-note" role="alert">{pay.error}</p>}
+                {/* The panel already says the amount is over what is left, under the field, as
+                    it is typed. Repeating the same sentence here printed it twice on one refusal
+                    (reviewer, 8 Dec), so the shared error only speaks when the panel does not. */}
+                {pay.error && pay.error !== t("bill.err.over_remaining") && (
+                  <p className="lock-note" role="alert">{pay.error}</p>
+                )}
               </PaymentPanel>
               <button className="btn btn--glass btn--lg btn--block" type="button" disabled={pay.busy || !pay.pay.amount.trim()} onClick={collect}>{t("bill.collect")}</button>
             </>
