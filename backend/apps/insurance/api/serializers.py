@@ -286,6 +286,7 @@ class ClaimLineSettleSerializer(StrictSerializer):
 def claim_line_out(line) -> dict:
     from apps.billing.money import fmt_egp
     from apps.insurance.services.approvals import claim_status_of
+    from apps.insurance.services.claims import line_shortfall_pt
 
     entry = line.entry
     return {
@@ -298,12 +299,14 @@ def claim_line_out(line) -> dict:
         "claim_status": claim_status_of(entry),
         "status": line.status,
         "settled": fmt_egp(line.settled_pt),
+        "shortfall": fmt_egp(line_shortfall_pt(line)),
         "reason": line.reason,
     }
 
 
 def claim_batch_out(batch: ClaimBatch, *, line_count: int | None = None) -> dict:
     from apps.billing.money import fmt_egp
+    from apps.insurance.services.claims import batch_shortfall_pt
 
     return {
         "id": batch.pk,
@@ -312,6 +315,7 @@ def claim_batch_out(batch: ClaimBatch, *, line_count: int | None = None) -> dict
         "status": batch.status,
         "claimed": fmt_egp(batch.claimed_pt),
         "paid": fmt_egp(batch.paid_pt),
+        "shortfall": fmt_egp(batch_shortfall_pt(batch)),
         "lines_count": batch.lines.count() if line_count is None else line_count,
         "submitted_at": batch.submitted_at.isoformat() if batch.submitted_at else None,
         "settled_at": batch.settled_at.isoformat() if batch.settled_at else None,

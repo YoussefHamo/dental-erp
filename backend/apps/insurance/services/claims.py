@@ -25,6 +25,7 @@ from apps.insurance.models import (
     ClaimBatch,
     ClaimBatchStatus,
     ClaimLine,
+    ClaimLineStatus,
     Company,
 )
 
@@ -65,6 +66,28 @@ def eligible_entries(company: Company, month: date) -> list[ToothEntry]:
         .order_by("pk")
     )
     return [entry for entry in rows if company_share_pt(entry) > 0 and _decided_approval(entry)]
+
+
+def line_shortfall_pt(line: ClaimLine) -> int:
+    """What the payer left on one line: the amount it was asked for minus what it paid.
+
+    Nothing until the line is answered. A line still waiting on the company is not short, and a
+    figure that read the whole line as shortfall would put money on the claim the payer never
+    wrote (نقطة 12 في النموذج المعتمد: النقص بيتحسب من السطور المردود عليها)."""
+    if line.status == ClaimLineStatus.UNSETTLED:
+        return 0
+    return max(line.amount_pt - line.settled_pt, 0)
+
+
+def batch_shortfall_pt(batch: ClaimBatch) -> int:
+    """The money a claim asked for and the payer did not pay.
+
+    Both figures it reads are kept as the sum of the batch's own lines (`_recompute_batch`,
+    `_settle_from_lines`), so the shortfall is never a hand-typed figure. Zero while the claim is
+    open or still waiting on the company: nothing is short before the payer answers."""
+    if batch.status in (ClaimBatchStatus.OPEN, ClaimBatchStatus.SUBMITTED):
+        return 0
+    return max(batch.claimed_pt - batch.paid_pt, 0)
 
 
 def _snapshot(batch: ClaimBatch) -> dict:
