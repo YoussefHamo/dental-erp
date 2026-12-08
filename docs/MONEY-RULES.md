@@ -310,11 +310,10 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     still the only place the amounts are written: an answer that arrives after the procedure was
     completed never edits the snapshot. It moves the difference in a row beside it
     (`EntryAdjustment`, reason from the answer), so the frozen gross and the split that was priced
-    stay as they were and the patient's balance follows the answer. Three things stop a late answer
-    from moving billed money: a procedure already on an invoice is refused (409 `entry_invoiced`),
-    one whose claim for the month was already sent to the company (`claim_batch_sent`), and one
-    whose frozen shares do not add up to its own price (`frozen_money_does_not_add_up`, 409), where
-    no adjustment row can be honest and the owner repairs the row before the answer is recorded.
+    stay as they were and the patient's balance follows the answer. Two things stop a late answer:
+    a claim for the month already sent to the company (`claim_batch_sent`), and a procedure whose
+    frozen shares do not add up to its own price (`frozen_money_does_not_add_up`, 409), where no
+    adjustment row can be honest and the owner repairs the row before the answer is recorded.
     Every approval endpoint is branch-scoped: asking, listing, answering and cancelling all read
     through the user's own branches, so another branch's procedure answers 404 - the insurance
     auditor included, which works only in the branches assigned to it. A request the company has
@@ -326,8 +325,10 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     the frozen shares, never inside them, and the balance and the invoice read snapshot plus rows.
     A second decision is measured against what the entry carries now - the freeze plus the rows
     already beside it - so repeating a decision writes nothing, and a late approval after a late
-    rejection restores the company's share. A procedure already on an invoice takes no late decision
-    at all (409 `entry_invoiced`).
+    rejection restores the company's share. An invoiced procedure does take the late answer and the
+    printed bill is never edited: an increase is a second charge beside the bill's line, a decrease
+    comes off the balance, and anything already paid is settled through the refund path, with rule
+    14 keeping the payout the owner's act.
 36. The month's claim batch is the company's side of the money, and it is centre-wide: it is not
     branch-scoped. Only the owner, the accountant and the insurance auditor read claims
     (`claims.read`), and only the owner and the accountant build, send and settle them
