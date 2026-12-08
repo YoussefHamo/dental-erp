@@ -24,7 +24,7 @@ from apps.billing.services.completed import (
     patient_share_pt,
 )
 from apps.billing.tests.conftest import world as billing_world  # noqa: F401  (reused fixtures)
-from apps.chart.models import ProcedureType
+from apps.chart.models import ProcedureType, ToothEntry
 from apps.chart.services import record_entry, set_entry_status
 from apps.core.tests.helpers import logged_in_client
 from apps.insurance.models import (
@@ -431,3 +431,31 @@ def test_a_total_on_its_own_with_a_zero_share_is_a_rejection(world, priced_type,
         0,
         250_000,
     )
+
+
+def test_a_frozen_row_that_does_not_add_up_is_refused_by_name(world, priced_type, reviewer):
+    """Main, 8 Dec: no silent repair, no invented share, and no 500.
+
+    The row this answer writes is measured against what the procedure carries, so when the frozen
+    shares do not add up to their own price no honest row exists. The answer is refused by name and
+    the row is repaired awake.
+    """
+    _, patient_id = company_patient(world, coverage="80.00")
+    entry, first = completed(world, priced_type, patient_id)
+    decide(reviewer, first, insurance_amount="2000.00")
+    set_entry_status(user=world["doctor"], entry=entry, status="completed")
+    entry.refresh_from_db()
+    assert (entry.gross_pt, entry.company_share_pt, entry.patient_share_pt) == (
+        250_000,
+        200_000,
+        50_000,
+    )
+    ToothEntry.objects.filter(pk=entry.pk).update(patient_share_pt=80_000)
+    second = ask_again(world, entry)
+    for answer in ({"company_percent": "60"}, {"insurance_amount": "1500.00"}):
+        r = decide(reviewer, second, **answer)
+        assert r.status_code == 409, (answer, r.json())
+        assert r.json()["error"]["code"] == "frozen_money_does_not_add_up"
+    # Nothing was written beside the freeze, and the request is still waiting for an answer.
+    assert EntryAdjustment.objects.filter(entry=entry).count() == 0
+    assert ApprovalRequest.objects.get(pk=second).status == ApprovalStatus.REQUESTED
