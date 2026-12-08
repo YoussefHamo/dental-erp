@@ -14,12 +14,12 @@ import { MedicalTab } from "../components/MedicalTab";
 import { NotesTab } from "../components/NotesTab";
 import { PatientBanner } from "../components/PatientBanner";
 import { AuditTab } from "../components/AuditTab";
-import { ConsentTab } from "../components/ConsentTab";
+import { ApprovalsTab } from "../components/ApprovalsTab";
 import { PrescriptionTab } from "../components/PrescriptionTab";
 import { XrayTab } from "../components/XrayTab";
 import { usePatient } from "../hooks";
 
-type TabId = "overview" | "medical" | "plan" | "chart" | "xray" | "rx" | "appts" | "money" | "consent" | "notes" | "audit";
+type TabId = "overview" | "medical" | "plan" | "chart" | "xray" | "rx" | "appts" | "money" | "approvals" | "notes" | "audit";
 
 /** The approved 11 tabs, in the prototype's order. Five carry data: overview, medical, notes, appointments and invoices. */
 const TABS: { id: TabId; label: MessageKey; icon: string }[] = [
@@ -31,7 +31,7 @@ const TABS: { id: TabId; label: MessageKey; icon: string }[] = [
   { id: "rx", label: "patients.tab.rx", icon: "pill" },
   { id: "appts", label: "patients.tab.appts", icon: "calendar" },
   { id: "money", label: "patients.tab.money", icon: "receipt" },
-  { id: "consent", label: "patients.tab.consent", icon: "shield" },
+  { id: "approvals", label: "patients.tab.approvals", icon: "shield" },
   { id: "notes", label: "patients.tab.notes", icon: "file" },
   { id: "audit", label: "patients.tab.audit", icon: "history" },
 ];
@@ -98,7 +98,7 @@ export function PatientFilePage() {
           {tab === "money" && <MoneyTab patient={p} />}
           {tab === "xray" && <XrayTab patient={p.id} canWrite={canMedical} />}
           {tab === "rx" && <PrescriptionTab patient={p.id} canWrite={canMedical} />}
-          {tab === "consent" && <ConsentTab patient={p.id} canWrite={canMedical} />}
+          {tab === "approvals" && <ApprovalsTab patient={p.id} />}
           {tab === "audit" && <AuditTab patient={p.id} patientName={p.full_name} />}
         </div>
       </section>
