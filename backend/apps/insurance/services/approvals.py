@@ -732,9 +732,11 @@ def _apply_late_decision(
     When the decision also edits the total (Youssef, 7 Dec), that total is this procedure's price
     from now on: the price, the company's share and the patient's share all move together in one
     row, the patient carrying what the company does not, and the settings price is not touched.
-    When the procedure is already on an invoice, the extra the patient now owes is billed beside
-    that invoice's line rather than left unrecorded: the line stays exactly as it was. Returns the
-    company share the entry comes to.
+    When the procedure is already on an invoice, the bill is never edited either way. If the patient
+    now owes more, that extra is billed beside the invoice's line. If he now owes less, the drop
+    comes off his balance and whatever he already handed over beyond it waits as a refund request
+    on the refunds screen (rule 14 keeps the payout the owner's action). Returns the company share
+    the entry comes to.
     """
     from apps.insurance.models import ClaimBatchStatus, ClaimLine
 
@@ -767,15 +769,6 @@ def _apply_late_decision(
     patient_delta = patient_share - carried_patient
     gross_delta = gross - carried_gross
     invoiced = entry.invoice_line_id is not None
-    if invoiced and patient_delta < 0:
-        # The patient now owes less than the bill says. Handing money back to someone who may
-        # already have paid it is the refund path's job, not a silent edit of a printed bill, so
-        # this direction stays refused until that path reaches it.
-        raise InvariantViolation(
-            "This procedure is billed for more than the patient now owes; the patient is owed "
-            "the difference, which the refund path handles.",
-            code="entry_invoiced_credit_needed",
-        )
     if company_delta or patient_delta or gross_delta:
         EntryAdjustment.objects.create(
             entry=entry,
@@ -794,8 +787,65 @@ def _apply_late_decision(
         from apps.billing.services.completed import charge_moved_to_patient
 
         charge_moved_to_patient(entry, patient_delta, actor=user, ip=ip)
+    if invoiced and patient_delta < 0:
+        # The company took back money the issued bill already asks the patient for. The bill is
+        # never edited: the adjustment row above is the record, his balance follows it, and money
+        # he already handed over goes back through the refund path (rule 14 keeps the payout the
+        # owner's action). Refusing the answer left the clinic unable to record money the company
+        # had agreed to pay, and the month's claim short with nothing to show for it (Main, 8 Dec).
+        _return_to_patient(entry, -patient_delta, request=request, user=user, ip=ip)
     # The month's claim follows the decision while the batch is still open (rule 36).
     from apps.insurance.services.claims import sync_line
 
     sync_line(entry=entry, user=user)
     return company_share
+
+
+def _return_to_patient(
+    entry, amount_pt: int, *, request: ApprovalRequest, user: User, ip: str | None = None
+) -> None:
+    """Settle the patient's side of a decision that took money back off an issued bill.
+
+    What he has not paid yet needs no document: his balance counts the adjustment row. What he did
+    hand over beyond what he now owes is money the clinic must give back, and it waits as a request
+    on the refunds screen that already exists (rule 14: paying it out stays the owner's action).
+    """
+    from apps.billing.models import Payment, PaymentKind, RefundRequest, RefundStatus
+    from apps.billing.services.common import paid_toward
+    from apps.billing.services.refunds import left_to_refund_pt
+
+    invoice = entry.invoice_line.invoice
+    paid = paid_toward(invoice.pk)
+    if paid <= 0:
+        return
+    excess = paid - max(invoice.total_pt - amount_pt, 0)
+    if excess <= 0:
+        return
+    reason = (request.reason or "قرار الشركة بعد إصدار الفاتورة").strip()[:300]
+    left = excess
+    payments = Payment.objects.filter(invoice=invoice, kind=PaymentKind.PAYMENT).order_by(
+        "received_at", "pk"
+    )
+    for payment in payments:
+        if left <= 0:
+            break
+        # Whatever is still refundable on this payment, never more than what he is owed back.
+        amount = min(left, left_to_refund_pt(payment))
+        if amount <= 0:
+            continue
+        open_ask = RefundRequest.objects.filter(
+            payment=payment, status__in=(RefundStatus.REQUESTED, RefundStatus.APPROVED)
+        ).exists()
+        if open_ask:
+            # The ask already sitting there can still be answered; the rest is not lost, the next
+            # decision on this bill asks again for whatever is left over.
+            continue
+        RefundRequest.objects.create(
+            branch=invoice.branch,
+            invoice=invoice,
+            payment=payment,
+            amount_pt=amount,
+            reason=reason,
+            requested_by=user,
+        )
+        left -= amount

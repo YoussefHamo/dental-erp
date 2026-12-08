@@ -15,7 +15,7 @@ from datetime import date
 import pytest
 from django.utils import timezone
 
-from apps.billing.models import Invoice, InvoiceStatus
+from apps.billing.models import Invoice, InvoiceStatus, RefundRequest, RefundStatus
 from apps.billing.selectors import patient_balance_pt
 from apps.billing.services.completed import create_draft_from_entries, patient_share_pt
 from apps.billing.services.shifts import open_shift
@@ -377,27 +377,6 @@ def test_an_invoiced_rejection_takes_the_line_out_of_the_open_batch(world, price
     assert ClaimBatch.objects.get(pk=batch.pk).claimed_pt == 0
 
 
-def test_a_late_approval_on_an_invoiced_procedure_is_refused_as_a_refund(
-    world, priced_type, reviewer
-):
-    """Billed at 60% and then approved in full: the patient is owed money back. Handing money back
-    is the refund path's job, so the answer is refused rather than rewriting a printed bill."""
-    _, patient_id = company_patient(world)
-    entry = completed_entry(
-        world, reviewer, priced_type, patient_id, status="partial", approved_percent="60.00"
-    )
-    before = Invoice.objects.get(patient_id=patient_id)
-    r = decide(reviewer, late_ask(world, entry), status="approved")
-    assert r.status_code == 409, r.json()
-    assert r.json()["error"]["code"] == "entry_invoiced_credit_needed"
-    # Nothing half-applied: no adjustment, no answer recorded, no second bill.
-    assert EntryAdjustment.objects.filter(entry=entry).count() == 0
-    assert ApprovalRequest.objects.filter(entry=entry, status="approved").count() == 0
-    assert Invoice.objects.filter(patient_id=patient_id).count() == 1
-    before.refresh_from_db()
-    assert before.total_pt == 100_000
-
-
 def test_an_open_batch_line_follows_a_later_decision(world, priced_type, reviewer):
     company, patient_id = company_patient(world)
     entry = completed_entry(world, reviewer, priced_type, patient_id, status="approved")
@@ -464,3 +443,67 @@ def test_the_billable_tab_reads_a_decision_that_landed_after_completion(
     rows = world["c"]["reception"].get(f"/api/v1/patients/{patient_id}/billable/").json()
     row = next(r for r in rows if r["id"] == entry.pk)
     assert (row["company_share"], row["patient_share"]) == ("0.00", "2500.00")
+
+
+def test_a_late_approval_on_an_invoiced_procedure_is_recorded_and_the_balance_drops(
+    world, priced_type, reviewer
+):
+    """The company approving after the bill is out is money the clinic is owed, so it is recorded,
+    not refused: the adjustment row lands beside the freeze, the month's line follows it, the
+    issued bill stays exactly as it was, and the patient's balance drops by the company's share
+    (Main, 8 Dec). Refusing it left the month short with no record on either side."""
+    _, patient_id = company_patient(world)
+    entry = completed_entry(
+        world, reviewer, priced_type, patient_id, status="partial", approved_percent="60.00"
+    )
+    owner = world["users"]["owner"]
+    bill = entry.invoice_line.invoice
+    bill_number, bill_total, line_id = bill.number, bill.total_pt, entry.invoice_line_id
+    assert (bill_total, patient_balance_pt(owner, patient_id)) == (100_000, 100_000)
+
+    r = decide(reviewer, late_ask(world, entry), status="approved")
+    assert r.status_code == 200, r.json()
+
+    row = EntryAdjustment.objects.get(entry=entry)
+    assert (row.company_share_delta_pt, row.patient_share_delta_pt) == (100_000, -100_000)
+    assert claim_service.company_share_pt(entry) == 250_000
+    assert ApprovalRequest.objects.filter(entry=entry, status="approved").count() == 1
+
+    # The bill that was already issued is untouched: same number, same total, same line.
+    bill.refresh_from_db()
+    assert (bill.number, bill.total_pt) == (bill_number, bill_total)
+    assert bill.lines.get(pk=line_id).total_pt == 100_000
+
+    # What the company took back, the patient no longer owes.
+    assert patient_balance_pt(owner, patient_id) == 0
+
+
+def test_a_late_approval_after_the_patient_paid_asks_for_the_excess_back(
+    world, priced_type, reviewer
+):
+    """The patient settled the bill, then the company covered more of it: what he handed over
+    beyond what he now owes waits as a refund request on the screen that already exists, and his
+    balance is clear. Nothing new is shown to the patient (Main, 8 Dec)."""
+    _, patient_id = company_patient(world)
+    entry = completed_entry(
+        world, reviewer, priced_type, patient_id, status="partial", approved_percent="60.00"
+    )
+    owner = world["users"]["owner"]
+    bill = entry.invoice_line.invoice
+    open_shift(user=owner, branch_id=bill.branch_id, opening_float_pt=0)
+    paid = world["c"]["owner"].post(
+        f"/api/v1/invoices/{bill.pk}/payments/",
+        {"method": "cash", "amount": "1000.00"},
+        format="json",
+    )
+    assert paid.status_code == 201, paid.json()
+    assert patient_balance_pt(owner, patient_id) == 0
+
+    r = decide(reviewer, late_ask(world, entry), status="approved")
+    assert r.status_code == 200, r.json()
+
+    ask_row = RefundRequest.objects.get(invoice=bill)
+    assert (ask_row.amount_pt, ask_row.status) == (100_000, RefundStatus.REQUESTED)
+    bill.refresh_from_db()
+    assert bill.total_pt == 100_000
+    assert patient_balance_pt(owner, patient_id) == 0
