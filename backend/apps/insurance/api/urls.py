@@ -30,6 +30,11 @@ urlpatterns = [
         name="claim-batch-settle",
     ),
     path(
+        "claims/lines/<int:pk>/settle/",
+        views.ClaimLineSettleView.as_view(),
+        name="claim-line-settle",
+    ),
+    path(
         "approvals/<int:pk>/cancel/",
         views.ApprovalCancelView.as_view(),
         name="approval-cancel",

@@ -1,9 +1,9 @@
-"""The month's claim batch to a company (spec 04 "التأمين والمطالبات", MONEY-RULES 36).
+"""One pull of claims to a company (spec 04 "التأمين والمطالبات", MONEY-RULES 36).
 
 The batch is the company's side of the money. It collects the company share of every decided
-procedure completed in the month: a rejection leaves the procedure out, an approval or a partial
-decision brings it in, and a procedure nobody asked the company about never enters. Settlement -
-paid, partial or late - is recorded on the batch, not as a colour on the procedure.
+procedure it holds: a rejection leaves the procedure out, an approval or a partial decision brings
+it in, and a procedure nobody asked the company about never enters. The payer answers line by line,
+and what a line does not pay moves to the patient there and then (نقطة 11 في النموذج المعتمد).
 """
 
 from __future__ import annotations
@@ -15,8 +15,9 @@ from django.db.models import Sum
 from django.utils import timezone
 
 from apps.chart.models import ProcedureStatus, ToothEntry
-from apps.core.errors import InvariantViolation, ValidationFailed
+from apps.core.errors import InvariantViolation, NotFoundInBranch, ValidationFailed
 from apps.core.models import AuditAction, User
+from apps.core.selectors import allowed_branch_ids
 from apps.core.services.audit import record_audit
 from apps.insurance.models import (
     ApprovalRequest,
@@ -160,6 +161,15 @@ def settle_batch(
         raise ValidationFailed("Unknown claim batch.", code="unknown_claim_batch")
     if batch.status == ClaimBatchStatus.OPEN:
         raise InvariantViolation("Send the batch before settling it.", code="claim_batch_open")
+    from apps.insurance.models import ClaimLineStatus
+
+    if batch.lines.exclude(status=ClaimLineStatus.UNSETTLED).exists():
+        # From the first answer the lines are the single source of the figure; a hand-typed total
+        # on top of them would disagree with the paper the company holds.
+        raise InvariantViolation(
+            "الشركة بترد سطر سطر. من أول رد، رقم المطالبة هو مجموع سطورها.",
+            code="claim_batch_answered_by_lines",
+        )
     if paid_pt < 0:
         raise ValidationFailed("A payment cannot be negative.", code="bad_paid_amount")
     if paid_pt > batch.claimed_pt:
@@ -210,13 +220,21 @@ def sync_line(*, entry: ToothEntry, user: User | None = None) -> None:
     un-complete leaves the snapshot on the undo row, not on the entry, and a line for work that was
     taken back must not stay on a month the company will be asked to pay (reviewer, 7 Dec)."""
     line = (
-        ClaimLine.objects.filter(entry=entry, batch__status=ClaimBatchStatus.OPEN)
+        ClaimLine.objects.filter(entry=entry, is_deleted=False)
         .select_related("batch")
+        .order_by("pk")
         .first()
     )
     if line is None:
         return
     batch = line.batch
+    if batch.status != ClaimBatchStatus.OPEN:
+        # A month already with the company is its paper: the line is not rewritten from here. The
+        # one thing that still follows the entry is an answer, when the procedure came off
+        # (قرار تنفيذي، 8 Dec).
+        if entry.status != ProcedureStatus.COMPLETED:
+            _reverse_answered_line(line, user)
+        return
     amount = company_share_pt(entry) if entry.status == ProcedureStatus.COMPLETED else 0
     if amount <= 0:
         line.delete()
@@ -230,7 +248,265 @@ def sync_line(*, entry: ToothEntry, user: User | None = None) -> None:
         _recount(batch, user or batch.created_by)
 
 
+def _reverse_answered_line(line: ClaimLine, user: User | None) -> None:
+    """Take an answered line's settlement back when its procedure came off (قرار تنفيذي، 8 Dec).
+
+    The undo is never blocked because the company answered a claim: blocking a clinical correction
+    because an accountant answered a line is the wrong way round. So the answer is reversed with
+    it. The ledger row that moved the unpaid part to the patient is cancelled by its exact opposite
+    when it is still standing (the chart's own reversal usually cancels it in the same
+    transaction), the line goes back to owing nothing, and the batch's figure is recomputed from
+    its lines. Both writes leave an audit row with the before they replaced.
+    """
+    from apps.insurance.models import ClaimLineStatus, EntryAdjustment
+
+    if line.status == ClaimLineStatus.UNSETTLED and line.amount_pt == 0:
+        return
+    actor = user or line.updated_by or line.created_by
+    before = {
+        "amount_pt": line.amount_pt,
+        "settled_pt": line.settled_pt,
+        "status": line.status,
+        "reason": line.reason,
+    }
+    live = list(EntryAdjustment.objects.filter(entry=line.entry, is_deleted=False))
+    # Only the row this answer wrote comes back here. A late decision on the same procedure is
+    # somebody else's money and stays standing; when the chart's own reversal has already
+    # cancelled the lot in this transaction, the entry's net is zero and nothing is written.
+    own = [row for row in live if row.claim_line_id == line.pk]
+    net_all = sum(row.company_share_delta_pt for row in live)
+    net_company = sum(row.company_share_delta_pt for row in own)
+    net_patient = sum(row.patient_share_delta_pt for row in own)
+    net_gross = sum(row.gross_delta_pt for row in own)
+    if net_all and (net_company or net_patient or net_gross):
+        # One row cancels the net, the way the chart's own reversal does: a second reversal of the
+        # same line finds the net at zero and writes nothing instead of piling a mirror on a mirror.
+        EntryAdjustment.objects.create(
+            entry=line.entry,
+            company_share_delta_pt=-net_company,
+            patient_share_delta_pt=-net_patient,
+            gross_delta_pt=-net_gross,
+            reason="تراجع عن الإجراء بعد رد الشركة"[:300],
+            applied_by=actor,
+            created_by=actor,
+            updated_by=actor,
+        )
+    charged = line.charge_invoice_line
+    line.amount_pt = 0
+    line.settled_pt = 0
+    line.status = ClaimLineStatus.UNSETTLED
+    line.settled_at = None
+    line.settled_by = None
+    line.charge_invoice_line = None
+    line.updated_by = actor
+    line.save()
+    if charged is not None:
+        # The patient is not left holding a bill for work that came off the chart, and the bill
+        # still shows why the charge went away (قرار تنفيذي، 8 Dec).
+        from apps.billing.services.completed import reverse_moved_charge
+
+        reverse_moved_charge(charged, reason="تراجع عن الإجراء بعد رد الشركة", actor=actor)
+    record_audit(
+        action=AuditAction.UPDATE,
+        actor=actor,
+        branch=line.entry.patient.branch,
+        object_type="claim_line",
+        object_id=line.pk,
+        before=before,
+        after={
+            "amount_pt": line.amount_pt,
+            "settled_pt": line.settled_pt,
+            "status": line.status,
+            "reason": "",
+        },
+        reason="تراجع عن الإجراء بعد رد الشركة",
+    )
+    _recompute_batch(line.batch, actor)
+
+
+def _recompute_batch(batch: ClaimBatch, user: User) -> ClaimBatch:
+    """The batch's figure after a line changed under it: the sum of its own lines, audited."""
+    before = _snapshot(batch)
+    lines = list(batch.lines.all())
+    batch.claimed_pt = sum(line.amount_pt for line in lines)
+    if batch.status != ClaimBatchStatus.SUBMITTED:
+        paid = sum(line.settled_pt for line in lines)
+        if paid >= batch.claimed_pt:
+            batch.status = ClaimBatchStatus.PAID
+        elif paid == 0:
+            batch.status = ClaimBatchStatus.LATE
+        else:
+            batch.status = ClaimBatchStatus.PARTIAL
+        batch.paid_pt = paid
+        batch.settled_at = timezone.now()
+    batch.updated_by = user
+    batch.save(
+        update_fields=["claimed_pt", "paid_pt", "status", "settled_at", "updated_by", "updated_at"]
+    )
+    record_audit(
+        action=AuditAction.UPDATE,
+        actor=user,
+        object_type="claim_batch",
+        object_id=batch.pk,
+        before=before,
+        after=_snapshot(batch),
+        reason="تراجع عن الإجراء بعد رد الشركة",
+    )
+    return batch
+
+
 def open_batch_for(entry: ToothEntry) -> ClaimBatch | None:
     """The open batch carrying this procedure, if one does."""
     line = ClaimLine.objects.filter(entry=entry).select_related("batch").first()
     return None if line is None else line.batch
+
+
+def _settle_from_lines(batch: ClaimBatch, user: User, *, ip: str | None = None) -> ClaimBatch:
+    """The batch's figure is what its own lines say, once every line has an answer.
+
+    It never moves money: the unpaid part of a line is settled by `settle_line`, in the one place
+    that writes the adjustment, so reconciling a batch cannot charge the patient a second time.
+    It writes the same audit row as a hand settlement: the figure it replaces is a fact the books
+    have to keep, whichever of the two routes set it (reviewer, 8 Dec).
+    """
+    from apps.insurance.models import ClaimLineStatus
+
+    lines = list(batch.lines.all())
+    if not lines or any(line.status == ClaimLineStatus.UNSETTLED for line in lines):
+        return batch
+    paid = sum(line.settled_pt for line in lines)
+    if paid >= batch.claimed_pt:
+        status = ClaimBatchStatus.PAID
+    elif paid == 0:
+        status = ClaimBatchStatus.LATE
+    else:
+        status = ClaimBatchStatus.PARTIAL
+    before = _snapshot(batch)
+    batch.paid_pt = paid
+    batch.status = status
+    batch.settled_at = timezone.now()
+    batch.updated_by = user
+    batch.save(update_fields=["paid_pt", "status", "settled_at", "updated_by", "updated_at"])
+    record_audit(
+        action=AuditAction.UPDATE,
+        actor=user,
+        object_type="claim_batch",
+        object_id=batch.pk,
+        before=before,
+        after=_snapshot(batch),
+        ip=ip,
+    )
+    return batch
+
+
+@transaction.atomic
+def settle_line(
+    *,
+    user: User,
+    line_id: int,
+    status: str,
+    paid_pt: int = 0,
+    reason: str = "",
+    ip: str | None = None,
+) -> ClaimLine:
+    """Record the payer's answer on one line, and move what it does not pay to the patient.
+
+    The money moves here and only here: one adjustment row per line, which the database enforces,
+    and the batch's own figure is summed from its lines without touching the patient. A line is
+    answered once; a second answer is refused rather than added on top.
+    """
+    from apps.billing.services.completed import charge_moved_to_patient
+    from apps.billing.services.invoices import MIN_REASON
+    from apps.insurance.models import ClaimLineStatus, EntryAdjustment
+
+    line = (
+        ClaimLine.objects.select_for_update(of=("self",))
+        .select_related("batch", "entry__patient", "entry__invoice_line")
+        .filter(pk=line_id, is_deleted=False)
+        .first()
+    )
+    if line is None:
+        raise ValidationFailed("Unknown claim line.", code="unknown_claim_line")
+    if line.entry.patient.branch_id not in allowed_branch_ids(user):
+        raise NotFoundInBranch("Not found.")
+    batch = line.batch
+    if line.status != ClaimLineStatus.UNSETTLED:
+        raise InvariantViolation("السطر ده اترد خلاص.", code="claim_line_answered")
+    if batch.status == ClaimBatchStatus.OPEN:
+        raise InvariantViolation(
+            "Send the batch before the payer answers it.", code="claim_batch_open"
+        )
+    if batch.status != ClaimBatchStatus.SUBMITTED:
+        raise InvariantViolation(
+            "المطالبة اتقفلت خلاص. الرد على السطور لمطالبة لسه مستنية الشركة.",
+            code="claim_batch_settled",
+        )
+    if status not in (
+        ClaimLineStatus.PAID,
+        ClaimLineStatus.SHORT,
+        ClaimLineStatus.REJECTED,
+    ):
+        raise ValidationFailed("Unknown answer.", code="bad_line_answer")
+    amount = line.amount_pt
+    if status == ClaimLineStatus.PAID:
+        paid = amount
+    elif status == ClaimLineStatus.REJECTED:
+        paid = 0
+    else:
+        paid = int(paid_pt)
+        if paid <= 0 or paid >= amount:
+            raise ValidationFailed(
+                "A short payment is more than nothing and less than the line.",
+                code="bad_short_amount",
+            )
+    if status != ClaimLineStatus.PAID and len(reason.strip()) < MIN_REASON:
+        raise ValidationFailed(
+            "الرفض أو النقص محتاج سبب.",
+            field_errors={"reason": ["required"]},
+            code="line_reason_required",
+        )
+    unpaid = amount - paid
+    entry = line.entry
+    line.status = status
+    line.settled_pt = paid
+    line.reason = reason.strip()[:300]
+    line.settled_at = timezone.now()
+    line.settled_by = user
+    line.updated_by = user
+    line.save()
+    if unpaid > 0:
+        # One row per line, and the patient carries what the company stopped carrying.
+        EntryAdjustment.objects.create(
+            entry=entry,
+            claim_line=line,
+            company_share_delta_pt=-unpaid,
+            patient_share_delta_pt=unpaid,
+            gross_delta_pt=0,
+            reason=line.reason or "رد الشركة على سطر في المطالبة",
+            applied_by=user,
+            created_by=user,
+            updated_by=user,
+        )
+        if entry.invoice_line_id is not None:
+            charged = charge_moved_to_patient(entry, unpaid, actor=user, ip=ip)
+            if charged is not None:
+                # The pointer is what lets the undo find the charge again and take it back.
+                line.charge_invoice_line = charged
+                line.save(update_fields=["charge_invoice_line", "updated_at"])
+    record_audit(
+        action=AuditAction.UPDATE,
+        actor=user,
+        branch=entry.patient.branch,
+        object_type="claim_line",
+        object_id=line.pk,
+        after={
+            "status": line.status,
+            "settled_pt": line.settled_pt,
+            "amount_pt": amount,
+            "reason": line.reason,
+        },
+        reason=line.reason,
+        ip=ip,
+    )
+    _settle_from_lines(batch, user, ip=ip)
+    return line

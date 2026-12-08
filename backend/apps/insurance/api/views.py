@@ -263,6 +263,27 @@ class ClaimBatchSubmitView(GenericAPIView):
         return Response(s.claim_batch_out(batch))
 
 
+class ClaimLineSettleView(GenericAPIView):
+    """The payer answers one line: paid, paid less, or rejected with a reason (Youssef, 7 Dec)."""
+
+    permission_classes = [RolePermission]
+    permission_map = {"POST": P.CLAIMS_MANAGE}
+    serializer_class = s.ClaimLineSettleSerializer
+
+    def post(self, request, pk):
+        d = s.ClaimLineSettleSerializer(data=request.data)
+        d.is_valid(raise_exception=True)
+        line = claim_service.settle_line(
+            user=request.user,
+            line_id=pk,
+            status=d.validated_data["status"],
+            paid_pt=d.validated_data.get("paid") or 0,
+            reason=d.validated_data.get("reason", ""),
+            ip=client_ip(request),
+        )
+        return Response(s.claim_line_out(line))
+
+
 class ClaimBatchSettleView(GenericAPIView):
     """Record what the company paid: the whole claim, part of it, or nothing (late)."""
 

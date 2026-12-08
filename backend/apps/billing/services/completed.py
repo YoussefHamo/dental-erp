@@ -382,7 +382,7 @@ def attach_completed_entry(
 @transaction.atomic
 def charge_moved_to_patient(
     entry: ToothEntry, amount_pt: int, *, actor: User, ip: str | None = None
-) -> Invoice | None:
+) -> InvoiceLine | None:
     """Bill the patient the share a late company answer moved onto them.
 
     The line that already carries the procedure is never edited and never deleted (Youssef,
@@ -457,4 +457,119 @@ def charge_moved_to_patient(
         },
         ip=ip,
     )
-    return invoice
+    return line
+
+
+def reverse_moved_charge(
+    invoice_line: InvoiceLine, *, reason: str, actor: User, ip: str | None = None
+) -> Invoice | None:
+    """Take back the extra charge a company answer put on the patient's bill (قرار تنفيذي، 8 Dec).
+
+    An issued bill is corrected the way this app already corrects one: a reversal line beside the
+    charge and a credit for anything the bill took beyond its new total, never an amount edited in
+    place. A draft is still editable, so the charge leaves it and the draft is recomputed from its
+    live lines, the same way a draft edit does, and a draft left with nothing is discarded. Either
+    way the patient ends where they were before the charge, and the bill still shows why it went.
+    """
+    from apps.billing.models import (
+        Invoice,
+        InvoiceLine,
+        InvoiceStatus,
+        LineKind,
+        PatientCredit,
+        Shift,
+    )
+    from apps.billing.services.common import (
+        lock_shifts,
+        net_paid,
+        open_shift_of,
+        paid_toward,
+    )
+    from apps.billing.services.invoices import apply_totals, delete_draft, totals_from_lines
+
+    if invoice_line is None:
+        return None
+    inv = Invoice.objects.select_for_update(of=("self",)).get(pk=invoice_line.invoice_id)
+    before = {"gross_pt": inv.gross_pt, "total_pt": inv.total_pt}
+    reversal = None
+    credit = None
+    if inv.status == InvoiceStatus.DRAFT:
+        invoice_line.delete()  # soft: the draft keeps its history
+        apply_totals(inv, totals_from_lines(inv))
+        inv.updated_by = actor
+        inv.save()
+        if not InvoiceLine.objects.filter(invoice=inv, is_deleted=False).exists():
+            delete_draft(user=actor, invoice_id=inv.pk, ip=ip)
+    else:
+        if InvoiceLine.all_objects.filter(reversal_of=invoice_line, is_deleted=False).exists():
+            return inv  # corrected once already
+        # The same rule the chart's undo applies to a paid bill: reversing a charge that took
+        # money needs a drawer to record it on, and the person hears that once, before anything is
+        # written, instead of the credit failing halfway through (reviewer, 8 Dec).
+        shift = open_shift_of(actor, inv.branch_id)
+        if shift is None:
+            shift = (
+                Shift.objects.filter(branch_id=inv.branch_id, closed_at__isnull=True)
+                .order_by("-opened_at", "-pk")
+                .first()
+            )
+        lock_shifts(
+            actor, {s for s in (shift.pk if shift else None, inv.shift_id) if s is not None}
+        )
+        if shift is None and paid_toward(inv.pk) > 0:
+            raise InvariantViolation(
+                "مفيش شفت مفتوح في الفرع عشان التراجع يتسجل.", code="no_open_shift"
+            )
+        top = max([x.position for x in InvoiceLine.all_objects.filter(invoice=inv)] + [0])
+        reversal = InvoiceLine.objects.create(
+            invoice=inv,
+            position=top + 1,
+            procedure=invoice_line.procedure,
+            name_ar=invoice_line.name_ar,
+            tooth=invoice_line.tooth,
+            doctor=invoice_line.doctor,
+            price=invoice_line.price,
+            quantity=1,
+            unit_price_pt=invoice_line.unit_price_pt,
+            discount_pt=0,
+            discount_reason="",
+            total_pt=invoice_line.total_pt,
+            kind=LineKind.REVERSAL,
+            reversal_of=invoice_line,
+            created_by=actor,
+            updated_by=actor,
+        )
+        apply_totals(inv, totals_from_lines(inv))
+        inv.updated_by = actor
+        inv.save()
+        paid = net_paid(inv.pk)
+        if paid > inv.total_pt:
+            # Rule 11 holds at every instant: what the bill took beyond its new total is a credit
+            # the clinic holds for the patient, written in the same transaction.
+            credit = PatientCredit.objects.create(
+                branch=inv.branch,
+                patient=inv.patient,
+                invoice=inv,
+                amount_pt=paid - inv.total_pt,
+                reason=reason[:300],
+                shift=shift,
+                created_by=actor,
+                updated_by=actor,
+            )
+    record_audit(
+        action="invoice.charge_reversed",
+        actor=actor,
+        branch=inv.branch,
+        object_type="invoice",
+        object_id=inv.pk,
+        before=before,
+        after={
+            "gross_pt": inv.gross_pt,
+            "total_pt": inv.total_pt,
+            "reversal_line": reversal.pk if reversal else None,
+            "credit": credit.pk if credit else None,
+            "reason": reason[:300],
+        },
+        ip=ip,
+    )
+    return inv

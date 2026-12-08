@@ -164,6 +164,17 @@ class EntryAdjustment(BaseModel):
     approval = models.ForeignKey(
         ApprovalRequest, null=True, blank=True, on_delete=models.PROTECT, related_name="adjustments"
     )
+    # The claim line whose answer moved this money, when that is where it came from. One row per
+    # line is a database rule, not a check in a service: a line answered twice, or a batch
+    # reconciled on top of an answered line, cannot charge the patient a second time
+    # (قرار تنفيذي، 8 Dec).
+    claim_line = models.OneToOneField(
+        "insurance.ClaimLine",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="adjustment",
+    )
     company_share_delta_pt = models.BigIntegerField()
     patient_share_delta_pt = models.BigIntegerField()
     # A late answer that also edits the total moves the procedure's whole price: the two shares then
@@ -246,23 +257,56 @@ class ClaimBatch(BaseModel):
         return f"{self.company_id} {self.month:%Y-%m}: {self.status}"
 
 
+class ClaimLineStatus(models.TextChoices):
+    """What the payer said about one line (Youssef, 7 Dec: the reply comes line by line)."""
+
+    UNSETTLED = "unsettled", "منتظرة رد الشركة"
+    PAID = "paid", "مدفوعة"
+    SHORT = "short", "مدفوعة أقل"
+    REJECTED = "rejected", "مرفوضة"
+
+
 class ClaimLine(BaseModel):
-    """One completed procedure inside a month's claim (MONEY-RULES 36).
+    """One completed procedure inside a pull of claims (MONEY-RULES 36).
 
     The amount is the company share as it stands when the batch is built, adjustment rows
-    included, so a batch always adds up to what the company owes for the month."""
+    included, so a batch always adds up to what the company owes. The payer answers each line on its
+    own - paid, paid less, or rejected with a reason - and the unpaid part of an answered line moves
+    to the patient exactly once."""
 
     batch = models.ForeignKey(ClaimBatch, on_delete=models.CASCADE, related_name="lines")
     entry = models.OneToOneField(
         "chart.ToothEntry", on_delete=models.PROTECT, related_name="claim_line"
     )
     amount_pt = models.BigIntegerField()
+    status = models.CharField(
+        max_length=9,
+        choices=ClaimLineStatus.choices,
+        default=ClaimLineStatus.UNSETTLED,
+        db_index=True,
+    )
+    # What the payer actually paid on this line. Equal to amount_pt when paid, zero when rejected.
+    settled_pt = models.BigIntegerField(default=0)
+    reason = models.CharField(max_length=300, blank=True, default="")
+    settled_at = models.DateTimeField(null=True, blank=True)
+    settled_by = models.ForeignKey(
+        "core.User", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    # The extra bill line this answer put on the patient, when the entry was already invoiced: the
+    # reversal has to find it again to take it back (قرار تنفيذي، 8 Dec).
+    charge_invoice_line = models.ForeignKey(
+        "billing.InvoiceLine", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
 
     class Meta:
         ordering = ["pk"]
         constraints = [
             models.CheckConstraint(
                 condition=Q(amount_pt__gte=0), name="claim_line_amount_not_negative"
+            ),
+            models.CheckConstraint(
+                condition=Q(settled_pt__gte=0) & Q(settled_pt__lte=models.F("amount_pt")),
+                name="claim_line_settled_within_amount",
             ),
         ]
 
