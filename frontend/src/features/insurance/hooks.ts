@@ -17,6 +17,7 @@ import {
   fetchCompanyPrices,
   requestApproval,
   settleClaimBatch,
+  settleClaimLine,
   submitClaimBatch,
   updateCompany,
 } from "./api";
@@ -26,6 +27,8 @@ import type {
   ClaimBatchBody,
   ClaimBatchDetail,
   ClaimBatchRow,
+  ClaimLine,
+  ClaimLineSettleBody,
   ClaimSettleBody,
   Company,
   CompanyBody,
@@ -144,6 +147,14 @@ export function useSettleClaimBatch(id: number) {
   const invalidate = useClaimInvalidate();
   return useMutation<ClaimBatchRow, ApiError, ClaimSettleBody>({
     mutationFn: (body) => settleClaimBatch(id, body),
+    onSuccess: invalidate,
+  });
+}
+
+export function useSettleClaimLine(id: number) {
+  const invalidate = useClaimInvalidate();
+  return useMutation<ClaimLine, ApiError, ClaimLineSettleBody>({
+    mutationFn: (body) => settleClaimLine(id, body),
     onSuccess: invalidate,
   });
 }

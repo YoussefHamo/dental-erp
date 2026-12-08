@@ -155,7 +155,13 @@ def submit_batch(*, user: User, batch_id: int, ip: str | None = None) -> ClaimBa
 def settle_batch(
     *, user: User, batch_id: int, paid_pt: int, notes: str = "", ip: str | None = None
 ) -> ClaimBatch:
-    """Record what the company paid: the whole claim, part of it, or nothing (late)."""
+    """Close the month with what the company paid, over the figures its lines carry.
+
+    A batch is never closed on a lump sum (Youssef, 09:30, 8 Dec): reception never types an amount,
+    the company reviewer puts a figure on each procedure, and the total the accountant records must
+    be the sum of those figures to the piaster. A batch that does not add up is refused rather than
+    spread across its lines by the system.
+    """
     batch = ClaimBatch.objects.select_for_update().filter(pk=batch_id, is_deleted=False).first()
     if batch is None:
         raise ValidationFailed("Unknown claim batch.", code="unknown_claim_batch")
@@ -163,18 +169,29 @@ def settle_batch(
         raise InvariantViolation("Send the batch before settling it.", code="claim_batch_open")
     from apps.insurance.models import ClaimLineStatus
 
-    if batch.lines.exclude(status=ClaimLineStatus.UNSETTLED).exists():
-        # From the first answer the lines are the single source of the figure; a hand-typed total
-        # on top of them would disagree with the paper the company holds.
+    lines = list(batch.lines.all())
+    if not lines:
+        raise InvariantViolation("المطالبة مفيهاش سطور، مفيش حاجة تتقفل.", code="claim_batch_empty")
+    if any(line.status == ClaimLineStatus.UNSETTLED for line in lines):
+        # Every line carries the figure the company put on it. Until they all do there is nothing
+        # to close the month against, and a typed total would be the system guessing the split.
         raise InvariantViolation(
-            "الشركة بترد سطر سطر. من أول رد، رقم المطالبة هو مجموع سطورها.",
-            code="claim_batch_answered_by_lines",
+            "المطالبة بتتقفل بسطورها: كل سطر لازم ياخد رقمه الأول، مفيش مبلغ واحد عليها.",
+            code="claim_batch_needs_line_figures",
         )
     if paid_pt < 0:
         raise ValidationFailed("A payment cannot be negative.", code="bad_paid_amount")
     if paid_pt > batch.claimed_pt:
         raise ValidationFailed(
             "The company cannot pay more than the month's claim.", code="paid_above_claim"
+        )
+    answered = sum(line.settled_pt for line in lines)
+    if paid_pt != answered:
+        # What the company paid and what its lines say are two records of the same money: one
+        # piaster apart means one of them is wrong, and the system never picks which.
+        raise InvariantViolation(
+            "المبلغ اللي الشركة دفعته مش مجموع السطور بالمليم: راجع أرقام السطور.",
+            code="claim_lines_do_not_add_up",
         )
     if paid_pt == batch.claimed_pt:
         status = ClaimBatchStatus.PAID

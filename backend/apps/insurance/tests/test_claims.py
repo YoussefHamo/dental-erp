@@ -210,7 +210,12 @@ def test_a_sent_batch_is_not_rebuilt(world, priced_type, reviewer):
     assert again.json()["error"]["code"] == "claim_batch_closed"
 
 
-def test_the_company_settles_paid_partial_or_late(world, priced_type, reviewer):
+def test_a_batch_is_not_closed_on_a_lump_sum(world, priced_type, reviewer):
+    """Youssef, 09:30, 8 Dec: reception never types an amount, so a month is never closed on one.
+
+    Every line carries the figure the company put on it, and until it does there is nothing to
+    close the month against: the system does not spread a total over the lines.
+    """
     company, patient_id = company_patient(world)
     completed_entry(world, reviewer, priced_type, patient_id, status="approved")
     body = {"company": company.pk, "month": month_start().isoformat()}
@@ -220,30 +225,106 @@ def test_the_company_settles_paid_partial_or_late(world, priced_type, reviewer):
         f"/api/v1/claims/{batch_id}/settle/", {"paid": "1000.00"}, format="json"
     )
     assert early.status_code == 409, early.json()  # send it before settling it
+    assert early.json()["error"]["code"] == "claim_batch_open"
 
     world["c"]["accountant"].post(f"/api/v1/claims/{batch_id}/submit/")
-    part = world["c"]["accountant"].post(
-        f"/api/v1/claims/{batch_id}/settle/", {"paid": "1000.00"}, format="json"
-    )
-    assert part.status_code == 200, part.json()
-    assert part.json()["status"] == ClaimBatchStatus.PARTIAL
-    assert part.json()["paid"] == "1000.00"
-
-    too_much = world["c"]["accountant"].post(
-        f"/api/v1/claims/{batch_id}/settle/", {"paid": "5000.00"}, format="json"
-    )
-    assert too_much.status_code == 400, too_much.json()
-
-    nothing = world["c"]["accountant"].post(
-        f"/api/v1/claims/{batch_id}/settle/", {"paid": "0"}, format="json"
-    )
-    assert nothing.json()["status"] == ClaimBatchStatus.LATE
-
-    paid = world["c"]["accountant"].post(
+    lump = world["c"]["accountant"].post(
         f"/api/v1/claims/{batch_id}/settle/", {"paid": "2500.00"}, format="json"
     )
-    assert paid.json()["status"] == ClaimBatchStatus.PAID
-    assert paid.json()["settled_at"] is not None
+    assert lump.status_code == 409, lump.json()
+    assert lump.json()["error"]["code"] == "claim_batch_needs_line_figures"
+    batch = ClaimBatch.objects.get(pk=batch_id)
+    assert batch.status == ClaimBatchStatus.SUBMITTED
+    assert batch.paid_pt == 0
+
+
+def test_the_company_total_must_equal_the_lines_to_the_piaster(world, priced_type, reviewer):
+    """One piaster apart means one of the two records is wrong, and the system does not pick."""
+    company, patient_id = company_patient(world)
+    entry = completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    batch = claim_service.open_batch(
+        user=world["users"]["owner"], company_id=company.pk, month=month_start()
+    )
+    claim_service.submit_batch(user=world["users"]["owner"], batch_id=batch.pk)
+    line = batch.lines.get(entry=entry)
+    short = world["c"]["owner"].post(
+        f"/api/v1/claims/lines/{line.pk}/settle/",
+        {"status": "short", "paid": "1000.00", "reason": "الشركة دفعت أقل"},
+        format="json",
+    )
+    assert short.status_code == 200, short.json()
+
+    for wrong in ("1000.01", "2500.00"):
+        r = world["c"]["accountant"].post(
+            f"/api/v1/claims/{batch.pk}/settle/", {"paid": wrong}, format="json"
+        )
+        assert r.status_code == 409, (wrong, r.json())
+        assert r.json()["error"]["code"] == "claim_lines_do_not_add_up"
+
+    # The figure the lines themselves add up to closes it, and the status follows that figure.
+    right = world["c"]["accountant"].post(
+        f"/api/v1/claims/{batch.pk}/settle/", {"paid": "1000.00"}, format="json"
+    )
+    assert right.status_code == 200, right.json()
+    assert right.json()["status"] == ClaimBatchStatus.PARTIAL
+    assert right.json()["paid"] == "1000.00"
+
+
+def test_the_batch_closes_on_the_sum_of_its_lines(world, priced_type, reviewer):
+    """A month answered line by line closes at the figure its lines add up to."""
+    company, patient_id = company_patient(world)
+    entry = completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    batch = claim_service.open_batch(
+        user=world["users"]["owner"], company_id=company.pk, month=month_start()
+    )
+    claim_service.submit_batch(user=world["users"]["owner"], batch_id=batch.pk)
+    line = batch.lines.get(entry=entry)
+    paid = world["c"]["owner"].post(
+        f"/api/v1/claims/lines/{line.pk}/settle/", {"status": "paid"}, format="json"
+    )
+    assert paid.status_code == 200, paid.json()
+
+    closed = world["c"]["accountant"].post(
+        f"/api/v1/claims/{batch.pk}/settle/", {"paid": "2500.00"}, format="json"
+    )
+    assert closed.status_code == 200, closed.json()
+    assert closed.json()["status"] == ClaimBatchStatus.PAID
+    assert closed.json()["paid"] == "2500.00"
+    assert closed.json()["settled_at"] is not None
+
+
+def test_a_payment_above_the_month_s_claim_is_still_refused(world, priced_type, reviewer):
+    """The guard stays, though the paths the screens take can no longer reach it.
+
+    `claimed` is the sum of the lines now, and answering the lines closes the month on that sum by
+    itself, so nothing a person types can pay above the claim. A guard is still a guard: a batch
+    whose claimed figure fell behind its own lines - a repaired line, a restored row - must not
+    close on a figure above the claim.
+    """
+    company, patient_id = company_patient(world)
+    entry = completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    batch = claim_service.open_batch(
+        user=world["users"]["owner"], company_id=company.pk, month=month_start()
+    )
+    claim_service.submit_batch(user=world["users"]["owner"], batch_id=batch.pk)
+    line = batch.lines.get(entry=entry)
+    paid = world["c"]["owner"].post(
+        f"/api/v1/claims/lines/{line.pk}/settle/", {"status": "paid"}, format="json"
+    )
+    assert paid.status_code == 200, paid.json()
+
+    # The state the service can no longer build: the batch's own figure behind its lines.
+    ClaimBatch.objects.filter(pk=batch.pk).update(claimed_pt=100_000)
+    batch.refresh_from_db()
+    was = (batch.status, batch.paid_pt, batch.settled_at)
+
+    above = world["c"]["accountant"].post(
+        f"/api/v1/claims/{batch.pk}/settle/", {"paid": "2500.00"}, format="json"
+    )
+    assert above.status_code == 400, above.json()
+    assert above.json()["error"]["code"] == "paid_above_claim"
+    batch.refresh_from_db()
+    assert (batch.status, batch.paid_pt, batch.settled_at) == was
 
 
 def test_a_rejection_takes_the_procedure_out_of_an_open_batch(world, priced_type, reviewer):

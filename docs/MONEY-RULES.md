@@ -310,9 +310,10 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     still the only place the amounts are written: an answer that arrives after the procedure was
     completed never edits the snapshot. It moves the difference in a row beside it
     (`EntryAdjustment`, reason from the answer), so the frozen gross and the split that was priced
-    stay as they were and the patient's balance follows the answer. Two things stop a late answer
-    from moving billed money: a procedure already on an invoice is refused (409 `entry_invoiced`),
-    and so is one whose claim for the month was already sent to the company (`claim_batch_sent`).
+    stay as they were and the patient's balance follows the answer. Two things stop a late answer:
+    a claim for the month already sent to the company (`claim_batch_sent`), and a procedure whose
+    frozen shares do not add up to its own price (`frozen_money_does_not_add_up`, 409), where no
+    adjustment row can be honest and the owner repairs the row before the answer is recorded.
     Every approval endpoint is branch-scoped: asking, listing, answering and cancelling all read
     through the user's own branches, so another branch's procedure answers 404 - the insurance
     auditor included, which works only in the branches assigned to it. A request the company has
@@ -324,8 +325,10 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     the frozen shares, never inside them, and the balance and the invoice read snapshot plus rows.
     A second decision is measured against what the entry carries now - the freeze plus the rows
     already beside it - so repeating a decision writes nothing, and a late approval after a late
-    rejection restores the company's share. A procedure already on an invoice takes no late decision
-    at all (409 `entry_invoiced`).
+    rejection restores the company's share. An invoiced procedure does take the late answer and the
+    printed bill is never edited: an increase is a second charge beside the bill's line, a decrease
+    comes off the balance, and anything already paid is settled through the refund path, with rule
+    14 keeping the payout the owner's act.
 36. The month's claim batch is the company's side of the money, and it is centre-wide: it is not
     branch-scoped. Only the owner, the accountant and the insurance auditor read claims
     (`claims.read`), and only the owner and the accountant build, send and settle them
@@ -335,7 +338,12 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     (`priced_at`); a rejected, undecided or cash procedure never enters. The batch stays open until
     it is sent, and a sent batch is never rebuilt or re-priced: a late decision after it answers 409
     `claim_batch_sent`, while a late decision on an open batch rewrites its line, or drops it on a
-    rejection. `settle_batch` records what the company paid and derives `paid`, `partial` or `late`.
+    rejection. `settle_batch` closes the month at the figure the company paid, never on a lump sum:
+    every line carries its own figure first (`claim_batch_needs_line_figures` until it does), the
+    total must equal the sum of those figures to the piaster (`claim_lines_do_not_add_up`
+    otherwise), and the status is derived from that figure as `paid`, `partial` or `late`. Reception
+    never types an amount: the company reviewer puts a figure on each procedure, and the accountant
+    records what the company paid against those figures.
 
 ## Undoing a completion (slice 6)
 
