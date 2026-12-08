@@ -111,8 +111,21 @@ export interface ClaimLine {
   patient: { id: number; full_name: string };
   tooth: string;
   procedure: string;
+  /** What the company is asked for this procedure. */
   amount: string;
   claim_status: string | null;
+  /** The company's answer on this line, and what it paid of it (Youssef, 7 Dec). */
+  status: ClaimLineStatus;
+  settled: string;
+  reason: string;
+}
+
+export type ClaimLineStatus = "unsettled" | "paid" | "short" | "rejected";
+
+export interface ClaimLineSettleBody {
+  status: "paid" | "short" | "rejected";
+  paid?: string;
+  reason?: string;
 }
 
 export interface ClaimBatchDetail extends ClaimBatchRow {

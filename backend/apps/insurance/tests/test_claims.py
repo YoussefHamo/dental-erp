@@ -293,6 +293,40 @@ def test_the_batch_closes_on_the_sum_of_its_lines(world, priced_type, reviewer):
     assert closed.json()["settled_at"] is not None
 
 
+def test_a_payment_above_the_month_s_claim_is_still_refused(world, priced_type, reviewer):
+    """The guard stays, though the paths the screens take can no longer reach it.
+
+    `claimed` is the sum of the lines now, and answering the lines closes the month on that sum by
+    itself, so nothing a person types can pay above the claim. A guard is still a guard: a batch
+    whose claimed figure fell behind its own lines - a repaired line, a restored row - must not
+    close on a figure above the claim.
+    """
+    company, patient_id = company_patient(world)
+    entry = completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    batch = claim_service.open_batch(
+        user=world["users"]["owner"], company_id=company.pk, month=month_start()
+    )
+    claim_service.submit_batch(user=world["users"]["owner"], batch_id=batch.pk)
+    line = batch.lines.get(entry=entry)
+    paid = world["c"]["owner"].post(
+        f"/api/v1/claims/lines/{line.pk}/settle/", {"status": "paid"}, format="json"
+    )
+    assert paid.status_code == 200, paid.json()
+
+    # The state the service can no longer build: the batch's own figure behind its lines.
+    ClaimBatch.objects.filter(pk=batch.pk).update(claimed_pt=100_000)
+    batch.refresh_from_db()
+    was = (batch.status, batch.paid_pt, batch.settled_at)
+
+    above = world["c"]["accountant"].post(
+        f"/api/v1/claims/{batch.pk}/settle/", {"paid": "2500.00"}, format="json"
+    )
+    assert above.status_code == 400, above.json()
+    assert above.json()["error"]["code"] == "paid_above_claim"
+    batch.refresh_from_db()
+    assert (batch.status, batch.paid_pt, batch.settled_at) == was
+
+
 def test_a_rejection_takes_the_procedure_out_of_an_open_batch(world, priced_type, reviewer):
     """A late rejection drops the line while the month is still open."""
     company, patient_id = company_patient(world)

@@ -6,16 +6,23 @@ import { t } from "../../../i18n";
 import { shortDate } from "../../../lib/format";
 import { ApiError } from "../../../lib/http";
 import { useMe } from "../../auth/hooks";
-import { parseAmountInput } from "../../billing/money";
+import { parseAmountInput, fromPiasters, toPiasters } from "../../billing/money";
 import {
   useClaimBatch,
   useClaimBatches,
   useCompanies,
   useCreateClaimBatch,
   useSettleClaimBatch,
+  useSettleClaimLine,
   useSubmitClaimBatch,
 } from "../hooks";
-import type { ClaimBatchRow, ClaimBatchStatus } from "../types";
+import type {
+  ClaimBatchRow,
+  ClaimBatchStatus,
+  ClaimLine,
+  ClaimLineSettleBody,
+  ClaimLineStatus,
+} from "../types";
 import { LoadError } from "../../../design-system/LoadError";
 
 const PILL: Record<ClaimBatchStatus, string> = {
@@ -40,6 +47,125 @@ const CLAIM_PILL: Record<string, string> = {
   approved: "pill--success",
   rejected: "pill--danger",
 };
+
+const LINE_PILL: Record<ClaimLineStatus, string> = {
+  unsettled: "pill--neutral",
+  paid: "pill--success",
+  short: "pill--warn",
+  rejected: "pill--danger",
+};
+
+const LINE_LABEL: Record<ClaimLineStatus, Parameters<typeof t>[0]> = {
+  unsettled: "claims.line.unsettled",
+  paid: "claims.line.paid",
+  short: "claims.line.short",
+  rejected: "claims.line.rejected",
+};
+
+/** What the company's answer left on the patient: the line's figure less what it paid. */
+const patientOf = (line: ClaimLine) =>
+  line.status === "unsettled"
+    ? "—"
+    : fromPiasters(piastersOf(line.amount) - piastersOf(line.settled));
+
+/** The API's EGP strings as piasters; a grouped figure reads the same. */
+const piastersOf = (value: string) => toPiasters(value.replace(/,/g, ""));
+
+/** The company's answer on one row, typed on the row itself (Youssef, 8 Dec). */
+function LineAnswer({ line }: { line: ClaimLine }) {
+  const settle = useSettleClaimLine(line.id);
+  const [mode, setMode] = useState<ClaimLineSettleBody["status"] | null>(null);
+  // Empty, not the line's price: the price is what the server refuses as "not short".
+  const [paid, setPaid] = useState("");
+  const [reason, setReason] = useState("");
+  const [msg, setMsg] = useState("");
+
+  const send = () => {
+    setMsg("");
+    if (mode === "paid") {
+      settle.mutate({ status: "paid" }, { onError: (err) => setMsg(errorText(err)) });
+      return;
+    }
+    if (mode === "short") {
+      const amount = parseAmountInput(paid);
+      if (amount === null) return setMsg(t("claims.err.paid"));
+      settle.mutate(
+        { status: "short", paid: amount, reason },
+        { onError: (err) => setMsg(errorText(err)) },
+      );
+      return;
+    }
+    settle.mutate({ status: "rejected", reason }, { onError: (err) => setMsg(errorText(err)) });
+  };
+
+  if (mode === null) {
+    return (
+      <div className="row-actions">
+        <button className="btn btn--glass btn--sm" type="button" onClick={() => setMode("paid")}>
+          {t("claims.line.answer_paid")}
+        </button>
+        <button className="btn btn--glass btn--sm" type="button" onClick={() => setMode("short")}>
+          {t("claims.line.answer_short")}
+        </button>
+        <button
+          className="btn btn--glass btn--sm"
+          type="button"
+          onClick={() => setMode("rejected")}
+        >
+          {t("claims.line.answer_rejected")}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="row-actions">
+      {mode === "short" && (
+        <input
+          className="input input--num"
+          aria-label={t("claims.line.paid_of_line")}
+          placeholder="0.00"
+          inputMode="decimal"
+          value={paid}
+          onChange={(e) => setPaid(e.target.value)}
+        />
+      )}
+      {mode !== "paid" && (
+        <input
+          className="input"
+          aria-label={t("claims.line.reason")}
+          placeholder={t("claims.line.reason")}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          autoComplete="off"
+        />
+      )}
+      <button
+        className="btn btn--glass btn--sm"
+        type="button"
+        disabled={settle.isPending}
+        onClick={send}
+      >
+        {t("claims.line.save")}
+      </button>
+      <button
+        className="btn btn--glass btn--sm"
+        type="button"
+        onClick={() => {
+          setMode(null);
+          setMsg("");
+        }}
+      >
+        {t("common.cancel")}
+      </button>
+      {msg && (
+        <span className="field__error" role="alert">
+          {msg}
+        </span>
+      )}
+    </div>
+  );
+}
 
 const day = (iso: string | null) => (iso ? shortDate(iso.slice(0, 10)) : "—");
 
@@ -74,6 +200,12 @@ function errorText(err: unknown): string {
       claim_batch_empty: "claims.err.empty",
       claim_batch_needs_line_figures: "claims.err.needs_lines",
       claim_lines_do_not_add_up: "claims.err.lines_sum",
+      claim_line_answered: "claims.err.line_answered",
+      claim_batch_open: "claims.err.line_open",
+      claim_batch_settled: "claims.err.line_closed",
+      bad_line_answer: "claims.err.line_answer",
+      bad_short_amount: "claims.err.short_amount",
+      line_reason_required: "claims.err.line_reason",
       bad_paid_amount: "claims.err.paid",
       paid_above_claim: "claims.err.paid_above",
       unknown_claim_batch: "claims.err.unknown",
@@ -186,6 +318,12 @@ function BatchDetail({
   if (batch.isError || !batch.data) return <p className="muted">{t("claims.load_error")}</p>;
   const row = batch.data;
 
+  const canAnswer = canManage && row.status === "submitted";
+  // The typed total is the check on this: it has to equal what the lines say, to the piaster.
+  const answeredSum = fromPiasters(
+    row.lines.reduce((sum, line) => sum + piastersOf(line.settled), 0),
+  );
+
   const settleNow = () => {
     setMsg("");
     const amount = parseAmountInput(paid);
@@ -227,40 +365,45 @@ function BatchDetail({
         </div>
       </dl>
 
-      <table className="lines chart-entries">
-        <thead>
-          <tr>
-            <th>{t("claims.patient")}</th>
-            <th>{t("claims.tooth")}</th>
-            <th>{t("claims.procedure")}</th>
-            <th>{t("claims.amount")}</th>
-            <th>{t("claims.claim_status")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {row.lines.map((line) => (
-            <tr key={line.id}>
-              <td>{line.patient.full_name}</td>
-              <td>
-                <span className="num">{line.tooth}</span>
-              </td>
-              <td>{line.procedure}</td>
-              <td>
-                <span className="num">{line.amount}</span>
-              </td>
-              <td>
-                {line.claim_status && CLAIM_PILL[line.claim_status] ? (
-                  <span className={`pill ${CLAIM_PILL[line.claim_status]}`}>
-                    {t(`claims.claim.${line.claim_status}` as Parameters<typeof t>[0])}
-                  </span>
-                ) : (
-                  <span className="muted">—</span>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div className="claim-lines">
+        {row.lines.map((line) => (
+          <article className="claim-line" key={line.id}>
+            <div className="claim-line__head">
+              <span className="claim-line__name">{line.patient.full_name}</span>
+              <span className="num muted">· {line.tooth}</span>
+              <span>{line.procedure}</span>
+              {line.claim_status && CLAIM_PILL[line.claim_status] ? (
+                <span className={`pill ${CLAIM_PILL[line.claim_status]}`}>
+                  {t(`claims.claim.${line.claim_status}` as Parameters<typeof t>[0])}
+                </span>
+              ) : null}
+              <span className={`pill ${LINE_PILL[line.status]}`}>{t(LINE_LABEL[line.status])}</span>
+            </div>
+            <dl className="perm-facts">
+              <div>
+                <dt>{t("claims.line.price")}</dt>
+                <dd className="num">{line.amount}</dd>
+              </div>
+              <div>
+                <dt>{t("claims.line.company_figure")}</dt>
+                <dd className="num">{line.status === "unsettled" ? "—" : line.settled}</dd>
+              </div>
+              <div>
+                <dt>{t("claims.line.patient_share")}</dt>
+                <dd className="num">{patientOf(line)}</dd>
+              </div>
+            </dl>
+            {line.reason ? <p className="caption muted">{line.reason}</p> : null}
+            {canAnswer && line.status === "unsettled" ? <LineAnswer line={line} /> : null}
+          </article>
+        ))}
+      </div>
+
+      {canAnswer && (
+        <p className="field__hint">
+          {t("claims.lines_sum_hint")} <span className="num">{answeredSum}</span>
+        </p>
+      )}
 
       {canManage && row.status === "open" && (
         <div className="field">

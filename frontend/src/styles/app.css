@@ -69,3 +69,18 @@
   background: var(--color-danger-bg);
   color: var(--color-danger);
 }
+
+/* A claim's lines sit inside the 560px side panel, so each procedure is its own block rather than
+   a table row: the figures and the answer have to stay on screen together (MONEY-RULES 36). */
+.claim-lines { display: flex; flex-direction: column; gap: var(--space-2); margin-block-end: var(--space-3); }
+.claim-line {
+  display: flex; flex-direction: column; gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-1);
+}
+.claim-line__head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.claim-line__name { font-weight: 600; }
+.claim-line .perm-facts { margin: 0; }
+.claim-line p { margin: 0; }

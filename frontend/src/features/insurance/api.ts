@@ -5,6 +5,8 @@ import type {
   ClaimBatchBody,
   ClaimBatchDetail,
   ClaimBatchRow,
+  ClaimLine,
+  ClaimLineSettleBody,
   ClaimSettleBody,
   Company,
   CompanyBody,
@@ -63,3 +65,7 @@ export const submitClaimBatch = (id: number) => http.post<ClaimBatchRow>(`/claim
 
 export const settleClaimBatch = (id: number, body: ClaimSettleBody) =>
   http.post<ClaimBatchRow>(`/claims/${id}/settle/`, body);
+
+/** The company answers one line, and the patient carries what it does not pay (Youssef, 7 Dec). */
+export const settleClaimLine = (id: number, body: ClaimLineSettleBody) =>
+  http.post<ClaimLine>(`/claims/lines/${id}/settle/`, body);

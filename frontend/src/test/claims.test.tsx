@@ -38,8 +38,23 @@ const DETAIL = {
       patient: { id: 7, full_name: "نورهان سيد عبد الحميد" },
       tooth: "16",
       procedure: "علاج عصب",
-      amount: "1,200.00",
+      amount: "1200.00",
       claim_status: "approved",
+      status: "unsettled",
+      settled: "0.00",
+      reason: "",
+    },
+    {
+      id: 2,
+      entry: 502,
+      patient: { id: 8, full_name: "سلمى محمد فؤاد" },
+      tooth: "26",
+      procedure: "حشو عادي",
+      amount: "700.00",
+      claim_status: "approved",
+      status: "short",
+      settled: "400.00",
+      reason: "الشركة حسبتها بسعر قديم",
     },
   ],
 };
@@ -82,7 +97,7 @@ describe("claims", () => {
     const panel = await screen.findByRole("dialog");
     expect(await within(panel).findByText("نورهان سيد عبد الحميد")).toBeInTheDocument();
     expect(within(panel).getByText("علاج عصب")).toBeInTheDocument();
-    expect(within(panel).getByText("1,200.00")).toBeInTheDocument();
+    expect(within(panel).getByText("1200.00")).toBeInTheDocument();
   });
 
   it("says why a month with nothing to claim opens no batch", async () => {
@@ -163,6 +178,67 @@ describe("claims", () => {
     await user.type(await within(panel).findByLabelText(ar["claims.paid_amount"]), "3000");
     await user.click(within(panel).getByRole("button", { name: ar["claims.settle"] }));
     await waitFor(() => expect(body).toMatchObject({ paid: "3000.00" }));
+  });
+
+  it("answers one line on its own row, and the patient carries the rest", async () => {
+    mockClaims();
+    let body: unknown = null;
+    server.use(
+      http.post("/api/v1/claims/lines/1/settle/", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({
+          ...DETAIL.lines[0],
+          status: "short",
+          settled: "900.00",
+          reason: "حسبتها بسعر قديم",
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/claims");
+    const row = (await screen.findByText(monthLabel("2026-11-01"))).closest("tr") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: ar["perm.view"] }));
+    const panel = await screen.findByRole("dialog");
+
+    const waiting = (await within(panel).findByText("علاج عصب")).closest(".claim-line") as HTMLElement;
+    expect(within(waiting).getByText(ar["claims.line.unsettled"])).toBeInTheDocument();
+    expect(within(waiting).getByText("1200.00")).toBeInTheDocument();
+
+    // An answered line carries the company's figure and what the patient now owes, and takes no
+    // second answer: the money moved on the first one.
+    const answered = within(panel).getByText("حشو عادي").closest(".claim-line") as HTMLElement;
+    expect(within(answered).getByText("400.00")).toBeInTheDocument();
+    expect(within(answered).getByText("300.00")).toBeInTheDocument();
+    expect(within(answered).getByText(ar["claims.line.short"])).toBeInTheDocument();
+    expect(within(answered).queryByRole("button", { name: ar["claims.line.answer_paid"] })).toBeNull();
+
+    await user.click(within(waiting).getByRole("button", { name: ar["claims.line.answer_short"] }));
+    const amountInput = within(waiting).getByLabelText(ar["claims.line.paid_of_line"]);
+    // The box arrives empty: the line's own price is the one answer the server refuses as short.
+    expect(amountInput).toHaveValue("");
+    await user.type(amountInput, "900");
+    await user.type(within(waiting).getByLabelText(ar["claims.line.reason"]), "حسبتها بسعر قديم");
+    await user.click(within(waiting).getByRole("button", { name: ar["claims.line.save"] }));
+    await waitFor(() =>
+      expect(body).toEqual({ status: "short", paid: "900.00", reason: "حسبتها بسعر قديم" }),
+    );
+  });
+
+  it("takes no line answer before the batch goes to the company", async () => {
+    mockClaims();
+    server.use(
+      http.get("/api/v1/claims/31/", () =>
+        HttpResponse.json({ ...BATCH(31, "open", "2026-12-01"), lines: [{ ...DETAIL.lines[0] }] }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp("/claims");
+    const row = (await screen.findByText(monthLabel("2026-12-01"))).closest("tr") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: ar["perm.view"] }));
+    const panel = await screen.findByRole("dialog");
+    expect(await within(panel).findByText("علاج عصب")).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: ar["claims.line.answer_paid"] })).toBeNull();
+    expect(within(panel).queryByText(/مجموع ردود السطور/)).toBeNull();
   });
 
   it("sends someone without claims.read home", async () => {
