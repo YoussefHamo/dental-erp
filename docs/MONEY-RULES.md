@@ -442,7 +442,7 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
     constraint, so two desks asking at the same instant get the same answer as two asking one after
     the other - «already asked» - and never an error screen. The reviewer's screen is his own: one queue of asks carrying the
     patient, the invoice, the payment being reversed, the amount, who asked and why, with the
-    company approval and the signed consent a click away, and two answers. A cashier's queue is the
+    company approval a click away, and two answers. A cashier's queue is the
     asks their own drawers answer for (rule 38); the manager's and the reviewer's are the branch's.
 
 ## Not built here (recorded)

@@ -357,6 +357,24 @@ def test_a_fully_covered_procedure_puts_nothing_on_the_patients_statement(world,
     assert not Invoice.objects.filter(patient_id=patient_id, lines__isnull=False).exists()
 
 
+def test_a_cash_procedure_priced_at_zero_keeps_its_row_on_the_statement(world, ctype):
+    """A 0.00 cash procedure is not a covered one: it keeps the row that says nothing was charged.
+
+    The skip is keyed on the reason, not on the amount alone. A covered procedure leaves no row
+    because the company carries the whole gross; a cash procedure at 0.00 has the same zero share
+    for a different reason, and hiding its row would drop a charge the patient's statement should
+    still show (reviewer, 8 Dec).
+    """
+    link(world, ctype, amount_pt=0)
+    entry = complete(world, world["patient"], ctype)
+    assert (entry.gross_pt or 0, entry.company_share_pt, entry.patient_share_pt) == (0, 0, 0)
+
+    data = statement.patient_statement(world["patient"])
+
+    assert [(r["kind"], r["amount_pt"]) for r in data["rows"]] == [("charge", 0)]
+    assert data["totals"] == {"charged_pt": 0, "paid_pt": 0, "remaining_pt": 0}
+
+
 def test_a_partly_covered_procedure_puts_only_the_patients_share_on_the_statement(world, ctype):
     """800.00 priced, the company approves and covers 500.00: the statement carries 300.00, not the
     gross (Youssef, 8 Dec)."""
