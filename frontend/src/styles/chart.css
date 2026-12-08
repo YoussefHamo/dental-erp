@@ -75,6 +75,16 @@
 .chart__dot--approved { background: var(--color-success); }
 .chart__dot--rejected { background: var(--color-danger); }
 
+/* A money table keeps every figure under its own header. Between about 950 and 1150 px the four
+   columns were being squeezed until the patient's share wrapped under the wrong heading, so the
+   figures never wrap, they carry their own width, and the table scrolls sideways inside the card
+   rather than shrinking below the width of its numbers (Youssef, 8 Dec). */
+.chart-entries__scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+.chart-entries { min-width: 940px; }
+.chart-entries th,
+.chart-entries td.num { white-space: nowrap; }
+.chart-entries td.num { min-width: 84px; }
+
 /* A rejected procedure stays visible in red, with its reason and date (spec 04). */
 .chart-entries tbody tr.is-rejected td { background: var(--color-danger-bg); }
 .chart-entries__why { font-size: var(--text-caption); color: var(--color-danger); margin-block-start: 2px; }

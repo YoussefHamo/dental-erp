@@ -282,6 +282,7 @@ describe("the money on a chart row", () => {
           chart([
             row(1, "16", "whole", { total: "2,500.00", company: "2,500.00", patient: "0.00" }),
             row(2, "26", "", null),
+            row(3, "36", "whole", { total: "850.00", company: null, patient: "850.00" }),
           ]),
         ),
       ),
@@ -303,6 +304,12 @@ describe("the money on a chart row", () => {
 
     // A procedure nobody has priced answers a dash in each of the three columns, never 0.00: an
     // unpriced row and a row priced at zero are different things.
+    // A cash patient has a price and pays it; only the company's share is a dash.
+    const cash = cells("36");
+    expect(cash[3]?.textContent).toBe("850.00");
+    expect(cash[4]?.textContent).toBe("—");
+    expect(cash[5]?.textContent).toBe("850.00");
+
     const unpriced = cells("26");
     expect(unpriced[2]?.textContent).toBe("—");
     expect(unpriced[3]?.textContent).toBe("—");

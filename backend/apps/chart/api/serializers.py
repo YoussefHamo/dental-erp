@@ -88,7 +88,9 @@ def entry_out(e: ToothEntry, user=None, colours: dict | None = None) -> dict:
         if raw_money is None or raw_money[0] <= 0
         else {
             "total": fmt_egp(raw_money[0]),
-            "company": fmt_egp(raw_money[1]),
+            # None when there is no company share at all, which a cash patient has: the column
+            # prints a dash rather than a company that paid nothing.
+            "company": None if raw_money[1] is None else fmt_egp(raw_money[1]),
             "patient": fmt_egp(raw_money[2]),
         }
     )
