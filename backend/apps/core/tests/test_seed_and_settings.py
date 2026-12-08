@@ -212,6 +212,29 @@ def test_seed_demo_builds_a_full_demo_and_is_repeatable(seeded, monkeypatch):
     assert {"accountant", "doctor"} <= set(User.objects.values_list("role__code", flat=True))
 
 
+def test_seed_demo_makes_a_placeholder_owner_only_when_there_is_none(seeded, monkeypatch):
+    """The one-command demo needs an owner to attribute company money to, and must not make one when
+    the database already has the centre's own (Youssef, 8 Dec: a seed never writes an owner's
+    password)."""
+    from apps.core.models import AuditLog, Role
+
+    monkeypatch.setenv("DEMO_USERS_ENABLED", "1")
+    monkeypatch.setenv("DEMO_DATABASE_CONFIRMED", "1")
+    monkeypatch.setenv("DEMO_USER_PASSWORD", "local-demo-passphrase-1")
+    call_command("seed_demo")
+    placeholder = User.objects.get(employee_id="EMP-CENTRE-OWNER")
+    assert placeholder.role.code == "owner"
+    assert placeholder.check_password("local-demo-passphrase-1")
+    assert AuditLog.objects.filter(object_id=str(placeholder.pk), action="create").exists()
+    # Run again with a real owner present: the placeholder is not touched, no second owner appears.
+    placeholder.set_password("the-owners-own-passphrase-9")
+    placeholder.save()
+    call_command("seed_demo")
+    placeholder.refresh_from_db()
+    assert placeholder.check_password("the-owners-own-passphrase-9")
+    assert User.objects.filter(role=Role.objects.get(code="owner")).count() == 1
+
+
 def test_seed_demo_refuses_unless_enabled_and_writes_nothing(db, monkeypatch):
     monkeypatch.delenv("DEMO_USERS_ENABLED", raising=False)
     with pytest.raises(CommandError):
@@ -220,8 +243,11 @@ def test_seed_demo_refuses_unless_enabled_and_writes_nothing(db, monkeypatch):
 
 
 def test_demo_rerun_resets_passwords_and_marks_patients(seeded, monkeypatch):
-    make_owner()
     from apps.patients.models import Patient
+
+    owner = make_owner()
+    owner.set_password("the-owners-own-passphrase-9")
+    owner.save()
 
     monkeypatch.setenv("DEMO_USERS_ENABLED", "1")
     monkeypatch.setenv("DEMO_DATABASE_CONFIRMED", "1")
@@ -232,6 +258,10 @@ def test_demo_rerun_resets_passwords_and_marks_patients(seeded, monkeypatch):
     # Every demo account, and not the owner: the seed no longer writes an owner's password.
     for u in User.objects.exclude(role__code="owner"):
         assert u.check_password("second-demo-passphrase-2")
+    # The owner is the account the seed must not write, and this is the full seed_demo path a
+    # developer actually runs: two reruns and his password is still his (reviewer, 8 Dec).
+    owner.refresh_from_db()
+    assert owner.check_password("the-owners-own-passphrase-9")
     assert set(Patient.objects.values_list("source", flat=True)) == {"DEMO"}
     manager = User.objects.get(employee_id="EMP-2001")
     assert set(manager.branches.values_list("code", flat=True)) == {"MI", "SM", "NS"}
