@@ -63,8 +63,8 @@ function errorText(err: unknown): string {
 /** Every door on this row reads the server's own sentence for a company-money refusal
  *  (MONEY-RULES 37, reviewer 8 Dec). The backend gives each door the line that is true where it is
  *  read: the undo and delete doors name the undo request, the request dialog says the undo happens
- *  by the company reviewer's approval on the companies screen, because a request cannot be filed
- *  from there at all. A fixed sentence here was telling one reader to file a request he cannot
+ *  by the company reviewer's approval from the procedure's own row, because a request cannot be
+ *  filed from there at all. A fixed sentence here was telling one reader to file a request he cannot
  *  file and the other to file the one he had just filed (Youssef, 8 Dec). */
 function exitErrorText(err: unknown): string {
   // The refusal names the route the person reading it actually has, so it comes from the server:

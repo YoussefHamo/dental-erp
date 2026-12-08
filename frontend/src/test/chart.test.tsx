@@ -506,7 +506,7 @@ describe("the buttons that act on a recorded procedure", () => {
     // sentence the reader just acted on, and no request is written from there at all. The server
     // gives this door its own line, and the desk must see that one rather than a generic failure.
     const waiting =
-      "الإجراء عليه حصة شركة. مش هينفع تطلب تراجعه من هنا: التراجع بيتم باعتماد مراجع الشركات من شاشة الشركات.";
+      "الإجراء عليه حصة شركة. مش هينفع تطلب تراجعه من هنا: التراجع بيتعمل بواسطة مراجع الشركات (اعتماد الشركات) من سطر الإجراء نفسه.";
     const requester = { ...managerMe, permissions: [...managerMe.permissions, "chart.undo_request"] };
     server.use(
       ...base(requester),

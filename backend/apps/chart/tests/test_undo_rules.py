@@ -132,7 +132,7 @@ def test_the_request_door_says_the_undo_is_the_company_reviewers_approval(world,
     r = ask(world["c"]["doctor"], completed)
     assert r.status_code == 409 and code_of(r) == "entry_company_share"
     line = r.json()["error"]["message"]
-    assert "مراجع الشركات" in line and "شاشة الشركات" in line
+    assert "مراجع الشركات" in line and "سطر الإجراء" in line
     assert "ابعت طلب تراجع" not in line
     assert "بيستنى" not in line
     assert not UndoRequest.objects.filter(entry=completed).exists()

@@ -767,11 +767,11 @@ def _company_money_request_refusal() -> str:
     thing they just tried, and it cannot be done from there at all: the request is refused before a
     row is written, and the roles that could file one hold approvals.decide, which never see this
     line. So the request door says where the undo actually happens - the company reviewer's
-    approval, on the companies screen - instead of naming a request that cannot exist.
+    approval, from the procedure's own row - instead of naming a request that cannot exist.
     """
     return (
-        "الإجراء عليه حصة شركة. مش هينفع تطلب تراجعه من هنا: التراجع بيتم باعتماد مراجع "
-        "الشركات من شاشة الشركات."
+        "الإجراء عليه حصة شركة. مش هينفع تطلب تراجعه من هنا: التراجع بيتعمل بواسطة مراجع "
+        "الشركات (اعتماد الشركات) من سطر الإجراء نفسه."
     )
 
 
@@ -798,7 +798,7 @@ def _refuse_company_money(entry: ToothEntry, user: User, *, door: str = "direct"
     A company share, an adjustment row beside the freeze, or a line on a month's claim all mean
     the company is part of this procedure's money, so the undo stops here and each door gets the
     line that is true where it is read: the direct and delete doors name the undo request, the
-    request door says the undo happens by the company reviewer's approval on the companies screen.
+    request door says the undo happens by the company reviewer's approval, from the row itself.
     A rejected approval is not this: its share is zero and the patient carries the gross, so the
     undo may proceed and the approval stays answered.
 
