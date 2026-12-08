@@ -743,6 +743,23 @@ def _carries_company_money(entry: ToothEntry) -> bool:
     )
 
 
+def _company_money_refusal(user: User) -> str:
+    """What this role can actually do about a row that carries company money (Youssef, 8 Dec).
+
+    The old line told everyone to file an undo request or use the companies screen. The accountant
+    holds neither chart.undo_request nor approvals.decide, so that sent him to a button that is not
+    on his screen; the branch manager and the doctor do hold the request. Each role reads the route
+    it has, and a role with none is told who the revert needs instead of being invited to file
+    something it cannot.
+    """
+    if user.has_permission_code(P.CHART_UNDO_REQUEST):
+        return (
+            "الإجراء عليه حصة شركة. ابعت طلب تراجع عن الإكمال، والطلب بيتعتمد من اللي معاه اعتماد "
+            "التراجع."
+        )
+    return "الإجراء عليه حصة شركة. مش من صلاحيتك ترجعه: التراجع محتاج مالك المركز أو مراجع الشركات."
+
+
 def _undo_company_money(
     *, user: User, entry: ToothEntry, reason: str | None, ip: str | None = None
 ) -> UndoRequest:
@@ -756,10 +773,7 @@ def _undo_company_money(
     an accountant moving a company's money is not this button's business.
     """
     if not user.has_permission_code(P.CHART_UNDO_DIRECT):
-        raise InvariantViolation(
-            "الإجراء عليه حصة شركة. اعمل طلب تراجع عن الإكمال، أو اتعامل معاه من شاشة الشركات.",
-            code="entry_company_share",
-        )
+        raise InvariantViolation(_company_money_refusal(user), code="entry_company_share")
     return _create_undo(user=user, entry=entry, reason=reason, ip=ip)
 
 
@@ -779,10 +793,7 @@ def _refuse_company_money(entry: ToothEntry, user: User) -> None:
     if user.has_permission_code(P.APPROVALS_DECIDE):
         return
     if entry.company_share_pt > 0 or entry.adjustments.exists():
-        raise InvariantViolation(
-            "الإجراء عليه حصة شركة. اتعامل معاه من شاشة الشركات.",
-            code="entry_company_share",
-        )
+        raise InvariantViolation(_company_money_refusal(user), code="entry_company_share")
 
 
 def _two_months_after(day: date) -> date:

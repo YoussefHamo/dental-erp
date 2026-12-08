@@ -12,11 +12,12 @@ import { useLoadFailure } from "../../../design-system/useLoadFailure";
 
 const errText = (err: unknown): string => {
   if (err instanceof ApiError) {
+    // Worded per role by the server, so each reader sees the route they have (Youssef, 8 Dec).
+    if (err.code === "entry_company_share" && err.message) return err.message;
     const known: Record<string, string> = {
       undo_not_requested: "undo.err.closed",
       undo_decision_note_required: "undo.err.note",
       no_open_shift: "undo.err.no_shift",
-      entry_company_share: "undo.err.company_share",
       invoice_discount_blocks_undo: "undo.err.discount",
     };
     const key = known[err.code];

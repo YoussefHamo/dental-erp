@@ -46,7 +46,6 @@ function errorText(err: unknown): string {
       undo_reason_required: "undo.err.reason",
       undo_open: "undo.err.open",
       entry_not_completed: "undo.err.not_completed",
-      entry_company_share: "undo.err.company_share",
       no_open_shift: "undo.err.no_shift",
       undo_not_requested: "undo.err.closed",
       invoice_discount_blocks_undo: "undo.err.discount",
@@ -66,8 +65,11 @@ function errorText(err: unknown): string {
  *  this dialog - the undo request - rather than the undo path's own wording, which the desk reading
  *  this screen has already ruled out (reviewer, 8 Dec). */
 function exitErrorText(err: unknown): string {
-  if (err instanceof ApiError && err.code === "entry_company_share") {
-    return t("pt.chart.err.company_share");
+  // The refusal names the route the person reading it actually has, so it comes from the server:
+  // one fixed sentence here was telling the accountant to file a request he cannot file
+  // (Youssef, 8 Dec).
+  if (err instanceof ApiError && err.code === "entry_company_share" && err.message) {
+    return err.message;
   }
   return errorText(err);
 }

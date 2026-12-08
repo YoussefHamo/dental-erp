@@ -477,13 +477,18 @@ describe("the buttons that act on a recorded procedure", () => {
     await waitFor(() => expect(calls).toBe(2));
   });
 
-  it("says the undo request is the route when the row carries company money", async () => {
+  it("shows the server's route for this role when the row carries company money", async () => {
+    // The refusal names the route the reader actually has, so it is the server's sentence that
+    // must reach the dialog - one fixed sentence here told the accountant to file a request he
+    // cannot file (Youssef, 8 Dec).
+    const refusal =
+      "الإجراء عليه حصة شركة. ابعت طلب تراجع عن الإكمال، والطلب بيتعتمد من اللي معاه اعتماد التراجع.";
     server.use(
       ...base(managerMe),
       one(row(5, "16", "completed", { company_money: true })),
       http.patch("/api/v1/chart/entries/5/", () =>
         HttpResponse.json(
-          { error: { code: "entry_company_share", message: "x", field_errors: {} } },
+          { error: { code: "entry_company_share", message: refusal, field_errors: {} } },
           { status: 409 },
         ),
       ),
@@ -493,7 +498,7 @@ describe("the buttons that act on a recorded procedure", () => {
     const dialog = await screen.findByRole("dialog", { name: ar["pt.chart.revert_title"] });
     await userEvent.type(within(dialog).getByLabelText(ar["pt.chart.revert_reason"]), "السن الغلط");
     await userEvent.click(within(dialog).getByRole("button", { name: ar["pt.chart.revert_confirm"] }));
-    expect(await within(dialog).findByText(ar["pt.chart.err.company_share"])).toBeInTheDocument();
+    expect(await within(dialog).findByText(refusal)).toBeInTheDocument();
   });
 
   it("gives the delete to a chart.complete holder who holds no chart.uncomplete", async () => {
