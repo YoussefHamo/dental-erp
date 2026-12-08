@@ -262,6 +262,13 @@ class PrescriptionListCreateView(PatientScopedView):
 
 
 class ConsentListCreateView(PatientScopedView):
+    """The patient's signed consents, kept for the history that already exists.
+
+    The consent screen was removed on 8 December 2026 and nothing in the browser calls this any
+    more. The endpoint stays so the rows that are already there can still be read; it is not a
+    screen waiting to be rebuilt.
+    """
+
     parser_classes = [MultiPartParser, FormParser]
     permission_map = {"GET": P.PATIENTS_READ, "POST": P.PATIENTS_MEDICAL}
     pagination_class = DefaultPagination
@@ -290,7 +297,10 @@ class ConsentListCreateView(PatientScopedView):
 
 
 class ConsentSignatureView(PatientScopedView):
-    """The signature image on a signed consent. Authenticated and branch-scoped, like the x-ray."""
+    """The signature image on a signed consent. Authenticated and branch-scoped, like the x-ray.
+
+    The consent screen was removed on 8 December 2026; this stays for the rows already attached.
+    """
 
     permission_map = {"GET": P.PATIENTS_READ}
 
