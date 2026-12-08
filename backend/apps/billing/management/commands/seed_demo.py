@@ -1,20 +1,22 @@
 """One command that makes a click-through demo: users, patients, schedule, prices, a shift and one
-invoice. Synthetic data only. Refuses to run unless DEMO_USERS_ENABLED=1 (and never on a TLS
-production-like setup, which seed_demo_users enforces). Safe to run twice."""
+invoice. Synthetic data only. Refuses to run unless DEMO_USERS_ENABLED=1 and
+DEMO_DATABASE_CONFIRMED=1, the guard seed_demo_users owns: the first says "seed demo accounts", the
+second says "this database is a demo one". Safe to run twice."""
 
 from __future__ import annotations
 
 from datetime import date, datetime, time
 
 from django.core.management import call_command
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import BaseCommand
 
 from apps.billing.management.commands.seed_demo_billing import CATALOGUE
 from apps.billing.models import DoctorGrade, Invoice, Payment, Procedure, ProcedurePrice
 from apps.billing.services import invoices, payments, shifts
 from apps.billing.services.common import CAIRO, first_counter_id, open_shift_of
 from apps.core.management.commands.seed_demo_users import check_demo_allowed
-from apps.core.models import Branch, User
+from apps.core.models import AuditAction, Branch, Role, User
+from apps.core.services.audit import record_audit
 from apps.insurance.models import Company
 from apps.insurance.services import companies as company_service
 from apps.patients.models import Patient
@@ -41,16 +43,31 @@ DEMO_CARD = "NC-2026-0042"
 BASE_DAY = date(2026, 12, 5)
 
 
-def _owner() -> User:
+def _owner(password: str) -> User:
     """The owner the demo money is attributed to, found by role rather than by a seeded id.
 
     seed_demo_users no longer creates an owner: that account belongs to the deployment (seed_owner),
     its password is its holder's, and a seed must not be able to overwrite it (Youssef, 8 Dec). A
-    demo database therefore needs seed_owner first, and says so instead of failing on a lookup.
+    demo database that has no owner at all gets the demo's own placeholder - the same one
+    seed_demo_centre makes - so the one-command demo still works on a fresh database. It is only
+    ever created when there is no owner to touch, and the demo guard has already passed.
     """
     owner = User.objects.filter(role__code="owner").order_by("pk").first()
-    if owner is None:
-        raise CommandError("Run seed_owner first: the demo attributes company money to the owner.")
+    if owner is not None:
+        return owner
+    owner = User.objects.create_user(
+        employee_id="EMP-CENTRE-OWNER",
+        password=password,
+        full_name="مالك المركز التجريبي",
+        role=Role.objects.get(code="owner"),
+    )
+    record_audit(
+        action=AuditAction.CREATE,
+        actor=owner,
+        object_type="core.User",
+        object_id=owner.pk,
+        after={"password_changed": True, "source": "seed_demo"},
+    )
     return owner
 
 
@@ -58,7 +75,7 @@ class Command(BaseCommand):
     help = "Seed a complete local demo (synthetic data). Needs DEMO_USERS_ENABLED=1."
 
     def handle(self, *args, **options):
-        check_demo_allowed()  # first: a refused run must not write anything
+        password = check_demo_allowed()  # first: a refused run must not write anything
         call_command("seed_core")
         call_command("seed_demo_users")  # refuses unless enabled, validates the password
         branch = Branch.objects.get(code="MI")
@@ -113,13 +130,14 @@ class Command(BaseCommand):
             # does not exist yet cannot be dated (the reviewer read a cash payment stamped with the
             # moment the command ran, against an invoice dated 2026-12-05).
             self._stamp_day(inv)
-        self._corporate(reception, branch)
+        self._corporate(reception, branch, password)
         # The owner works in every branch: their screens and the switcher cover the whole center.
         # Set here rather than by hand, or a rebuild is not reproducible.
-        _owner().branches.set(Branch.objects.filter(is_deleted=False))
+        _owner(password).branches.set(Branch.objects.filter(is_deleted=False))
         self.stdout.write(
             "demo ready: EMP-1042 reception, EMP-2001 manager, EMP-3001 accountant, "
-            "EMP-4001 doctor (password: DEMO_USER_PASSWORD)"
+            "EMP-4001 doctor (password: DEMO_USER_PASSWORD); the owner is this deployment's own, "
+            "or EMP-CENTRE-OWNER on a database that had none"
         )
 
     def _stamp_day(self, invoice: Invoice) -> None:
@@ -134,10 +152,10 @@ class Command(BaseCommand):
         invoice.invoice_date = BASE_DAY
         invoice.issued_at = stamp
 
-    def _corporate(self, reception: User, branch: Branch) -> None:
+    def _corporate(self, reception: User, branch: Branch, password: str) -> None:
         """Two contracted companies with different price lists, one corporate patient and one
         issued corporate invoice (priced from that company's list)."""
-        owner = _owner()
+        owner = _owner(password)
         made = {}
         for name, percent in COMPANIES:
             company = Company.objects.filter(name=name).first() or company_service.create_company(

@@ -70,7 +70,7 @@ You need Docker Desktop (or Docker Engine with the compose plugin), started, and
    ```
    docker compose -f docker-compose.setup.yml run --rm setup
    docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build -d --wait --wait-timeout 300
-   docker compose exec -e DEMO_USERS_ENABLED=1 api python manage.py seed_demo
+   docker compose exec -e DEMO_USERS_ENABLED=1 -e DEMO_DATABASE_CONFIRMED=1 api python manage.py seed_demo
    ```
    (If you have `make`, `make demo` does exactly these three.)
 
@@ -92,12 +92,15 @@ You need Docker Desktop (or Docker Engine with the compose plugin), started, and
 | EMP-2001 | Branch manager (MI, SM, NS) |
 | EMP-3001 | Accountant |
 | EMP-4001 | Doctor |
-| EMP-9001 | Owner |
 
 The demo adds 6 invented patients (their source is marked `DEMO`), two doctors with working hours and a day of
 appointments, a price list, an open cash shift and one issued invoice with a part payment. Running the last
-command again adds no second copy, and it sets every demo password to the current `DEMO_USER_PASSWORD`.
-`DEMO_USERS_ENABLED=1` is set for that one command only. Do not use the demo on a real server.
+command again adds no second copy, and it sets every demo account's password to the current
+`DEMO_USER_PASSWORD`. It never touches an owner account: the owner of a real centre keeps his own
+password, and a database that has no owner yet gets a placeholder one, `EMP-CENTRE-OWNER`, with the
+demo password. `DEMO_USERS_ENABLED=1` and `DEMO_DATABASE_CONFIRMED=1` are set for that one command
+only - the second says the database is a demo one, and nothing infers it from the settings. Do not
+use the demo on a real server.
 
 ## Running it
 
@@ -105,7 +108,7 @@ Docker (full stack, serves the app on http://localhost:8080):
 
 ```
 make up          # creates .env with generated secrets, builds, starts, seeds centre/branches/roles
-make seed-demo   # optional, local only: EMP-1042 reception, EMP-2001 manager, EMP-9001 owner
+make seed-demo   # optional, local only: EMP-1042 reception, EMP-2001 manager, EMP-3001 accountant
 ```
 
 The demo password is the generated `DEMO_USER_PASSWORD` in `.env`. Nothing seeds on container start.
