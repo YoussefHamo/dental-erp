@@ -56,6 +56,7 @@ from apps.billing.models import (
     Payment,
     PaymentKind,
 )
+from apps.billing.services.common import late_drops_pt
 from apps.chart.models import ProcedureStatus, ToothEntry
 
 
@@ -419,6 +420,10 @@ def _rows(patient_id: int) -> list[Row]:
     unbilled = ToothEntry.objects.filter(
         patient_id=patient_id, status=ProcedureStatus.COMPLETED
     ).filter(Q(invoice_line__isnull=True) | Q(invoice_line__invoice__status=InvoiceStatus.DRAFT))
+    issued = Invoice.objects.filter(patient_id=patient_id, status=InvoiceStatus.ISSUED)
+    # A decision that took money back off an issued bill never enters the bill itself, so it is its
+    # own row here and it moves the balance (Main, 8 Dec). A decision that put money onto the
+    # patient is already a second bill, and would be counted twice if it were a row as well.
     for adjustment in EntryAdjustment.objects.filter(entry__in=unbilled, is_deleted=False).order_by(
         "applied_at", "pk"
     ):
@@ -429,6 +434,22 @@ def _rows(patient_id: int) -> list[Row]:
                 label="تسوية",
                 reference="",
                 amount_pt=adjustment.patient_share_delta_pt,
+                at=adjustment.applied_at,
+                exists_at=adjustment.applied_at,
+            )
+        )
+    # The same decision on a bill that is already out: the row carries the whole drop, and what he
+    # paid beyond the bill's new ask is a credit the refund requests name, so the rows add up to
+    # the same figure the balance does.
+    for drop in late_drops_pt(issued):
+        adjustment = drop["adjustment"]
+        rows.append(
+            Row(
+                date=_day(adjustment.applied_at),
+                kind="adjustment",
+                label="تسوية",
+                reference="",
+                amount_pt=-drop["amount_pt"],
                 at=adjustment.applied_at,
                 exists_at=adjustment.applied_at,
             )

@@ -16,6 +16,7 @@ import pytest
 from django.db import IntegrityError, transaction
 
 from apps.billing.models import Invoice, InvoiceLine, InvoiceStatus, Procedure, ProcedurePrice
+from apps.billing.selectors import patient_balance_pt
 from apps.billing.services.completed import (
     company_share_pt,
     create_draft_from_entries,
@@ -249,22 +250,36 @@ def test_a_late_edited_total_bills_the_extra_beside_the_first_bill(world, priced
     assert others[0].total_pt == 5_000
 
 
-def test_an_edited_total_that_owes_the_patient_money_is_refused(world, priced_type, reviewer):
-    """Handing money back is the refund path's job, not a silent edit of a printed bill."""
+def test_an_edited_total_that_owes_the_patient_money_is_recorded_beside_the_bill(
+    world, priced_type, reviewer
+):
+    """A later answer that leaves the patient owing less is recorded, never refused (Main, 8 Dec).
+
+    The bill that is already out stays exactly as printed, the drop sits beside it in its own
+    adjustment row, and his balance follows that row. Handing money back is the refund path's job
+    only when he has actually paid: here he has not, so nothing but the balance moves.
+    """
     _, patient_id = company_patient(world, coverage="90.00")
     entry, first = completed(world, priced_type, patient_id)
     decide(reviewer, first, insurance_amount="2250.00")
     set_entry_status(user=world["doctor"], entry=entry, status="completed")
     entry.refresh_from_db()
-    before = patient_share_pt(entry)
+    owner = world["users"]["owner"]
+    bill = Invoice.objects.get(patient_id=patient_id, status=InvoiceStatus.ISSUED)
+    bill_number, bill_total = bill.number, bill.total_pt
+    assert (bill_total, patient_balance_pt(owner, patient_id)) == (25_000, 25_000)
 
     second = ask_again(world, entry)
     r = decide(reviewer, second, total_amount="2000.00", insurance_amount="1900.00")
-    assert r.status_code == 409, r.json()
-    assert r.json()["error"]["code"] == "entry_invoiced_credit_needed"
+    assert r.status_code == 200, r.json()
     entry.refresh_from_db()
-    assert patient_share_pt(entry) == before
-    assert not EntryAdjustment.objects.filter(entry=entry).exists()
+    assert entry_money(entry) == (200_000, 190_000, 10_000)
+    row = EntryAdjustment.objects.get(entry=entry)
+    assert (row.company_share_delta_pt, row.patient_share_delta_pt) == (-35_000, -15_000)
+    # The printed bill did not move, and what he owes is what he still owes it.
+    bill.refresh_from_db()
+    assert (bill.number, bill.total_pt) == (bill_number, bill_total)
+    assert patient_balance_pt(owner, patient_id) == 10_000
 
 
 def test_typing_the_total_the_row_already_shows_is_not_an_edit(world, priced_type, reviewer):

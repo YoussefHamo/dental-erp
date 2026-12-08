@@ -732,9 +732,11 @@ def _apply_late_decision(
     When the decision also edits the total (Youssef, 7 Dec), that total is this procedure's price
     from now on: the price, the company's share and the patient's share all move together in one
     row, the patient carrying what the company does not, and the settings price is not touched.
-    When the procedure is already on an invoice, the extra the patient now owes is billed beside
-    that invoice's line rather than left unrecorded: the line stays exactly as it was. Returns the
-    company share the entry comes to.
+    When the procedure is already on an invoice, the bill is never edited either way. If the patient
+    now owes more, that extra is billed beside the invoice's line. If he now owes less, the drop
+    comes off his balance and whatever he already handed over beyond it waits as a refund request
+    on the refunds screen (rule 14 keeps the payout the owner's action). Returns the company share
+    the entry comes to.
     """
     from apps.insurance.models import ClaimBatchStatus, ClaimLine
 
@@ -767,15 +769,6 @@ def _apply_late_decision(
     patient_delta = patient_share - carried_patient
     gross_delta = gross - carried_gross
     invoiced = entry.invoice_line_id is not None
-    if invoiced and patient_delta < 0:
-        # The patient now owes less than the bill says. Handing money back to someone who may
-        # already have paid it is the refund path's job, not a silent edit of a printed bill, so
-        # this direction stays refused until that path reaches it.
-        raise InvariantViolation(
-            "This procedure is billed for more than the patient now owes; the patient is owed "
-            "the difference, which the refund path handles.",
-            code="entry_invoiced_credit_needed",
-        )
     if company_delta or patient_delta or gross_delta:
         EntryAdjustment.objects.create(
             entry=entry,
@@ -794,6 +787,19 @@ def _apply_late_decision(
         from apps.billing.services.completed import charge_moved_to_patient
 
         charge_moved_to_patient(entry, patient_delta, actor=user, ip=ip)
+    if invoiced and patient_delta < 0:
+        # The company took back money the issued bill already asks the patient for. The bill is
+        # never edited: the adjustment row above is the record, his balance follows it, and money
+        # he already handed over is settled by the one function the refund path also calls, so a
+        # remainder can never be stranded (Main, 8 Dec; rule 14 keeps the payout the owner's act).
+        from apps.billing.services.refunds import settle_owed_back
+
+        settle_owed_back(
+            invoice_id=entry.invoice_line.invoice_id,
+            user=user,
+            reason=request.reason or "",
+            ip=ip,
+        )
     # The month's claim follows the decision while the batch is still open (rule 36).
     from apps.insurance.services.claims import sync_line
 

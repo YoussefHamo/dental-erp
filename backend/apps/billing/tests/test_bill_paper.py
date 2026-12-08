@@ -118,8 +118,11 @@ def test_a_reversal_of_a_discounted_line_prints_the_net_that_closes(world):
         kind=LineKind.REVERSAL,
         reversal_of=charge,
     )
+    # The undo recomputes the invoice off its lines and saves it; do the same here, so the paper is
+    # read against an end state and not against a stale row (review, 8 Dec).
     invoice = charge.invoice
     apply_totals(invoice, totals_from_lines(invoice))
+    invoice.save(update_fields=["gross_pt", "discount_pt", "total_pt"])
 
     data = paper(world, inv["id"])
     assert len(data["lines"]) == 2
@@ -131,3 +134,6 @@ def test_a_reversal_of_a_discounted_line_prints_the_net_that_closes(world):
     gross_minus_discounts = pt(data["gross"]) - pt(data["line_discount"])
     assert nets == gross_minus_discounts == 0
     assert data["total"] == "0.00"
+    # And the end state agrees: the invoice owes nothing and holds no credit.
+    assert data["remaining_now"] == "0.00"
+    assert data["credit"] == "0.00"

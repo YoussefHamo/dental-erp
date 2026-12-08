@@ -27,6 +27,32 @@ def net_paid(invoice_id: int) -> int:
     return int(agg["paid"] or 0) - int(agg["back"] or 0)
 
 
+def late_drops_pt(invoices) -> list[dict]:
+    """Every drop a late company decision put beside these bills, oldest decision first.
+
+    The bill itself is never edited (rule 35), so its own total still asks for money these rows
+    took off. The full amount of each row is returned: the statement prints what the company took
+    back, and what the patient handed over beyond that is settled as a refund request, so the rows
+    and the balance tell one story (Main, 8 Dec). `[{"adjustment": row, "amount_pt": counted}]`.
+    """
+    from apps.insurance.models import EntryAdjustment
+
+    bills = list(invoices)
+    out: list[dict] = []
+    drops = (
+        EntryAdjustment.objects.filter(
+            entry__invoice_line__invoice__in=bills,
+            patient_share_delta_pt__lt=0,
+            is_deleted=False,
+        )
+        .select_related("entry__invoice_line")
+        .order_by("applied_at", "pk")
+    )
+    for adjustment in drops:
+        out.append({"adjustment": adjustment, "amount_pt": -adjustment.patient_share_delta_pt})
+    return out
+
+
 def advances_applied_pt(invoice_id: int) -> int:
     """Deposits this invoice has taken (MONEY-RULES 31). Part of what it has received."""
     agg = AdvanceUse.objects.filter(invoice_id=invoice_id, is_deleted=False).aggregate(
