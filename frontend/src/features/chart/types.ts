@@ -61,6 +61,8 @@ export interface ToothEntry {
    * red on a rejection, the muted dash when nobody asked.
    */
   claim_band: ClaimBand | null;
+  /** The row's money from the server, the same tuple the band is read off. Null when unpriced. */
+  money: { total: string; company: string; patient: string } | null;
   /** The latest undo that was not taken back; null when none was ever asked. */
   undo: UndoRow | null;
   created_at: string;

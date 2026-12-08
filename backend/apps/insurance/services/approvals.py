@@ -601,24 +601,27 @@ def claim_colours(entries) -> dict[int, tuple[str | None, str | None]]:
         )
     }
     prices: dict[tuple, int] = {}
-    out: dict[int, tuple[str | None, str | None]] = {}
+    out: dict[int, tuple[str | None, str | None, tuple[int, int, int] | None]] = {}
     for entry in entries:
-        if entry.patient.payer_type != "corporate":
-            out[entry.pk] = (None, None)
-            continue
         answer = answers.get(entry.pk)
         if entry.gross_pt is not None:
-            total, company, _patient = _money_from(
-                entry, answer, deltas.get(entry.pk, (0, 0, 0)), 0
-            )
+            total, company, patient = _money_from(entry, answer, deltas.get(entry.pk, (0, 0, 0)), 0)
         else:
             key = _price_key(entry)
             if key not in prices:
                 prices[key] = _book_price(entry)
-            total, company, _patient = _money_from(entry, answer, (0, 0, 0), prices[key])
+            total, company, patient = _money_from(entry, answer, (0, 0, 0), prices[key])
+        # The row's money travels with its colour, from the same tuple the colour is read off, so a
+        # screen can never show a number that disagrees with the pill beside it (Youssef, 8 Dec).
+        # None when the procedure has no price at all: an unpriced row is not a row priced at zero.
+        money = None if total <= 0 else (total, company, patient)
+        if entry.patient.payer_type != "corporate":
+            out[entry.pk] = (None, None, money)
+            continue
         out[entry.pk] = (
             answer.status if answer is not None else "none",
             _band_of(answer, total, company),
+            money,
         )
     return out
 

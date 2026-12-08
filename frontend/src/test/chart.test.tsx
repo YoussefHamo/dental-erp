@@ -266,3 +266,36 @@ describe("treatment plans", () => {
     expect(await screen.findByText(ar["pt.plan.denied"])).toBeInTheDocument();
   });
 });
+
+describe("the money on a chart row", () => {
+  const row = (id: number, tooth: string, surface: string, money: unknown) => ({
+    id, dentition: "permanent", tooth, procedure_type: types[0], surface, status: "planned",
+    doctor: { id: 4, name: "د. أحمد سمير" }, note: "", created_at: "2026-12-04T10:00:00Z",
+    claim_status: money ? "approved" : "none", claim_band: money ? "full" : "none", money,
+  });
+
+  it("prints the three figures and the surface beside the colour", async () => {
+    server.use(
+      ...base(doctorMe),
+      http.get("/api/v1/patients/7/chart/", () =>
+        HttpResponse.json(
+          chart([
+            row(1, "16", "whole", { total: "2,500.00", company: "2,500.00", patient: "0.00" }),
+            row(2, "26", "", null),
+          ]),
+        ),
+      ),
+    );
+    await openChart();
+    const rows = await screen.findAllByRole("row");
+    const priced = rows.find((r) => r.textContent?.includes("16"));
+    expect(priced?.textContent).toContain("2,500.00");
+    expect(priced?.textContent).toContain("whole");
+
+    // A procedure nobody has priced shows a dash in all three columns, never 0.00: an unpriced row
+    // and a row priced at zero are different things.
+    const unpriced = rows.find((r) => r.textContent?.includes("26"));
+    expect(unpriced?.textContent).not.toContain("0.00");
+    expect((unpriced?.textContent?.match(/—/g) ?? []).length).toBeGreaterThanOrEqual(4);
+  });
+});

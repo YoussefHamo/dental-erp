@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
+from apps.billing.money import fmt_egp
 from apps.chart import services as chart_services
 from apps.chart.models import (
     Dentition,
@@ -15,7 +16,7 @@ from apps.chart.models import (
     UndoStatus,
 )
 from apps.core.api.base import StrictSerializer
-from apps.insurance.services.approvals import claim_band, claim_status_of
+from apps.insurance.services.approvals import claim_band, claim_status_of, entry_money
 
 
 class EntryCreateSerializer(serializers.Serializer):
@@ -74,10 +75,23 @@ def entry_out(e: ToothEntry, user=None, colours: dict | None = None) -> dict:
     the database a fixed number of times whatever the number of procedures, instead of eleven
     times a row (reviewer, 7 Dec).
     """
-    if colours is None:
+    if colours is None or e.pk not in colours:
         claim_status, band = claim_status_of(e), claim_band(e)
+        raw_money = entry_money(e)
     else:
-        claim_status, band = colours.get(e.pk) or (claim_status_of(e), claim_band(e))
+        claim_status, band, raw_money = colours[e.pk]
+    # The row's money, read from the same figures the colour is read from, so the numbers and the
+    # pill can never disagree in front of a patient (Youssef, 8 Dec). A procedure nobody has priced
+    # answers None rather than 0.00: zero would read as the clinic charging nothing.
+    money = (
+        None
+        if raw_money is None or raw_money[0] <= 0
+        else {
+            "total": fmt_egp(raw_money[0]),
+            "company": fmt_egp(raw_money[1]),
+            "patient": fmt_egp(raw_money[2]),
+        }
+    )
     undo = undo_out(e.latest_undo) if e.latest_undo else None
     if undo is not None and user is not None and undo["status"] == "requested":
         # The waiting line names its decider and says "your reply" when it is the viewer's
@@ -101,6 +115,8 @@ def entry_out(e: ToothEntry, user=None, colours: dict | None = None) -> dict:
         # when the company covers the whole price, yellow when the patient carries a share, blue
         # while the request is out, red on a rejection, and the muted dash when nobody asked.
         "claim_band": band,
+        # المبلغ، جزء الشركة، جزء المريض (Youssef, 8 Dec).
+        "money": money,
         # The undo, right on the entry (spec 04): the next doctor who opens this tooth sees that
         # a completion was undone and why, without opening the audit.
         "undo": undo,
