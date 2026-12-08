@@ -152,6 +152,36 @@ describe("the medical file's clinical documents", () => {
     expect(cells.getByText("300.00")).toBeInTheDocument();
     expect(cells.getByText(ar["approvals.status.approved"])).toBeInTheDocument();
   });
+  it("keeps the row adding up before the company has answered", async () => {
+    // A pending row carries no approved figure. A dash beside the full price read as
+    // price = nothing + everything, so the row shows what was asked for and what is left of the
+    // price after it (reviewer, 8 Dec).
+    server.use(
+      ...base,
+      http.get("/api/v1/approvals/", () =>
+        HttpResponse.json([
+          {
+            id: 12, entry: 34, patient: 7, patient_name: "مروة عبد الرحمن",
+            tooth: "36", procedure: "حشو ضرس", company: { id: 2, name: "أكسا" },
+            coverage_percent: "62.5", medical_card_number: "NC-2026-0099", status: "requested",
+            requested_amount: "500.00", approved_percent: null, approved_amount: null,
+            total_amount: "800.00", total_overridden: false, patient_amount: "800.00",
+            reason: "", reversed_after_sent: false, sent_at: "2026-12-04T09:00:00Z",
+            decided_at: null, decided_by: null, reask_reason: "",
+            previous_rejection: null,
+          },
+        ]),
+      ),
+    );
+    await openTab("patients.tab.approvals");
+    const row = (await screen.findByText("حشو ضرس")).closest("tr");
+    const cells = within(row as HTMLElement);
+    expect(cells.getByText("800.00")).toBeInTheDocument();
+    expect(cells.getByText("500.00")).toBeInTheDocument();
+    expect(cells.getByText("300.00")).toBeInTheDocument();
+    expect(cells.queryByText("—")).not.toBeInTheDocument();
+    expect(cells.getByText(ar["approvals.status.requested"])).toBeInTheDocument();
+  });
 
   it("labels every audit field in Arabic and keeps a value's own order", async () => {
     server.use(
