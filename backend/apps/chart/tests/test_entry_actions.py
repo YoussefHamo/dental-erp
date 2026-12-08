@@ -413,6 +413,11 @@ def test_the_owners_delete_reverses_company_money_then_takes_the_row_off(world, 
     ).exists()
     deleted = AuditLog.objects.get(action="chart.entry.delete", object_id=str(entry.pk))
     assert deleted.reason == "اتسجلت على السن الغلط"
+    # What the row WAS, not what the reversal left behind (reviewer, 8 Dec): the log would
+    # otherwise say planned with no money, which is the one thing it exists to keep.
+    assert deleted.before["status"] == "completed"
+    assert deleted.before["company_share_pt"] > 0
+    assert deleted.before["patient_share_pt"] > 0
 
 
 def test_the_owners_revert_leaves_the_row_at_planned_with_the_reversal_beside_it(world, ctype):

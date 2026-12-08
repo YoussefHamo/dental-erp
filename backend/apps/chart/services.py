@@ -336,6 +336,18 @@ def delete_entry(
             "Deleting a procedure needs chart.uncomplete or chart.complete."
         )
     text = _delete_reason(reason)
+    # Read before anything moves (reviewer, 8 Dec): the log says what the row WAS, not what the
+    # reversal left behind. On a company-money row the undo runs first, so a snapshot taken after it
+    # would say planned with no money and lose the very thing the row is kept for. The money the
+    # reversal moved is on the reversal's own rows.
+    before = {
+        "status": entry.status,
+        "tooth": entry.tooth,
+        "procedure": entry.procedure_type.name_ar,
+        "gross_pt": entry.gross_pt,
+        "company_share_pt": entry.company_share_pt,
+        "patient_share_pt": entry.patient_share_pt,
+    }
     if _carries_company_money(entry):
         # The reversal first, then the row leaves (Youssef, 07:53): a live claim line must never
         # outlive the entry it points at.
@@ -354,25 +366,16 @@ def delete_entry(
         from apps.billing.services.completed import release_completion_line
 
         # The same release the revert does: a draft that nothing is paid on lets the line go, an
-        # issued or paid one refuses and says so.
-        # Open, and named so the reviewer sees it rather than finds it: a completion issues its own
-        # bill, so a priced completion answers entry_invoiced here until that bill is voided. The
-        # route that keeps a reversal line is the undo request; whether this button should take that
-        # route instead is Youssef's money decision (raised, 8 Dec).
+        # issued or paid one refuses and says so. Settled by Youssef on 8 Dec: a completion issues
+        # its own bill, a freshly completed row has no line, a draft line is released, and only an
+        # issued bill refuses - there the honest routes are voiding the invoice or the undo request,
+        # and this button takes neither.
         if not release_completion_line(entry, actor=user, ip=ip):
             raise InvariantViolation(
                 "This procedure is on an invoice. Void the invoice first.",
                 code="entry_invoiced",
             )
         entry.refresh_from_db()
-    before = {
-        "status": entry.status,
-        "tooth": entry.tooth,
-        "procedure": entry.procedure_type.name_ar,
-        "gross_pt": entry.gross_pt,
-        "company_share_pt": entry.company_share_pt,
-        "patient_share_pt": entry.patient_share_pt,
-    }
     entry.updated_by = user
     entry.deleted_by = user
     entry.delete()

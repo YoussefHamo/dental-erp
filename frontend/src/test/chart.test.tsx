@@ -446,6 +446,37 @@ describe("the buttons that act on a recorded procedure", () => {
     );
   });
 
+  it("asks for the reason when the press is the undo path's, not the row's figure", async () => {
+    // An adjustment-only row: its share is not in the figure the screen reads, so the press goes out
+    // reasonless and the undo path answers undo_reason_required. The desk gets the dialog with
+    // somewhere to type, not a message and a dead end (reviewer, 8 Dec).
+    let calls = 0;
+    server.use(
+      ...base(managerMe),
+      one(row(5, "16", "completed")),
+      http.patch("/api/v1/chart/entries/5/", async ({ request }) => {
+        calls += 1;
+        const body = (await request.json()) as { reason?: string };
+        if (!body.reason) {
+          return HttpResponse.json(
+            { error: { code: "undo_reason_required", message: "x", field_errors: {} } },
+            { status: 400 },
+          );
+        }
+        return HttpResponse.json(row(5, "16", "planned"));
+      }),
+    );
+    await openChart();
+    await userEvent.click(await screen.findByRole("button", { name: ar["pt.chart.revert"] }));
+    const dialog = await screen.findByRole("dialog", { name: ar["pt.chart.revert_title"] });
+    await userEvent.type(
+      within(dialog).getByLabelText(ar["pt.chart.revert_reason"]),
+      "الشركة رجعت بعد الإكمال",
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: ar["pt.chart.revert_confirm"] }));
+    await waitFor(() => expect(calls).toBe(2));
+  });
+
   it("says the undo request is the route when the row carries company money", async () => {
     server.use(
       ...base(managerMe),
