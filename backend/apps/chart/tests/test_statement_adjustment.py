@@ -6,9 +6,11 @@ carry it too, as its own row, or a late approval would change what he owes witho
 
 from __future__ import annotations
 
-import pytest
-from django.utils import timezone
+from datetime import datetime
 
+import pytest
+
+from apps.appointments.services.schedule import CAIRO
 from apps.billing.selectors import patient_balance_pt
 from apps.billing.services.statement import patient_statement
 from apps.chart.tests.test_undo_money import complete, draft_before_completion
@@ -46,7 +48,9 @@ def test_a_late_decision_shows_as_its_own_row(world, patient, priced_type):
     assert [r["kind"] for r in data["rows"]] == ["charge", "adjustment"]
     adjustment = data["rows"][1]
     assert adjustment["amount_pt"] == 50_000
-    assert adjustment["date"] == timezone.localdate().isoformat()
+    # The statement dates its rows by the clinic's day, not by UTC: between midnight and 2am in
+    # Cairo those are two different dates (Main, 7 Dec).
+    assert adjustment["date"] == datetime.now(CAIRO).date().isoformat()
     assert [r["balance_pt"] for r in data["rows"]] == [300_000, 350_000]
     assert data["totals"]["remaining_pt"] == 350_000
     assert data["totals"]["remaining_pt"] == patient_balance_pt(

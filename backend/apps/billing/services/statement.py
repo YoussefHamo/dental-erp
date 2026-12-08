@@ -194,6 +194,128 @@ def bill_as_of(payment: Payment) -> dict:
     }
 
 
+def bill_paper(patient_id: int, invoice_id: int) -> dict:
+    """One bill's own paper, built from the ledger rather than from a stored document.
+
+    The paper prints the bill's lines, its discounts and its total, every payment taken against it
+    with the drawer it landed in and when, and what is left. The one kind of line that can appear
+    after the bill was issued is the doctor's reversal, and it prints: the paper has to close, and
+    a bill that says 3,000 while the ledger says nothing is owed contradicts the system that
+    printed it (review, 8 Dec). The figures that move after issue - what is left, the credit the
+    clinic holds - carry that in words.
+    """
+    inv = Invoice.objects.select_related("patient", "branch__center", "doctor").get(
+        pk=invoice_id, patient_id=patient_id
+    )
+    # A draft has no issue moment yet, and its row is written before its own lines, so filtering a
+    # draft by its created_at would print an empty bill. For a draft the moment is now; for an
+    # issued bill it is the moment it was issued.
+    moment = None if inv.status == InvoiceStatus.DRAFT else (inv.issued_at or inv.created_at)
+    # Every line prints. Nothing can be added to an issued bill except a reversal, and a reversal
+    # that did not print would leave the paper's total disagreeing with the invoice's own.
+    lines = list(inv.lines.order_by("position"))
+    # The bill's money is read the way the invoice reads its own (totals_from_lines): a charge
+    # whose reversal is on the bill no longer stands, and neither its price nor its discount
+    # counts. The paper prints both lines, the reversal negative, so the lines add up to the
+    # printed gross and the total is the invoice's own.
+    reversed_ids = {
+        ln.reversal_of_id
+        for ln in lines
+        if ln.kind == LineKind.REVERSAL and ln.reversal_of_id is not None
+    }
+    standing = [ln for ln in lines if ln.kind != LineKind.REVERSAL and ln.pk not in reversed_ids]
+    gross = sum(ln.quantity * ln.unit_price_pt for ln in standing)
+    discount = sum(ln.discount_pt for ln in standing)
+    total = gross - discount - inv.invoice_discount_pt
+
+    def printed_total(line) -> int:
+        """A charge prints the price before its line discount; a reversal prints the net it stored,
+        negative, the way the invoice's own paper does. The stored net is what makes the printed
+        lines close: a reversal carries its charge's net, not quantity x price, so a charge with a
+        quantity or a line discount still reconciles (review, 8 Dec)."""
+        if line.kind == LineKind.REVERSAL:
+            return -line.total_pt
+        return line.quantity * line.unit_price_pt
+
+    paid_rows = [
+        row
+        for row in _rows(patient_id)
+        if row.invoice_id == inv.pk and row.kind in ("payment", "refund")
+    ]
+    paid = -sum(row.amount_pt for row in paid_rows)
+    # What is left is the invoice's own current figure, never this paper's as-issued arithmetic:
+    # a bill whose work was undone owes nothing and may owe the patient money, and a cancelled
+    # bill asks for nothing at all.
+    from apps.billing.selectors import invoice_money
+
+    money = invoice_money(inv)
+    # The paper says the bill changed after it was issued, in words, rather than leaving the
+    # reader to find out that the work was reversed.
+    late_reversals = [
+        line
+        for line in lines
+        if line.kind == LineKind.REVERSAL and moment is not None and line.created_at > moment
+    ]
+    changed = inv.status == InvoiceStatus.VOID or bool(late_reversals)
+    # How much came off the bill after it was issued, in money: the note says the amount rather
+    # than only that something changed.
+    cancelled = sum(-printed_total(line) for line in late_reversals)
+    return {
+        "invoice": {
+            "id": inv.pk,
+            "number": inv.number or "",
+            "date": inv.invoice_date.isoformat(),
+            "status": inv.status,
+            "doctor": inv.doctor.full_name if inv.doctor_id else "",
+        },
+        "clinic": {
+            "name_ar": inv.branch.center.name_ar,
+            "name_en": inv.branch.center.name_en,
+            "branch_ar": inv.branch.name_ar,
+            "branch_code": inv.branch.code,
+        },
+        "patient": {
+            "id": inv.patient_id,
+            "full_name": inv.patient.full_name,
+            "file_number": inv.patient.file_number,
+        },
+        "lines": [
+            {
+                "name_ar": line.name_ar,
+                "tooth": line.tooth,
+                "quantity": line.quantity,
+                "unit_price_pt": line.unit_price_pt,
+                "discount_pt": line.discount_pt,
+                "total_pt": printed_total(line),
+                "kind": line.kind,
+                "is_reversal": line.kind == LineKind.REVERSAL,
+            }
+            for line in lines
+        ],
+        "gross_pt": gross,
+        "line_discount_pt": discount,
+        "invoice_discount_pt": inv.invoice_discount_pt,
+        "total_pt": total,
+        "payments": [
+            {
+                "payment_id": row.payment_id,
+                "date": row.date.isoformat() if row.date else None,
+                "kind": row.kind,
+                "method": row.label,
+                "amount_pt": -row.amount_pt,
+                "shift": row.shift,
+            }
+            for row in paid_rows
+        ],
+        "paid_pt": paid,
+        "credit_pt": money["credit_pt"],
+        "cancelled_pt": cancelled,
+        "remaining_now_pt": money["remaining_pt"],
+        "changed_after_issue": changed,
+        "is_void": inv.status == InvoiceStatus.VOID,
+    }
+
+
 def balance_after_payment(patient_id: int, payment_id: int) -> int | None:
     """What the patient still owed right after that payment, from this ledger's own running balance.
 
@@ -243,6 +365,7 @@ def _rows(patient_id: int) -> list[Row]:
                 reference=(line.invoice.number or f"#{entry.pk}") if billed else f"#{entry.pk}",
                 amount_pt=entry.patient_share_pt or 0,
                 at=line.invoice.issued_at if billed else entry.completed_at,
+                invoice_id=line.invoice_id if billed else None,
                 exists_at=line.created_at if billed else entry.created_at,
             )
         )
@@ -266,6 +389,7 @@ def _rows(patient_id: int) -> list[Row]:
                 amount_pt=sign * line.total_pt,
                 at=line.invoice.issued_at,
                 exists_at=line.created_at,
+                invoice_id=line.invoice_id,
             )
         )
 
@@ -283,6 +407,7 @@ def _rows(patient_id: int) -> list[Row]:
                 amount_pt=-invoice.invoice_discount_pt,
                 at=invoice.issued_at,
                 exists_at=invoice.issued_at,
+                invoice_id=invoice.pk,
             )
         )
 

@@ -166,6 +166,47 @@ export interface StatementRow {
   invoice_id: number | null;
   shift: Drawer | null;
 }
+/** One bill's own paper, printed from the statement: the lines it was issued with, its discount and
+ *  its total as they stood then, every payment taken against it, and what is left on it now. */
+export interface BillPaperLine {
+  name_ar: string;
+  tooth: string | null;
+  quantity: number;
+  unit_price: Egp;
+  discount: Egp;
+  total: Egp;
+  kind: string;
+  is_reversal: boolean;
+}
+export interface BillPaperPayment {
+  payment_id: number;
+  date: string | null;
+  kind: string;
+  method: string;
+  amount: Egp;
+  shift: Drawer | null;
+}
+export interface BillPaper {
+  invoice: { id: number; number: string; date: string; status: InvoiceStatus; doctor: string };
+  clinic: { name_ar: string; name_en: string; branch_ar: string; branch_code: string };
+  patient: { id: number; full_name: string; file_number: string };
+  lines: BillPaperLine[];
+  payments: BillPaperPayment[];
+  gross: Egp;
+  line_discount: Egp;
+  invoice_discount: Egp;
+  total: Egp;
+  paid: Egp;
+  /** The credit the clinic holds on this bill, when an undo left the patient owed money. */
+  credit: Egp;
+  /** What came off the bill after it was issued, in money: 0.00 unless a reversal landed later. */
+  cancelled: Egp;
+  remaining_now: Egp;
+  /** True when the bill changed after it was issued: a reversal landed, or it was cancelled. */
+  changed_after_issue: boolean;
+  is_void: boolean;
+}
+
 /** The patient's own money, oldest first: what he was charged, what he paid, what is left. */
 export interface PatientStatement {
   patient: number;

@@ -1,5 +1,5 @@
 import { http } from "../../lib/http";
-import type { Advance, BillableEntry, CatalogueItem, Counter, Invoice, InvoiceBody, InvoiceRow, Method, PatientStatement, Receipt, RefundRequestRow, Shift, ShiftList } from "./types";
+import type { Advance, BillPaper, BillableEntry, CatalogueItem, Counter, Invoice, InvoiceBody, InvoiceRow, Method, PatientStatement, Receipt, RefundRequestRow, Shift, ShiftList } from "./types";
 
 export const catalogue = (branch: number, doctor: number, patient?: number) =>
   http.get<CatalogueItem[]>(`/billing/procedures/?branch=${branch}&doctor=${doctor}${patient ? `&patient=${patient}` : ""}`);
@@ -53,6 +53,8 @@ export const markVoucherPrinted = (id: number) =>
   http.post<RefundRequestRow>(`/refund-requests/${id}/voucher/`, {});
 export const setPlan = (id: number, parts: { due_date: string; amount: string }[]) =>
   http.put<Invoice>(`/invoices/${id}/installments/`, { parts });
+/** One bill's own paper: the statement's charge row prints it (Main, 8 Dec). */
+export const getBill = (id: number) => http.get<BillPaper>(`/invoices/${id}/bill/`);
 export const getReceipt = (id: number, payment?: number) =>
   http.get<Receipt>(`/invoices/${id}/receipt/${payment ? `?payment=${payment}` : ""}`);
 export const currentShift = (branch: number) => http.get<Shift | null>(`/shifts/current/?branch=${branch}`);

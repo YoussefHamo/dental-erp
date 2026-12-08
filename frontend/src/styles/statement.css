@@ -76,3 +76,35 @@
   .stmt-print__table th:nth-child(3), .stmt-print__table td:nth-child(3),
   .stmt-print__table th:nth-child(4), .stmt-print__table td:nth-child(4) { width: 30mm; }
 }
+
+/* The invoice number on a charge row is the way to that bill's own paper (Main, 8 Dec): it reads
+   as the number it is, and only the fact that it is a button says it prints. */
+.stmt__ref--bill {
+  padding: 0; border: 0; background: none; cursor: pointer; font: inherit; font-size: 10.5px;
+  color: var(--color-accent); text-decoration: underline;
+}
+@media print { .stmt__ref--bill { color: #000; text-decoration: none; } }
+
+/* One bill, one A4 page: its lines, its sums, every payment against it, and the one figure that
+   is as of now, labelled as such on the paper itself. */
+.bill-print__meta { display: flex; flex-wrap: wrap; gap: 4mm 8mm; font-size: 10.5pt; }
+.bill-print__lines .cell-num, .bill-print__payments .cell-num {
+  direction: ltr; unicode-bidi: isolate; text-align: right; white-space: nowrap;
+}
+.bill-print__lines th, .bill-print__payments th { font-size: 10.5pt; }
+/* An undo stays on the bill as its own negative line, said in words under the procedure's name:
+   the reader has to see that the money came off, not guess from a minus sign alone. */
+.bill-print__undo { font-size: 9.5pt; }
+.bill-print__sums { display: flex; flex-wrap: wrap; gap: 3mm 9mm; margin-block-start: 5mm; font-size: 11pt; }
+.bill-print__sums b { font-size: 12pt; direction: ltr; unicode-bidi: isolate; }
+.bill-print__total b { font-size: 13pt; }
+.bill-print__now { padding: 1mm 2mm; border: 1px solid #000; }
+.bill-print__h { font-size: 12pt; margin-block: 7mm 2mm; }
+.bill-print__none { font-size: 11pt; margin-block-start: 2mm; }
+.bill-print__note { font-size: 9pt; margin-block-start: 5mm; }
+/* A bill that runs long must not split a row across two sheets, and the reader of the second
+   sheet has to know which columns they are looking at. */
+.bill-print__lines thead, .bill-print__payments thead { display: table-header-group; }
+.bill-print__lines tr, .bill-print__payments tr { break-inside: avoid; page-break-inside: avoid; }
+.bill-print__void { margin: 0 0 4mm; padding: 2mm 3mm; border: 2px solid #000; font-size: 13pt; font-weight: 700; }
+.bill-print__changed { margin-block-start: 4mm; font-size: 10.5pt; font-weight: 600; }
