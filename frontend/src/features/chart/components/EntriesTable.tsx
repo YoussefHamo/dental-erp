@@ -354,7 +354,9 @@ export function EntriesTable({
                 </td>
                 <td>{t(`chart.status.${entry.status}` as Parameters<typeof t>[0])}</td>
                 <td>{entry.doctor?.name ?? "—"}</td>
-                <td>
+                {/* The badge keeps to this cell: its natural width is wider than the column, and
+                    an unclipped cell painted it over the actions column (Youssef, 8 Dec). */}
+                <td className="chart-entries__claim">
                   {band ? <ClaimBandPill band={band} /> : <span className="muted">{t("pt.chart.claim_none")}</span>}
                   {/* Waiting on the reviewer is the reason this row cannot be completed, so it
                       says so in words next to the colour (Youssef, 5 Dec). */}

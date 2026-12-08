@@ -105,6 +105,22 @@
 .chart-entries__money { white-space: nowrap; }
 .chart-entries__actions,
 .chart-entries__act { white-space: normal; }
+/* A badge in the claim column stays inside its column (Youssef, 8 Dec). The pill's natural width is
+   wider than 6.5% of the table and an unclipped <td> paints over the next column, so on MI-000013
+   tooth 35 the pill began at 163px and covered two lines of the undo record that starts at 38px in
+   the actions cell. The cell clips and the badge wraps inside it, keeping every word it says. */
+.chart-entries td.chart-entries__claim { overflow: hidden; }
+.chart-entries__claim .pill {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+  min-height: 22px;
+  padding-block: 3px;
+  /* The narrow column costs the badge its side padding before it costs it a word. */
+  padding-inline: 3px;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
 /* The three small buttons that act on the procedure itself, in the order they read right to left:
    complete, take it back, delete (Youssef, 8 Dec). */
 .chart-entries__actrow { display: flex; gap: 2px; align-items: center; }
