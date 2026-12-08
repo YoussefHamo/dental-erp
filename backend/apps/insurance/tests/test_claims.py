@@ -15,13 +15,21 @@ from datetime import date
 import pytest
 from django.utils import timezone
 
-from apps.billing.models import Invoice, InvoiceStatus, RefundRequest, RefundStatus
+from apps.billing.models import (
+    AdvanceUse,
+    Invoice,
+    InvoiceStatus,
+    RefundRequest,
+    RefundStatus,
+)
 from apps.billing.selectors import patient_balance_pt
+from apps.billing.services.advances import advance_remaining_pt, take_advance
 from apps.billing.services.completed import create_draft_from_entries, patient_share_pt
+from apps.billing.services.invoices import MIN_REASON
 from apps.billing.services.shifts import open_shift
 from apps.billing.tests.conftest import world as billing_world  # noqa: F401
 from apps.chart.services import record_entry, set_entry_status
-from apps.core.models import AuditLog
+from apps.core.models import AuditAction, AuditLog
 from apps.core.tests.helpers import logged_in_client
 from apps.insurance.models import (
     ApprovalRequest,
@@ -507,3 +515,104 @@ def test_a_late_approval_after_the_patient_paid_asks_for_the_excess_back(
     bill.refresh_from_db()
     assert bill.total_pt == 100_000
     assert patient_balance_pt(owner, patient_id) == 0
+
+
+def _pay(world, bill, amount: str):
+    owner = world["users"]["owner"]
+    open_shift(user=owner, branch_id=bill.branch_id, opening_float_pt=0)
+    paid = world["c"]["owner"].post(
+        f"/api/v1/invoices/{bill.pk}/payments/", {"method": "cash", "amount": amount}, format="json"
+    )
+    assert paid.status_code == 201, paid.json()
+    return paid.json()
+
+
+def test_a_second_late_drop_asks_back_what_the_bill_no_longer_owes(world, priced_type, reviewer):
+    """The answer that finally crosses the line asks for all of it, not only its own drop (Main, 8
+    Dec). Reading this decision's amount alone leaves money the clinic holds for him unrecorded."""
+    _, patient_id = company_patient(world)
+    entry = completed_entry(
+        world, reviewer, priced_type, patient_id, status="rejected", reason="غير مغطى"
+    )
+    owner = world["users"]["owner"]
+    bill = entry.invoice_line.invoice
+    assert bill.total_pt == 250_000
+    _pay(world, bill, "1000.00")
+
+    # The bill still asks 1,500.00 of him after this drop, so nothing is owed back yet.
+    first = decide(reviewer, late_ask(world, entry), status="approved", approved_percent="40.00")
+    assert first.status_code == 200, first.json()
+    assert RefundRequest.objects.filter(invoice=bill).count() == 0
+
+    second = decide(reviewer, late_ask(world, entry), status="approved", approved_percent="80.00")
+    assert second.status_code == 200, second.json()
+    # He paid 1,000.00 and now owes 500.00, so 500.00 is due back and his balance is clear.
+    assert patient_balance_pt(owner, patient_id) == 0
+    assert RefundRequest.objects.get(invoice=bill).amount_pt == 50_000
+
+
+def test_a_second_drop_tops_up_the_open_ask_instead_of_losing_it(world, priced_type, reviewer):
+    """An ask already sitting on the payment is raised, not skipped: the money is still his."""
+    _, patient_id = company_patient(world)
+    entry = completed_entry(
+        world, reviewer, priced_type, patient_id, status="rejected", reason="غير مغطى"
+    )
+    owner = world["users"]["owner"]
+    bill = entry.invoice_line.invoice
+    _pay(world, bill, "2500.00")
+
+    first = decide(reviewer, late_ask(world, entry), status="approved", approved_percent="60.00")
+    assert first.status_code == 200, first.json()
+    assert RefundRequest.objects.get(invoice=bill).amount_pt == 150_000
+
+    second = decide(reviewer, late_ask(world, entry), status="approved", approved_percent="100.00")
+    assert second.status_code == 200, second.json()
+    rows = RefundRequest.objects.filter(invoice=bill)
+    assert rows.count() == 1
+    assert rows.get().amount_pt == 250_000
+    assert patient_balance_pt(owner, patient_id) == 0
+
+
+def test_a_drop_on_a_bill_a_deposit_paid_gives_the_deposit_back(world, priced_type, reviewer):
+    """The bill took his deposit, then the company covered the procedure: the deposit is his again,
+    not spent and unrecorded (Main, 8 Dec)."""
+    _, patient_id = company_patient(world)
+    owner = world["users"]["owner"]
+    patient = Patient.objects.get(pk=patient_id)
+    open_shift(user=owner, branch_id=patient.branch_id, opening_float_pt=0)
+    advance = take_advance(user=owner, patient=patient, method="cash", amount_pt=100_000)
+    entry = completed_entry(
+        world, reviewer, priced_type, patient_id, status="rejected", reason="غير مغطى"
+    )
+    bill = entry.invoice_line.invoice
+    assert (bill.total_pt, advance_remaining_pt(advance)) == (250_000, 0)
+
+    r = decide(reviewer, late_ask(world, entry), status="approved")
+    assert r.status_code == 200, r.json()
+    assert AdvanceUse.objects.filter(invoice=bill, is_deleted=False).count() == 0
+    assert advance_remaining_pt(advance) == 100_000
+    assert RefundRequest.objects.filter(invoice=bill).count() == 0
+    # The deposit is his again, so the balance shows it as credit exactly as any unapplied
+    # deposit does: money the clinic is holding for him, not money he owes.
+    assert patient_balance_pt(owner, patient_id) == -100_000
+
+
+def test_the_refund_a_company_decision_creates_leaves_an_audit_row(world, priced_type, reviewer):
+    """An ask written by a decision still leaves the trail the desk's own ask leaves (Main, 8 Dec):
+    an audit row, and a reason long enough for the screen to show."""
+    _, patient_id = company_patient(world)
+    entry = completed_entry(
+        world, reviewer, priced_type, patient_id, status="partial", approved_percent="60.00"
+    )
+    bill = entry.invoice_line.invoice
+    _pay(world, bill, "1000.00")
+
+    r = decide(reviewer, late_ask(world, entry), status="approved")
+    assert r.status_code == 200, r.json()
+    row = RefundRequest.objects.get(invoice=bill)
+    trail = AuditLog.objects.filter(
+        object_type="refund_request", object_id=row.pk, action=AuditAction.CREATE
+    )
+    assert trail.count() == 1
+    assert trail.get().actor_id == row.requested_by_id
+    assert len(row.reason.strip()) >= MIN_REASON

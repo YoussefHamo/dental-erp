@@ -793,7 +793,7 @@ def _apply_late_decision(
         # he already handed over goes back through the refund path (rule 14 keeps the payout the
         # owner's action). Refusing the answer left the clinic unable to record money the company
         # had agreed to pay, and the month's claim short with nothing to show for it (Main, 8 Dec).
-        _return_to_patient(entry, -patient_delta, request=request, user=user, ip=ip)
+        _return_to_patient(entry, request=request, user=user, ip=ip)
     # The month's claim follows the decision while the batch is still open (rule 36).
     from apps.insurance.services.claims import sync_line
 
@@ -801,51 +801,151 @@ def _apply_late_decision(
     return company_share
 
 
+def _invoice_drop_pt(invoice_id: int) -> int:
+    """Every drop the late decisions have put beside this bill, added up.
+
+    The bill is never edited, so its own total still asks for the money these rows took off. Read
+    the whole set, never just the decision in hand: the answer that finally crosses the line is not
+    the one that took the first bite (Main, 8 Dec).
+    """
+    from django.db.models import Sum
+
+    from apps.insurance.models import EntryAdjustment
+
+    total = (
+        EntryAdjustment.objects.filter(
+            entry__invoice_line__invoice_id=invoice_id,
+            patient_share_delta_pt__lt=0,
+            is_deleted=False,
+        ).aggregate(t=Sum("patient_share_delta_pt"))["t"]
+        or 0
+    )
+    return -int(total)
+
+
+def _refund_reason(request: ApprovalRequest) -> str:
+    """The reason the refunds screen shows: the company's own words when it gave any."""
+    from apps.billing.services.invoices import MIN_REASON
+
+    base = "قرار الشركة بعد إصدار الفاتورة"
+    said = (request.reason or "").strip()
+    reason = f"{base}: {said}" if said else base
+    if len(reason) < MIN_REASON:
+        return base
+    return reason[:300]
+
+
 def _return_to_patient(
-    entry, amount_pt: int, *, request: ApprovalRequest, user: User, ip: str | None = None
+    entry, *, request: ApprovalRequest, user: User, ip: str | None = None
 ) -> None:
     """Settle the patient's side of a decision that took money back off an issued bill.
 
-    What he has not paid yet needs no document: his balance counts the adjustment row. What he did
-    hand over beyond what he now owes is money the clinic must give back, and it waits as a request
-    on the refunds screen that already exists (rule 14: paying it out stays the owner's action).
+    What he has not paid yet needs no document: his balance counts the adjustment row. Whatever he
+    has already handed over beyond what the bill now asks - a payment, or a deposit the bill spent -
+    is money the clinic is holding for him, so it goes back. The bill's position is read after every
+    drop it carries, not only this decision's, so the answer that finally crosses the line asks for
+    all of it. A deposit is released straight back; a payment waits as a request on the refunds
+    screen that already exists, with the same audit trail the desk's own ask leaves (rule 14 keeps
+    the payout the owner's action).
     """
-    from apps.billing.models import Payment, PaymentKind, RefundRequest, RefundStatus
+    from django.db.models import Sum
+
+    from apps.billing.models import AdvanceUse, Payment, PaymentKind, RefundRequest, RefundStatus
     from apps.billing.services.common import paid_toward
-    from apps.billing.services.refunds import left_to_refund_pt
+    from apps.billing.services.refunds import (
+        _snapshot as refund_snapshot,
+    )
+    from apps.billing.services.refunds import left_to_refund_pt, promised_pt
+    from apps.core.models import AuditAction
+    from apps.core.services.audit import record_audit
 
     invoice = entry.invoice_line.invoice
-    paid = paid_toward(invoice.pk)
-    if paid <= 0:
+    owed_back = paid_toward(invoice.pk) - max(invoice.total_pt - _invoice_drop_pt(invoice.pk), 0)
+    if owed_back <= 0:
         return
-    excess = paid - max(invoice.total_pt - amount_pt, 0)
-    if excess <= 0:
-        return
-    reason = (request.reason or "قرار الشركة بعد إصدار الفاتورة").strip()[:300]
-    left = excess
-    payments = Payment.objects.filter(invoice=invoice, kind=PaymentKind.PAYMENT).order_by(
-        "received_at", "pk"
+    already = (
+        RefundRequest.objects.filter(
+            invoice=invoice, status__in=(RefundStatus.REQUESTED, RefundStatus.APPROVED)
+        ).aggregate(t=Sum("amount_pt"))["t"]
+        or 0
     )
-    for payment in payments:
+    left = owed_back - int(already)
+    if left <= 0:
+        return
+    reason = _refund_reason(request)
+
+    # A deposit the bill took is the clinic's to hand straight back: no cash leaves, so it is
+    # released first, oldest application first, and only as much as he is owed.
+    for use in AdvanceUse.objects.filter(invoice=invoice, is_deleted=False).order_by(
+        "used_at", "pk"
+    ):
         if left <= 0:
             break
-        # Whatever is still refundable on this payment, never more than what he is owed back.
-        amount = min(left, left_to_refund_pt(payment))
-        if amount <= 0:
+        amount = min(left, use.amount_pt)
+        if amount >= use.amount_pt:
+            use.delete()
+        else:
+            use.amount_pt -= amount
+            use.updated_by = user
+            use.save(update_fields=["amount_pt", "updated_by", "updated_at"])
+        left -= amount
+
+    for payment in Payment.objects.filter(invoice=invoice, kind=PaymentKind.PAYMENT).order_by(
+        "received_at", "pk"
+    ):
+        if left <= 0:
+            break
+        room = left_to_refund_pt(payment)
+        if room <= 0:
             continue
-        open_ask = RefundRequest.objects.filter(
+        open_row = RefundRequest.objects.filter(
             payment=payment, status__in=(RefundStatus.REQUESTED, RefundStatus.APPROVED)
-        ).exists()
-        if open_ask:
-            # The ask already sitting there can still be answered; the rest is not lost, the next
-            # decision on this bill asks again for whatever is left over.
+        ).first()
+        if open_row is not None:
+            # An approved amount is the reviewer's promise, not something this path rewrites; an
+            # asked one is raised, because the money it names is still the patient's.
+            if open_row.status != RefundStatus.REQUESTED:
+                continue
+            promised = promised_pt(payment, exclude=open_row)
+            top_up = min(left, payment.amount_pt - promised - open_row.amount_pt, room)
+            if top_up <= 0:
+                continue
+            before = refund_snapshot(open_row)
+            open_row.amount_pt += top_up
+            open_row.reason = reason
+            open_row.updated_by = user
+            open_row.save(update_fields=["amount_pt", "reason", "updated_by", "updated_at"])
+            record_audit(
+                action=AuditAction.UPDATE,
+                actor=user,
+                branch=open_row.branch,
+                object_type="refund_request",
+                object_id=open_row.pk,
+                before=before,
+                after=refund_snapshot(open_row),
+                reason=reason,
+                ip=ip,
+            )
+            left -= top_up
             continue
-        RefundRequest.objects.create(
+        amount = min(left, room)
+        row = RefundRequest.objects.create(
             branch=invoice.branch,
             invoice=invoice,
             payment=payment,
             amount_pt=amount,
             reason=reason,
             requested_by=user,
+            created_by=user,
+        )
+        record_audit(
+            action=AuditAction.CREATE,
+            actor=user,
+            branch=row.branch,
+            object_type="refund_request",
+            object_id=row.pk,
+            after=refund_snapshot(row),
+            reason=row.reason,
+            ip=ip,
         )
         left -= amount
