@@ -83,7 +83,8 @@ report.
 - [ ] No raw SQL, no string-built queries, sort/filter params whitelisted.
 - [ ] Money paths: locked rows, state machine, reason required, audit row in the
       same transaction, threshold from settings.
-- [ ] Upload paths: magic bytes, size, scoped download, immutability for consent.
+- [ ] Upload paths: magic bytes, size, scoped download, immutability for consent (the consent
+      screen was removed on 8 December 2026; the rows are kept, so the rule still holds for them).
 - [ ] Auth: cookie flags, lockout, rate limits verified by tests.
 - [ ] Audit coverage for every sensitive action I added or changed.
 - [ ] No PII in logs, errors, or test fixtures; serializers expose only what the

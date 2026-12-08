@@ -170,7 +170,9 @@ are Cairo's, because that is what a branch manager needs to know.
 - The original DICOM is kept untouched and downloaded through its own authenticated,
   branch-scoped endpoint as an attachment; the tab shows the rendered PNG preview.
 - Filenames are stored as metadata for display only and are sanitized on display.
-- Signed consent files (per procedure, per the spec) are immutable once attached:
+- Signed consent files (per procedure, per the spec) are immutable once attached. The consent
+  screen was removed on 8 December 2026; the rule stays for the rows already attached, and the
+  endpoint that serves them is still open for that history:
   replacement creates a new version row; the old file is never deleted (audit).
 
 ## 7. Money, discounts, refunds (A04 in practice)

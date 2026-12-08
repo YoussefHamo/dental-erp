@@ -1,7 +1,6 @@
 import { http } from "../../lib/http";
 import type {
   AuditRow,
-  ConsentRow,
   DrugRow,
   Page,
   PrescriptionRow,
@@ -30,7 +29,6 @@ export const updatePatient = (id: number, body: PatientPayload) =>
 export const clinicalKeys = {
   xrays: (patient: number) => ["patients", "xrays", patient] as const,
   prescriptions: (patient: number) => ["patients", "prescriptions", patient] as const,
-  consents: (patient: number) => ["patients", "consents", patient] as const,
   audit: (patient: number) => ["patients", "audit", patient] as const,
 };
 
@@ -56,12 +54,6 @@ export const createPrescription = (
   patient: number,
   body: { issued_on: string; notes?: string; drugs: DrugRow[] },
 ) => http.post<PrescriptionRow>(`/patients/${patient}/prescriptions/`, body);
-
-export const fetchConsents = (patient: number) =>
-  http.get<Page<ConsentRow>>(`/patients/${patient}/consents/`);
-
-export const createConsent = (patient: number, form: FormData) =>
-  http.upload<ConsentRow>(`/patients/${patient}/consents/`, form);
 
 export const fetchPatientAudit = (patient: number) =>
   http.get<Page<AuditRow>>(`/patients/${patient}/audit/`);
