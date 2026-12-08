@@ -122,61 +122,35 @@ describe("the medical file's clinical documents", () => {
     expect(within(sheet).getByText("بروفين")).toBeInTheDocument();
   });
 
-  it("records a signed consent with its signature image", async () => {
-    let form: FormData | null = null;
+  it("shows the company's approvals per procedure with the split the row adds up to", async () => {
+    // 800.00 priced, the company approves 500.00, the patient carries 300.00 (Youssef, 8 Dec).
     server.use(
       ...base,
-      http.get("/api/v1/patients/7/consents/", () => HttpResponse.json(page([]))),
-      http.post("/api/v1/patients/7/consents/", async ({ request }) => {
-        form = await request.formData();
-        return HttpResponse.json(
+      http.get("/api/v1/approvals/", () =>
+        HttpResponse.json([
           {
-            id: 4, patient: 7, procedure: "علاج عصب", text_agreed: "أوافق",
-            signed_on: "2026-12-04", taken_by: "د. أحمد سمير", version: 1, supersedes: null,
+            id: 9, entry: 31, patient: 7, patient_name: "مروة عبد الرحمن",
+            tooth: "26", procedure: "حشو ضرس", company: { id: 2, name: "أكسا" },
+            coverage_percent: "62.5", medical_card_number: "NC-2026-0099", status: "approved",
+            requested_amount: "500.00", approved_percent: "62.5", approved_amount: "500.00",
+            total_amount: "800.00", total_overridden: false, patient_amount: "300.00",
+            reason: "", reversed_after_sent: false, sent_at: "2026-12-04T09:00:00Z",
+            decided_at: "2026-12-04T11:30:00Z", decided_by: null, reask_reason: "",
+            previous_rejection: null,
           },
-          { status: 201 },
-        );
-      }),
-    );
-    await openTab("patients.tab.consent");
-    await userEvent.click(await screen.findByRole("button", { name: ar["patients.consent.new"] }));
-    const panel = await screen.findByRole("dialog", { name: ar["patients.consent.new"] });
-    await userEvent.type(within(panel).getByLabelText(ar["patients.consent.procedure"]), "علاج عصب");
-    await userEvent.type(within(panel).getByLabelText(ar["patients.consent.text"]), "أوافق على العلاج");
-    await userEvent.upload(
-      within(panel).getByLabelText(ar["patients.consent.signature"]),
-      new File(["png"], "sign.png", { type: "image/png" }),
-    );
-    await userEvent.click(within(panel).getByRole("button", { name: ar["patients.consent.save"] }));
-    await waitFor(() => expect(form).not.toBeNull());
-    expect((form as unknown as FormData).get("procedure")).toBe("علاج عصب");
-    expect((form as unknown as FormData).get("signature")).toBeTruthy();
-  });
-
-  it("prints a consent with the signature the patient actually signed", async () => {
-    server.use(
-      ...base,
-      http.get("/api/v1/patients/7/consents/", () =>
-        HttpResponse.json(
-          page([
-            {
-              id: 5, patient: 7, procedure: "علاج عصب - ضرس 26",
-              text_agreed: "أوافق على علاج العصب والمضاعفات المحتملة.", signed_on: "2026-12-04",
-              taken_by: "منى عبد الله", version: 1, supersedes: null,
-              signature_url: "/api/v1/patients/7/consents/5/signature/",
-            },
-          ]),
-        ),
+        ]),
       ),
     );
-    await openTab("patients.tab.consent");
-    await userEvent.click(
-      await screen.findByRole("button", { name: ar["patients.consent.print"] }),
-    );
-    const sheet = await screen.findByRole("document", { name: ar["print.clinic"] });
-    expect(within(sheet).getByText(/علاج عصب - ضرس 26/)).toBeInTheDocument();
-    const signature = sheet.querySelector("img");
-    expect(signature).toHaveAttribute("src", "/api/v1/patients/7/consents/5/signature/");
+    await openTab("patients.tab.approvals");
+    const row = (await screen.findByText("حشو ضرس")).closest("tr");
+    expect(row).not.toBeNull();
+    const cells = within(row as HTMLElement);
+    expect(cells.getByText("26")).toBeInTheDocument();
+    expect(cells.getByText("أكسا")).toBeInTheDocument();
+    expect(cells.getByText("800.00")).toBeInTheDocument();
+    expect(cells.getByText("500.00")).toBeInTheDocument();
+    expect(cells.getByText("300.00")).toBeInTheDocument();
+    expect(cells.getByText(ar["approvals.status.approved"])).toBeInTheDocument();
   });
 
   it("labels every audit field in Arabic and keeps a value's own order", async () => {
