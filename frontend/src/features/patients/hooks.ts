@@ -3,11 +3,9 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { ApiError } from "../../lib/http";
 import {
   clinicalKeys,
-  createConsent,
   createPatient,
   createPrescription,
   deleteXray,
-  fetchConsents,
   fetchPatient,
   fetchPatientAudit,
   fetchPatients,
@@ -19,7 +17,7 @@ import {
   xrayFileUrl,
   xrayOriginalUrl,
 } from "./api";
-import type { ConsentRow, DrugRow, PrescriptionRow, XrayRow } from "./clinicalTypes";
+import type { DrugRow, PrescriptionRow, XrayRow } from "./clinicalTypes";
 import type { Patient, PatientPage, PatientPayload } from "./types";
 
 function cursorOf(next: string | null): string | undefined {
@@ -120,22 +118,6 @@ export function useCreatePrescription(patient: number) {
   >({
     mutationFn: (body) => createPrescription(patient, body),
     onSuccess: () => void qc.invalidateQueries({ queryKey: clinicalKeys.prescriptions(patient) }),
-  });
-}
-
-export function useConsents(patient: number) {
-  return useQuery<{ results: ConsentRow[] }, ApiError>({
-    queryKey: clinicalKeys.consents(patient),
-    queryFn: () => fetchConsents(patient),
-    retry: false,
-  });
-}
-
-export function useCreateConsent(patient: number) {
-  const qc = useQueryClient();
-  return useMutation<ConsentRow, ApiError, FormData>({
-    mutationFn: (form) => createConsent(patient, form),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: clinicalKeys.consents(patient) }),
   });
 }
 
