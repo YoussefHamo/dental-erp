@@ -192,7 +192,10 @@ class EntryAdjustment(BaseModel):
 
 
 class ClaimBatchStatus(models.TextChoices):
-    """How the company settled the month (spec 04: مدفوعة، جزئية، أو متأخرة)."""
+    """What became of one pull of claims: open, sent, paid, paid less, or late.
+
+    Not a month and not a cadence: the pull is the reviewer's, made whenever he makes it (نقطة 10
+    في النموذج المعتمد). `late` means the company answered with nothing, not that a month passed."""
 
     OPEN = "open", "مفتوحة"
     SUBMITTED = "submitted", "مرسلة"
@@ -202,12 +205,15 @@ class ClaimBatchStatus(models.TextChoices):
 
 
 class ClaimBatch(BaseModel):
-    """The month's claims sent to one company (MONEY-RULES 36).
+    """One pull of claims to one company (MONEY-RULES 36).
 
     The batch is the company's side of the money: the share it carries on every decided procedure
-    completed in the month. A rejected procedure never enters it. Settlement - paid, partial or
-    late - is tracked here, not as a colour on the procedure.
-    """
+    it holds. A rejected procedure never enters it. Settlement - paid, partial or late - is tracked
+    here, not as a colour on the procedure.
+
+    `month` is a label on the pull so the reports can group it, never a cadence: nothing in the
+    system may open a batch because a month turned over, and the reviewer pulls whenever he wants
+    (نقطة 10 في النموذج المعتمد، قرار Main في 8 ديسمبر)."""
 
     company = models.ForeignKey(Company, on_delete=models.PROTECT, related_name="claim_batches")
     # The first day of the month the procedures were completed in.
