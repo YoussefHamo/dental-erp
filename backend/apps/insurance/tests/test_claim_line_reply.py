@@ -17,7 +17,12 @@ from apps.billing.tests.conftest import world as billing_world  # noqa: F401
 from apps.core.errors import InvariantViolation
 from apps.core.models import AuditLog
 from apps.core.tests.helpers import logged_in_client
-from apps.insurance.models import ClaimBatchStatus, ClaimLineStatus, EntryAdjustment
+from apps.insurance.models import (
+    ClaimBatch,
+    ClaimBatchStatus,
+    ClaimLineStatus,
+    EntryAdjustment,
+)
 from apps.insurance.services import claims as claim_service
 from apps.insurance.tests.test_approvals import (  # noqa: F401  (reused fixtures)
     priced_type,
@@ -129,11 +134,11 @@ def test_answering_a_line_and_reconciling_the_batch_charges_the_patient_once(
     moved = patient_balance_pt(owner, patient_id) - before
     assert moved == 150_000
 
-    # The desk cannot type the month's figure over answered lines any more: from the first answer
-    # the lines are the figure, so the one route that could have moved money twice is closed.
+    # The month closes on the lines: a total that is not their sum is refused, so the one route
+    # that could have moved money twice stays closed (Youssef, 09:30, 8 Dec).
     with pytest.raises(InvariantViolation) as err:
-        claim_service.settle_batch(user=owner, batch_id=batch.pk, paid_pt=100_000)
-    assert err.value.code == "claim_batch_answered_by_lines"
+        claim_service.settle_batch(user=owner, batch_id=batch.pk, paid_pt=250_000)
+    assert err.value.code == "claim_lines_do_not_add_up"
     assert EntryAdjustment.objects.filter(entry=entry).count() == 1
     assert patient_balance_pt(owner, patient_id) == before + 150_000
 
@@ -172,7 +177,7 @@ def test_nobody_signed_in_cannot_answer_the_line(world, priced_type, reviewer):
     assert r.status_code == 401, r.json()
 
 
-def test_the_batch_figure_cannot_be_typed_over_once_a_line_is_answered(
+def test_the_batch_total_is_checked_against_the_lines_not_typed_over_them(
     world, priced_type, reviewer
 ):
     _, batch, line, _, _ = build(world, reviewer, priced_type, status="approved")
@@ -181,8 +186,10 @@ def test_the_batch_figure_cannot_be_typed_over_once_a_line_is_answered(
         == 200
     )
     with pytest.raises(InvariantViolation) as err:
-        claim_service.settle_batch(user=world["users"]["owner"], batch_id=batch.pk, paid_pt=100_000)
-    assert err.value.code == "claim_batch_answered_by_lines"
+        claim_service.settle_batch(
+            user=world["users"]["owner"], batch_id=batch.pk, paid_pt=100_001
+        )
+    assert err.value.code == "claim_lines_do_not_add_up"
 
 
 def test_the_figure_the_lines_set_is_audited(world, priced_type, reviewer):
@@ -197,10 +204,22 @@ def test_the_figure_the_lines_set_is_audited(world, priced_type, reviewer):
 
 
 def test_an_answer_on_a_settled_batch_is_refused(world, priced_type, reviewer):
-    _, batch, line, _, owner = build(world, reviewer, priced_type, status="approved")
-    claim_service.settle_batch(user=owner, batch_id=batch.pk, paid_pt=batch.claimed_pt)
+    """A month the code cannot leave half-answered still refuses the answer, built by hand.
+
+    The batch closes only once every line carries its figure, so a settled month with a waiting
+    line cannot be made by the code any more. The guard stays, and this is the state it guards.
+    """
+    company, patient_id = company_patient(world)
+    completed_entry(world, reviewer, priced_type, patient_id, tooth="16", status="approved")
+    completed_entry(world, reviewer, priced_type, patient_id, tooth="26", status="approved")
+    owner = world["users"]["owner"]
+    batch = claim_service.open_batch(user=owner, company_id=company.pk, month=month_start())
+    claim_service.submit_batch(user=owner, batch_id=batch.pk)
+    first, waiting = list(batch.lines.order_by("pk"))
+    assert answer(world, first, status="paid").status_code == 200
+    ClaimBatch.objects.filter(pk=batch.pk).update(status=ClaimBatchStatus.PAID)
     with pytest.raises(InvariantViolation) as err:
-        claim_service.settle_line(user=owner, line_id=line.pk, status="paid")
+        claim_service.settle_line(user=owner, line_id=waiting.pk, status="paid")
     assert err.value.code == "claim_batch_settled"
 
 
