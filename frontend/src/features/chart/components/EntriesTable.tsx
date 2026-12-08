@@ -1,13 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { Icon } from "../../../design-system/Icon";
 import { t } from "../../../i18n";
 import { shortDate } from "../../../lib/format";
 import { ApiError } from "../../../lib/http";
+import { Dialog } from "../../appointments/components/Dialog";
 import { ClaimBandPill } from "./ClaimBandPill";
 import { useRequestApproval } from "../../insurance/hooks";
 import type { ApprovalRow } from "../../insurance/types";
-import { useRequestUndo } from "../hooks";
+import { useDeleteEntry, useRequestUndo, useSetEntryStatus } from "../hooks";
 import type { ToothEntry, UndoRow } from "../types";
 
 interface Props {
@@ -16,6 +18,10 @@ interface Props {
   approvals: ApprovalRow[];
   canRequest: boolean;
   canUndo: boolean;
+  /** chart.complete: finish a recorded procedure. A permission, not the doctor role (Youssef, 8 Dec). */
+  canComplete: boolean;
+  /** chart.uncomplete: take a completion back, or delete the entry outright. */
+  canUncomplete: boolean;
 }
 
 function errorText(err: unknown): string {
@@ -30,8 +36,13 @@ function errorText(err: unknown): string {
       bad_approval_percent: "approvals.err.percent",
       entry_not_planned: "approvals.err.not_planned",
       entry_not_priced: "approvals.err.not_priced",
-      entry_invoiced: "approvals.err.invoiced",
+      entry_invoiced: "pt.chart.err.invoiced",
+      doctor_required: "pt.chart.err.doctor",
+      no_grade: "pt.chart.err.doctor",
+      delete_reason_required: "pt.chart.err.reason",
+      delete_reason_too_long: "pt.chart.err.reason",
       claim_batch_sent: "approvals.err.batch_sent",
+      approval_pending: "pt.chart.err.approval_open",
       undo_reason_required: "undo.err.reason",
       undo_open: "undo.err.open",
       entry_not_completed: "undo.err.not_completed",
@@ -48,6 +59,17 @@ function errorText(err: unknown): string {
     if (first && first.length > 0) return first.join("، ");
   }
   return t("common.generic_error");
+}
+
+/** The two exits on the row are the patient's own money's door (MONEY-RULES 37): on company money
+ *  the backend refuses with the undo path's code, and the words here say the route that works from
+ *  this dialog - the undo request - rather than the undo path's own wording, which the desk reading
+ *  this screen has already ruled out (reviewer, 8 Dec). */
+function exitErrorText(err: unknown): string {
+  if (err instanceof ApiError && err.code === "entry_company_share") {
+    return t("pt.chart.err.company_share");
+  }
+  return errorText(err);
 }
 
 /** The answer that stands: a cancelled request is not one, which is how the backend reads it. */
@@ -67,10 +89,26 @@ const day = (iso: string | null) => (iso ? shortDate(iso.slice(0, 10)) : "");
  * The procedures on this chart, with the company's answer beside each one (spec 04). A rejected
  * procedure keeps its reason and date visible here, and this is where a request is asked for.
  */
-export function EntriesTable({ patient, entries, approvals, canRequest, canUndo }: Props) {
+export function EntriesTable({
+  patient,
+  entries,
+  approvals,
+  canRequest,
+  canUndo,
+  canComplete,
+  canUncomplete,
+}: Props) {
   const qc = useQueryClient();
   const request = useRequestApproval();
   const undoRequest = useRequestUndo(patient);
+  const statusSet = useSetEntryStatus(patient);
+  const removeEntry = useDeleteEntry(patient);
+  const [deleting, setDeleting] = useState<ToothEntry | null>(null);
+  const [deleteReason, setDeleteReason] = useState("");
+  const [reverting, setReverting] = useState<ToothEntry | null>(null);
+  const [revertReason, setRevertReason] = useState("");
+  const [revertErr, setRevertErr] = useState("");
+  const [deleteErr, setDeleteErr] = useState("");
   const [asking, setAsking] = useState<number | null>(null);
   const [reason, setReason] = useState("");
   const [undoing, setUndoing] = useState<number | null>(null);
@@ -108,6 +146,83 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
     );
   };
 
+  /** Finish or take back a recorded procedure, from the row itself (Youssef, 8 Dec). */
+  const setStatus = (entry: number, status: string) => {
+    setMsg("");
+    statusSet.mutate({ entry, status }, { onError: (err) => setMsg(exitErrorText(err)) });
+  };
+
+  const askRevertReason = (entry: ToothEntry) => {
+    setRevertErr("");
+    setRevertReason("");
+    setReverting(entry);
+  };
+
+  /** A wrong tooth is fixed in one press (Youssef, 8 Dec): the row is the patient's own money and
+   *  nothing is billed, so a form would be the very thing the button replaces. Company money makes
+   *  the same press the undo path, which will not move a third party's money without a reason, so
+   *  that row asks first - and the refusal itself asks too, for a row whose share is not in the
+   *  figure the screen reads. */
+  const revertFrom = (entry: ToothEntry) => {
+    if (entry.company_money) {
+      askRevertReason(entry);
+      return;
+    }
+    setMsg("");
+    statusSet.mutate(
+      { entry: entry.id, status: "planned" },
+      {
+        onError: (err) => {
+          if (err instanceof ApiError && err.code === "undo_reason_required") {
+            askRevertReason(entry);
+            return;
+          }
+          setMsg(exitErrorText(err));
+        },
+      },
+    );
+  };
+
+  const revertNow = () => {
+    if (!reverting) return;
+    setRevertErr("");
+    if (!revertReason.trim()) {
+      setRevertErr(t("undo.err.reason"));
+      return;
+    }
+    statusSet.mutate(
+      { entry: reverting.id, status: "planned", reason: revertReason.trim() },
+      {
+        onSuccess: () => {
+          setReverting(null);
+          setRevertReason("");
+        },
+        onError: (err) => setRevertErr(exitErrorText(err)),
+      },
+    );
+  };
+
+  const removeNow = () => {
+    if (!deleting) return;
+    setDeleteErr("");
+    // The reason is required on both sides: the change log keeps the row, and a row that cannot
+    // say why it went is the one line nobody can act on later (reviewer, 8 Dec).
+    if (!deleteReason.trim()) {
+      setDeleteErr(t("pt.chart.err.reason"));
+      return;
+    }
+    removeEntry.mutate(
+      { entry: deleting.id, reason: deleteReason.trim() },
+      {
+        onSuccess: () => {
+          setDeleting(null);
+          setDeleteReason("");
+        },
+        onError: (err) => setDeleteErr(exitErrorText(err)),
+      },
+    );
+  };
+
   if (entries.length === 0) {
     return <div className="card__body muted">{t("pt.chart.entries_empty")}</div>;
   }
@@ -120,6 +235,7 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
             columns come from here and nowhere else, so a header cell and a body cell cannot size
             the same column differently (Youssef, 8 Dec). */}
         <colgroup>
+          <col className="c-act" />
           <col className="c-tooth" />
           <col className="c-procedure" />
           <col className="c-surface" />
@@ -133,6 +249,9 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
         </colgroup>
         <thead>
           <tr>
+            {/* The act column carries no label, like the actions column at the end, and it is
+                written on every row so no row can come up a cell short of its header. */}
+            <th />
             <th>{t("pt.chart.tooth")}</th>
             <th>{t("approvals.procedure")}</th>
             <th>{t("pt.chart.surface")}</th>
@@ -154,6 +273,50 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
             const askable = canRequest && (claim === "none" || rejected);
             return (
               <tr key={entry.id} className={rejected ? "is-rejected" : undefined}>
+                <td className="chart-entries__act">
+                  <div className="chart-entries__actrow">
+                    {canComplete && (entry.status === "planned" || entry.status === "in_progress") && (
+                      <button
+                        className="icon-btn icon-btn--sm"
+                        type="button"
+                        aria-label={t("pt.chart.complete")}
+                        title={claim === "requested" ? t("pt.chart.complete_waiting") : t("pt.chart.complete")}
+                        disabled={claim === "requested" || statusSet.isPending}
+                        onClick={() => setStatus(entry.id, "completed")}
+                      >
+                        <Icon name="check" />
+                      </button>
+                    )}
+                    {canUncomplete && (entry.status === "completed" || entry.status === "completed_outside") && (
+                      <button
+                        className="icon-btn icon-btn--sm"
+                        type="button"
+                        aria-label={t("pt.chart.revert")}
+                        title={t("pt.chart.revert")}
+                        disabled={statusSet.isPending}
+                        onClick={() => revertFrom(entry)}
+                      >
+                        <Icon name="history" />
+                      </button>
+                    )}
+                    {(canUncomplete || canComplete) && (
+                      <button
+                        className="icon-btn icon-btn--sm"
+                        type="button"
+                        aria-label={t("pt.chart.delete")}
+                        title={t("pt.chart.delete")}
+                        disabled={removeEntry.isPending}
+                        onClick={() => {
+                          setDeleteErr("");
+                          setDeleteReason("");
+                          setDeleting(entry);
+                        }}
+                      >
+                        <Icon name="x" />
+                      </button>
+                    )}
+                  </div>
+                </td>
                 <td>
                   <span className="num">{entry.tooth}</span>
                 </td>
@@ -289,6 +452,104 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
         <p className="field__error pt-pad" role="alert">
           {msg}
         </p>
+      )}
+      {reverting && (
+        <Dialog
+          title={t("pt.chart.revert_title")}
+          onClose={() => {
+            if (!statusSet.isPending) setReverting(null);
+          }}
+          footer={
+            <>
+              <button
+                className="btn btn--secondary"
+                type="button"
+                onClick={() => setReverting(null)}
+                disabled={statusSet.isPending}
+              >
+                {t("common.cancel")}
+              </button>
+              <button className="btn btn--primary" type="button" onClick={revertNow} disabled={statusSet.isPending}>
+                {t("pt.chart.revert_confirm")}
+              </button>
+            </>
+          }
+        >
+          <p>{t("pt.chart.revert_ask")}</p>
+          <p>
+            <b>{reverting.procedure_type.name_ar}</b> · {t("pt.chart.tooth")}{" "}
+            <span className="num">{reverting.tooth}</span>
+          </p>
+          <div className="field">
+            <label className="field__label" htmlFor="chart-revert-reason">
+              {t("pt.chart.revert_reason")}
+            </label>
+            <input
+              id="chart-revert-reason"
+              className="input"
+              value={revertReason}
+              maxLength={300}
+              placeholder={t("pt.chart.revert_reason")}
+              onChange={(e) => setRevertReason(e.target.value)}
+              disabled={statusSet.isPending}
+            />
+          </div>
+          {revertErr && (
+            <p className="field__error" role="alert">
+              {revertErr}
+            </p>
+          )}
+        </Dialog>
+      )}
+      {deleting && (
+        <Dialog
+          title={t("pt.chart.delete_title")}
+          onClose={() => {
+            if (!removeEntry.isPending) setDeleting(null);
+          }}
+          footer={
+            <>
+              <button
+                className="btn btn--secondary"
+                type="button"
+                onClick={() => setDeleting(null)}
+                disabled={removeEntry.isPending}
+              >
+                {t("common.cancel")}
+              </button>
+              <button className="btn btn--danger" type="button" onClick={removeNow} disabled={removeEntry.isPending}>
+                {t("pt.chart.delete_confirm")}
+              </button>
+            </>
+          }
+        >
+          {/* The confirmation names the procedure and the tooth, and says where the record goes. */}
+          <p>{t("pt.chart.delete_ask")}</p>
+          <p>
+            <b>{deleting.procedure_type.name_ar}</b> · {t("pt.chart.tooth")}{" "}
+            <span className="num">{deleting.tooth}</span>
+          </p>
+          <p className="muted">{t("pt.chart.delete_keeps")}</p>
+          <div className="field">
+            <label className="field__label" htmlFor="chart-delete-reason">
+              {t("pt.chart.delete_reason")}
+            </label>
+            <input
+              id="chart-delete-reason"
+              className="input"
+              value={deleteReason}
+              maxLength={300}
+              placeholder={t("pt.chart.delete_reason")}
+              onChange={(e) => setDeleteReason(e.target.value)}
+              disabled={removeEntry.isPending}
+            />
+          </div>
+          {deleteErr && (
+            <p className="field__error" role="alert">
+              {deleteErr}
+            </p>
+          )}
+        </Dialog>
       )}
     </>
   );

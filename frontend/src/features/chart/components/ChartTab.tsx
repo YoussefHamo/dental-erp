@@ -60,7 +60,10 @@ export function ChartTab({ patient, appointment }: { patient: Patient; appointme
   const me = useMe().data;
   const canRead = me?.permissions.includes("chart.read") ?? false;
   const canWrite = me?.permissions.includes("chart.write") ?? false;
-  const isDoctor = me?.role.code === "doctor";
+  // Completing a procedure is a permission, not a role (Youssef, 8 Dec): the owner holds it, so the
+  // option is offered to whoever holds chart.complete rather than to the doctor role alone.
+  const canComplete = me?.permissions.includes("chart.complete") ?? false;
+  const canUncomplete = me?.permissions.includes("chart.uncomplete") ?? false;
   const [dentition, setDentition] = useState<Dentition>("permanent");
   const [view, setView] = useState<ChartView>("side");
   const [typeId, setTypeId] = useState<number | null>(null);
@@ -304,8 +307,8 @@ export function ChartTab({ patient, appointment }: { patient: Patient; appointme
             <select className="input" value={status} onChange={(e) => setStatus(e.target.value)} disabled={!canWrite}>
               <option value="planned">{t("chart.status.planned")}</option>
               <option value="in_progress">{t("chart.status.in_progress")}</option>
-              {isDoctor && <option value="completed">{t("chart.status.completed")}</option>}
-              {isDoctor && <option value="completed_outside">{t("chart.status.completed_outside")}</option>}
+              {canComplete && <option value="completed">{t("chart.status.completed")}</option>}
+              {canComplete && <option value="completed_outside">{t("chart.status.completed_outside")}</option>}
             </select>
           </label>
           {canReadPlans && (
@@ -367,6 +370,8 @@ export function ChartTab({ patient, appointment }: { patient: Patient; appointme
           approvals={approvalsQ.data ?? []}
           canRequest={canRequest}
           canUndo={canUndo}
+          canComplete={canComplete}
+          canUncomplete={canUncomplete}
         />
       </div>
     </div>

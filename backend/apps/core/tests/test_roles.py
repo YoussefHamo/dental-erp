@@ -251,8 +251,8 @@ def test_the_reviewer_holds_reception_set_whole_and_his_own_on_top():
     } <= reviewer
     # The one right of reception's he does not take: it would empty his own refund queue.
     assert P.MONEY_OWN_SHIFT not in reviewer
-    # On top of the desk's set: the four decisions, the company's contract terms, and the three the
-    # un-complete needs (he finishes a procedure and takes one back in one step).
+    # On top of the desk's set: the four decisions, the company's contract terms, and the four the
+    # un-complete needs (he finishes a procedure, takes one back in one step, and can delete it).
     assert reviewer == (reception - {P.MONEY_OWN_SHIFT}) | {
         P.COMPANIES_READ,
         P.APPROVALS_DECIDE,
@@ -261,6 +261,7 @@ def test_the_reviewer_holds_reception_set_whole_and_his_own_on_top():
         P.MONEY_EDIT,
         P.CHART_WRITE,
         P.CHART_COMPLETE,
+        P.CHART_UNCOMPLETE,
         P.CHART_UNDO_DIRECT,
     }
 
@@ -283,6 +284,7 @@ def test_the_roles_screen_shows_the_reviewer_with_the_desk_rights(owner):
         "branches.read",
         "chart.complete",
         "chart.read",
+        "chart.uncomplete",
         "chart.undo_direct",
         "chart.undo_request",
         "chart.write",

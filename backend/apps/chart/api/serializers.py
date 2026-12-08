@@ -46,6 +46,9 @@ class UndoDecisionSerializer(serializers.Serializer):
 
 class EntryStatusSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=ProcedureStatus.choices)
+    # Why the status moved. Required when leaving a completion that carries company money (the undo
+    # path demands one) and kept on the audit row either way (Youssef, 07:53).
+    reason = serializers.CharField(required=False, allow_blank=True, max_length=300)
 
 
 class ToothConditionSerializer(serializers.Serializer):
@@ -119,6 +122,10 @@ def entry_out(e: ToothEntry, user=None, colours: dict | None = None) -> dict:
         "claim_band": band,
         # المبلغ، جزء الشركة، جزء المريض (Youssef, 8 Dec).
         "money": money,
+        # Does the company have money on this row? Read off the same tuple, so the screen asks for
+        # no extra query per row. The row's two exits run the undo path when this is true, and the
+        # undo path wants a reason, so the screen asks for one before it sends (Youssef, 8 Dec).
+        "company_money": bool(raw_money is not None and raw_money[1]),
         # The undo, right on the entry (spec 04): the next doctor who opens this tooth sees that
         # a completion was undone and why, without opening the audit.
         "undo": undo,

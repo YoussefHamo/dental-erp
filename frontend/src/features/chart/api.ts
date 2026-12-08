@@ -35,8 +35,17 @@ export const fetchPriorApproval = (patient: number, tooth: string, procedureType
     `/patients/${patient}/chart/prior-approval/?tooth=${encodeURIComponent(tooth)}&procedure_type=${procedureType}`,
   );
 
-export const setEntryStatus = (entry: number, status: string) =>
-  http.patch<ToothEntry>(`/chart/entries/${entry}/`, { status });
+/** Move a recorded procedure's status. The reason is what the change log keeps, and it is required
+ *  when the row carries company money: that exit runs the undo path, which will not move a third
+ *  party's money without one (Youssef, 07:53). */
+export const setEntryStatus = (entry: number, status: string, reason = "") =>
+  http.patch<ToothEntry>(`/chart/entries/${entry}/`, { status, reason });
+
+/** Take a procedure off the chart. A soft delete: the change log keeps what it was, and the reason
+ *  is required, because a row that cannot say why it went is the one line nobody can act on later
+ *  (reviewer, 8 Dec). */
+export const deleteEntry = (entry: number, reason: string) =>
+  http.delete<void>(`/chart/entries/${entry}/`, { reason });
 
 export const setToothCondition = (
   patient: number,

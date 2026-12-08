@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from apps.billing.tests.helpers import code_of
 from apps.chart.models import ToothConditionRow, ToothEntry
 from apps.core.tests.helpers import logged_in_client
@@ -78,13 +80,16 @@ def test_arabic_indic_digits_are_not_a_tooth(world, ctype):
     assert code_of(r) == "bad_tooth"
 
 
-def test_leaving_completed_is_the_doctor_call_too(world, priced_type):
-    """Who may take an entry back out of completed: the doctor, not the manager.
+def test_leaving_completed_is_the_money_sides_call_too(world, priced_type):
+    """Who may take an entry back out of completed: the doctor (chart.complete), the manager and the
+    company reviewer (chart.uncomplete), and not the desk that holds neither (Youssef, 8 Dec).
 
     The completion bills the procedure, and a bill is what stops an entry leaving completed (the
     test below pins that), so the bill is voided first: this test is about the permission, not
     about the invoice."""
     from apps.billing.services.invoices import void
+    from apps.chart.services import set_entry_status
+    from apps.core.errors import PermissionDeniedForRole
 
     entry_id = record(world, priced_type).json()["id"]
     patch = f"/api/v1/chart/entries/{entry_id}/"
@@ -97,11 +102,14 @@ def test_leaving_completed_is_the_doctor_call_too(world, priced_type):
         invoice_id=entry.invoice_line.invoice_id,
         reason="خطأ في السن",
     )
+    # The desk takes money but takes no procedure back: it holds neither right.
+    entry.refresh_from_db()
+    with pytest.raises(PermissionDeniedForRole):
+        set_entry_status(user=world["users"]["reception"], entry=entry, status="planned")
+    assert ToothEntry.objects.get(pk=entry_id).status == "completed"
+    # The manager holds chart.uncomplete and not chart.complete, and that is enough.
     assert (
-        world["c"]["manager"].patch(patch, {"status": "planned"}, format="json").status_code == 403
-    )
-    assert (
-        world["c"]["doctor"].patch(patch, {"status": "planned"}, format="json").status_code == 200
+        world["c"]["manager"].patch(patch, {"status": "planned"}, format="json").status_code == 200
     )
     assert ToothEntry.objects.get(pk=entry_id).status == "planned"
 

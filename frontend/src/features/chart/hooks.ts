@@ -23,7 +23,17 @@ export function useAddEntry(patient: number) {
 
 export function useSetEntryStatus(patient: number) {
   const invalidate = useInvalidate(patient);
-  return useMutation({ mutationFn: (v: { entry: number; status: string }) => api.setEntryStatus(v.entry, v.status), onSuccess: invalidate });
+  return useMutation({ mutationFn: (v: { entry: number; status: string; reason?: string }) =>
+      api.setEntryStatus(v.entry, v.status, v.reason), onSuccess: invalidate });
+}
+
+/** Take a procedure off the chart. The chart refetches; the statement drops it on its own side. */
+export function useDeleteEntry(patient: number) {
+  const invalidate = useInvalidate(patient);
+  return useMutation({
+    mutationFn: (v: { entry: number; reason: string }) => api.deleteEntry(v.entry, v.reason),
+    onSuccess: invalidate,
+  });
 }
 
 /** Was this procedure approved on this tooth before? Asked at the moment a tooth is charted, so it

@@ -85,6 +85,9 @@ class P:
     CHART_READ = "chart.read"
     CHART_WRITE = "chart.write"  # record a procedure on a tooth, set a tooth's state
     CHART_COMPLETE = "chart.complete"  # planned -> in progress / completed; the clinician's call
+    # Taking a completion back is the money side of the same act, so it is its own right and
+    # grantable to the desk that owns the money (Youssef, 8 Dec).
+    CHART_UNCOMPLETE = "chart.uncomplete"
     # Undoing a completed procedure (spec 04, 07; MONEY-RULES 37). Four rows, because the spec
     # splits the act in two: 04 says the doctor has no undo by default and the request goes to
     # reception then the manager, while 03 says the doctor accepts or rejects it. Asking, the
@@ -211,6 +214,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.PRICING_READ,
             P.CHART_READ,
             P.CHART_WRITE,
+            P.CHART_UNCOMPLETE,
             P.CHART_UNDO_REQUEST,
             P.CHART_UNDO_APPROVE,
             P.PLANS_READ,
@@ -257,6 +261,15 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.APPROVALS_READ,
             P.CLAIMS_READ,
             P.CLAIMS_MANAGE,
+            # The accountant sees the chart, writes on it, completes from it and takes a completion
+            # back (Youssef, 8 Dec): "give him the permission to see and read everything normally
+            # and to edit normally", and "خليه يكمل كمان" at 07:53. He prices on the recorded
+            # doctor's grade and has none of his own, so a row with no doctor refuses him with
+            # doctor_required, the same as the owner.
+            P.CHART_READ,
+            P.CHART_WRITE,
+            P.CHART_COMPLETE,
+            P.CHART_UNCOMPLETE,
         }
     ),
     RoleCode.WAREHOUSE: frozenset({P.BRANCHES_READ}),
@@ -288,7 +301,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
         # and who and when are recorded. Reception does not hold these three, so they are named
         # here rather than coming in with its set. The two rules that still refuse him are in
         # apps/chart/services.py: too old, and a line the payer has already been asked for.
-        | {P.CHART_WRITE, P.CHART_COMPLETE, P.CHART_UNDO_DIRECT}
+        | {P.CHART_WRITE, P.CHART_COMPLETE, P.CHART_UNCOMPLETE, P.CHART_UNDO_DIRECT}
     ),
 }
 
@@ -398,6 +411,7 @@ PERMISSION_CATALOGUE: tuple[tuple[str, str, tuple[tuple[str, str, str], ...]], .
             (P.CHART_READ, "عرض الشارت", "See the chart"),
             (P.CHART_WRITE, "تسجيل إجراء", "Record a procedure"),
             (P.CHART_COMPLETE, "إنهاء إجراء", "Complete a procedure"),
+            (P.CHART_UNCOMPLETE, "الرجوع عن إكمال إجراء", "Take a completion back"),
             (P.CHART_UNDO_REQUEST, "طلب تراجع عن إكمال", "Ask to undo a completion"),
             (P.CHART_UNDO_APPROVE, "اعتماد تراجع (الفلوس)", "Approve an undo: the money"),
             (P.CHART_UNDO_CONFIRM, "تأكيد تراجع (طبي)", "Confirm an undo: the clinical fact"),

@@ -167,7 +167,7 @@ describe("dental chart", () => {
     await waitFor(() => expect(body).toMatchObject({ plan: 5, tooth: "16" }));
   });
 
-  it("offers completed only to the doctor", async () => {
+  it("offers completed to a chart.complete holder, and to nobody else", async () => {
     server.use(...base(doctorMe), http.get("/api/v1/patients/7/chart/", () => HttpResponse.json(chart())));
     await openChart();
     expect(await screen.findByRole("option", { name: ar["chart.status.completed"] })).toBeInTheDocument();
@@ -290,31 +290,31 @@ describe("the money on a chart row", () => {
     await openChart();
     const rows = await screen.findAllByRole("row");
     const cells = (tooth: string) => {
-      const found = rows.find((r) => within(r).queryAllByRole("cell")[0]?.textContent === tooth);
+      const found = rows.find((r) => within(r).queryAllByRole("cell")[1]?.textContent === tooth);
       expect(found).toBeTruthy();
       return within(found!).getAllByRole("cell");
     };
 
-    // tooth, procedure, surface, amount, company, patient, status, doctor, claim, actions
+    // act, tooth, procedure, surface, amount, company, patient, status, doctor, claim, actions
     const priced = cells("16");
-    expect(priced[2]?.textContent).toBe("whole");
-    expect(priced[3]?.textContent).toBe("2,500.00");
+    expect(priced[3]?.textContent).toBe("whole");
     expect(priced[4]?.textContent).toBe("2,500.00");
-    expect(priced[5]?.textContent).toBe("0.00");
+    expect(priced[5]?.textContent).toBe("2,500.00");
+    expect(priced[6]?.textContent).toBe("0.00");
 
     // A procedure nobody has priced answers a dash in each of the three columns, never 0.00: an
     // unpriced row and a row priced at zero are different things.
     // A cash patient has a price and pays it; only the company's share is a dash.
     const cash = cells("36");
-    expect(cash[3]?.textContent).toBe("850.00");
-    expect(cash[4]?.textContent).toBe("—");
-    expect(cash[5]?.textContent).toBe("850.00");
+    expect(cash[4]?.textContent).toBe("850.00");
+    expect(cash[5]?.textContent).toBe("—");
+    expect(cash[6]?.textContent).toBe("850.00");
 
     const unpriced = cells("26");
-    expect(unpriced[2]?.textContent).toBe("—");
     expect(unpriced[3]?.textContent).toBe("—");
     expect(unpriced[4]?.textContent).toBe("—");
     expect(unpriced[5]?.textContent).toBe("—");
+    expect(unpriced[6]?.textContent).toBe("—");
   });
 
   it("gives every column one header cell, one <col> and one cell per row, so no row can shift", async () => {
@@ -347,5 +347,253 @@ describe("the money on a chart row", () => {
     expect(table!.querySelectorAll("colgroup col")).toHaveLength(head.length);
     // `.num` on a cell takes the cell out of the grid; the figure is a span inside the cell.
     expect(table!.querySelectorAll("td.num, th.num")).toHaveLength(0);
+  });
+});
+
+describe("the buttons that act on a recorded procedure", () => {
+  const row = (id: number, tooth: string, status: string, extra: Record<string, unknown> = {}) => ({
+    id, dentition: "permanent", tooth, procedure_type: types[0], surface: "whole", status,
+    doctor: { id: 4, name: "د. أحمد سمير" }, note: "", created_at: "2026-12-08T10:00:00Z",
+    claim_status: "none", claim_band: "none", money: null, ...extra,
+  });
+  // A branch manager: chart.write and chart.uncomplete, and deliberately no chart.complete.
+  const managerMe = {
+    ...receptionMe,
+    role: { ...receptionMe.role, code: "branch_manager" },
+    permissions: ["patients.read", "branches.read", "chart.read", "chart.write", "chart.uncomplete"],
+  };
+  const one = (r: unknown) => http.get("/api/v1/patients/7/chart/", () => HttpResponse.json(chart([r])));
+
+  it("finishes a planned procedure for a chart.complete holder", async () => {
+    let body: unknown = null;
+    server.use(
+      ...base(doctorMe),
+      one(row(5, "16", "planned")),
+      http.patch("/api/v1/chart/entries/5/", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json(row(5, "16", "completed"));
+      }),
+    );
+    await openChart();
+    await userEvent.click(await screen.findByRole("button", { name: ar["pt.chart.complete"] }));
+    await waitFor(() => expect(body).toEqual({ status: "completed", reason: "" }));
+  });
+
+  it("offers no complete button to someone without chart.complete", async () => {
+    server.use(...base(managerMe), one(row(5, "16", "planned")));
+    await openChart();
+    // The manager holds chart.uncomplete, so the delete button is the proof the row has drawn.
+    await screen.findByRole("button", { name: ar["pt.chart.delete"] });
+    expect(screen.queryByRole("button", { name: ar["pt.chart.complete"] })).not.toBeInTheDocument();
+    // And no revert either: a planned procedure has nothing to take back.
+    expect(screen.queryByRole("button", { name: ar["pt.chart.revert"] })).not.toBeInTheDocument();
+  });
+
+  it("says why complete is unavailable while the company's answer is out", async () => {
+    server.use(
+      ...base(doctorMe),
+      one(row(5, "16", "planned", { claim_status: "requested", claim_band: "requested" })),
+    );
+    await openChart();
+    const button = await screen.findByRole("button", { name: ar["pt.chart.complete"] });
+    expect(button).toBeDisabled();
+    expect(button.getAttribute("title")).toBe(ar["pt.chart.complete_waiting"]);
+  });
+
+  it("takes a completion back in one press when the row is the patient's own money", async () => {
+    // Youssef, 8 Dec: a wrong tooth is fixed from the row, not through a form. Nothing is billed on
+    // this row, so one press is the whole act.
+    let body: unknown = null;
+    server.use(
+      ...base(managerMe),
+      one(row(5, "16", "completed")),
+      http.patch("/api/v1/chart/entries/5/", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json(row(5, "16", "planned"));
+      }),
+    );
+    await openChart();
+    await userEvent.click(await screen.findByRole("button", { name: ar["pt.chart.revert"] }));
+    await waitFor(() => expect(body).toEqual({ status: "planned", reason: "" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("asks for a reason when the row carries company money, and will not send without one", async () => {
+    let body: unknown = null;
+    server.use(
+      ...base(managerMe),
+      one(row(5, "16", "completed", { company_money: true })),
+      http.patch("/api/v1/chart/entries/5/", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json(row(5, "16", "planned"));
+      }),
+    );
+    await openChart();
+    await userEvent.click(await screen.findByRole("button", { name: ar["pt.chart.revert"] }));
+    const dialog = await screen.findByRole("dialog", { name: ar["pt.chart.revert_title"] });
+    expect(dialog.textContent).toContain("كمبوزيت كلاس 1");
+    expect(dialog.textContent).toContain("16");
+    await userEvent.click(within(dialog).getByRole("button", { name: ar["pt.chart.revert_confirm"] }));
+    expect(await within(dialog).findByText(ar["undo.err.reason"])).toBeInTheDocument();
+    expect(body).toBeNull();
+    await userEvent.type(
+      within(dialog).getByLabelText(ar["pt.chart.revert_reason"]),
+      "الشركة رجعت بعد الإكمال",
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: ar["pt.chart.revert_confirm"] }));
+    await waitFor(() =>
+      expect(body).toEqual({ status: "planned", reason: "الشركة رجعت بعد الإكمال" }),
+    );
+  });
+
+  it("asks for the reason when the press is the undo path's, not the row's figure", async () => {
+    // An adjustment-only row: its share is not in the figure the screen reads, so the press goes out
+    // reasonless and the undo path answers undo_reason_required. The desk gets the dialog with
+    // somewhere to type, not a message and a dead end (reviewer, 8 Dec).
+    let calls = 0;
+    server.use(
+      ...base(managerMe),
+      one(row(5, "16", "completed")),
+      http.patch("/api/v1/chart/entries/5/", async ({ request }) => {
+        calls += 1;
+        const body = (await request.json()) as { reason?: string };
+        if (!body.reason) {
+          return HttpResponse.json(
+            { error: { code: "undo_reason_required", message: "x", field_errors: {} } },
+            { status: 400 },
+          );
+        }
+        return HttpResponse.json(row(5, "16", "planned"));
+      }),
+    );
+    await openChart();
+    await userEvent.click(await screen.findByRole("button", { name: ar["pt.chart.revert"] }));
+    const dialog = await screen.findByRole("dialog", { name: ar["pt.chart.revert_title"] });
+    await userEvent.type(
+      within(dialog).getByLabelText(ar["pt.chart.revert_reason"]),
+      "الشركة رجعت بعد الإكمال",
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: ar["pt.chart.revert_confirm"] }));
+    await waitFor(() => expect(calls).toBe(2));
+  });
+
+  it("says the undo request is the route when the row carries company money", async () => {
+    server.use(
+      ...base(managerMe),
+      one(row(5, "16", "completed", { company_money: true })),
+      http.patch("/api/v1/chart/entries/5/", () =>
+        HttpResponse.json(
+          { error: { code: "entry_company_share", message: "x", field_errors: {} } },
+          { status: 409 },
+        ),
+      ),
+    );
+    await openChart();
+    await userEvent.click(await screen.findByRole("button", { name: ar["pt.chart.revert"] }));
+    const dialog = await screen.findByRole("dialog", { name: ar["pt.chart.revert_title"] });
+    await userEvent.type(within(dialog).getByLabelText(ar["pt.chart.revert_reason"]), "السن الغلط");
+    await userEvent.click(within(dialog).getByRole("button", { name: ar["pt.chart.revert_confirm"] }));
+    expect(await within(dialog).findByText(ar["pt.chart.err.company_share"])).toBeInTheDocument();
+  });
+
+  it("gives the delete to a chart.complete holder who holds no chart.uncomplete", async () => {
+    // The doctor's row: they finish a procedure and can take it off, and the revert is not theirs.
+    server.use(...base(doctorMe), one(row(5, "16", "planned")));
+    await openChart();
+    await screen.findByRole("button", { name: ar["pt.chart.delete"] });
+    expect(screen.queryByRole("button", { name: ar["pt.chart.revert"] })).not.toBeInTheDocument();
+  });
+
+  it("gives the accountant the whole row, which is what Youssef asked for at 07:53", async () => {
+    const accountantMe = {
+      ...receptionMe,
+      role: { ...receptionMe.role, code: "accountant" },
+      permissions: [
+        "patients.read",
+        "branches.read",
+        "chart.read",
+        "chart.write",
+        "chart.complete",
+        "chart.uncomplete",
+      ],
+    };
+    server.use(...base(accountantMe), one(row(5, "16", "completed")));
+    await openChart();
+    await screen.findByRole("button", { name: ar["pt.chart.revert"] });
+    await screen.findByRole("button", { name: ar["pt.chart.delete"] });
+  });
+
+  it("hides every act button from a reader who may not take a procedure back", async () => {
+    server.use(...base(readerMe), one(row(5, "16", "completed")));
+    await openChart();
+    await screen.findAllByText("كمبوزيت كلاس 1");
+    expect(screen.queryByRole("button", { name: ar["pt.chart.revert"] })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: ar["pt.chart.delete"] })).not.toBeInTheDocument();
+  });
+
+  it("asks before deleting, and names the procedure, the tooth and the reason", async () => {
+    let body: unknown = null;
+    server.use(
+      ...base(managerMe),
+      one(row(5, "16", "planned")),
+      http.delete("/api/v1/chart/entries/5/", async ({ request }) => {
+        body = await request.json();
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    await openChart();
+    await userEvent.click(await screen.findByRole("button", { name: ar["pt.chart.delete"] }));
+    const dialog = await screen.findByRole("dialog", { name: ar["pt.chart.delete_title"] });
+    expect(dialog.textContent).toContain("كمبوزيت كلاس 1");
+    expect(dialog.textContent).toContain("16");
+    expect(dialog.textContent).toContain(ar["pt.chart.delete_keeps"]);
+    // Nothing is written until the question is answered.
+    expect(body).toBeNull();
+    await userEvent.type(
+      within(dialog).getByLabelText(ar["pt.chart.delete_reason"]),
+      "اتسجلت على السن الغلط",
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: ar["pt.chart.delete_confirm"] }));
+    await waitFor(() => expect(body).toEqual({ reason: "اتسجلت على السن الغلط" }));
+  });
+
+  it("refuses to delete with no reason, because the log cannot explain it later", async () => {
+    let deleted = false;
+    server.use(
+      ...base(managerMe),
+      one(row(5, "16", "planned")),
+      http.delete("/api/v1/chart/entries/5/", () => {
+        deleted = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    await openChart();
+    await userEvent.click(await screen.findByRole("button", { name: ar["pt.chart.delete"] }));
+    const dialog = await screen.findByRole("dialog", { name: ar["pt.chart.delete_title"] });
+    await userEvent.click(within(dialog).getByRole("button", { name: ar["pt.chart.delete_confirm"] }));
+    expect(await within(dialog).findByText(ar["pt.chart.err.reason"])).toBeInTheDocument();
+    expect(deleted).toBe(false);
+  });
+
+  it("keeps the refusal in the dialog when the procedure is on a bill", async () => {
+    server.use(
+      ...base(managerMe),
+      one(row(5, "16", "planned")),
+      http.delete("/api/v1/chart/entries/5/", () =>
+        HttpResponse.json(
+          { error: { code: "entry_invoiced", message: "x", field_errors: {} } },
+          { status: 409 },
+        ),
+      ),
+    );
+    await openChart();
+    await userEvent.click(await screen.findByRole("button", { name: ar["pt.chart.delete"] }));
+    const dialog = await screen.findByRole("dialog", { name: ar["pt.chart.delete_title"] });
+    await userEvent.type(
+      within(dialog).getByLabelText(ar["pt.chart.delete_reason"]),
+      "اتسجلت على السن الغلط",
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: ar["pt.chart.delete_confirm"] }));
+    expect(await within(dialog).findByText(ar["pt.chart.err.invoiced"])).toBeInTheDocument();
   });
 });
