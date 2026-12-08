@@ -11,6 +11,16 @@ from django.core.management.base import CommandError
 from apps.core.models import Branch, User
 
 
+def make_owner(**extra):
+    """The deployment's owner. seed_demo_users deliberately does not create one any more."""
+    from apps.core.models import Role
+    from apps.core.tests.factories import UserFactory
+
+    fields = {"role": Role.objects.get(code="owner"), "employee_id": "OWNER", "full_name": "مالك"}
+    fields.update(extra)
+    return UserFactory(**fields)
+
+
 def run(name, **env):
     out = io.StringIO()
     call_command(name, stdout=out)
@@ -32,22 +42,77 @@ def test_demo_users_refuse_to_run_unless_enabled(seeded, monkeypatch):
 
 def test_demo_users_refuse_a_weak_password(seeded, monkeypatch):
     monkeypatch.setenv("DEMO_USERS_ENABLED", "1")
+    monkeypatch.setenv("DEMO_DATABASE_CONFIRMED", "1")
     monkeypatch.setenv("DEMO_USER_PASSWORD", "short")
     with pytest.raises(Exception, match="short|too common|at least 10"):
         call_command("seed_demo_users")
     assert not User.objects.exists()
 
 
+def test_demo_users_refuse_a_database_that_is_not_confirmed_demo(seeded, monkeypatch):
+    """The guard is a statement about the database, not a guess from the settings (Youssef, 8 Dec).
+
+    TLS_ENABLED=1 with prod settings is how every real deployment looks, the live centre included,
+    so it says nothing about which database this is.
+    """
+    monkeypatch.setenv("DEMO_USERS_ENABLED", "1")
+    monkeypatch.setenv("DEMO_USER_PASSWORD", "local-demo-passphrase-1")
+    monkeypatch.setenv("TLS_ENABLED", "0")
+    monkeypatch.delenv("DEMO_DATABASE_CONFIRMED", raising=False)
+    with pytest.raises(CommandError, match="DEMO_DATABASE_CONFIRMED"):
+        call_command("seed_demo_users")
+    assert not User.objects.exists()
+
+
+def test_demo_users_skip_an_owner_and_log_every_password_they_write(seeded, monkeypatch):
+    """An owner account keeps its password, and every account the seed touches leaves a row."""
+    from apps.core.models import AuditLog
+
+    owner = make_owner(employee_id="EMP-9001")
+    owner.set_password("the-owners-own-passphrase-9")
+    owner.save()
+    # The id the demo fixture used to carry: an owner sitting there must be skipped, not reset.
+    at_demo_id = make_owner(employee_id="EMP-1042")
+    at_demo_id.set_password("the-owners-own-passphrase-9")
+    at_demo_id.save()
+    monkeypatch.setenv("DEMO_USERS_ENABLED", "1")
+    monkeypatch.setenv("DEMO_DATABASE_CONFIRMED", "1")
+    monkeypatch.setenv("DEMO_USER_PASSWORD", "local-demo-passphrase-1")
+    out = io.StringIO()
+    call_command("seed_demo_users", stdout=out)
+    owner.refresh_from_db()
+    assert owner.check_password("the-owners-own-passphrase-9")
+    assert "skipped EMP-1042: that account is an owner" in out.getvalue()
+    at_demo_id.refresh_from_db()
+    assert at_demo_id.check_password("the-owners-own-passphrase-9")
+    assert not AuditLog.objects.filter(object_id__in=[str(owner.pk), str(at_demo_id.pk)]).exists()
+    touched = User.objects.exclude(pk__in=[owner.pk, at_demo_id.pk])
+    assert touched.count() == 5  # six demo ids, one of them taken by the owner above
+    for user in touched:
+        row = AuditLog.objects.get(object_id=str(user.pk))
+        assert row.object_type == "core.User"
+        # create for an account the seed made, update for one it reset: the same pair seed_owner
+        # writes, so the log reads the same whichever seed touched the account.
+        assert row.action in ("create", "update")
+        assert row.after == {"password_changed": True, "source": "seed_demo_users"}
+    # The flag is the only way through, and it is off unless someone types it.
+    call_command("seed_demo_users", "--allow-owner-accounts", stdout=io.StringIO())
+    at_demo_id.refresh_from_db()
+    assert at_demo_id.check_password("local-demo-passphrase-1")
+
+
 def test_demo_users_get_only_their_branches(seeded, monkeypatch):
     monkeypatch.setenv("DEMO_USERS_ENABLED", "1")
+    monkeypatch.setenv("DEMO_DATABASE_CONFIRMED", "1")
     monkeypatch.setenv("DEMO_USER_PASSWORD", "local-demo-passphrase-1")
     call_command("seed_demo_users")
     call_command("seed_demo_users")
-    assert User.objects.count() == 7
+    assert User.objects.count() == 6
+    # No owner in the demo fixture: the owner's account is his, and seed_owner owns it.
+    assert not User.objects.filter(role__code="owner").exists()
     reception = User.objects.get(employee_id="EMP-1042")
     assert list(reception.branches.values_list("code", flat=True)) == ["MI"]
     assert reception.check_password("local-demo-passphrase-1")
-    assert User.objects.get(employee_id="EMP-9001").role.all_branches
     reviewer = User.objects.get(employee_id="EMP-5001")
     assert reviewer.role.code == "insurance_auditor"
     assert reviewer.has_permission_code("approvals.decide")
@@ -110,10 +175,12 @@ def test_no_wildcard_cors_or_csrf_exempt_in_the_codebase():
 
 
 def test_seed_demo_builds_a_full_demo_and_is_repeatable(seeded, monkeypatch):
+    make_owner()
     from apps.billing.models import Invoice, Shift
     from apps.patients.models import Patient
 
     monkeypatch.setenv("DEMO_USERS_ENABLED", "1")
+    monkeypatch.setenv("DEMO_DATABASE_CONFIRMED", "1")
     monkeypatch.setenv("DEMO_USER_PASSWORD", "local-demo-passphrase-1")
     call_command("seed_demo")
     call_command("seed_demo")
@@ -145,6 +212,29 @@ def test_seed_demo_builds_a_full_demo_and_is_repeatable(seeded, monkeypatch):
     assert {"accountant", "doctor"} <= set(User.objects.values_list("role__code", flat=True))
 
 
+def test_seed_demo_makes_a_placeholder_owner_only_when_there_is_none(seeded, monkeypatch):
+    """The one-command demo needs an owner to attribute company money to, and must not make one when
+    the database already has the centre's own (Youssef, 8 Dec: a seed never writes an owner's
+    password)."""
+    from apps.core.models import AuditLog, Role
+
+    monkeypatch.setenv("DEMO_USERS_ENABLED", "1")
+    monkeypatch.setenv("DEMO_DATABASE_CONFIRMED", "1")
+    monkeypatch.setenv("DEMO_USER_PASSWORD", "local-demo-passphrase-1")
+    call_command("seed_demo")
+    placeholder = User.objects.get(employee_id="EMP-CENTRE-OWNER")
+    assert placeholder.role.code == "owner"
+    assert placeholder.check_password("local-demo-passphrase-1")
+    assert AuditLog.objects.filter(object_id=str(placeholder.pk), action="create").exists()
+    # Run again with a real owner present: the placeholder is not touched, no second owner appears.
+    placeholder.set_password("the-owners-own-passphrase-9")
+    placeholder.save()
+    call_command("seed_demo")
+    placeholder.refresh_from_db()
+    assert placeholder.check_password("the-owners-own-passphrase-9")
+    assert User.objects.filter(role=Role.objects.get(code="owner")).count() == 1
+
+
 def test_seed_demo_refuses_unless_enabled_and_writes_nothing(db, monkeypatch):
     monkeypatch.delenv("DEMO_USERS_ENABLED", raising=False)
     with pytest.raises(CommandError):
@@ -155,19 +245,30 @@ def test_seed_demo_refuses_unless_enabled_and_writes_nothing(db, monkeypatch):
 def test_demo_rerun_resets_passwords_and_marks_patients(seeded, monkeypatch):
     from apps.patients.models import Patient
 
+    owner = make_owner()
+    owner.set_password("the-owners-own-passphrase-9")
+    owner.save()
+
     monkeypatch.setenv("DEMO_USERS_ENABLED", "1")
+    monkeypatch.setenv("DEMO_DATABASE_CONFIRMED", "1")
     monkeypatch.setenv("DEMO_USER_PASSWORD", "first-demo-passphrase-1")
     call_command("seed_demo")
     monkeypatch.setenv("DEMO_USER_PASSWORD", "second-demo-passphrase-2")
     call_command("seed_demo")
-    for u in User.objects.all():
+    # Every demo account, and not the owner: the seed no longer writes an owner's password.
+    for u in User.objects.exclude(role__code="owner"):
         assert u.check_password("second-demo-passphrase-2")
+    # The owner is the account the seed must not write, and this is the full seed_demo path a
+    # developer actually runs: two reruns and his password is still his (reviewer, 8 Dec).
+    owner.refresh_from_db()
+    assert owner.check_password("the-owners-own-passphrase-9")
     assert set(Patient.objects.values_list("source", flat=True)) == {"DEMO"}
     manager = User.objects.get(employee_id="EMP-2001")
     assert set(manager.branches.values_list("code", flat=True)) == {"MI", "SM", "NS"}
 
 
 def test_seed_demo_chart_money_runs_on_a_clean_demo_and_is_repeatable(seeded, monkeypatch):
+    make_owner()
     """The chart seed completes procedures, and completing bills them: it must work on a clean DB.
 
     Reviewer, 5 Dec: it crashed with "that procedure is already on an invoice" on a fresh seed,
@@ -176,6 +277,7 @@ def test_seed_demo_chart_money_runs_on_a_clean_demo_and_is_repeatable(seeded, mo
     from apps.billing.models import Invoice, InvoiceStatus
 
     monkeypatch.setenv("DEMO_USERS_ENABLED", "1")
+    monkeypatch.setenv("DEMO_DATABASE_CONFIRMED", "1")
     monkeypatch.setenv("DEMO_USER_PASSWORD", "local-demo-passphrase-1")
     call_command("seed_demo")
     call_command("seed_demo_chart_money")

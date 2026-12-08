@@ -1,6 +1,7 @@
 """One command that makes a click-through demo: users, patients, schedule, prices, a shift and one
-invoice. Synthetic data only. Refuses to run unless DEMO_USERS_ENABLED=1 (and never on a TLS
-production-like setup, which seed_demo_users enforces). Safe to run twice."""
+invoice. Synthetic data only. Refuses to run unless DEMO_USERS_ENABLED=1 and
+DEMO_DATABASE_CONFIRMED=1, the guard seed_demo_users owns: the first says "seed demo accounts", the
+second says "this database is a demo one". Safe to run twice."""
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from apps.billing.management.commands.seed_demo_billing import CATALOGUE
 from apps.billing.models import DoctorGrade, Invoice, Payment, Procedure, ProcedurePrice
 from apps.billing.services import invoices, payments, shifts
 from apps.billing.services.common import CAIRO, first_counter_id, open_shift_of
-from apps.core.management.commands.seed_demo_users import check_demo_allowed
+from apps.core.management.commands.seed_demo_users import check_demo_allowed, ensure_demo_owner
 from apps.core.models import Branch, User
 from apps.insurance.models import Company
 from apps.insurance.services import companies as company_service
@@ -41,11 +42,16 @@ DEMO_CARD = "NC-2026-0042"
 BASE_DAY = date(2026, 12, 5)
 
 
+def _owner(password: str) -> User:
+    """The owner the demo money is attributed to. One creator, shared with seed_demo_centre."""
+    return ensure_demo_owner(password, source="seed_demo")
+
+
 class Command(BaseCommand):
     help = "Seed a complete local demo (synthetic data). Needs DEMO_USERS_ENABLED=1."
 
     def handle(self, *args, **options):
-        check_demo_allowed()  # first: a refused run must not write anything
+        password = check_demo_allowed()  # first: a refused run must not write anything
         call_command("seed_core")
         call_command("seed_demo_users")  # refuses unless enabled, validates the password
         branch = Branch.objects.get(code="MI")
@@ -100,15 +106,14 @@ class Command(BaseCommand):
             # does not exist yet cannot be dated (the reviewer read a cash payment stamped with the
             # moment the command ran, against an invoice dated 2026-12-05).
             self._stamp_day(inv)
-        self._corporate(reception, branch)
+        self._corporate(reception, branch, password)
         # The owner works in every branch: their screens and the switcher cover the whole center.
         # Set here rather than by hand, or a rebuild is not reproducible.
-        User.objects.get(employee_id="EMP-9001").branches.set(
-            Branch.objects.filter(is_deleted=False)
-        )
+        _owner(password).branches.set(Branch.objects.filter(is_deleted=False))
         self.stdout.write(
             "demo ready: EMP-1042 reception, EMP-2001 manager, EMP-3001 accountant, "
-            "EMP-4001 doctor, EMP-9001 owner (password: DEMO_USER_PASSWORD)"
+            "EMP-4001 doctor (password: DEMO_USER_PASSWORD); the owner is this deployment's own, "
+            "or EMP-CENTRE-OWNER on a database that had none"
         )
 
     def _stamp_day(self, invoice: Invoice) -> None:
@@ -123,10 +128,10 @@ class Command(BaseCommand):
         invoice.invoice_date = BASE_DAY
         invoice.issued_at = stamp
 
-    def _corporate(self, reception: User, branch: Branch) -> None:
+    def _corporate(self, reception: User, branch: Branch, password: str) -> None:
         """Two contracted companies with different price lists, one corporate patient and one
         issued corporate invoice (priced from that company's list)."""
-        owner = User.objects.get(employee_id="EMP-9001")
+        owner = _owner(password)
         made = {}
         for name, percent in COMPANIES:
             company = Company.objects.filter(name=name).first() or company_service.create_company(

@@ -64,7 +64,12 @@ def test_prod_refuses_to_boot_without_allowed_hosts(monkeypatch):
         load_prod(monkeypatch, DJANGO_ALLOWED_HOSTS="")
 
 
-def test_demo_users_refuse_a_tls_production_setup(seeded, monkeypatch):
+def test_demo_users_refuse_prod_settings_without_a_confirmed_demo_database(seeded, monkeypatch):
+    """Production settings and TLS are not a statement about which database this is.
+
+    The live centre runs exactly these settings, so the old guard was a guess that happened to read
+    "production" - and the seed reset the owner's password there. The flag is the statement.
+    """
     from django.core.management import call_command
     from django.core.management.base import CommandError
 
@@ -72,8 +77,35 @@ def test_demo_users_refuse_a_tls_production_setup(seeded, monkeypatch):
     monkeypatch.setenv("DEMO_USER_PASSWORD", "local-demo-passphrase-1")
     monkeypatch.setenv("DJANGO_SETTINGS_MODULE", "config.settings.prod")
     monkeypatch.setenv("TLS_ENABLED", "1")
-    with pytest.raises(CommandError, match="production"):
+    monkeypatch.delenv("DEMO_DATABASE_CONFIRMED", raising=False)
+    with pytest.raises(CommandError, match="DEMO_DATABASE_CONFIRMED"):
         call_command("seed_demo_users")
+
+
+def test_demo_users_run_on_a_confirmed_database_under_prod_settings(seeded, monkeypatch):
+    """The other half of the same guard: prod settings plus the typed flag is a demo seed that runs.
+
+    The live host and a demo host look identical in the settings, so the flag is what decides. With
+    it typed the command must do its work - and still not write the owner's password.
+    """
+    from django.core.management import call_command
+
+    from apps.core.models import Role, User
+    from apps.core.tests.factories import UserFactory
+
+    owner = UserFactory(role=Role.objects.get(code="owner"), employee_id="EMP-9001")
+    owner.set_password("the-owners-own-passphrase-9")
+    owner.save()
+    monkeypatch.setenv("DEMO_USERS_ENABLED", "1")
+    monkeypatch.setenv("DEMO_DATABASE_CONFIRMED", "1")
+    monkeypatch.setenv("DEMO_USER_PASSWORD", "local-demo-passphrase-1")
+    monkeypatch.setenv("DJANGO_SETTINGS_MODULE", "config.settings.prod")
+    monkeypatch.setenv("TLS_ENABLED", "1")
+    call_command("seed_demo_users")
+    assert User.objects.filter(employee_id="EMP-1042").exists()
+    assert User.objects.get(employee_id="EMP-1042").check_password("local-demo-passphrase-1")
+    owner.refresh_from_db()
+    assert owner.check_password("the-owners-own-passphrase-9")
 
 
 def test_env_example_ships_no_secrets_and_no_demo_users():

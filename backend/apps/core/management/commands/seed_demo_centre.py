@@ -6,8 +6,8 @@ invoices and payments, the reviewer's queue in every state it can be in, refunds
 and a drawer that was opened and one that was closed.
 
 It is a command, not a script, and it sits in the family the seeds already form (seed_core,
-seed_demo_users, seed_demo_billing, seed_demo_day): the same guard (DEMO_USERS_ENABLED=1 and
-DEMO_USER_PASSWORD, refused on a production-like setup), the same services the application uses,
+seed_demo_users, seed_demo_billing, seed_demo_day): the same guard (DEMO_USERS_ENABLED=1,
+DEMO_DATABASE_CONFIRMED=1 and DEMO_USER_PASSWORD), the same services the application uses,
 and the same behaviour on a second run - a second run finds what the first one made and writes
 nothing new, so a fresh database comes up the same way as an existing one.
 
@@ -24,8 +24,9 @@ drawers those payments were taken in, the refund queue that names them and the c
 behind them stay, because a payment is append-only in this system. It prints what it removed and
 what it kept, row type by row type.
 
-    DEMO_USERS_ENABLED=1 DEMO_USER_PASSWORD=... manage.py seed_demo_centre
-    DEMO_USERS_ENABLED=1 DEMO_USER_PASSWORD=... manage.py seed_demo_centre --purge
+    DEMO_USERS_ENABLED=1 DEMO_DATABASE_CONFIRMED=1 DEMO_USER_PASSWORD=... \
+    manage.py seed_demo_centre
+    ... manage.py seed_demo_centre --purge   (takes the demo away again)
 
 The 11pm week (Youssef, 7 Dec: "Appointment slots run 9am to 8pm. He wants them to 11pm"): the code
 never capped the day, so the 8pm was the saved week itself. This command writes 09:00-23:00 for
@@ -97,7 +98,7 @@ from apps.core.management.commands._demo_centre_data import (
     VISITS,
 )
 from apps.core.management.commands._demo_chart_links import LINKS
-from apps.core.management.commands.seed_demo_users import check_demo_allowed
+from apps.core.management.commands.seed_demo_users import check_demo_allowed, ensure_demo_owner
 from apps.core.models import Branch, Role, User
 from apps.insurance.models import ApprovalRequest, Company, CompanyKind
 from apps.insurance.services import approvals as approval_service
@@ -265,22 +266,10 @@ class Command(BaseCommand):
         never renames or reprices a company that already exists - the live centre's two companies
         are the owner's, not the demo's.
         """
-        # The live centre already has its owner; a demo database has the named one. Either way the
-        # demo companies are attributed to an owner that exists rather than to a made-up account.
-        owner = (
-            User.objects.filter(role__code="owner").order_by("pk").first()
-            or User.objects.filter(employee_id="EMP-9001").first()
-        )
-        if owner is None:
-            # A fresh database that never ran the named demo accounts: the centre brings its own
-            # owner, so the command still works on its own (a demo database only - on live the
-            # owner is already there).
-            owner = User.objects.create_user(
-                employee_id="EMP-CENTRE-OWNER",
-                password=password,
-                full_name="مالك المركز التجريبي",
-                role=Role.objects.get(code="owner"),
-            )
+        # The live centre already has its owner; a database with none gets the demo's placeholder.
+        # Both seeds that need an owner take it from the one creator, so the account and its audit
+        # row are the same whichever seed made it (reviewer, 8 Dec).
+        owner = ensure_demo_owner(password, source="seed_demo_centre")
         made: dict[str, tuple[Company, int | None]] = {}
         for name, percent in COMPANIES:
             company = Company.objects.filter(name=name, is_deleted=False).first()

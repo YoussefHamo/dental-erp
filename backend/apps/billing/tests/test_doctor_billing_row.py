@@ -36,6 +36,7 @@ def test_it_is_repeatable_and_never_overwrites_a_grade(make_user):
 
 def test_the_demo_users_seed_gives_every_doctor_a_billing_row(seeded, monkeypatch):
     monkeypatch.setenv("DEMO_USERS_ENABLED", "1")
+    monkeypatch.setenv("DEMO_DATABASE_CONFIRMED", "1")
     monkeypatch.setenv("DEMO_USER_PASSWORD", "local-demo-passphrase-1")
     run("seed_demo_users")
     doctors = User.objects.filter(role__code="doctor")
@@ -46,6 +47,7 @@ def test_the_demo_users_seed_gives_every_doctor_a_billing_row(seeded, monkeypatc
 
 def test_the_demo_schedule_seed_gives_its_doctors_a_billing_row(seeded, monkeypatch):
     monkeypatch.setenv("DEMO_USERS_ENABLED", "1")
+    monkeypatch.setenv("DEMO_DATABASE_CONFIRMED", "1")
     monkeypatch.setenv("DEMO_USER_PASSWORD", "local-demo-passphrase-1")
     run("seed_demo_users")
     run("seed_demo_schedule")
