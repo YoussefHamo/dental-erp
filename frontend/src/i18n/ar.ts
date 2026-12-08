@@ -1028,6 +1028,7 @@ export const ar = {
   "pt.appts.branch": "الفرع",
   "pt.money.title": "الفواتير والمدفوعات",
   "pt.money.empty": "لا توجد فواتير لهذا المريض.",
+  "pt.money.collect_not_issued": "الفاتورة لسه مسودة، مينفعش تتحصل قبل ما تتصدر.",
   "pt.money.denied": "ليس لديك صلاحية عرض الفواتير.",
   "pt.money.balance": "إجمالي المستحق",
   "pt.money.new": "فاتورة جديدة",

@@ -11,15 +11,14 @@ import { useSchedule } from "../../appointments/hooks";
 import { Dialog } from "../../appointments/components/Dialog";
 import { PatientPicker } from "../../appointments/components/PatientPicker";
 import { useMe } from "../../auth/hooks";
-import { printSurface, RECEIPT_ROLL } from "../../../lib/print";
 import type { PatientRow } from "../../patients/types";
 import { dmyToIso, formatPhone } from "../../patients/validation";
 import { useBranch } from "../../shell/branchContext";
 import { Balance } from "../components/Balance";
-import { emptyPay, PaymentPanel, remainingAfter, type PayState } from "../components/PaymentPanel";
-import { Receipt } from "../components/Receipt";
+import { PaymentPanel, remainingAfter } from "../components/PaymentPanel";
 import { billError } from "../errors";
-import { billingApi as api, useCatalogue, useCurrentShift, useInvoice, useReceipt, useRefundActions } from "../hooks";
+import { billingApi as api, useCatalogue, useCurrentShift, useInvoice, useRefundActions } from "../hooks";
+import { ReceiptCard, moneyError, useTakePayment } from "../components/TakePayment";
 import { formatEgp, fromPiasters, parseAmountInput, toPiasters } from "../money";
 import type { Invoice, InvoiceBody, LineDraft } from "../types";
 
@@ -58,7 +57,10 @@ export function InvoicePage() {
   const [lines, setLines] = useState<LineDraft[]>([]);
   const [invDiscount, setInvDiscount] = useState("");
   const [discReason, setDiscReason] = useState("");
-  const [pay, setPay] = useState<PayState>(emptyPay());
+  // The money step is shared with the patient's file: one form, one set of rules, one call.
+  const money = useTakePayment();
+  const pay = money.pay;
+  const setPay = money.setPay;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [receiptPayment, setReceiptPayment] = useState<number | undefined>();
@@ -73,7 +75,6 @@ export function InvoicePage() {
   const billDoctor = inv?.doctor?.id ?? doctor;
   const draft = !inv || inv.status === "draft";
   const catalogue = useCatalogue(branchId, billDoctor, inv ? inv.patient.id : patient?.id);
-  const receipt = useReceipt(inv && inv.status !== "draft" ? inv.id : undefined, receiptPayment);
 
   const [hydrated, setHydrated] = useState<number | null>(null);
   if (inv && inv.status === "draft" && hydrated !== inv.id) {
@@ -116,9 +117,8 @@ export function InvoicePage() {
     // The lines check is a draft's check: an issued bill keeps its lines on the server, so its
     // own draft state is empty here and asking it for lines refused every later payment.
     if (draft && lines.length === 0) return t("bill.need_lines");
-    if (pay.amount.trim() && parseAmountInput(pay.amount) === null) return t("bill.bad_amount");
-    if (amountPt > remainingPt) return t("bill.err.over_remaining");
-    if (pay.method !== "cash" && amountPt > 0 && !pay.reference.trim()) return t("bill.err.invalid");
+    const moneyMsg = moneyError(pay, remainingPt);
+    if (moneyMsg) return moneyMsg;
     return "";
   };
 
@@ -146,10 +146,15 @@ export function InvoicePage() {
         seed(await saveDraft());
         seed(await api.issueInvoice((current as Invoice).id));
       }
-      if (amountPt > 0) seed(await api.takePayment((current as Invoice).id, { method: pay.method, amount: fromPiasters(amountPt), reference: pay.reference, payer_name: pay.payer, note: pay.note }));
+      if (amountPt > 0) {
+        const paidInvoice = await money.take((current as Invoice).id, remainingPt);
+        // The shared step owns the money call: no payment means no receipt and no plan to set.
+        if (!paidInvoice) { setBusy(false); return; }
+        seed(paidInvoice);
+      }
       if (pay.partsOn && pay.parts.length) seed(await api.setPlan((current as Invoice).id, pay.parts.map((p) => ({ due_date: dmyToIso(p.due) ?? "", amount: parseAmountInput(p.amount) ?? "0.00" }))));
       await qc.invalidateQueries();
-      setPay(emptyPay());
+      money.reset();
       navigate(`/invoices/${(current as Invoice).id}`, { replace: true });
     } catch (e) {
       const msg = billError(e);
@@ -396,7 +401,7 @@ export function InvoicePage() {
             <div className="totals__row totals__row--paid"><span>{t("bill.paid")}</span><span className="v">{formatEgp(fromPiasters(showPaid + amountPt))}</span></div>
             {creditPt > 0 && <div className="totals__row"><span>{t("bill.credit")}</span><span className="v">{formatEgp(fromPiasters(creditPt))}</span></div>}
             <div className="totals__row totals__row--due"><span>{t("bill.remaining")}</span><span className="v">{(() => { const r = remainingAfter(remainingPt, pay); return formatEgp(fromPiasters(Math.max(0, r ?? remainingPt))); })()}</span></div>
-            {error && !reasonFor && <p className="field__error" role="alert">{error}</p>}
+            {(error || money.error) && !reasonFor && <p className="field__error" role="alert">{error || money.error}</p>}
             {canPay && inv?.status !== "void" && (
               <div className="totals__cta">
                 <button className="btn btn--glass btn--lg btn--block" type="button" disabled={busy || !open || (inv?.status === "issued" && remainingPt <= 0) || (Boolean(inv) && !billDoctor)} onClick={collect}><Icon name="check" /><span>{draft ? t("bill.collect_draft") : t("bill.collect")}</span></button>
@@ -405,26 +410,17 @@ export function InvoicePage() {
             )}
           </div>
 
-          {/* A collection receipt prints a payment. No payment, or a payment that collected
-              nothing, means there is no receipt: printing one would show المدفوع 0.00. */}
-          {receipt.data?.payment && Number(receipt.data.payment.amount) > 0 && (
-            <div className="receipt-wrap">
-              <div className="receipt-wrap__head"><Icon name="printer" /><span>{t("bill.receipt")}</span><span className="receipt-wrap__size">80 mm</span></div>
-              {inv && inv.payments.length > 1 && (
-                <select aria-label={t("bill.receipt_for")} value={receiptPayment ?? ""} onChange={(e) => setReceiptPayment(Number(e.target.value) || undefined)}>
-                  <option value="">{t("bill.receipt")}</option>
-                  {inv.payments.map((p) => <option key={p.id} value={p.id}>{p.kind === "refund" ? "−" : ""}{formatEgp(p.amount)} · {t(`bill.method.${p.method}` as MessageKey)}</option>)}
-                </select>
-              )}
-              <div className="receipt-scroll scroll-area"><Receipt data={receipt.data} /></div>
-              <button className="btn btn--secondary btn--sm" type="button" onClick={async () => {
-                // A refund prints the voucher the patient signs: the print is recorded on the ask.
-                const voucher = server?.refund_requests.find((r) => r.paid_payment !== null && r.paid_payment === receiptPayment);
-                if (voucher) { try { await refunds.voucher.mutateAsync(voucher.id); } catch { /* the paper still prints */ } }
-                printSurface(RECEIPT_ROLL);
-              }}><Icon name="printer" /><span>{t("bill.print")}</span></button>
-            </div>
-          )}
+          <ReceiptCard
+            invoiceId={inv && inv.status !== "draft" ? inv.id : undefined}
+            payments={inv?.payments}
+            paymentId={receiptPayment}
+            onPick={setReceiptPayment}
+            onBeforePrint={async (pid) => {
+              // A refund prints the voucher the patient signs: the print is recorded on the ask.
+              const voucher = server?.refund_requests.find((r) => r.paid_payment !== null && r.paid_payment === pid);
+              if (voucher) { try { await refunds.voucher.mutateAsync(voucher.id); } catch { /* the paper still prints */ } }
+            }}
+          />
         </div>
       </div>
       {reasonFor && (
@@ -438,7 +434,7 @@ export function InvoicePage() {
           )}
           <div className="field"><label className="field__label" htmlFor="rf-reason">{reasonFor.kind === "void" ? t("bill.void_reason") : t("bill.refund_reason")}</label>
             <input id="rf-reason" className="input" value={reasonText} onChange={(e) => setReasonText(e.target.value)} /></div>
-          {error && <p className="field__error" role="alert">{error}</p>}
+          {(error || money.error) && <p className="field__error" role="alert">{error || money.error}</p>}
         </Dialog>
       )}
     </main>
