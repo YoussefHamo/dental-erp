@@ -179,6 +179,7 @@ class ChartEntryStatusView(GenericAPIView):
             user=request.user,
             entry=entry,
             status=data.validated_data["status"],
+            reason=data.validated_data.get("reason", ""),
             ip=client_ip(request),
         )
         return Response(entry_out(entry, request.user))
@@ -187,7 +188,9 @@ class ChartEntryStatusView(GenericAPIView):
         """Take the procedure off the chart. A soft delete: the audit row keeps what it was."""
         entry = _entry_for_user(request.user, pk)
         self.check_object_permissions(request, entry)
-        reason = str(request.data.get("reason", "") or "")[:300]
+        # The reason is required and the service judges it: a line in the log that cannot say why
+        # the row went is the one line nobody can act on later (reviewer, 8 Dec).
+        reason = str(request.data.get("reason") or "")
         services.delete_entry(user=request.user, entry=entry, reason=reason, ip=client_ip(request))
         return Response(status=204)
 

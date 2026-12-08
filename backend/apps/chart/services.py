@@ -10,9 +10,9 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.appointments.services.schedule import CAIRO
-from apps.billing.models import DoctorBilling
+from apps.billing.models import DoctorBilling, DoctorGrade
 from apps.billing.services.common import today_cairo
-from apps.billing.services.pricing import grade_of, price_for
+from apps.billing.services.pricing import price_for
 from apps.chart.models import (
     Dentition,
     PlanStatus,
@@ -56,6 +56,21 @@ def check_tooth(dentition: str, tooth: str) -> str:
     if quadrant not in _QUADRANTS[dentition] or not 1 <= number <= _TEETH_PER_QUADRANT[dentition]:
         raise ValidationFailed("No such tooth.", code="bad_tooth")
     return tooth
+
+
+def _grade_for(entry: ToothEntry, user: User) -> DoctorGrade | None:
+    """Whose grade prices this completion (MONEY-RULES 27).
+
+    The completing person's own grade when that person is a billing doctor, otherwise the grade of
+    the doctor already recorded on the entry. None means neither side is a billing doctor, which is
+    a row with no doctor named for it rather than a row worth zero (Youssef, 07:53).
+    """
+    row = DoctorBilling.objects.select_related("grade").filter(doctor_id=user.pk).first()
+    if row is None and entry.doctor_id is not None:
+        row = (
+            DoctorBilling.objects.select_related("grade").filter(doctor_id=entry.doctor_id).first()
+        )
+    return None if row is None else row.grade
 
 
 def _treating_doctor(user: User) -> User | None:
@@ -197,7 +212,7 @@ def record_entry(
 
 @transaction.atomic
 def set_entry_status(
-    *, user: User, entry: ToothEntry, status: str, ip: str | None = None
+    *, user: User, entry: ToothEntry, status: str, reason: str | None = None, ip: str | None = None
 ) -> ToothEntry:
     if status not in ProcedureStatus.values:
         raise ValidationFailed("Unknown status.", code="bad_status")
@@ -217,6 +232,14 @@ def set_entry_status(
     before = entry.status
     if before == status:
         return entry
+    if was_completed and not entering_completed:
+        # Company money leaves through the undo path or not at all (Youssef, 07:53): the reversal
+        # line, the freeze moving onto it and the month's claim all happen there, and nothing on
+        # this row can do that. The patient's own money is the bare status change.
+        if _carries_company_money(entry):
+            _undo_company_money(user=user, entry=entry, reason=reason, ip=ip)
+            return entry
+    note = (reason or "").strip()[:300]
     if before == ProcedureStatus.COMPLETED and entry.invoice_line_id is not None:
         # A wrong tooth is the doctor's to fix in the chair: while the draft is unissued and
         # nothing is paid, taking the completion back releases its line (Youssef, 5 Dec).
@@ -287,6 +310,7 @@ def set_entry_status(
         object_id=entry.pk,
         before={"status": before},
         after={"status": status},
+        reason=note,
         ip=ip,
     )
     return entry
@@ -299,10 +323,11 @@ def delete_entry(
     """Take a recorded procedure off the chart.
 
     A soft delete, never a row disappearing: the entry leaves the chart and the statement, and the
-    audit row keeps who deleted it, when, and what its status and money were (Youssef, 8 Dec). The
-    two refusals are the ones the money already has - an issued or paid invoice, and an approval the
-    company has not answered yet - because deleting either one would leave the payer holding a
-    document for a procedure that no longer exists.
+    audit row keeps who deleted it, when, why, and what its status and money were (Youssef, 8 Dec).
+    The refusals are the ones the money already has - company money on the procedure, an approval
+    the company has not answered yet, and an issued or paid invoice - because deleting any of them
+    would leave the payer holding a document for a procedure that no longer exists, or a claim line
+    pointing at a row that does not stand.
     """
     if not (
         user.has_permission_code(P.CHART_UNCOMPLETE) or user.has_permission_code(P.CHART_COMPLETE)
@@ -310,6 +335,12 @@ def delete_entry(
         raise PermissionDeniedForRole(
             "Deleting a procedure needs chart.uncomplete or chart.complete."
         )
+    text = _delete_reason(reason)
+    if _carries_company_money(entry):
+        # The reversal first, then the row leaves (Youssef, 07:53): a live claim line must never
+        # outlive the entry it points at.
+        _undo_company_money(user=user, entry=entry, reason=text, ip=ip)
+        entry.refresh_from_db()
     from apps.insurance.models import ApprovalRequest, ApprovalStatus
 
     if ApprovalRequest.objects.filter(
@@ -352,7 +383,7 @@ def delete_entry(
         object_type="chart.ToothEntry",
         object_id=entry.pk,
         before=before,
-        reason=reason,
+        reason=text,
         ip=ip,
     )
     return entry
@@ -505,8 +536,15 @@ def _freeze_price(entry: ToothEntry, user: User) -> None:
         )
     patient = entry.patient
     company = patient.company if patient.payer_type == "corporate" else None
-    # Completion is doctor-only: the completing user's grade is the one that prices it (rule 27).
-    grade = grade_of(user.pk)
+    # The price is worked out on the doctor's grade and the profit lands with that doctor
+    # (Youssef, 07:53): the completing person's grade when that person is a billing doctor,
+    # otherwise the grade of the doctor already recorded on the entry. Neither side holding a grade
+    # is not a price of zero, it is a row nobody has named a doctor for, so it refuses.
+    grade = _grade_for(entry, user)
+    if grade is None:
+        raise InvariantViolation(
+            "حدد الدكتور المعالج الأول، عشان السعر يتحسب على درجته.", code="doctor_required"
+        )
     # MONEY-RULES 27: a procedure with no doctor yet belongs to whoever completes it, when that
     # person is a billing doctor. A doctor already recorded is never overwritten.
     if entry.doctor_id is None:
@@ -675,6 +713,53 @@ def _undo_reason(reason: str | None) -> str:
     return text
 
 
+def _delete_reason(reason: str | None) -> str:
+    """A soft delete leaves a line in the change log, and a line with no reason is one nobody can
+    act on later - the one row that cannot explain itself (reviewer, 8 Dec)."""
+    text = (reason or "").strip()
+    if not text:
+        raise ValidationFailed("اكتب سبب مسح الإجراء.", code="delete_reason_required")
+    if len(text) > 300:
+        raise ValidationFailed("السبب أطول من ٣٠٠ حرف.", code="delete_reason_too_long")
+    return text
+
+
+def _carries_company_money(entry: ToothEntry) -> bool:
+    """Is a third party's money on this procedure (Youssef, 07:53)?
+
+    A company share, an adjustment row beside the freeze, or a live line on a month's claim. Any of
+    the three means the payer is part of this procedure's money, and the row's own exits are not
+    allowed to move it.
+    """
+    from apps.insurance.models import ClaimLine
+
+    return (
+        entry.company_share_pt > 0
+        or entry.adjustments.exists()
+        or ClaimLine.objects.filter(entry=entry, is_deleted=False).exists()
+    )
+
+
+def _undo_company_money(
+    *, user: User, entry: ToothEntry, reason: str | None, ip: str | None = None
+) -> UndoRequest:
+    """Company money leaves the row the way the undo path leaves it, or not at all (rule 37).
+
+    Youssef, 07:53: if the owner is the one deleting, the undo is made at once with nobody's
+    acceptance, because he is the highest role. So an actor holding `chart.undo_direct` - the owner
+    and the company reviewer - runs the undo in this same click: the request is created, audited and
+    applied, the reversal line is written, the freeze moves onto it and `sync_line` follows the
+    entry. Everyone else is refused and told to take the undo request, because a branch manager or
+    an accountant moving a company's money is not this button's business.
+    """
+    if not user.has_permission_code(P.CHART_UNDO_DIRECT):
+        raise InvariantViolation(
+            "الإجراء عليه حصة شركة. اعمل طلب تراجع عن الإكمال، أو اتعامل معاه من شاشة الشركات.",
+            code="entry_company_share",
+        )
+    return _create_undo(user=user, entry=entry, reason=reason, ip=ip)
+
+
 def _refuse_company_money(entry: ToothEntry, user: User) -> None:
     """A third party's money is never moved by a doctor's undo (MONEY-RULES 37).
 
@@ -756,6 +841,19 @@ def request_undo(
     """Ask to take a completed procedure off the account (MONEY-RULES 37, spec 04)."""
     if not user.has_permission_code(P.CHART_UNDO_REQUEST):
         raise PermissionDeniedForRole("مش من صلاحياتك تطلب تراجع عن إكمال.")
+    return _create_undo(user=user, entry=entry, reason=reason, ip=ip)
+
+
+@transaction.atomic
+def _create_undo(
+    *, user: User, entry: ToothEntry, reason: str | None, ip: str | None = None
+) -> UndoRequest:
+    """The undo itself: one row, a reason, audited, and applied at once when it may be.
+
+    `request_undo` is this behind the chart.undo_request gate. The two exits on the row are this
+    without it: an owner or a company reviewer taking a company-money procedure off does not ask
+    himself for permission, he makes the reversal and the row follows (Youssef, 07:53).
+    """
     text = _undo_reason(reason)
     if entry.status != ProcedureStatus.COMPLETED:
         raise InvariantViolation("الإجراء مش مكتمل.", code="entry_not_completed")

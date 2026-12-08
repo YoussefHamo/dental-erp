@@ -376,7 +376,7 @@ describe("the buttons that act on a recorded procedure", () => {
     );
     await openChart();
     await userEvent.click(await screen.findByRole("button", { name: ar["pt.chart.complete"] }));
-    await waitFor(() => expect(body).toEqual({ status: "completed" }));
+    await waitFor(() => expect(body).toEqual({ status: "completed", reason: "" }));
   });
 
   it("offers no complete button to someone without chart.complete", async () => {
@@ -400,7 +400,7 @@ describe("the buttons that act on a recorded procedure", () => {
     expect(button.getAttribute("title")).toBe(ar["pt.chart.complete_waiting"]);
   });
 
-  it("takes a completion back for a chart.uncomplete holder", async () => {
+  it("takes a completion back for a chart.uncomplete holder, and keeps the reason", async () => {
     let body: unknown = null;
     server.use(
       ...base(managerMe),
@@ -412,7 +412,64 @@ describe("the buttons that act on a recorded procedure", () => {
     );
     await openChart();
     await userEvent.click(await screen.findByRole("button", { name: ar["pt.chart.revert"] }));
-    await waitFor(() => expect(body).toEqual({ status: "planned" }));
+    const dialog = await screen.findByRole("dialog", { name: ar["pt.chart.revert_title"] });
+    // The question names the procedure and the tooth, and nothing is written until it is answered.
+    expect(dialog.textContent).toContain("كمبوزيت كلاس 1");
+    expect(dialog.textContent).toContain("16");
+    expect(body).toBeNull();
+    await userEvent.type(
+      within(dialog).getByLabelText(ar["pt.chart.revert_reason"]),
+      "الشركة رجعت بعد الإكمال",
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: ar["pt.chart.revert_confirm"] }));
+    await waitFor(() =>
+      expect(body).toEqual({ status: "planned", reason: "الشركة رجعت بعد الإكمال" }),
+    );
+  });
+
+  it("says the undo request is the route when the row carries company money", async () => {
+    server.use(
+      ...base(managerMe),
+      one(row(5, "16", "completed")),
+      http.patch("/api/v1/chart/entries/5/", () =>
+        HttpResponse.json(
+          { error: { code: "entry_company_share", message: "x", field_errors: {} } },
+          { status: 409 },
+        ),
+      ),
+    );
+    await openChart();
+    await userEvent.click(await screen.findByRole("button", { name: ar["pt.chart.revert"] }));
+    const dialog = await screen.findByRole("dialog", { name: ar["pt.chart.revert_title"] });
+    await userEvent.click(within(dialog).getByRole("button", { name: ar["pt.chart.revert_confirm"] }));
+    expect(await within(dialog).findByText(ar["pt.chart.err.company_share"])).toBeInTheDocument();
+  });
+
+  it("gives the delete to a chart.complete holder who holds no chart.uncomplete", async () => {
+    // The doctor's row: they finish a procedure and can take it off, and the revert is not theirs.
+    server.use(...base(doctorMe), one(row(5, "16", "planned")));
+    await openChart();
+    await screen.findByRole("button", { name: ar["pt.chart.delete"] });
+    expect(screen.queryByRole("button", { name: ar["pt.chart.revert"] })).not.toBeInTheDocument();
+  });
+
+  it("gives the accountant the whole row, which is what Youssef asked for at 07:53", async () => {
+    const accountantMe = {
+      ...receptionMe,
+      role: { ...receptionMe.role, code: "accountant" },
+      permissions: [
+        "patients.read",
+        "branches.read",
+        "chart.read",
+        "chart.write",
+        "chart.complete",
+        "chart.uncomplete",
+      ],
+    };
+    server.use(...base(accountantMe), one(row(5, "16", "completed")));
+    await openChart();
+    await screen.findByRole("button", { name: ar["pt.chart.revert"] });
+    await screen.findByRole("button", { name: ar["pt.chart.delete"] });
   });
 
   it("hides every act button from a reader who may not take a procedure back", async () => {
@@ -423,7 +480,33 @@ describe("the buttons that act on a recorded procedure", () => {
     expect(screen.queryByRole("button", { name: ar["pt.chart.delete"] })).not.toBeInTheDocument();
   });
 
-  it("asks before deleting, and names the procedure and the tooth", async () => {
+  it("asks before deleting, and names the procedure, the tooth and the reason", async () => {
+    let body: unknown = null;
+    server.use(
+      ...base(managerMe),
+      one(row(5, "16", "planned")),
+      http.delete("/api/v1/chart/entries/5/", async ({ request }) => {
+        body = await request.json();
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    await openChart();
+    await userEvent.click(await screen.findByRole("button", { name: ar["pt.chart.delete"] }));
+    const dialog = await screen.findByRole("dialog", { name: ar["pt.chart.delete_title"] });
+    expect(dialog.textContent).toContain("كمبوزيت كلاس 1");
+    expect(dialog.textContent).toContain("16");
+    expect(dialog.textContent).toContain(ar["pt.chart.delete_keeps"]);
+    // Nothing is written until the question is answered.
+    expect(body).toBeNull();
+    await userEvent.type(
+      within(dialog).getByLabelText(ar["pt.chart.delete_reason"]),
+      "اتسجلت على السن الغلط",
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: ar["pt.chart.delete_confirm"] }));
+    await waitFor(() => expect(body).toEqual({ reason: "اتسجلت على السن الغلط" }));
+  });
+
+  it("refuses to delete with no reason, because the log cannot explain it later", async () => {
     let deleted = false;
     server.use(
       ...base(managerMe),
@@ -436,13 +519,9 @@ describe("the buttons that act on a recorded procedure", () => {
     await openChart();
     await userEvent.click(await screen.findByRole("button", { name: ar["pt.chart.delete"] }));
     const dialog = await screen.findByRole("dialog", { name: ar["pt.chart.delete_title"] });
-    expect(dialog.textContent).toContain("كمبوزيت كلاس 1");
-    expect(dialog.textContent).toContain("16");
-    expect(dialog.textContent).toContain(ar["pt.chart.delete_keeps"]);
-    // Nothing is written until the question is answered.
-    expect(deleted).toBe(false);
     await userEvent.click(within(dialog).getByRole("button", { name: ar["pt.chart.delete_confirm"] }));
-    await waitFor(() => expect(deleted).toBe(true));
+    expect(await within(dialog).findByText(ar["pt.chart.err.reason"])).toBeInTheDocument();
+    expect(deleted).toBe(false);
   });
 
   it("keeps the refusal in the dialog when the procedure is on a bill", async () => {
@@ -459,6 +538,10 @@ describe("the buttons that act on a recorded procedure", () => {
     await openChart();
     await userEvent.click(await screen.findByRole("button", { name: ar["pt.chart.delete"] }));
     const dialog = await screen.findByRole("dialog", { name: ar["pt.chart.delete_title"] });
+    await userEvent.type(
+      within(dialog).getByLabelText(ar["pt.chart.delete_reason"]),
+      "اتسجلت على السن الغلط",
+    );
     await userEvent.click(within(dialog).getByRole("button", { name: ar["pt.chart.delete_confirm"] }));
     expect(await within(dialog).findByText(ar["pt.chart.err.invoiced"])).toBeInTheDocument();
   });

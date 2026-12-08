@@ -46,6 +46,9 @@ class UndoDecisionSerializer(serializers.Serializer):
 
 class EntryStatusSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=ProcedureStatus.choices)
+    # Why the status moved. Required when leaving a completion that carries company money (the undo
+    # path demands one) and kept on the audit row either way (Youssef, 07:53).
+    reason = serializers.CharField(required=False, allow_blank=True, max_length=300)
 
 
 class ToothConditionSerializer(serializers.Serializer):

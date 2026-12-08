@@ -172,9 +172,14 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
 27. The chart is where money starts. A procedure type carries a link to a billing procedure; a
     type with no link cannot be marked Completed (400 `type_not_priced`) instead of completing at
     zero. Completing a procedure is the `chart.complete` permission, which the doctor role holds by
-    default and the owner may grant to anyone (spec 03-roles); the grade the price is read at is the
-    grade of the person who completes, so a completer with no billing row is refused (409
-    `no_grade`) rather than completing at no grade; that person is remembered on the entry
+    default, the owner may grant to anyone, and the accountant holds outright (spec 03-roles;
+    Youssef, 8 Dec). The grade the price is read at is the DOCTOR's grade, not the seat's: the
+    completing person's own grade when that person is a billing doctor, otherwise the grade of the
+    doctor already recorded on the entry, because the price is worked out on the doctor's grade and
+    the profit lands with that doctor (Youssef, 07:53, 8 Dec). A row where neither side is a billing
+    doctor is refused (409 `doctor_required`, "حدد الدكتور المعالج الأول") rather than priced at
+    nothing, so an owner or a reviewer with no grade of his own completes a procedure the doctor
+    recorded and prices it on that doctor's grade; that person is remembered on the entry
     (`completed_by`) and is the doctor an invoice line carries, even when someone else recorded the
     procedure; an entry completed before that column existed has no completer and falls back to the
     doctor recorded on it, and an invoice header names the completer of its first procedure (the
@@ -334,7 +339,28 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
 
 ## Undoing a completion (slice 6)
 
-37. Asking needs `chart.undo_request` (doctor, reception, branch manager, owner). A clinician's
+37. A completion comes back by one of two doors, and whose money is on the procedure decides which.
+    The undo request is the door for a procedure the company is part of: it reverses the bill, puts
+    back what the bill took, and lets the month's claim follow the entry. The other door is the row
+    itself - the status change from completed back to planned, and the soft delete beside it - and
+    it answers to `chart.complete` or `chart.uncomplete`. On a row that is the patient's alone it
+    is the bare status change: no reversal line, no `sync_line`, no shift, and no reason needed,
+    though a reason given is kept on the audit row. On a row the company has money on - a company
+    share, an adjustment row beside the freeze, or a live line on a month's claim - it is not a bare
+    status change at all: it runs the undo in the same click, with the reason from the dialog, so
+    the reversal line, the freeze moving onto it and `sync_line` all happen exactly as they do on
+    the undo path. Only `chart.undo_direct` may take that click - the owner and the company
+    reviewer - because a third party's money does not move on a branch manager's or an accountant's
+    word: they are refused (409 `entry_company_share`) and told the undo request is the route.
+    Youssef, 07:53, 8 Dec: if the owner is the one deleting, the undo is made at once with nobody's
+    acceptance, because he is the highest role. A delete runs the reversal first and then takes the
+    row off the chart, so a live claim line never outlives the entry it points at; a revert leaves
+    the row on the chart at planned with the reversal beside it. Each effect keeps its own audit row,
+    and the delete's reason is on it. Until 8 Dec this rule read the other way, with the undo request
+    as the only way out of completed; Youssef made the row a second way out (07:30, 8 Dec) so a
+    procedure recorded on the wrong tooth is fixed from the chart without a request, a decision and
+    a second person's time.
+    Asking needs `chart.undo_request` (doctor, reception, branch manager, owner). A clinician's
     request is decided by `chart.undo_approve` (branch manager, owner); a reception request is
     confirmed by `chart.undo_confirm` - the completing doctor, any doctor of the branch when that
     doctor is gone, the owner always; and the owner may grant `chart.undo_direct` so one named

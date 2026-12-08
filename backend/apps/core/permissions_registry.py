@@ -261,9 +261,14 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
             P.APPROVALS_READ,
             P.CLAIMS_READ,
             P.CLAIMS_MANAGE,
-            # The accountant closes the money and takes a completion back (Youssef, 8 Dec).
-            # Open, and named so the reviewer sees it rather than finds it: the accountant holds no
-            # chart.read, so this right cannot be used from the chart screen until that is decided.
+            # The accountant sees the chart, writes on it, completes from it and takes a completion
+            # back (Youssef, 8 Dec): "give him the permission to see and read everything normally
+            # and to edit normally", and "خليه يكمل كمان" at 07:53. He prices on the recorded
+            # doctor's grade and has none of his own, so a row with no doctor refuses him with
+            # doctor_required, the same as the owner.
+            P.CHART_READ,
+            P.CHART_WRITE,
+            P.CHART_COMPLETE,
             P.CHART_UNCOMPLETE,
         }
     ),

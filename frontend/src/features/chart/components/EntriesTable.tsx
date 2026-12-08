@@ -37,6 +37,10 @@ function errorText(err: unknown): string {
       entry_not_planned: "approvals.err.not_planned",
       entry_not_priced: "approvals.err.not_priced",
       entry_invoiced: "pt.chart.err.invoiced",
+      doctor_required: "pt.chart.err.doctor",
+      no_grade: "pt.chart.err.doctor",
+      delete_reason_required: "pt.chart.err.reason",
+      delete_reason_too_long: "pt.chart.err.reason",
       claim_batch_sent: "approvals.err.batch_sent",
       approval_pending: "pt.chart.err.approval_open",
       undo_reason_required: "undo.err.reason",
@@ -55,6 +59,17 @@ function errorText(err: unknown): string {
     if (first && first.length > 0) return first.join("، ");
   }
   return t("common.generic_error");
+}
+
+/** The two exits on the row are the patient's own money's door (MONEY-RULES 37): on company money
+ *  the backend refuses with the undo path's code, and the words here say the route that works from
+ *  this dialog - the undo request - rather than the undo path's own wording, which the desk reading
+ *  this screen has already ruled out (reviewer, 8 Dec). */
+function exitErrorText(err: unknown): string {
+  if (err instanceof ApiError && err.code === "entry_company_share") {
+    return t("pt.chart.err.company_share");
+  }
+  return errorText(err);
 }
 
 /** The answer that stands: a cancelled request is not one, which is how the backend reads it. */
@@ -89,6 +104,10 @@ export function EntriesTable({
   const statusSet = useSetEntryStatus(patient);
   const removeEntry = useDeleteEntry(patient);
   const [deleting, setDeleting] = useState<ToothEntry | null>(null);
+  const [deleteReason, setDeleteReason] = useState("");
+  const [reverting, setReverting] = useState<ToothEntry | null>(null);
+  const [revertReason, setRevertReason] = useState("");
+  const [revertErr, setRevertErr] = useState("");
   const [deleteErr, setDeleteErr] = useState("");
   const [asking, setAsking] = useState<number | null>(null);
   const [reason, setReason] = useState("");
@@ -130,16 +149,46 @@ export function EntriesTable({
   /** Finish or take back a recorded procedure, from the row itself (Youssef, 8 Dec). */
   const setStatus = (entry: number, status: string) => {
     setMsg("");
-    statusSet.mutate({ entry, status }, { onError: (err) => setMsg(errorText(err)) });
+    statusSet.mutate({ entry, status }, { onError: (err) => setMsg(exitErrorText(err)) });
+  };
+
+  /** Take a completion back from the row. Company money makes this the undo path, which will not
+   *  move a third party's money without a reason; the patient's own money goes through without one
+   *  (Youssef, 07:53). */
+  const revertNow = () => {
+    if (!reverting) return;
+    setRevertErr("");
+    statusSet.mutate(
+      { entry: reverting.id, status: "planned", reason: revertReason.trim() },
+      {
+        onSuccess: () => {
+          setReverting(null);
+          setRevertReason("");
+        },
+        onError: (err) => setRevertErr(exitErrorText(err)),
+      },
+    );
   };
 
   const removeNow = () => {
     if (!deleting) return;
     setDeleteErr("");
-    removeEntry.mutate(deleting.id, {
-      onSuccess: () => setDeleting(null),
-      onError: (err) => setDeleteErr(errorText(err)),
-    });
+    // The reason is required on both sides: the change log keeps the row, and a row that cannot
+    // say why it went is the one line nobody can act on later (reviewer, 8 Dec).
+    if (!deleteReason.trim()) {
+      setDeleteErr(t("pt.chart.err.reason"));
+      return;
+    }
+    removeEntry.mutate(
+      { entry: deleting.id, reason: deleteReason.trim() },
+      {
+        onSuccess: () => {
+          setDeleting(null);
+          setDeleteReason("");
+        },
+        onError: (err) => setDeleteErr(exitErrorText(err)),
+      },
+    );
   };
 
   if (entries.length === 0) {
@@ -213,7 +262,11 @@ export function EntriesTable({
                         aria-label={t("pt.chart.revert")}
                         title={t("pt.chart.revert")}
                         disabled={statusSet.isPending}
-                        onClick={() => setStatus(entry.id, "planned")}
+                        onClick={() => {
+                          setRevertErr("");
+                          setRevertReason("");
+                          setReverting(entry);
+                        }}
                       >
                         <Icon name="history" />
                       </button>
@@ -227,6 +280,7 @@ export function EntriesTable({
                         disabled={removeEntry.isPending}
                         onClick={() => {
                           setDeleteErr("");
+                          setDeleteReason("");
                           setDeleting(entry);
                         }}
                       >
@@ -371,6 +425,54 @@ export function EntriesTable({
           {msg}
         </p>
       )}
+      {reverting && (
+        <Dialog
+          title={t("pt.chart.revert_title")}
+          onClose={() => {
+            if (!statusSet.isPending) setReverting(null);
+          }}
+          footer={
+            <>
+              <button
+                className="btn btn--secondary"
+                type="button"
+                onClick={() => setReverting(null)}
+                disabled={statusSet.isPending}
+              >
+                {t("common.cancel")}
+              </button>
+              <button className="btn btn--primary" type="button" onClick={revertNow} disabled={statusSet.isPending}>
+                {t("pt.chart.revert_confirm")}
+              </button>
+            </>
+          }
+        >
+          <p>{t("pt.chart.revert_ask")}</p>
+          <p>
+            <b>{reverting.procedure_type.name_ar}</b> · {t("pt.chart.tooth")}{" "}
+            <span className="num">{reverting.tooth}</span>
+          </p>
+          <div className="field">
+            <label className="field__label" htmlFor="chart-revert-reason">
+              {t("pt.chart.revert_reason")}
+            </label>
+            <input
+              id="chart-revert-reason"
+              className="input"
+              value={revertReason}
+              maxLength={300}
+              placeholder={t("pt.chart.revert_reason")}
+              onChange={(e) => setRevertReason(e.target.value)}
+              disabled={statusSet.isPending}
+            />
+          </div>
+          {revertErr && (
+            <p className="field__error" role="alert">
+              {revertErr}
+            </p>
+          )}
+        </Dialog>
+      )}
       {deleting && (
         <Dialog
           title={t("pt.chart.delete_title")}
@@ -400,6 +502,20 @@ export function EntriesTable({
             <span className="num">{deleting.tooth}</span>
           </p>
           <p className="muted">{t("pt.chart.delete_keeps")}</p>
+          <div className="field">
+            <label className="field__label" htmlFor="chart-delete-reason">
+              {t("pt.chart.delete_reason")}
+            </label>
+            <input
+              id="chart-delete-reason"
+              className="input"
+              value={deleteReason}
+              maxLength={300}
+              placeholder={t("pt.chart.delete_reason")}
+              onChange={(e) => setDeleteReason(e.target.value)}
+              disabled={removeEntry.isPending}
+            />
+          </div>
           {deleteErr && (
             <p className="field__error" role="alert">
               {deleteErr}
