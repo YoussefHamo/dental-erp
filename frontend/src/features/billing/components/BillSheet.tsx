@@ -109,7 +109,10 @@ export function BillSheet({ data }: { data: BillPaper }) {
           </span>
         )}
       </div>
-      {data.changed_after_issue && (
+      {/* The amount note belongs to a bill something came off. A void bill cancelled nothing by
+          value, and its banner already says the whole bill is cancelled: printing "أُلغيت أعمال
+          ... بقيمة 0.00" under it would state a false amount and contradict the banner. */}
+      {data.changed_after_issue && Number(data.cancelled) > 0 && (
         <p className="bill-print__changed" data-testid="bill-changed">
           {t("billp.changed_before")} <b>{formatEgp(data.cancelled)}</b>
           {t("billp.changed_after")}

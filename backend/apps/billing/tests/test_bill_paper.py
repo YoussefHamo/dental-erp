@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import pytest
 
-from apps.billing.tests.helpers import draft, issued, open_shift, pay
+from apps.billing.models import InvoiceLine, LineKind
+from apps.billing.services.invoices import apply_totals, totals_from_lines
+from apps.billing.tests.helpers import draft, issued, line, open_shift, pay
 
 pytestmark = pytest.mark.django_db
 
@@ -87,3 +89,45 @@ def test_a_void_bill_asks_for_nothing(world):
     assert data["remaining_now"] == "0.00"
     assert data["is_void"] is True
     assert data["changed_after_issue"] is True
+
+
+def test_a_reversal_of_a_discounted_line_prints_the_net_that_closes(world):
+    """L1. The reversal stores its charge's net, and the paper prints that net negative, so the
+    lines' own arithmetic still closes when a charge carries a quantity or a line discount. The
+    docstring promised this; printing quantity x price only agreed while every charge was 1 x price
+    with no discount (review, 8 Dec)."""
+    open_shift(world, "owner")
+    inv = issued(
+        world,
+        who="owner",
+        lines=[line(world, "FILL", quantity=2, discount="100.00", discount_reason="خصم بند")],
+    )
+    charge = InvoiceLine.objects.get(invoice_id=inv["id"], kind=LineKind.CHARGE)
+    InvoiceLine.objects.create(
+        invoice_id=inv["id"],
+        position=charge.position + 1,
+        procedure_id=charge.procedure_id,
+        name_ar=charge.name_ar,
+        tooth=charge.tooth,
+        doctor_id=charge.doctor_id,
+        price_id=charge.price_id,
+        quantity=1,
+        unit_price_pt=charge.unit_price_pt,
+        discount_pt=0,
+        total_pt=charge.total_pt,
+        kind=LineKind.REVERSAL,
+        reversal_of=charge,
+    )
+    invoice = charge.invoice
+    apply_totals(invoice, totals_from_lines(invoice))
+
+    data = paper(world, inv["id"])
+    assert len(data["lines"]) == 2
+
+    def pt(text: str) -> int:
+        return int(text.replace(".", ""))
+
+    nets = sum(pt(ln["total"]) - pt(ln["discount"]) for ln in data["lines"])
+    gross_minus_discounts = pt(data["gross"]) - pt(data["line_discount"])
+    assert nets == gross_minus_discounts == 0
+    assert data["total"] == "0.00"

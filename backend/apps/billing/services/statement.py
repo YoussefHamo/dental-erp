@@ -229,10 +229,12 @@ def bill_paper(patient_id: int, invoice_id: int) -> dict:
     total = gross - discount - inv.invoice_discount_pt
 
     def printed_total(line) -> int:
-        """A charge prints the price before its line discount; a reversal prints its charge's net,
-        negative, the way the invoice's own paper does."""
+        """A charge prints the price before its line discount; a reversal prints the net it stored,
+        negative, the way the invoice's own paper does. The stored net is what makes the printed
+        lines close: a reversal carries its charge's net, not quantity x price, so a charge with a
+        quantity or a line discount still reconciles (review, 8 Dec)."""
         if line.kind == LineKind.REVERSAL:
-            return -(line.quantity * line.unit_price_pt)
+            return -line.total_pt
         return line.quantity * line.unit_price_pt
 
     paid_rows = [

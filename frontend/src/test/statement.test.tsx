@@ -148,13 +148,13 @@ describe("the patient's statement", () => {
     expect(now).toHaveTextContent("100.00");
     await waitFor(() => expect(printed).toHaveBeenCalled());
   });
-  it("prints a cancelled bill as cancelled, and says the bill changed after it was issued", async () => {
+  it("prints a cancelled bill as cancelled, with no amount note under the banner", async () => {
     const printed = vi.fn();
     Object.defineProperty(window, "print", { value: printed, configurable: true, writable: true });
     const cancelled = {
       ...bill,
       invoice: { ...bill.invoice, status: "void" as const },
-      paid: "500.00", credit: "500.00", cancelled: "800.00", remaining_now: "0.00",
+      paid: "500.00", credit: "500.00", cancelled: "0.00", remaining_now: "0.00",
       changed_after_issue: true, is_void: true,
     };
     server.use(http.get("/api/v1/invoices/42/bill/", () => HttpResponse.json(cancelled)));
@@ -168,9 +168,25 @@ describe("the patient's statement", () => {
     expect(within(sheet).getByTestId("bill-void")).toHaveTextContent(ar["billp.voided"]);
     expect(within(sheet).getByTestId("bill-remaining-now")).toHaveTextContent("0.00");
     expect(within(sheet).getByTestId("bill-credit")).toHaveTextContent("500.00");
+    // Nothing was cancelled by value on a void bill, so the amount note must not print at all:
+    // "أُلغيت أعمال ... بقيمة 0.00" under a banner that already says the bill is void is a
+    // contradiction and a false amount (review, 8 Dec). The banner says it.
+    expect(within(sheet).queryByTestId("bill-changed")).toBeNull();
+    await waitFor(() => expect(printed).toHaveBeenCalled());
+  });
+  it("says how much came off when the work was reversed after issue", async () => {
+    const printed = vi.fn();
+    Object.defineProperty(window, "print", { value: printed, configurable: true, writable: true });
+    const reversed = { ...bill, cancelled: "800.00", changed_after_issue: true, is_void: false };
+    server.use(http.get("/api/v1/invoices/42/bill/", () => HttpResponse.json(reversed)));
+    renderApp("/patients/7/statement");
+
+    await userEvent.click(await screen.findByRole("button", { name: `${ar["billp.print"]} INV-2026-0042` }));
+
+    const sheet = await screen.findByRole("document", { name: ar["billp.title"] });
+    expect(within(sheet).queryByTestId("bill-void")).toBeNull();
     const changed = within(sheet).getByTestId("bill-changed");
     expect(changed).toHaveTextContent(ar["billp.changed_before"]);
-    // The note says how much came off, not only that something changed.
     expect(changed).toHaveTextContent("800.00");
     await waitFor(() => expect(printed).toHaveBeenCalled());
   });
