@@ -85,7 +85,7 @@ jobs:
         run: curl -fsS http://localhost:8080/api/v1/health/
       - name: Demo is repeatable, bound to localhost, and the accountant can log in
         run: |
-          docker compose exec -T -e DEMO_USERS_ENABLED=1 api python manage.py seed_demo
+          docker compose exec -T -e DEMO_USERS_ENABLED=1 -e DEMO_DATABASE_CONFIRMED=1 api python manage.py seed_demo
           docker compose port web 8080 | grep -q '^127.0.0.1:'
           rm -f /tmp/cj
           curl -fsS -c /tmp/cj http://localhost:8080/api/v1/auth/csrf/ -o /dev/null

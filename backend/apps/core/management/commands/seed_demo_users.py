@@ -28,6 +28,38 @@ DEMO_USERS = [
 ]
 
 
+DEMO_OWNER_EMPLOYEE_ID = "EMP-CENTRE-OWNER"
+
+
+def ensure_demo_owner(password: str, *, source: str) -> User:
+    """The owner a demo attributes its money to, and never a real one's account.
+
+    seed_demo_users creates no owner: that account belongs to the deployment (seed_owner), its
+    password is its holder's, and a seed that reset it once did exactly that on the live database
+    (Youssef, 8 Dec). A demo database with no owner at all still needs one to attribute company
+    money to, so the seeds share this one creator: the same account, the same name, and a row in
+    the change log that says which seed made it. An owner that already exists is returned untouched
+    - this never writes anybody's password.
+    """
+    owner = User.objects.filter(role__code=RoleCode.OWNER.value).order_by("pk").first()
+    if owner is not None:
+        return owner
+    owner = User.objects.create_user(
+        employee_id=DEMO_OWNER_EMPLOYEE_ID,
+        password=password,
+        full_name="مالك المركز التجريبي",
+        role=Role.objects.get(code=RoleCode.OWNER.value),
+    )
+    record_audit(
+        action=AuditAction.CREATE,
+        actor=owner,
+        object_type="core.User",
+        object_id=owner.pk,
+        after={"password_changed": True, "source": source},
+    )
+    return owner
+
+
 def check_demo_allowed() -> str:
     """Shared demo guard: a refused seed_demo writes nothing. Returns the password.
 

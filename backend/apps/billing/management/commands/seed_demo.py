@@ -14,9 +14,8 @@ from apps.billing.management.commands.seed_demo_billing import CATALOGUE
 from apps.billing.models import DoctorGrade, Invoice, Payment, Procedure, ProcedurePrice
 from apps.billing.services import invoices, payments, shifts
 from apps.billing.services.common import CAIRO, first_counter_id, open_shift_of
-from apps.core.management.commands.seed_demo_users import check_demo_allowed
-from apps.core.models import AuditAction, Branch, Role, User
-from apps.core.services.audit import record_audit
+from apps.core.management.commands.seed_demo_users import check_demo_allowed, ensure_demo_owner
+from apps.core.models import Branch, User
 from apps.insurance.models import Company
 from apps.insurance.services import companies as company_service
 from apps.patients.models import Patient
@@ -44,31 +43,8 @@ BASE_DAY = date(2026, 12, 5)
 
 
 def _owner(password: str) -> User:
-    """The owner the demo money is attributed to, found by role rather than by a seeded id.
-
-    seed_demo_users no longer creates an owner: that account belongs to the deployment (seed_owner),
-    its password is its holder's, and a seed must not be able to overwrite it (Youssef, 8 Dec). A
-    demo database that has no owner at all gets the demo's own placeholder - the same one
-    seed_demo_centre makes - so the one-command demo still works on a fresh database. It is only
-    ever created when there is no owner to touch, and the demo guard has already passed.
-    """
-    owner = User.objects.filter(role__code="owner").order_by("pk").first()
-    if owner is not None:
-        return owner
-    owner = User.objects.create_user(
-        employee_id="EMP-CENTRE-OWNER",
-        password=password,
-        full_name="مالك المركز التجريبي",
-        role=Role.objects.get(code="owner"),
-    )
-    record_audit(
-        action=AuditAction.CREATE,
-        actor=owner,
-        object_type="core.User",
-        object_id=owner.pk,
-        after={"password_changed": True, "source": "seed_demo"},
-    )
-    return owner
+    """The owner the demo money is attributed to. One creator, shared with seed_demo_centre."""
+    return ensure_demo_owner(password, source="seed_demo")
 
 
 class Command(BaseCommand):
