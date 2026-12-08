@@ -213,7 +213,7 @@ class ClaimBatch(BaseModel):
 
     `month` is a label on the pull so the reports can group it, never a cadence: nothing in the
     system may open a batch because a month turned over, and the reviewer pulls whenever he wants
-    (نقطة 10 في النموذج المعتمد، قرار Main في 8 ديسمبر)."""
+    (نقطة 10 في النموذج المعتمد، قرار تنفيذي في 8 ديسمبر)."""
 
     company = models.ForeignKey(Company, on_delete=models.PROTECT, related_name="claim_batches")
     # The first day of the month the procedures were completed in.
