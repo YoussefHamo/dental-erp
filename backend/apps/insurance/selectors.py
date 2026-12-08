@@ -75,6 +75,9 @@ def claim_batches(*, company_id: int | None = None) -> QuerySet:
     rows = (
         ClaimBatch.objects.filter(is_deleted=False)
         .select_related("company")
+        # The batch's shortfall is summed from its own lines, so the list reads them in one query
+        # for the page rather than one per row.
+        .prefetch_related("lines")
         .annotate(line_count=Count("lines"))
         .order_by("-month", "-pk")
     )

@@ -9,6 +9,8 @@ short, a line answered for less carries its own difference, and the batch carrie
 from __future__ import annotations
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from apps.billing.selectors import patient_balance_pt
 from apps.billing.tests.conftest import world as billing_world  # noqa: F401
@@ -154,3 +156,35 @@ def test_a_hand_typed_settlement_leaves_money_no_line_carries(
     assert patient_balance_pt(owner, patient_id) == before
     # the money the claim asked for and nobody paid, which no figure on the screen carries
     assert claim - batch.paid_pt == (claim if short_by_pt is None else short_by_pt)
+
+
+def build_for(world, reviewer, priced_type, coverage: str, teeth=("16",)):
+    """A second company's own batch, so the list has more than one row to pay queries for."""
+    company, patient_id = company_patient(world, coverage=coverage)
+    for tooth in teeth:
+        completed_entry(world, reviewer, priced_type, patient_id, tooth=tooth, status="approved")
+    owner = world["users"]["owner"]
+    batch = claim_service.open_batch(user=owner, company_id=company.pk, month=month_start())
+    claim_service.submit_batch(user=owner, batch_id=batch.pk)
+    batch.refresh_from_db()
+    for line in batch.lines.all():
+        answer(world, line, status="short", paid="1500.00", reason="حسبت أقل")
+    return batch
+
+
+def list_queries(world) -> int:
+    with CaptureQueriesContext(connection) as caught:
+        response = world["c"]["owner"].get("/api/v1/claims/")
+        assert response.status_code == 200, response.json()
+        assert len(response.json()) >= 1
+    return len(caught)
+
+
+def test_the_batch_list_does_not_query_its_lines_once_per_row(world, priced_type, reviewer):
+    """A one-row list hides this, so the count is taken before and after the rows arrive."""
+    build_for(world, reviewer, priced_type, "100.00")
+    one_row = list_queries(world)
+    build_for(world, reviewer, priced_type, "90.00")
+    build_for(world, reviewer, priced_type, "80.00")
+    assert len(world["c"]["owner"].get("/api/v1/claims/").json()) == 3
+    assert list_queries(world) == one_row
