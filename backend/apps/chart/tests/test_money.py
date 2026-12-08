@@ -6,8 +6,8 @@ from datetime import date
 
 import pytest
 
-from apps.billing.models import Procedure, ProcedurePrice
-from apps.billing.services import pricing
+from apps.billing.models import Invoice, Procedure, ProcedurePrice
+from apps.billing.services import pricing, statement
 from apps.billing.tests.helpers import code_of
 from apps.chart.models import ProcedureType, ToothEntry
 from apps.core.tests.helpers import logged_in_client
@@ -334,3 +334,43 @@ def test_changing_the_card_later_never_moves_a_frozen_price(world, ctype):
     entry.refresh_from_db()
     assert (entry.company_share_pt, entry.patient_share_pt) == (250_000, 0)
     assert entry.coverage_percent_bp == 10_000
+
+
+def test_a_fully_covered_procedure_puts_nothing_on_the_patients_statement(world, ctype):
+    """800.00 priced, the company covers all of it: the statement stays empty and no patient
+    invoice is made (Youssef, 8 Dec - what the company approves and pays is not the patient's
+    money, and the statement carries only what he pays)."""
+    link(world, ctype, amount_pt=80_000)
+    company = Company.objects.create(name="أكسا", kind=CompanyKind.PERCENT, share_percent_bp=10_000)
+    patient_id = corporate_patient(world, company)
+    entry = complete(world, patient_id, ctype)
+    assert (entry.gross_pt, entry.company_share_pt, entry.patient_share_pt) == (
+        80_000,
+        80_000,
+        0,
+    )
+
+    data = statement.patient_statement(patient_id)
+
+    assert data["rows"] == []
+    assert data["totals"] == {"charged_pt": 0, "paid_pt": 0, "remaining_pt": 0}
+    assert not Invoice.objects.filter(patient_id=patient_id, lines__isnull=False).exists()
+
+
+def test_a_partly_covered_procedure_puts_only_the_patients_share_on_the_statement(world, ctype):
+    """800.00 priced, the company approves and covers 500.00: the statement carries 300.00, not the
+    gross (Youssef, 8 Dec)."""
+    link(world, ctype, amount_pt=80_000)
+    company = Company.objects.create(name="أكسا", kind=CompanyKind.PERCENT, share_percent_bp=6250)
+    patient_id = corporate_patient(world, company)
+    entry = complete(world, patient_id, ctype)
+    assert (entry.gross_pt, entry.company_share_pt, entry.patient_share_pt) == (
+        80_000,
+        50_000,
+        30_000,
+    )
+
+    data = statement.patient_statement(patient_id)
+
+    assert [(r["kind"], r["amount_pt"]) for r in data["rows"]] == [("charge", 30_000)]
+    assert data["totals"] == {"charged_pt": 30_000, "paid_pt": 0, "remaining_pt": 30_000}
