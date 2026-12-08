@@ -92,24 +92,65 @@ def test_the_batch_shortfall_is_the_sum_of_its_answered_lines(world, priced_type
     data = read_batch(world, batch)
     assert data["shortfall"] == expected
     assert [line["shortfall"] for line in data["lines"]] == [expected, "0.00"]
+    # once every line is answered the header is the claim minus the payment, because both are the
+    # sum of the same lines
+    batch.refresh_from_db()
+    claim = sum(line.amount_pt for line in batch.lines.all())
+    paid = sum(line.settled_pt for line in batch.lines.all())
+    assert (batch.claimed_pt, batch.paid_pt) == (claim, paid)
+    assert (claim - paid) == owed
+    assert data["shortfall"] == f"{(claim - paid) // 100}.{(claim - paid) % 100:02d}"
 
 
-def test_a_lump_sum_partial_shows_a_shortfall_no_line_owes(world, priced_type, reviewer):
-    """The hole this leaves: a hand-typed part payment with no line answers.
+def test_a_half_answered_batch_shows_what_its_answered_lines_left(world, priced_type, reviewer):
+    """A header that contradicted the line under it would be the thing reception stops trusting."""
+    entries, batch, patient_id, owner = build(world, reviewer, priced_type, teeth=("16", "26"))
+    short_line = batch.lines.get(entry=entries[0])
+    waiting = batch.lines.get(entry=entries[1])
+    answered = answer(world, short_line, status="short", paid="1500.00", reason="حسبت أقل")
+    assert answered.status_code == 200, answered.json()
 
-    Nothing moves to the patient and no line carries the difference, so the claim shows a shortfall
-    the bill does not. Recorded as it stands, so the allocation question is answered on evidence.
+    short_line.refresh_from_db()
+    owed = short_line.amount_pt - short_line.settled_pt
+    assert owed > 0
+    data = read_batch(world, batch)
+    assert waiting.status == ClaimLineStatus.UNSETTLED
+    assert data["shortfall"] == f"{owed // 100}.{owed % 100:02d}"
+    assert [line["shortfall"] for line in data["lines"]] == [
+        f"{owed // 100}.{owed % 100:02d}",
+        "0.00",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("short_by_pt", "expected_status"),
+    ((100, ClaimBatchStatus.PARTIAL), (None, ClaimBatchStatus.LATE)),
+)
+def test_a_hand_typed_settlement_leaves_money_no_line_carries(
+    world, priced_type, reviewer, short_by_pt, expected_status
+):
+    """The hole this leaves: a payment typed on the batch instead of answered line by line.
+
+    Nothing moves to the patient, no line carries the difference, and the header cannot show it
+    either, because the header is the sum of the lines. A whole claim answered with nothing is the
+    same hole at full size: the clinic absorbs every pound of it. Recorded as it stands, so the
+    allocation question is answered on evidence.
     """
-    entries, batch, patient_id, owner = build(world, reviewer, priced_type)
-    line = batch.lines.get(entry=entries[0])
+    entries, batch, patient_id, owner = build(world, reviewer, priced_type, teeth=("16", "26"))
+    claim = batch.claimed_pt
+    assert claim > 0
     before = patient_balance_pt(owner, patient_id)
+    typed = 0 if short_by_pt is None else claim - short_by_pt
     settled = claim_service.settle_batch(
-        user=owner, batch_id=batch.pk, paid_pt=line.amount_pt - 100, notes="دفعت أقل"
+        user=owner, batch_id=batch.pk, paid_pt=typed, notes="دفعة بالجملة"
     )
-    assert settled.status == ClaimBatchStatus.PARTIAL
+    assert settled.status == expected_status
+    batch.refresh_from_db()
 
     data = read_batch(world, batch)
-    assert data["shortfall"] == "1.00"
-    assert [row["shortfall"] for row in data["lines"]] == ["0.00"]
-    assert not EntryAdjustment.objects.filter(entry=entries[0]).exists()
+    assert data["shortfall"] == "0.00"
+    assert [row["shortfall"] for row in data["lines"]] == ["0.00", "0.00"]
+    assert not EntryAdjustment.objects.filter(entry__in=entries).exists()
     assert patient_balance_pt(owner, patient_id) == before
+    # the money the claim asked for and nobody paid, which no figure on the screen carries
+    assert claim - batch.paid_pt == (claim if short_by_pt is None else short_by_pt)

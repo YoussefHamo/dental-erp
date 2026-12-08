@@ -80,14 +80,19 @@ def line_shortfall_pt(line: ClaimLine) -> int:
 
 
 def batch_shortfall_pt(batch: ClaimBatch) -> int:
-    """The money a claim asked for and the payer did not pay.
+    """The money the answered lines left unpaid, summed from the lines themselves.
 
-    Both figures it reads are kept as the sum of the batch's own lines (`_recompute_batch`,
-    `_settle_from_lines`), so the shortfall is never a hand-typed figure. Zero while the claim is
-    open or still waiting on the company: nothing is short before the payer answers."""
-    if batch.status in (ClaimBatchStatus.OPEN, ClaimBatchStatus.SUBMITTED):
-        return 0
-    return max(batch.claimed_pt - batch.paid_pt, 0)
+    The header has to agree with the line under it, so a half-answered batch shows what its answered
+    lines left rather than the claim minus a payment nobody has made yet. Zero while no line is
+    answered: nothing is short before the payer writes. Once every line is answered this equals the
+    batch's claim minus its payment, because both are kept as the sum of the same lines
+    (`_recompute_batch`, `_settle_from_lines`).
+
+    A batch settled by a hand-typed total rather than by line answers shows nothing here, though the
+    money it did not pay is real: `settle_batch` writes `paid_pt` straight from that total. That is
+    the open question on point 12, and `test_a_hand_typed_settlement_leaves_money_no_line_carries`
+    pins it."""
+    return sum(line_shortfall_pt(line) for line in batch.lines.all())
 
 
 def _snapshot(batch: ClaimBatch) -> dict:
