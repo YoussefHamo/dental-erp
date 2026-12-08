@@ -361,7 +361,12 @@ def _rows(patient_id: int) -> list[Row]:
         # A procedure the company covers in full carries none of the patient's money: a 0.00 row
         # would put the company's procedure on his statement and tell him he owes nothing for it.
         # What the company pays stays on the approvals screens (Youssef, 8 Dec).
-        if not (entry.patient_share_pt or 0):
+        #
+        # The reason is the company carrying the whole gross, not a zero share on its own: a cash
+        # procedure priced at 0.00 has the same zero share for a different reason and keeps its
+        # row, which is the line that says nothing was charged (reviewer, 8 Dec).
+        gross_pt = entry.gross_pt or 0
+        if gross_pt > 0 and (entry.company_share_pt or 0) == gross_pt:
             continue
         rows.append(
             Row(

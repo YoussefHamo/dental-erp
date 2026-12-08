@@ -133,6 +133,7 @@ describe("the medical file's clinical documents", () => {
             tooth: "26", procedure: "حشو ضرس", company: { id: 2, name: "أكسا" },
             coverage_percent: "62.5", medical_card_number: "NC-2026-0099", status: "approved",
             requested_amount: "500.00", approved_percent: "62.5", approved_amount: "500.00",
+            company_amount: "500.00",
             total_amount: "800.00", total_overridden: false, patient_amount: "300.00",
             reason: "", reversed_after_sent: false, sent_at: "2026-12-04T09:00:00Z",
             decided_at: "2026-12-04T11:30:00Z", decided_by: null, reask_reason: "",
@@ -165,6 +166,7 @@ describe("the medical file's clinical documents", () => {
             tooth: "36", procedure: "حشو ضرس", company: { id: 2, name: "أكسا" },
             coverage_percent: "62.5", medical_card_number: "NC-2026-0099", status: "requested",
             requested_amount: "500.00", approved_percent: null, approved_amount: null,
+            company_amount: "0.00",
             total_amount: "800.00", total_overridden: false, patient_amount: "800.00",
             reason: "", reversed_after_sent: false, sent_at: "2026-12-04T09:00:00Z",
             decided_at: null, decided_by: null, reask_reason: "",
@@ -195,6 +197,7 @@ describe("the medical file's clinical documents", () => {
             tooth: "46", procedure: "حشو ضرس", company: { id: 2, name: "أكسا" },
             coverage_percent: "62.5", medical_card_number: "NC-2026-0099", status: "rejected",
             requested_amount: "500.00", approved_percent: null, approved_amount: null,
+            company_amount: "0.00",
             total_amount: "800.00", total_overridden: false, patient_amount: "800.00",
             reason: "مش مغطى", reversed_after_sent: false, sent_at: "2026-12-04T09:00:00Z",
             decided_at: "2026-12-04T12:00:00Z", decided_by: null, reask_reason: "",
@@ -212,6 +215,36 @@ describe("the medical file's clinical documents", () => {
     expect(cells.queryByText("500.00")).not.toBeInTheDocument();
     expect(cells.queryByText("—")).not.toBeInTheDocument();
     expect(cells.getByText(ar["approvals.status.rejected"])).toBeInTheDocument();
+  });
+
+  it("reads a percent approval as the company's share, not as nothing", async () => {
+    // MI-000013 row 15 on the live host: the reviewer answered with a percentage, so the API
+    // leaves `approved_amount` null, and the row printed 0.00 approved and 0.00 patient beside a
+    // 2,080.00 price. The company's share is `company_amount`, and the patient owes nothing.
+    server.use(
+      ...base,
+      http.get("/api/v1/approvals/", () =>
+        HttpResponse.json([
+          {
+            id: 15, entry: 40, patient: 7, patient_name: "مروة عبد الرحمن",
+            tooth: "36", procedure: "حشو ضرس", company: { id: 2, name: "أكسا" },
+            coverage_percent: "100.00", medical_card_number: "NC-2026-0099", status: "approved",
+            requested_amount: "2,080.00", approved_percent: "100.00", approved_amount: null,
+            company_amount: "2,080.00", total_amount: "2,080.00", total_overridden: false,
+            patient_amount: "0.00", reason: "", reversed_after_sent: false,
+            sent_at: "2026-12-04T09:00:00Z", decided_at: "2026-12-04T11:30:00Z",
+            decided_by: null, reask_reason: "", previous_rejection: null,
+          },
+        ]),
+      ),
+    );
+    await openTab("patients.tab.approvals");
+    const row = (await screen.findByText("حشو ضرس")).closest("tr");
+    const cells = within(row as HTMLElement);
+    // The price twice: once as the price, once as the company's share of it.
+    expect(cells.getAllByText("2,080.00")).toHaveLength(2);
+    expect(cells.getByText("0.00")).toBeInTheDocument();
+    expect(cells.queryByText("—")).not.toBeInTheDocument();
   });
 
   it("labels every audit field in Arabic and keeps a value's own order", async () => {

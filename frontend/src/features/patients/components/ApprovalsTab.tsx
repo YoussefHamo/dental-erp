@@ -32,10 +32,18 @@ const STATUS_KEY = {
  * carries. On those rows the figure shown is the amount that was asked for, and the patient's side
  * is what is left of the price after it. A rejected row carries nothing, so the patient carries the
  * price; an approved one reads the two figures the decision itself produced (reviewer, 8 Dec).
+ *
+ * The unanswered row deliberately reads differently from the API: the API reports what the company
+ * has committed, which on an unanswered row is nothing (so the patient carries the whole price),
+ * while the row reads what was asked so that price = company + patient holds on screen. That is a
+ * choice, not a bug (Main, 8 Dec).
  */
 function sides(row: ApprovalRow): { approved: string; patient: string } {
   if (row.status === "approved" || row.status === "partial") {
-    return { approved: row.approved_amount ?? "0.00", patient: row.patient_amount };
+    // `company_amount`, never `approved_amount`: a percentage answer leaves `approved_amount`
+    // null, and reading it blind put 0.00 against a 2,080.00 price on the live host
+    // (MI-000013, row 15). `company_amount` carries the same money the bill and the claim read.
+    return { approved: row.company_amount, patient: row.patient_amount };
   }
   if (row.status === "rejected") return { approved: "0.00", patient: row.total_amount };
   const asked = toPiasters(row.requested_amount);
