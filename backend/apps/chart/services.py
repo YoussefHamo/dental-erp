@@ -743,6 +743,38 @@ def _carries_company_money(entry: ToothEntry) -> bool:
     )
 
 
+def _company_money_refusal(user: User) -> str:
+    """What this role can actually do about a row that carries company money (Youssef, 8 Dec).
+
+    The old line told everyone to file an undo request or use the companies screen. The accountant
+    holds neither chart.undo_request nor approvals.decide, so that sent him to a button that is not
+    on his screen; the branch manager and the doctor do hold the request. Each role reads the route
+    it has, and a role with none is told who the revert needs instead of being invited to file
+    something it cannot.
+    """
+    if user.has_permission_code(P.CHART_UNDO_REQUEST):
+        return (
+            "الإجراء عليه حصة شركة. ابعت طلب تراجع عن الإكمال، والطلب بيتعتمد من اللي معاه اعتماد "
+            "التراجع."
+        )
+    return "الإجراء عليه حصة شركة. مش من صلاحيتك ترجعه: التراجع محتاج مالك المركز أو مراجع الشركات."
+
+
+def _company_money_request_refusal() -> str:
+    """What the request door says on a row that carries company money (reviewer, 8 Dec).
+
+    The direct-door line tells the reader to file an undo request. On the request door that is the
+    thing they just tried, and it cannot be done from there at all: the request is refused before a
+    row is written, and the roles that could file one hold approvals.decide, which never see this
+    line. So the request door says where the undo actually happens - the company reviewer's
+    approval, from the procedure's own row - instead of naming a request that cannot exist.
+    """
+    return (
+        "الإجراء عليه حصة شركة. مش هينفع تطلب تراجعه من هنا: التراجع بيتعمل بواسطة مراجع "
+        "الشركات (اعتماد الشركات) من سطر الإجراء نفسه."
+    )
+
+
 def _undo_company_money(
     *, user: User, entry: ToothEntry, reason: str | None, ip: str | None = None
 ) -> UndoRequest:
@@ -756,20 +788,19 @@ def _undo_company_money(
     an accountant moving a company's money is not this button's business.
     """
     if not user.has_permission_code(P.CHART_UNDO_DIRECT):
-        raise InvariantViolation(
-            "الإجراء عليه حصة شركة. اعمل طلب تراجع عن الإكمال، أو اتعامل معاه من شاشة الشركات.",
-            code="entry_company_share",
-        )
+        raise InvariantViolation(_company_money_refusal(user), code="entry_company_share")
     return _create_undo(user=user, entry=entry, reason=reason, ip=ip)
 
 
-def _refuse_company_money(entry: ToothEntry, user: User) -> None:
+def _refuse_company_money(entry: ToothEntry, user: User, *, door: str = "direct") -> None:
     """A third party's money is never moved by a doctor's undo (MONEY-RULES 37).
 
     A company share, an adjustment row beside the freeze, or a line on a month's claim all mean
-    the company is part of this procedure's money, so the undo stops here and points at the
-    companies screen. A rejected approval is not this: its share is zero and the patient carries
-    the gross, so the undo may proceed and the approval stays answered.
+    the company is part of this procedure's money, so the undo stops here and each door gets the
+    line that is true where it is read: the direct and delete doors name the undo request, the
+    request door says the undo happens by the company reviewer's approval, from the row itself.
+    A rejected approval is not this: its share is zero and the patient carries the gross, so the
+    undo may proceed and the approval stays answered.
 
     The company reviewer owns the company's money side (Youssef, 7 Dec): with approvals.decide a
     share or an adjustment row does not stop him - the reversal takes the share to zero and
@@ -779,10 +810,10 @@ def _refuse_company_money(entry: ToothEntry, user: User) -> None:
     if user.has_permission_code(P.APPROVALS_DECIDE):
         return
     if entry.company_share_pt > 0 or entry.adjustments.exists():
-        raise InvariantViolation(
-            "الإجراء عليه حصة شركة. اتعامل معاه من شاشة الشركات.",
-            code="entry_company_share",
+        line = (
+            _company_money_request_refusal() if door == "request" else _company_money_refusal(user)
         )
+        raise InvariantViolation(line, code="entry_company_share")
 
 
 def _two_months_after(day: date) -> date:
@@ -844,12 +875,17 @@ def request_undo(
     """Ask to take a completed procedure off the account (MONEY-RULES 37, spec 04)."""
     if not user.has_permission_code(P.CHART_UNDO_REQUEST):
         raise PermissionDeniedForRole("مش من صلاحياتك تطلب تراجع عن إكمال.")
-    return _create_undo(user=user, entry=entry, reason=reason, ip=ip)
+    return _create_undo(user=user, entry=entry, reason=reason, ip=ip, door="request")
 
 
 @transaction.atomic
 def _create_undo(
-    *, user: User, entry: ToothEntry, reason: str | None, ip: str | None = None
+    *,
+    user: User,
+    entry: ToothEntry,
+    reason: str | None,
+    ip: str | None = None,
+    door: str = "direct",
 ) -> UndoRequest:
     """The undo itself: one row, a reason, audited, and applied at once when it may be.
 
@@ -860,7 +896,7 @@ def _create_undo(
     text = _undo_reason(reason)
     if entry.status != ProcedureStatus.COMPLETED:
         raise InvariantViolation("الإجراء مش مكتمل.", code="entry_not_completed")
-    _refuse_company_money(entry, user)
+    _refuse_company_money(entry, user, door=door)
     _refuse_too_old(user, entry)
     _refuse_sent_claim(user, entry)
     if UndoRequest.objects.filter(entry=entry, status=UndoStatus.REQUESTED).exists():
