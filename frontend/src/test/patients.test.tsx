@@ -236,6 +236,7 @@ describe("patient file: appointments and invoices tabs", () => {
   it("shows the patient's invoices, the balance and a company name; denied without the permission", async () => {
     server.use(http.get("/api/v1/auth/me/", () => HttpResponse.json(meAll)), http.get("/api/v1/patients/7/", () => HttpResponse.json(patient)),
       http.get("/api/v1/patients/7/balance/", () => HttpResponse.json({ balance: "440.00" })),
+      http.get("/api/v1/shifts/current/", () => HttpResponse.json(null)),
       http.get("/api/v1/invoices/", ({ request }) => {
         expect(new URL(request.url).searchParams.get("patient")).toBe("7");
         return HttpResponse.json([{ id: 2, number: "INV-MI-000002", status: "issued", paid_state: "unpaid", invoice_date: "2026-12-04", branch: { id: 1, code: "MI" },
@@ -247,6 +248,97 @@ describe("patient file: appointments and invoices tabs", () => {
     expect(await screen.findByRole("link", { name: "INV-MI-000002" })).toHaveAttribute("href", "/invoices/2");
     expect(screen.getByText(/شركة النيل/)).toBeInTheDocument();
     expect((await screen.findAllByTestId("patient-balance")).every((b) => b.textContent?.includes("440"))).toBe(true);
+  });
+  it("collects a payment on the row without leaving the patient's file", async () => {
+    let sent: Record<string, unknown> | null = null;
+    const row = { id: 2, number: "INV-MI-000002", status: "issued", paid_state: "unpaid", invoice_date: "2026-12-04",
+      branch: { id: 1, code: "MI" }, patient: { id: 7, full_name: patient.full_name, file_number: "MI-000007" },
+      doctor: { id: 4, full_name: "د. أحمد سمير" }, total: "440.00", paid: "0.00", remaining: "440.00",
+      payer_type: "corporate", company: { id: 3, name: "شركة النيل" } };
+    server.use(http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...receptionMe, permissions: ["patients.read", "invoices.read", "payments.take", "branches.read"] })),
+      http.get("/api/v1/patients/7/", () => HttpResponse.json(patient)),
+      http.get("/api/v1/patients/7/balance/", () => HttpResponse.json({ balance: "440.00" })),
+      http.get("/api/v1/shifts/current/", () => HttpResponse.json({ id: 5, is_open: true })),
+      http.get("/api/v1/invoices/", () => HttpResponse.json([row])),
+      http.post("/api/v1/invoices/2/payments/", async ({ request }) => { sent = (await request.json()) as Record<string, unknown>; return HttpResponse.json(row); }),
+      // The receipt failing to load must not close the dialog or hide the money that was taken.
+      http.get("/api/v1/invoices/2/receipt/", () => HttpResponse.json({ error: { code: "x", message: "x", field_errors: {}, trace_id: "t", details: {} } }, { status: 400 })));
+    renderApp("/patients/7");
+    await userEvent.click(await screen.findByRole("tab", { name: ar["patients.tab.money"] }));
+    await userEvent.click(await screen.findByRole("button", { name: ar["bill.collect"] }));
+    const dlg = await screen.findByRole("dialog");
+    await userEvent.type(within(dlg).getByLabelText(ar["bill.amount_now"]), "440");
+    await userEvent.click(within(dlg).getByRole("button", { name: ar["bill.collect"] }));
+    await waitFor(() => expect(sent).not.toBeNull());
+    expect((sent as unknown as Record<string, unknown>).amount).toBe("440.00");
+    expect((sent as unknown as Record<string, unknown>).method).toBe("cash");
+    // Reception is not sent to another screen: the file is still behind the dialog.
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "INV-MI-000002" })).toBeInTheDocument();
+  });
+
+  it("refuses an amount over what is left, once, and sends nothing", async () => {
+    // The reviewer's point: delete the over-remaining rule from the shared money step and the
+    // patient's tests stayed green, because the rule was only guarded on the invoice page. This is
+    // the dialog's own wiring, and it fails when that rule goes.
+    let sent = 0;
+    server.use(http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...receptionMe, permissions: ["patients.read", "invoices.read", "payments.take", "branches.read"] })),
+      http.get("/api/v1/patients/7/", () => HttpResponse.json(patient)),
+      http.get("/api/v1/patients/7/balance/", () => HttpResponse.json({ balance: "440.00" })),
+      http.get("/api/v1/shifts/current/", () => HttpResponse.json({ id: 5, is_open: true })),
+      http.get("/api/v1/invoices/", () => HttpResponse.json([{ id: 2, number: "INV-MI-000002", status: "issued", paid_state: "unpaid", invoice_date: "2026-12-04",
+        branch: { id: 1, code: "MI" }, patient: { id: 7, full_name: patient.full_name, file_number: "MI-000007" },
+        doctor: { id: 4, full_name: "د. أحمد سمير" }, total: "440.00", paid: "0.00", remaining: "440.00",
+        payer_type: "corporate", company: null }])),
+      http.post("/api/v1/invoices/2/payments/", () => { sent += 1; return HttpResponse.json({}); }));
+    renderApp("/patients/7");
+    await userEvent.click(await screen.findByRole("tab", { name: ar["patients.tab.money"] }));
+    await userEvent.click(await screen.findByRole("button", { name: ar["bill.collect"] }));
+    const dlg = await screen.findByRole("dialog");
+    await userEvent.type(within(dlg).getByLabelText(ar["bill.amount_now"]), "500");
+    await userEvent.click(within(dlg).getByRole("button", { name: ar["bill.collect"] }));
+    await waitFor(() => expect(within(dlg).getAllByText(ar["bill.err.over_remaining"])).toHaveLength(1));
+    expect(sent).toBe(0);
+  });
+
+  it("refuses a card payment with no reference, and sends nothing", async () => {
+    // The second half of the shared rule: anything but cash carries its reference. Same test shape,
+    // so removing that check from moneyError turns this red.
+    let sent = 0;
+    server.use(http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...receptionMe, permissions: ["patients.read", "invoices.read", "payments.take", "branches.read"] })),
+      http.get("/api/v1/patients/7/", () => HttpResponse.json(patient)),
+      http.get("/api/v1/patients/7/balance/", () => HttpResponse.json({ balance: "440.00" })),
+      http.get("/api/v1/shifts/current/", () => HttpResponse.json({ id: 5, is_open: true })),
+      http.get("/api/v1/invoices/", () => HttpResponse.json([{ id: 2, number: "INV-MI-000002", status: "issued", paid_state: "unpaid", invoice_date: "2026-12-04",
+        branch: { id: 1, code: "MI" }, patient: { id: 7, full_name: patient.full_name, file_number: "MI-000007" },
+        doctor: { id: 4, full_name: "د. أحمد سمير" }, total: "440.00", paid: "0.00", remaining: "440.00",
+        payer_type: "corporate", company: null }])),
+      http.post("/api/v1/invoices/2/payments/", () => { sent += 1; return HttpResponse.json({}); }));
+    renderApp("/patients/7");
+    await userEvent.click(await screen.findByRole("tab", { name: ar["patients.tab.money"] }));
+    await userEvent.click(await screen.findByRole("button", { name: ar["bill.collect"] }));
+    const dlg = await screen.findByRole("dialog");
+    await userEvent.click(within(dlg).getByRole("radio", { name: new RegExp(ar["bill.method.card"]) }));
+    await userEvent.type(within(dlg).getByLabelText(ar["bill.amount_now"]), "100");
+    await userEvent.click(within(dlg).getByRole("button", { name: ar["bill.collect"] }));
+    expect(await within(dlg).findByText(ar["bill.err.invalid"])).toBeInTheDocument();
+    expect(sent).toBe(0);
+  });
+
+  it("disables the row's collect action and says why when the drawer is closed", async () => {
+    server.use(http.get("/api/v1/auth/me/", () => HttpResponse.json({ ...receptionMe, permissions: ["patients.read", "invoices.read", "payments.take", "branches.read"] })),
+      http.get("/api/v1/patients/7/", () => HttpResponse.json(patient)),
+      http.get("/api/v1/patients/7/balance/", () => HttpResponse.json({ balance: "440.00" })),
+      http.get("/api/v1/shifts/current/", () => HttpResponse.json(null)),
+      http.get("/api/v1/invoices/", () => HttpResponse.json([{ id: 2, number: "INV-MI-000002", status: "issued", paid_state: "unpaid", invoice_date: "2026-12-04",
+        branch: { id: 1, code: "MI" }, patient: { id: 7, full_name: patient.full_name, file_number: "MI-000007" },
+        doctor: { id: 4, full_name: "د. أحمد سمير" }, total: "440.00", paid: "0.00", remaining: "440.00",
+        payer_type: "corporate", company: null }])));
+    renderApp("/patients/7");
+    await userEvent.click(await screen.findByRole("tab", { name: ar["patients.tab.money"] }));
+    const action = await screen.findByRole("button", { name: ar["bill.collect"] });
+    expect(action).toBeDisabled();
+    expect(screen.getByText(ar["bill.shift_needed"])).toBeInTheDocument();
   });
 
   it("denies the invoices tab without invoices.read and never calls the API", async () => {
