@@ -75,21 +75,40 @@
 .chart__dot--approved { background: var(--color-success); }
 .chart__dot--rejected { background: var(--color-danger); }
 
-/* A money table keeps every figure under its own header. Between about 950 and 1150 px the four
-   columns were being squeezed until the patient's share wrapped under the wrong heading, so the
-   figures never wrap, they carry their own width, and the table scrolls sideways inside the card
-   rather than shrinking below the width of its numbers (Youssef, 8 Dec). */
+/* A money table keeps every figure under its own header. Two things went wrong here, and each one
+   is now pinned by a rule rather than by care:
+   - the figures carried `.num`, which is an inline-block token (base.css). On a <td> that lifts the
+     cell out of the table's grid: every column after it shifted one place, so المبلغ sat over a
+     333px column while its own figure was an 84px inline block, and the labels pointed at the
+     wrong numbers (Youssef, 8 Dec). The figure is a span inside an ordinary cell now.
+   - the columns are declared, never inferred. A fixed layout with one <col> per column means the
+     header row and the body rows cannot size the same column differently.
+   The table scrolls sideways inside its card rather than shrinking a column below the width of its
+   numbers (Youssef, 8 Dec). */
 .chart-entries__scroll { overflow-x: auto; overscroll-behavior-x: contain; }
-.chart-entries { min-width: 940px; }
+.chart-entries { table-layout: fixed; min-width: 940px; }
+/* 9% of the 940px floor is 84px, which is what "2,500.00" needs; the actions column carries the
+   undo and ask controls. A header stays on one line because the floor is what holds it there. */
+.chart-entries .c-tooth { width: 5%; }
+.chart-entries .c-procedure { width: 16%; }
+.chart-entries .c-surface { width: 8%; }
+.chart-entries .c-amount { width: 9%; }
+.chart-entries .c-company { width: 9%; }
+.chart-entries .c-patient { width: 9%; }
+.chart-entries .c-status { width: 8%; }
+.chart-entries .c-doctor { width: 10%; }
+.chart-entries .c-claim { width: 7.5%; }
+.chart-entries .c-actions { width: 18.5%; }
 .chart-entries th,
-.chart-entries td.num { white-space: nowrap; }
-.chart-entries td.num { min-width: 84px; }
+.chart-entries__money { white-space: nowrap; }
+.chart-entries__actions { white-space: normal; }
 
 /* A rejected procedure stays visible in red, with its reason and date (spec 04). */
 .chart-entries tbody tr.is-rejected td { background: var(--color-danger-bg); }
 .chart-entries__why { font-size: var(--text-caption); color: var(--color-danger); margin-block-start: 2px; }
-.chart-entries__ask { display: flex; gap: var(--space-1); align-items: center; }
-.chart-entries__ask .input { min-width: 180px; }
+.chart-entries__ask { display: flex; gap: var(--space-1); align-items: center; flex-wrap: wrap; }
+/* The ask field takes what the column gives it instead of forcing a width the column no longer has. */
+.chart-entries__ask .input { min-width: 0; flex: 1 1 120px; }
 
 /* Undo queue (spec 04). */
 .undos__row { margin-bottom: var(--space-2); }
