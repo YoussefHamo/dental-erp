@@ -116,6 +116,21 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
     <>
       <div className="chart-entries__scroll">
         <table className="lines chart-entries">
+        {/* One <col> per column, in the order the cells are written. With a fixed layout the
+            columns come from here and nowhere else, so a header cell and a body cell cannot size
+            the same column differently (Youssef, 8 Dec). */}
+        <colgroup>
+          <col className="c-tooth" />
+          <col className="c-procedure" />
+          <col className="c-surface" />
+          <col className="c-amount" />
+          <col className="c-company" />
+          <col className="c-patient" />
+          <col className="c-status" />
+          <col className="c-doctor" />
+          <col className="c-claim" />
+          <col className="c-actions" />
+        </colgroup>
         <thead>
           <tr>
             <th>{t("pt.chart.tooth")}</th>
@@ -160,9 +175,18 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
                 {/* The figures come from the server, the same tuple the colour is read off, so a
                     number and the pill beside it can never disagree. A procedure nobody priced
                     shows a dash: zero and unpriced are different rows (Youssef, 8 Dec). */}
-                <td className="num">{entry.money ? entry.money.total : "—"}</td>
-                <td className="num">{entry.money?.company ?? "—"}</td>
-                <td className="num">{entry.money ? entry.money.patient : "—"}</td>
+                {/* The figure is a `.num` span inside an ordinary cell, never `.num` on the cell
+                    itself: `.num` is inline-block, and on a <td> it lifts the cell out of the
+                    table's grid, which shifted every column after it (Youssef, 8 Dec). */}
+                <td className="chart-entries__money">
+                  <span className="num">{entry.money ? entry.money.total : "—"}</span>
+                </td>
+                <td className="chart-entries__money">
+                  <span className="num">{entry.money?.company ?? "—"}</span>
+                </td>
+                <td className="chart-entries__money">
+                  <span className="num">{entry.money ? entry.money.patient : "—"}</span>
+                </td>
                 <td>{t(`chart.status.${entry.status}` as Parameters<typeof t>[0])}</td>
                 <td>{entry.doctor?.name ?? "—"}</td>
                 <td>
@@ -171,7 +195,9 @@ export function EntriesTable({ patient, entries, approvals, canRequest, canUndo 
                       says so in words next to the colour (Youssef, 5 Dec). */}
                   {claim === "requested" && <div className="chart-entries__why">{t("pt.chart.awaiting_reviewer")}</div>}
                 </td>
-                <td>
+                {/* The actions cell is written on every row, whether or not it has a button, so
+                    a row can never come up one cell short of its header. */}
+                <td className="chart-entries__actions">
                   {entry.undo && <UndoStrip undo={entry.undo} />}
                   {canUndo && entry.status === "completed" && entry.undo?.status !== "requested" && undoing !== entry.id && (
                     <button

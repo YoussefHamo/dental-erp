@@ -316,4 +316,36 @@ describe("the money on a chart row", () => {
     expect(unpriced[4]?.textContent).toBe("—");
     expect(unpriced[5]?.textContent).toBe("—");
   });
+
+  it("gives every column one header cell, one <col> and one cell per row, so no row can shift", async () => {
+    // The bug this pins: the figures carried `.num`, which is an inline-block token (base.css), and
+    // on a <td> that lifts the cell out of the table's grid. Every column after the first money
+    // column shifted one place, so المبلغ's header sat over a 333px column while its own figure was
+    // an 84px inline block (Youssef, 8 Dec). The counts are compared, never written as numbers, so a
+    // column added to one side and not the other fails here.
+    server.use(
+      ...base(doctorMe),
+      http.get("/api/v1/patients/7/chart/", () =>
+        HttpResponse.json(
+          chart([
+            row(1, "16", "whole", { total: "2,500.00", company: "2,500.00", patient: "0.00" }),
+            row(2, "26", "", null),
+            row(3, "36", "whole", { total: "850.00", company: null, patient: "850.00" }),
+          ]),
+        ),
+      ),
+    );
+    await openChart();
+    const table = (await screen.findAllByRole("table")).find((t) => t.classList.contains("chart-entries"));
+    expect(table).toBeTruthy();
+    const head = table!.querySelectorAll("thead th");
+    const body = [...table!.querySelectorAll("tbody tr")];
+    expect(head.length).toBeGreaterThan(0);
+    expect(body.length).toBe(3);
+    for (const tr of body) expect(tr.querySelectorAll("td")).toHaveLength(head.length);
+    // A column with no <col> is a column the fixed layout would size by guess.
+    expect(table!.querySelectorAll("colgroup col")).toHaveLength(head.length);
+    // `.num` on a cell takes the cell out of the grid; the figure is a span inside the cell.
+    expect(table!.querySelectorAll("td.num, th.num")).toHaveLength(0);
+  });
 });
