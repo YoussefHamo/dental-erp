@@ -501,6 +501,32 @@ describe("the buttons that act on a recorded procedure", () => {
     expect(await within(dialog).findByText(refusal)).toBeInTheDocument();
   });
 
+  it("answers the request door with the approval it is waiting for, not with itself", async () => {
+    // Youssef, 8 Dec: on the request door the direct-door line ("file an undo request") is the
+    // sentence the reader just acted on. The server gives this door its own line, and the desk
+    // must see that one rather than a generic failure.
+    const waiting =
+      "الإجراء عليه حصة شركة. التراجع مش هيتنفذ بالطلب لوحده: محتاج موافقة اللي معاه اعتماد الشركات (مراجع الشركات)، والطلب بيستنى الموافقة دي قبل ما حصة الشركة تتحرك.";
+    const requester = { ...managerMe, permissions: [...managerMe.permissions, "chart.undo_request"] };
+    server.use(
+      ...base(requester),
+      one(row(5, "16", "completed", { company_money: true })),
+      http.post("/api/v1/chart/entries/5/undo/", () =>
+        HttpResponse.json(
+          { error: { code: "entry_company_share", message: waiting, field_errors: {} } },
+          { status: 409 },
+        ),
+      ),
+    );
+    await openChart();
+    await userEvent.click(await screen.findByRole("button", { name: ar["pt.chart.undo"] }));
+    await userEvent.type(screen.getByLabelText(ar["pt.chart.undo_reason"]), "السن الغلط");
+    await userEvent.click(screen.getByRole("button", { name: ar["pt.chart.undo_send"] }));
+    expect(await screen.findByText(waiting)).toBeInTheDocument();
+    expect(screen.queryByText(ar["common.generic_error"])).not.toBeInTheDocument();
+    expect(screen.queryByText(/ابعت طلب تراجع/)).not.toBeInTheDocument();
+  });
+
   it("gives the delete to a chart.complete holder who holds no chart.uncomplete", async () => {
     // The doctor's row: they finish a procedure and can take it off, and the revert is not theirs.
     server.use(...base(doctorMe), one(row(5, "16", "planned")));

@@ -125,6 +125,14 @@
    complete, take it back, delete (Youssef, 8 Dec). */
 .chart-entries__actrow { display: flex; gap: 2px; align-items: center; }
 
+/* At 1440 the table has the room to hold the badge on one line, so the claim column takes it: the
+   pill is 97px wide and 6.5% of the table was 65px, which is the one pixel-short wrap the reviewer
+   flagged. Below 1440 the narrow column stays and the badge wraps inside it, which he confirmed
+   reads cleanly there and adds no row height. */
+@media (min-width: 1440px) {
+  .chart-entries .c-claim { width: 10.5%; }
+}
+
 /* A rejected procedure stays visible in red, with its reason and date (spec 04). */
 .chart-entries tbody tr.is-rejected td { background: var(--color-danger-bg); }
 .chart-entries__why { font-size: var(--text-caption); color: var(--color-danger); margin-block-start: 2px; }

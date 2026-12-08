@@ -60,10 +60,11 @@ function errorText(err: unknown): string {
   return t("common.generic_error");
 }
 
-/** The two exits on the row are the patient's own money's door (MONEY-RULES 37): on company money
- *  the backend refuses with the undo path's code, and the words here say the route that works from
- *  this dialog - the undo request - rather than the undo path's own wording, which the desk reading
- *  this screen has already ruled out (reviewer, 8 Dec). */
+/** Every door on this row reads the server's own sentence for a company-money refusal
+ *  (MONEY-RULES 37, reviewer 8 Dec). The backend gives each door the line that is true where it is
+ *  read: the undo and delete doors name the undo request, the request dialog names the approval the
+ *  request is waiting for. A fixed sentence here was telling one reader to file a request he cannot
+ *  file and the other to file the one he had just filed (Youssef, 8 Dec). */
 function exitErrorText(err: unknown): string {
   // The refusal names the route the person reading it actually has, so it comes from the server:
   // one fixed sentence here was telling the accountant to file a request he cannot file
@@ -143,7 +144,7 @@ export function EntriesTable({
           setUndoing(null);
           setUndoReason("");
         },
-        onError: (err) => setMsg(errorText(err)),
+        onError: (err) => setMsg(exitErrorText(err)),
       },
     );
   };
