@@ -755,6 +755,16 @@ def _apply_late_decision(
         )
     company = request.company
     carried_gross, carried_company, carried_patient = _adjusted(entry)
+    if carried_company + carried_patient != carried_gross:
+        # The row this answer writes is measured against what the procedure carries, and the
+        # constraint under it asks the two shares to account for the change in the price. When the
+        # carried figures do not add up to their own price no such row exists: any row that moved
+        # the split would either fail the constraint or quietly hand the difference to one side.
+        # So the answer is refused by name and the frozen row is repaired awake (Main, 8 Dec).
+        raise InvariantViolation(
+            "الأسعار المحفوظة للإجراء مش متطابقة، فلازم تتصلح قبل ما رد الشركة يتسجل.",
+            code="frozen_money_does_not_add_up",
+        )
     gross = total_pt if total_pt is not None else carried_gross
     if company_share_pt is not None:
         # The amount he typed is the share, capped at the price: the patient floors at zero.

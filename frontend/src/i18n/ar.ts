@@ -1366,6 +1366,8 @@ export const ar = {
   "approvals.err.not_priced": "الإجراء اتنفذ من غير سعر.",
   "approvals.err.invoiced": "الإجراء اتعملت له فاتورة خلاص.",
   "approvals.err.batch_sent": "مطالبة الشهر اتبعتت للشركة.",
+  "approvals.err.frozen_money":
+    "الأسعار المحفوظة للإجراء مش متطابقة، فلازم تتصلح قبل ما رد الشركة يتسجل.",
   "claims.claim_status": "حالة المطالبة",
   "claims.claim.requested": "مرسلة",
   "claims.claim.partial": "موافقة جزئية",
