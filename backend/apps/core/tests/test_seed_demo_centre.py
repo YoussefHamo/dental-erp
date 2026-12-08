@@ -50,6 +50,7 @@ BRANCH = "MI"
 
 def _env(monkeypatch):
     monkeypatch.setenv("DEMO_USERS_ENABLED", "1")
+    monkeypatch.setenv("DEMO_DATABASE_CONFIRMED", "1")
     monkeypatch.setenv("DEMO_USER_PASSWORD", PASSWORD)
     monkeypatch.setattr(
         "apps.core.management.commands.seed_demo_centre.BRANCHES",

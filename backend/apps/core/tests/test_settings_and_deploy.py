@@ -64,7 +64,12 @@ def test_prod_refuses_to_boot_without_allowed_hosts(monkeypatch):
         load_prod(monkeypatch, DJANGO_ALLOWED_HOSTS="")
 
 
-def test_demo_users_refuse_a_tls_production_setup(seeded, monkeypatch):
+def test_demo_users_refuse_prod_settings_without_a_confirmed_demo_database(seeded, monkeypatch):
+    """Production settings and TLS are not a statement about which database this is.
+
+    The live centre runs exactly these settings, so the old guard was a guess that happened to read
+    "production" - and the seed reset the owner's password there. The flag is the statement.
+    """
     from django.core.management import call_command
     from django.core.management.base import CommandError
 
@@ -72,7 +77,8 @@ def test_demo_users_refuse_a_tls_production_setup(seeded, monkeypatch):
     monkeypatch.setenv("DEMO_USER_PASSWORD", "local-demo-passphrase-1")
     monkeypatch.setenv("DJANGO_SETTINGS_MODULE", "config.settings.prod")
     monkeypatch.setenv("TLS_ENABLED", "1")
-    with pytest.raises(CommandError, match="production"):
+    monkeypatch.delenv("DEMO_DATABASE_CONFIRMED", raising=False)
+    with pytest.raises(CommandError, match="DEMO_DATABASE_CONFIRMED"):
         call_command("seed_demo_users")
 
 

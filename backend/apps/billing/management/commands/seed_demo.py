@@ -7,7 +7,7 @@ from __future__ import annotations
 from datetime import date, datetime, time
 
 from django.core.management import call_command
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
 from apps.billing.management.commands.seed_demo_billing import CATALOGUE
 from apps.billing.models import DoctorGrade, Invoice, Payment, Procedure, ProcedurePrice
@@ -39,6 +39,19 @@ DEMO_CARD = "NC-2026-0042"
 # invoice dated today would land in the peak day's money beside a day built by seed_demo_day and
 # show a different total for the same inputs.
 BASE_DAY = date(2026, 12, 5)
+
+
+def _owner() -> User:
+    """The owner the demo money is attributed to, found by role rather than by a seeded id.
+
+    seed_demo_users no longer creates an owner: that account belongs to the deployment (seed_owner),
+    its password is its holder's, and a seed must not be able to overwrite it (Youssef, 8 Dec). A
+    demo database therefore needs seed_owner first, and says so instead of failing on a lookup.
+    """
+    owner = User.objects.filter(role__code="owner").order_by("pk").first()
+    if owner is None:
+        raise CommandError("Run seed_owner first: the demo attributes company money to the owner.")
+    return owner
 
 
 class Command(BaseCommand):
@@ -103,12 +116,10 @@ class Command(BaseCommand):
         self._corporate(reception, branch)
         # The owner works in every branch: their screens and the switcher cover the whole center.
         # Set here rather than by hand, or a rebuild is not reproducible.
-        User.objects.get(employee_id="EMP-9001").branches.set(
-            Branch.objects.filter(is_deleted=False)
-        )
+        _owner().branches.set(Branch.objects.filter(is_deleted=False))
         self.stdout.write(
             "demo ready: EMP-1042 reception, EMP-2001 manager, EMP-3001 accountant, "
-            "EMP-4001 doctor, EMP-9001 owner (password: DEMO_USER_PASSWORD)"
+            "EMP-4001 doctor (password: DEMO_USER_PASSWORD)"
         )
 
     def _stamp_day(self, invoice: Invoice) -> None:
@@ -126,7 +137,7 @@ class Command(BaseCommand):
     def _corporate(self, reception: User, branch: Branch) -> None:
         """Two contracted companies with different price lists, one corporate patient and one
         issued corporate invoice (priced from that company's list)."""
-        owner = User.objects.get(employee_id="EMP-9001")
+        owner = _owner()
         made = {}
         for name, percent in COMPANIES:
             company = Company.objects.filter(name=name).first() or company_service.create_company(
