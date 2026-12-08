@@ -335,7 +335,12 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "Ø
     (`priced_at`); a rejected, undecided or cash procedure never enters. The batch stays open until
     it is sent, and a sent batch is never rebuilt or re-priced: a late decision after it answers 409
     `claim_batch_sent`, while a late decision on an open batch rewrites its line, or drops it on a
-    rejection. `settle_batch` records what the company paid and derives `paid`, `partial` or `late`.
+    rejection. `settle_batch` closes the month at the figure the company paid, never on a lump sum:
+    every line carries its own figure first (`claim_batch_needs_line_figures` until it does), the
+    total must equal the sum of those figures to the piaster (`claim_lines_do_not_add_up`
+    otherwise), and the status is derived from that figure as `paid`, `partial` or `late`. Reception
+    never types an amount: the company reviewer puts a figure on each procedure, and the accountant
+    records what the company paid against those figures.
 
 ## Undoing a completion (slice 6)
 

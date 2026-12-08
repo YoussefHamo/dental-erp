@@ -72,6 +72,8 @@ function errorText(err: unknown): string {
     const known: Record<string, string> = {
       claim_batch_closed: "claims.err.closed",
       claim_batch_empty: "claims.err.empty",
+      claim_batch_needs_line_figures: "claims.err.needs_lines",
+      claim_lines_do_not_add_up: "claims.err.lines_sum",
       bad_paid_amount: "claims.err.paid",
       paid_above_claim: "claims.err.paid_above",
       unknown_claim_batch: "claims.err.unknown",
