@@ -214,7 +214,11 @@ class Consent(BranchScopedModel):
 
     Immutable once written: there is no update path. A replacement is a new row with the next
     version and `supersedes` pointing at the one it replaces, so the old signature is never
-    lost (SECURITY.md s6)."""
+    lost (SECURITY.md s6).
+
+    The consent screen was removed on 8 December 2026; the table stays because the rows are the
+    existing history. Dropping it is a decision for the clinic, not a side effect of a UI change.
+    """
 
     patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="consents")
     procedure = models.CharField(max_length=160)

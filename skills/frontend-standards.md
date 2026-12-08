@@ -18,7 +18,8 @@ types, honest states, no shortcuts.
    `api.ts` -> HTTP client. Components never fetch, never see `useQuery`, never
    import `api.ts` directly.
 3. **Mutations with respect for money.** Optimistic updates only for low-risk UI
-   state. Payments, discounts, refunds, stock movements, and medical/consent edits
+   state. Payments, discounts, refunds, stock movements, and medical/consent edits (the consent
+   screen was removed on 8 December 2026; the row of that name is gone)
    always await the server and show pending UI. On success, invalidate the exact
    query keys.
 4. **Forms**: React Hook Form + zod mirroring the backend serializer; server

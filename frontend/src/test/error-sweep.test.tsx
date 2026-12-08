@@ -66,7 +66,7 @@ const EMPTY_KEYS: MessageKey[] = [
   "booking.no_times", "booking.no_doctors", "booking.none_today", "booking.patient_none", "booking.no_actions",
   // patients
   "patients.empty_list", "patients.empty_search", "patients.xray.empty", "patients.rx.empty",
-  "patients.consent.empty", "patients.audit.empty", "patients.medical.empty", "patients.medical.no_allergies",
+"patients.audit.empty", "patients.medical.empty", "patients.medical.no_allergies",
   "patients.payer.no_companies", "pt.appts.empty", "pt.money.empty", "pt.money.billable_empty",
   "pt.money.deposit_empty", "pt.plan.empty", "pt.chart.entries_empty",
   // money

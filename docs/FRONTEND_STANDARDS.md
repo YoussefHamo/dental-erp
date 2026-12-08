@@ -59,7 +59,8 @@ Rules:
   keys (not a blanket `invalidateQueries()` with no filter).
 - Optimistic updates allowed for low-risk UI state (e.g. rescheduling an appointment
   drag). **Never** optimistic on money (payments, discounts, refunds), stock
-  movements, or consent/medical record edits: those wait for the server and show a
+  movements, or consent/medical record edits (the consent screen was removed on 8 December
+  2026; the row of that name is gone): those wait for the server and show a
   pending state.
 - Polling only where the product needs it (e.g. queue screens), with sensible
   intervals (>= 15s) and `refetchOnWindowFocus` off for heavy lists.
