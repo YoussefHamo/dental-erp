@@ -152,12 +152,44 @@ export function EntriesTable({
     statusSet.mutate({ entry, status }, { onError: (err) => setMsg(exitErrorText(err)) });
   };
 
-  /** Take a completion back from the row. Company money makes this the undo path, which will not
-   *  move a third party's money without a reason; the patient's own money goes through without one
-   *  (Youssef, 07:53). */
+  const askRevertReason = (entry: ToothEntry) => {
+    setRevertErr("");
+    setRevertReason("");
+    setReverting(entry);
+  };
+
+  /** A wrong tooth is fixed in one press (Youssef, 8 Dec): the row is the patient's own money and
+   *  nothing is billed, so a form would be the very thing the button replaces. Company money makes
+   *  the same press the undo path, which will not move a third party's money without a reason, so
+   *  that row asks first - and the refusal itself asks too, for a row whose share is not in the
+   *  figure the screen reads. */
+  const revertFrom = (entry: ToothEntry) => {
+    if (entry.company_money) {
+      askRevertReason(entry);
+      return;
+    }
+    setMsg("");
+    statusSet.mutate(
+      { entry: entry.id, status: "planned" },
+      {
+        onError: (err) => {
+          if (err instanceof ApiError && err.code === "undo_reason_required") {
+            askRevertReason(entry);
+            return;
+          }
+          setMsg(exitErrorText(err));
+        },
+      },
+    );
+  };
+
   const revertNow = () => {
     if (!reverting) return;
     setRevertErr("");
+    if (!revertReason.trim()) {
+      setRevertErr(t("undo.err.reason"));
+      return;
+    }
     statusSet.mutate(
       { entry: reverting.id, status: "planned", reason: revertReason.trim() },
       {
@@ -262,11 +294,7 @@ export function EntriesTable({
                         aria-label={t("pt.chart.revert")}
                         title={t("pt.chart.revert")}
                         disabled={statusSet.isPending}
-                        onClick={() => {
-                          setRevertErr("");
-                          setRevertReason("");
-                          setReverting(entry);
-                        }}
+                        onClick={() => revertFrom(entry)}
                       >
                         <Icon name="history" />
                       </button>

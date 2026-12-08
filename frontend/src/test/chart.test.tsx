@@ -400,7 +400,9 @@ describe("the buttons that act on a recorded procedure", () => {
     expect(button.getAttribute("title")).toBe(ar["pt.chart.complete_waiting"]);
   });
 
-  it("takes a completion back for a chart.uncomplete holder, and keeps the reason", async () => {
+  it("takes a completion back in one press when the row is the patient's own money", async () => {
+    // Youssef, 8 Dec: a wrong tooth is fixed from the row, not through a form. Nothing is billed on
+    // this row, so one press is the whole act.
     let body: unknown = null;
     server.use(
       ...base(managerMe),
@@ -412,10 +414,27 @@ describe("the buttons that act on a recorded procedure", () => {
     );
     await openChart();
     await userEvent.click(await screen.findByRole("button", { name: ar["pt.chart.revert"] }));
+    await waitFor(() => expect(body).toEqual({ status: "planned", reason: "" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("asks for a reason when the row carries company money, and will not send without one", async () => {
+    let body: unknown = null;
+    server.use(
+      ...base(managerMe),
+      one(row(5, "16", "completed", { company_money: true })),
+      http.patch("/api/v1/chart/entries/5/", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json(row(5, "16", "planned"));
+      }),
+    );
+    await openChart();
+    await userEvent.click(await screen.findByRole("button", { name: ar["pt.chart.revert"] }));
     const dialog = await screen.findByRole("dialog", { name: ar["pt.chart.revert_title"] });
-    // The question names the procedure and the tooth, and nothing is written until it is answered.
     expect(dialog.textContent).toContain("كمبوزيت كلاس 1");
     expect(dialog.textContent).toContain("16");
+    await userEvent.click(within(dialog).getByRole("button", { name: ar["pt.chart.revert_confirm"] }));
+    expect(await within(dialog).findByText(ar["undo.err.reason"])).toBeInTheDocument();
     expect(body).toBeNull();
     await userEvent.type(
       within(dialog).getByLabelText(ar["pt.chart.revert_reason"]),
@@ -430,7 +449,7 @@ describe("the buttons that act on a recorded procedure", () => {
   it("says the undo request is the route when the row carries company money", async () => {
     server.use(
       ...base(managerMe),
-      one(row(5, "16", "completed")),
+      one(row(5, "16", "completed", { company_money: true })),
       http.patch("/api/v1/chart/entries/5/", () =>
         HttpResponse.json(
           { error: { code: "entry_company_share", message: "x", field_errors: {} } },
@@ -441,6 +460,7 @@ describe("the buttons that act on a recorded procedure", () => {
     await openChart();
     await userEvent.click(await screen.findByRole("button", { name: ar["pt.chart.revert"] }));
     const dialog = await screen.findByRole("dialog", { name: ar["pt.chart.revert_title"] });
+    await userEvent.type(within(dialog).getByLabelText(ar["pt.chart.revert_reason"]), "السن الغلط");
     await userEvent.click(within(dialog).getByRole("button", { name: ar["pt.chart.revert_confirm"] }));
     expect(await within(dialog).findByText(ar["pt.chart.err.company_share"])).toBeInTheDocument();
   });

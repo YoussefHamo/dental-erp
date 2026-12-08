@@ -63,6 +63,9 @@ export interface ToothEntry {
   claim_band: ClaimBand | null;
   /** The row's money from the server, the same tuple the band is read off. Null when unpriced. */
   money: { total: string; company: string | null; patient: string } | null;
+  /** Does the company carry a share of this row? Its two exits then run the undo path, which will
+   *  not move a third party's money without a reason (Youssef, 07:53, 8 Dec). */
+  company_money?: boolean;
   /** The latest undo that was not taken back; null when none was ever asked. */
   undo: UndoRow | null;
   created_at: string;
