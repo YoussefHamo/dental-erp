@@ -175,6 +175,12 @@ class EntryAdjustment(BaseModel):
         on_delete=models.PROTECT,
         related_name="adjustment",
     )
+    # The bill line this decision put on the patient, when it moved more onto them than the issued
+    # bill already asked for. The pointer is how the undo finds the charge again; the audit row
+    # stays the record of it, never the index (قرار تنفيذي، 8 Dec).
+    charge_invoice_line = models.ForeignKey(
+        "billing.InvoiceLine", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
     company_share_delta_pt = models.BigIntegerField()
     patient_share_delta_pt = models.BigIntegerField()
     # A late answer that also edits the total moves the procedure's whole price: the two shares then
