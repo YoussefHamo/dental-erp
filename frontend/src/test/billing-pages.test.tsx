@@ -408,6 +408,23 @@ describe("an invoice after an undo", () => {
     expect(settledCard.querySelector(".pay__body")).not.toBeNull();
   });
 
+  it("shows the credit a bill took as its own line, with the bill it came from", async () => {
+    common();
+    const settled = {
+      ...invoiceBase, status: "issued", number: "INV-MI-000003", paid_state: "paid",
+      gross: "255.00", total: "255.00", paid: "255.00", credit: "0.00", remaining: "0.00",
+      credit_applied: "255.00",
+      credit_uses: [{ id: 1, amount: "255.00", used_at: null, from_invoice: { id: 4, number: "INV-MI-000001" } }],
+      lines: [charge],
+    };
+    server.use(http.get("/api/v1/invoices/9/", () => HttpResponse.json(settled)));
+    renderApp("/invoices/9");
+    const row = await screen.findByTestId("bill-credit-taken");
+    expect(row).toHaveTextContent(ar["bill.credit_taken"]);
+    expect(row).toHaveTextContent("INV-MI-000001");
+    expect(row).toHaveTextContent("255.00");
+  });
+
   it("calls a bill reversed down to nothing settled, and says it once", async () => {
     common();
     // The live case (INV-MI-000018): the charge was reversed away, so nothing is owed and nothing

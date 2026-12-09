@@ -382,8 +382,9 @@ class PatientCredit(BranchScopedModel):
     it had already received (MONEY-RULES 37).
 
     It is not a refund: nothing leaves the till, and a refund stays the owner's separate action
-    under rule 14. Spending it on a later invoice is not built; until then it sits against the
-    patient's balance (rule 32)."""
+    under rule 14. The next invoice issued takes it, oldest first (`CreditUse`); what is left sits
+    against the patient's balance (rule 32) and can be asked back at any time through the refund
+    ask on the payments it came from."""
 
     patient = models.ForeignKey(
         "patients.Patient", on_delete=models.PROTECT, related_name="credits"
@@ -400,6 +401,26 @@ class PatientCredit(BranchScopedModel):
     class Meta:
         constraints = [
             models.CheckConstraint(condition=Q(amount_pt__gt=0), name="credit_amount_positive"),
+        ]
+
+
+class CreditUse(BaseModel):
+    """One invoice taking part of one patient credit (MONEY-RULES 37, Youssef 9 Dec).
+
+    The credit is deducted from the next invoice the moment it is issued, and the rest stays on
+    the patient. A row per application, the way `AdvanceUse` works for a deposit, so what is left
+    of a credit is always its amount less its applications, and the invoice prints each row as its
+    own line. No cash moves: the money is already in the drawer of the shift that took it.
+    """
+
+    credit = models.ForeignKey(PatientCredit, on_delete=models.PROTECT, related_name="uses")
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="credit_uses")
+    amount_pt = models.BigIntegerField()
+    used_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(amount_pt__gt=0), name="credit_use_positive"),
         ]
 
 

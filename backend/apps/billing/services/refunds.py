@@ -77,6 +77,22 @@ def promised_pt(payment: Payment, *, exclude: RefundRequest | None = None) -> in
     return refunded_pt(payment) + promised
 
 
+def _refund_reaches_spent_credit(payment: Payment, amount_pt: int, *, exclude=None) -> bool:
+    """Whether this refund would pay out cash a later invoice already took as credit (rule 37).
+
+    That money is on the other bill now. Only an invoice that left a credit behind is checked."""
+    from apps.billing.services.common import credit_spent_pt, net_paid
+
+    spent = credit_spent_pt(payment.invoice_id)
+    if spent <= 0:
+        return False
+    rows = RefundRequest.objects.filter(invoice_id=payment.invoice_id, status=RefundStatus.APPROVED)
+    if exclude is not None:
+        rows = rows.exclude(pk=exclude.pk)
+    promised = rows.aggregate(t=Sum("amount_pt"))["t"] or 0
+    return amount_pt + int(promised) > net_paid(payment.invoice_id) - spent
+
+
 @transaction.atomic
 def request_refund(
     *,
@@ -112,6 +128,11 @@ def request_refund(
             "That is more than is left to refund on this payment.",
             code="refund_too_big",
             details={"refundable_pt": left},
+        )
+    if _refund_reaches_spent_credit(orig, amount_pt):
+        raise InvariantViolation(
+            "جزء من الدفعة دي اتخصم من فاتورة تانية كرصيد للمريض.",
+            code="refund_credit_spent",
         )
     try:
         # The savepoint is what lets a lost race be an answer instead of a broken transaction: the
@@ -171,11 +192,16 @@ def settle_owed_back(
     Returns what it newly asked for.
     """
     from apps.billing.models import AdvanceUse
-    from apps.billing.services.common import late_drops_pt, paid_toward
+    from apps.billing.services.common import credit_spent_pt, late_drops_pt, paid_toward
 
     invoice = Invoice.objects.select_for_update(of=("self",)).get(pk=invoice_id)
     total_drop = sum(drop["amount_pt"] for drop in late_drops_pt([invoice]))
-    owed_back = paid_toward(invoice.pk) - max(invoice.total_pt - total_drop, 0)
+    # Credit a later invoice took is not owed back: it paid that invoice (rule 37).
+    owed_back = (
+        paid_toward(invoice.pk)
+        - credit_spent_pt(invoice.pk)
+        - max(invoice.total_pt - total_drop, 0)
+    )
     if owed_back <= 0:
         return 0
     asked = (
@@ -303,6 +329,11 @@ def approve_refund(
             "المبلغ ده أكبر من اللي فاضل على الدفعة بعد الاستردادات والموافقات التانية.",
             code="refund_too_big",
             details={"refundable_pt": row.payment.amount_pt - promised},
+        )
+    if _refund_reaches_spent_credit(row.payment, row.amount_pt, exclude=row):
+        raise InvariantViolation(
+            "جزء من الدفعة دي اتخصم من فاتورة تانية كرصيد للمريض.",
+            code="refund_credit_spent",
         )
     before = _snapshot(row)
     row.status = RefundStatus.APPROVED

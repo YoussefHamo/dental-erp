@@ -19,6 +19,7 @@ from django.db.models.functions import Coalesce
 from apps.billing.models import (
     Advance,
     AdvanceUse,
+    CreditUse,
     DoctorBilling,
     Invoice,
     InvoiceStatus,
@@ -32,6 +33,8 @@ from apps.billing.models import (
 )
 from apps.billing.services.common import (
     advance_remaining_pt,
+    credit_left_pt,
+    credits_applied_pt,
     late_drops_pt,
     paid_toward,
     today_cairo,
@@ -104,8 +107,17 @@ def _received_pt() -> object:
         .annotate(t=Sum("amount_pt"))
         .values("t")
     )
-    return Coalesce(Subquery(payments, output_field=IntegerField()), Value(0)) + Coalesce(
-        Subquery(uses, output_field=IntegerField()), Value(0)
+    credit_uses = (
+        CreditUse.objects.filter(invoice=OuterRef("pk"), is_deleted=False)
+        .order_by()
+        .values("invoice")
+        .annotate(t=Sum("amount_pt"))
+        .values("t")
+    )
+    return (
+        Coalesce(Subquery(payments, output_field=IntegerField()), Value(0))
+        + Coalesce(Subquery(uses, output_field=IntegerField()), Value(0))
+        + Coalesce(Subquery(credit_uses, output_field=IntegerField()), Value(0))
     )
 
 
@@ -236,11 +248,15 @@ def patient_balance_pt(user: User, patient_id: int) -> int:
     deposit_pt = 0
     for adv in deposits:
         deposit_pt += advance_remaining_pt(adv)
-    credits = (
-        PatientCredit.objects.filter(patient_id=patient_id, is_deleted=False).aggregate(
-            t=Sum("amount_pt")
-        )["t"]
-        or 0
+    # What the clinic still holds: a credit a later invoice took is already off that invoice's
+    # unpaid above, and one refunded out is gone (rule 37).
+    credits = sum(
+        credit_left_pt(inv_)
+        for inv_ in Invoice.objects.filter(
+            pk__in=PatientCredit.objects.filter(patient_id=patient_id, is_deleted=False).values(
+                "invoice_id"
+            )
+        )
     )
     return int(unbilled) + unpaid - deposit_pt - int(credits)
 
@@ -298,6 +314,9 @@ def invoice_money(inv: Invoice) -> dict:
         "total_pt": inv.total_pt,
         "paid_pt": paid,
         "credit_pt": credit,
+        "credit_applied_pt": credits_applied_pt(inv.pk)
+        if inv.status == InvoiceStatus.ISSUED
+        else 0,
         "remaining_pt": 0 if inv.status == InvoiceStatus.VOID else max(inv.total_pt - paid, 0),
         "paid_state": "void"
         if inv.status == InvoiceStatus.VOID
