@@ -214,3 +214,28 @@ def test_the_line_carries_the_completing_doctor_not_the_recorder(world, type_wit
     line = inv.lines.get()
     assert line.doctor_id == world["doctor"].pk
     assert inv.doctor_id == world["doctor"].pk
+
+
+def test_the_advance_list_refuses_a_patient_filter_that_is_not_a_number(world, type_with_fill):
+    """A word where an id belongs answers 400 with a code, not a 500 out of the database.
+
+    Audit, 9 Dec: `/api/v1/advances/?patient=abc` reached the ORM as a string and the request died
+    with a trace id. The same link with a number beside it answered normally, and still does.
+    """
+    patient = Patient.objects.get(pk=world["patient"])
+    a_shift(world)
+    c = world["c"]["reception"]
+    made = c.post(
+        "/api/v1/advances/",
+        {"patient": patient.pk, "method": "cash", "amount": "500.00"},
+        format="json",
+    )
+    assert made.status_code == 201, made.content
+
+    junk = c.get("/api/v1/advances/?patient=abc")
+    assert junk.status_code == 400, junk.content
+    assert junk.json()["error"]["code"] == "bad_patient_id"
+
+    listed = c.get(f"/api/v1/advances/?patient={patient.pk}")
+    assert listed.status_code == 200, listed.content
+    assert len(listed.json()) == 1

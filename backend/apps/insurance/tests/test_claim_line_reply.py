@@ -186,9 +186,7 @@ def test_the_batch_total_is_checked_against_the_lines_not_typed_over_them(
         == 200
     )
     with pytest.raises(InvariantViolation) as err:
-        claim_service.settle_batch(
-            user=world["users"]["owner"], batch_id=batch.pk, paid_pt=100_001
-        )
+        claim_service.settle_batch(user=world["users"]["owner"], batch_id=batch.pk, paid_pt=100_001)
     assert err.value.code == "claim_lines_do_not_add_up"
 
 
