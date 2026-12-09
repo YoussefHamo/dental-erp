@@ -110,7 +110,7 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
 ## Everything else
 19. Patient balance = what the chart says the patient still owes (rule 32): the patient share frozen
     on every completed procedure no issued invoice carries, plus the unpaid remainder of each issued
-    invoice, minus unused deposits and minus patient credits (an undo's credit is the clinic holding
+    invoice, minus unused deposits and minus the credit still held (an undo's credit is the clinic holding
     the patient's money, so a negative balance reads as "دائن للمريض"). Derived on read, never stored.
 20. Every money mutation writes an audit row in the same transaction. Out of branch: 404.
 21. Permissions: read invoices (owner, manager, reception, accountant); create, edit draft, issue
@@ -252,7 +252,8 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
 31. A deposit (advance) is money the patient leaves before there is an invoice. It is not a payment:
     it has no invoice of its own, it follows the payment rules for method, reference and open shift,
     and it is audited. The first invoice issued after it takes it, oldest deposit first, up to what
-    that invoice still needs; the rest stays on the patient. Every invoice that takes part of a
+    that invoice still needs; the rest stays on the patient. What is still owed after the deposits
+    comes off the patient's credit (rule 37). Every invoice that takes part of a
     deposit writes an application row (`AdvanceUse`: deposit, invoice, amount), so a deposit can be
     split over invoices and what is left of it is always `amount - applications`. A voided invoice
     deletes only its own applications, so the rest of the deposit is not stranded. What an invoice
@@ -404,8 +405,14 @@ Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "�
     and the next bill takes it again automatically (rule 31), while cash actually handed over
     becomes a patient credit row for what the bill no longer owes - a bill settled by a deposit
     returns to the deposit, a mixed bill splits into both, and the two always add up to what was
-    paid. Rule 11 holds at every instant; the credit is not a refund (rule 14), spends on nothing
-    yet, and reduces the balance (rule 32). An entry that was never invoiced leaves no line and no credit, and one on a draft
+    paid. Rule 11 holds at every instant; the credit is not a refund (rule 14). The next invoice
+    issued takes it, after the patient's deposits (rule 31), oldest credit first, up to what that
+    invoice still needs, and writes an application row (`CreditUse`) that the invoice prints as its
+    own line with the bill the credit came from; the rest stays on the patient and reduces the
+    balance (rule 32). It can be asked back at any time through the ordinary refund ask on the
+    payment it came from (rule 14: two people, the voucher), and cash a later invoice already took
+    is not refundable twice (409 `refund_credit_spent`). A void or an undo of the invoice that took
+    it gives it back. An entry that was never invoiced leaves no line and no credit, and one on a draft
     leaves the draft recomputed without it. An invoice-level discount the reversal would strand
     above the remaining gross refuses (409 `invoice_discount_blocks_undo`), because an issued
     invoice's discount is never recomputed. The entry returns to `planned`, its freeze moves

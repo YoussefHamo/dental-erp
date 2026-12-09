@@ -1231,6 +1231,9 @@ def apply_undo(*, user: User, undo: UndoRequest, ip: str | None = None) -> UndoR
             from apps.billing.services.advances import release_advances
 
             release_advances(inv.pk)
+            from apps.billing.services.credits import release_credits
+
+            release_credits(inv.pk)
             cash_received = net_paid(inv.pk)
             if cash_received > inv.total_pt:
                 # Rule 11 holds at every instant: the excess is a credit the clinic holds for

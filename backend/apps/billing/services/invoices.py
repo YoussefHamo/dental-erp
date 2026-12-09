@@ -64,6 +64,9 @@ def _release_advances(invoice_id: int) -> None:
     from apps.billing.services.advances import release_advances
 
     release_advances(invoice_id)
+    from apps.billing.services.credits import release_credits
+
+    release_credits(invoice_id)
 
 
 def manager_limit_bp() -> int:
@@ -428,6 +431,10 @@ def issue(*, user: User, invoice_id: int, ip: str | None = None) -> Invoice:
     from apps.billing.services.advances import apply_advances
 
     advance_pt = apply_advances(inv, user=user)
+    # What is still owed after the deposits comes off the patient's credit (rule 37).
+    from apps.billing.services.credits import apply_credits
+
+    credit_pt = apply_credits(inv, user=user)
     record_audit(
         action=AuditAction.UPDATE,
         actor=user,
@@ -443,9 +450,10 @@ def issue(*, user: User, invoice_id: int, ip: str | None = None) -> Invoice:
             "discount_pt": inv.discount_pt,
             "invoice_discount_pt": inv.invoice_discount_pt,
             "total_pt": inv.total_pt,
-            "paid_pt": advance_pt,
+            "paid_pt": advance_pt + credit_pt,
             "advance_pt": advance_pt,
-            "remaining_pt": inv.total_pt - advance_pt,
+            "credit_pt": credit_pt,
+            "remaining_pt": inv.total_pt - advance_pt - credit_pt,
         },
         ip=ip,
     )

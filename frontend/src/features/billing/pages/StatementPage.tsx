@@ -26,6 +26,7 @@ const KIND: Record<StatementKind, MessageKey> = {
   refund: "stmt.kind.refund",
   advance: "stmt.kind.advance",
   advance_used: "stmt.kind.advance_used",
+  credit_used: "stmt.kind.credit_used",
   credit: "stmt.kind.credit",
 };
 

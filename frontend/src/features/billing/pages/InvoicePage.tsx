@@ -399,6 +399,9 @@ export function InvoicePage() {
             <div className="totals__row totals__row--discount"><span>{t("bill.discount")}</span><span className="v">{formatEgp(fromPiasters(server ? toPiasters(server.discount) : totals.discount))}</span></div>
             <div className="totals__row"><span>{t("bill.due")}</span><span className="v">{formatEgp(fromPiasters(showTotal))}</span></div>
             <div className="totals__row totals__row--paid"><span>{t("bill.paid")}</span><span className="v">{formatEgp(fromPiasters(showPaid + amountPt))}</span></div>
+            {(server?.credit_uses ?? []).map((u) => (
+              <div className="totals__row" key={u.id} data-testid="bill-credit-taken"><span>{t("bill.credit_taken")} ({t("bill.credit_from")} {u.from_invoice.number ?? u.from_invoice.id})</span><span className="v">{formatEgp(u.amount)}</span></div>
+            ))}
             {creditPt > 0 && <div className="totals__row"><span>{t("bill.credit")}</span><span className="v">{formatEgp(fromPiasters(creditPt))}</span></div>}
             <div className="totals__row totals__row--due"><span>{t("bill.remaining")}</span><span className="v">{(() => { const r = remainingAfter(remainingPt, pay); return formatEgp(fromPiasters(Math.max(0, r ?? remainingPt))); })()}</span></div>
             {(error || money.error) && !reasonFor && <p className="field__error" role="alert">{error || money.error}</p>}

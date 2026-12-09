@@ -48,6 +48,7 @@ from apps.appointments.services.schedule import CAIRO
 from apps.billing.models import (
     Advance,
     AdvanceUse,
+    CreditUse,
     Invoice,
     InvoiceLine,
     InvoiceStatus,
@@ -117,6 +118,7 @@ _ORDER = {
     "adjustment": 3,
     "advance": 4,
     "advance_used": 5,
+    "credit_used": 5,
     "payment": 6,
     "refund": 7,
     "credit": 8,
@@ -516,6 +518,25 @@ def _rows(patient_id: int) -> list[Row]:
                 amount_pt=use.amount_pt,
                 at=use.used_at,
                 exists_at=use.used_at,
+                counts=False,
+            )
+        )
+
+    for taken in (
+        CreditUse.objects.filter(invoice__patient_id=patient_id, is_deleted=False)
+        .select_related("invoice")
+        .order_by("used_at", "pk")
+    ):
+        # The credit paying a named bill: the same money, so named and not counted (rule 37).
+        rows.append(
+            Row(
+                date=_day(taken.used_at),
+                kind="credit_used",
+                label="رصيد للمريض اتخصم من فاتورة",
+                reference=taken.invoice.number or "",
+                amount_pt=taken.amount_pt,
+                at=taken.used_at,
+                exists_at=taken.used_at,
                 counts=False,
             )
         )

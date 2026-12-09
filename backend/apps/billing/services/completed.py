@@ -481,7 +481,6 @@ def reverse_moved_charge(
     )
     from apps.billing.services.common import (
         lock_shifts,
-        net_paid,
         open_shift_of,
         paid_toward,
     )
@@ -542,15 +541,21 @@ def reverse_moved_charge(
         apply_totals(inv, totals_from_lines(inv))
         inv.updated_by = actor
         inv.save()
-        paid = net_paid(inv.pk)
-        if paid > inv.total_pt:
+        # What the bill took from the patient's credit and deposits goes back where it came
+        # from first; only the cash it still holds beyond its new total becomes a credit of its
+        # own (rule 37), so nothing the bill held is left stranded on a bill that no longer
+        # needs it.
+        from apps.billing.services.credits import give_back_held
+
+        cash_excess = give_back_held(inv, user=actor)
+        if cash_excess > 0:
             # Rule 11 holds at every instant: what the bill took beyond its new total is a credit
             # the clinic holds for the patient, written in the same transaction.
             credit = PatientCredit.objects.create(
                 branch=inv.branch,
                 patient=inv.patient,
                 invoice=inv,
-                amount_pt=paid - inv.total_pt,
+                amount_pt=cash_excess,
                 reason=reason[:300],
                 shift=shift,
                 created_by=actor,
