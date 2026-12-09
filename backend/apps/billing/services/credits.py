@@ -16,6 +16,7 @@ from apps.billing.services.common import (
     credit_left_pt,
     credits_applied_pt,
     net_paid,
+    paid_toward,
 )
 from apps.core.models import AuditAction, User
 from apps.core.services.audit import record_audit
@@ -71,3 +72,30 @@ def release_credits(invoice_id: int) -> None:
     """A voided or undone invoice gives back exactly the credit it took."""
     for use in CreditUse.objects.filter(invoice_id=invoice_id, is_deleted=False):
         use.delete()
+
+
+def give_back_held(inv: Invoice, *, user: User | None = None) -> int:
+    """After a bill's total dropped, hand back what it holds beyond the new total.
+
+    Each source goes back where it came from, last taken first: the credit, then the deposits.
+    Returns what is left over, which is cash the bill holds and becomes a credit of its own.
+    Only the part the new total no longer covers goes back, so a bill that still owes keeps what
+    it needs (rule 37)."""
+    from apps.billing.models import AdvanceUse
+
+    excess = paid_toward(inv.pk) - inv.total_pt
+    for model in (CreditUse, AdvanceUse):
+        if excess <= 0:
+            break
+        for use in model.objects.filter(invoice=inv, is_deleted=False).order_by("-pk"):
+            if excess <= 0:
+                break
+            take = min(excess, use.amount_pt)
+            if take >= use.amount_pt:
+                use.delete()
+            else:
+                use.amount_pt -= take
+                use.updated_by = user
+                use.save(update_fields=["amount_pt", "updated_by", "updated_at"])
+            excess -= take
+    return max(excess, 0)

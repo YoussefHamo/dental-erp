@@ -163,3 +163,40 @@ def test_37_the_deposit_goes_first_then_the_credit(world, patient, priced_type):
     assert AdvanceUse.objects.get(invoice=c).amount_pt == 100_000
     assert sum(u.amount_pt for u in CreditUse.objects.filter(invoice=c)) == 200_000
     assert paid_toward(c.pk) == 300_000
+
+
+def test_37_a_company_retraction_gives_the_credit_back_to_the_patient(world, patient, priced_type):
+    a, b = two_credits(world, patient, priced_type)
+    entry = complete(world, patient, priced_type, tooth="18")
+    c = invoiced(world, patient, entry)
+    assert paid_toward(c.pk) == 300_000
+    charge = entry.invoice_line
+    from apps.billing.services.completed import reverse_moved_charge
+
+    reverse_moved_charge(charge, reason="تراجع", actor=world["users"]["owner"])
+    c.refresh_from_db()
+    assert c.total_pt == 0
+    # The credit the bill took is the patient's again, not stranded on a bill of nothing.
+    assert not CreditUse.objects.filter(invoice=c, is_deleted=False).exists()
+    assert paid_toward(c.pk) == 0
+    assert patient_balance_pt(world["users"]["owner"], patient) == -600_000
+    # And it is refundable again on the payment it came from.
+    pa = Payment.objects.get(invoice=a, kind=PaymentKind.PAYMENT)
+    assert refund_request(world, pa.pk, 300_000, reason="المريض طلب فلوسه").status_code == 201
+
+
+def test_37_a_company_retraction_gives_the_deposit_back_to_the_patient(world, patient, priced_type):
+    open_shift(world, "reception")
+    adv = deposit(world, patient, 300_000)
+    entry = complete(world, patient, priced_type, tooth="18")
+    c = invoiced(world, patient, entry)
+    assert AdvanceUse.objects.get(invoice=c).amount_pt == 300_000
+    from apps.billing.services.common import advance_remaining_pt
+    from apps.billing.services.completed import reverse_moved_charge
+
+    reverse_moved_charge(entry.invoice_line, reason="تراجع", actor=world["users"]["owner"])
+    c.refresh_from_db()
+    assert c.total_pt == 0
+    assert not AdvanceUse.objects.filter(invoice=c, is_deleted=False).exists()
+    assert advance_remaining_pt(adv) == 300_000
+    assert patient_balance_pt(world["users"]["owner"], patient) == -300_000
