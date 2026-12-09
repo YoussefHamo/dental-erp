@@ -30,6 +30,7 @@ from apps.chart.models import (
 )
 from apps.core.api.exception_handler import client_ip
 from apps.core.errors import NotFoundInBranch
+from apps.core.params import int_query
 from apps.core.permissions import BranchScopedPermission, RolePermission
 from apps.core.permissions_registry import P
 from apps.core.selectors import for_user
@@ -101,13 +102,13 @@ class PriorApprovalView(GenericAPIView):
         patient = get_patient_for_user(request.user, pk)
         self.check_object_permissions(request, patient)
         tooth = (request.query_params.get("tooth") or "").strip()
-        procedure_type = request.query_params.get("procedure_type")
-        if not tooth or not procedure_type:
+        procedure_type = int_query(request, "procedure_type", "bad_procedure_type_id")
+        if not tooth or procedure_type is None:
             return Response({"found": False})
         from apps.insurance.services.approvals import prior_approval_for
 
         prior = prior_approval_for(
-            patient_id=patient.pk, tooth=tooth, procedure_type_id=int(procedure_type)
+            patient_id=patient.pk, tooth=tooth, procedure_type_id=procedure_type
         )
         if prior is None:
             return Response({"found": False})

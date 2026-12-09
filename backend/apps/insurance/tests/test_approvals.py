@@ -718,3 +718,19 @@ def test_an_older_request_answered_by_percent_still_shows_its_share(world, price
     assert Decimal(row["total_amount"]) == Decimal("2500.00")
     assert Decimal(row["company_amount"]) == Decimal("1500.00")
     assert Decimal(row["patient_amount"]) == Decimal("1000.00")
+
+
+def test_the_approval_list_refuses_a_patient_filter_that_is_not_a_number(
+    world, priced_type, reviewer
+):
+    """Audit, 9 Dec: `?patient=abc` answered 500; it answers 400, and a number still lists."""
+    _, patient_id = company_patient(world)
+    ask(world, planned(world, priced_type, patient_id))
+
+    junk = reviewer.get("/api/v1/approvals/?patient=abc")
+    assert junk.status_code == 400, junk.content
+    assert junk.json()["error"]["code"] == "bad_patient_id"
+
+    rows = reviewer.get(f"/api/v1/approvals/?patient={patient_id}")
+    assert rows.status_code == 200, rows.content
+    assert len(rows.json()) == 1

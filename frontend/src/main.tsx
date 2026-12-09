@@ -1,6 +1,9 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
+// Before anything that builds a schema: the page's policy has no 'unsafe-eval' (see the file).
+import "./lib/zod-setup";
+
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/components.css";
