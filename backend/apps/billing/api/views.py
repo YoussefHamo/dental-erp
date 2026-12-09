@@ -27,6 +27,7 @@ from apps.billing.services.common import branch_has_counters, today_cairo
 from apps.core.api.exception_handler import client_ip
 from apps.core.errors import InvariantViolation, NotFoundInBranch
 from apps.core.models import Branch
+from apps.core.params import int_query
 from apps.core.permissions import RolePermission
 from apps.core.permissions_registry import P, RoleCode
 from apps.patients.services.patients import get_patient_for_user
@@ -715,8 +716,8 @@ class AdvanceListCreateView(GenericAPIView):
 
     def get(self, request):
         qs = advances.advances_for_user(request.user)
-        patient = request.query_params.get("patient")
-        if patient:
+        patient = int_query(request, "patient", "bad_patient_id")
+        if patient is not None:
             qs = qs.filter(patient_id=patient)
         return Response([s.advance_out(a) for a in qs[:100]])
 

@@ -8,6 +8,7 @@ from apps.billing.money import fmt_egp, parse_egp
 from apps.billing.services import pricing
 from apps.core.api.exception_handler import client_ip
 from apps.core.errors import NotFoundInBranch
+from apps.core.params import int_query
 from apps.core.permissions import RolePermission
 from apps.core.permissions_registry import P
 from apps.insurance import selectors
@@ -147,7 +148,7 @@ class ApprovalListView(GenericAPIView):
     def get(self, request):
         rows = selectors.approvals_for_user(
             request.user,
-            patient_id=request.query_params.get("patient"),
+            patient_id=int_query(request, "patient", "bad_patient_id"),
             status=request.query_params.get("status"),
         )
         return Response([s.approval_out(r) for r in rows[:200]])
@@ -222,8 +223,7 @@ class ClaimBatchListCreateView(GenericAPIView):
     serializer_class = s.ClaimBatchCreateSerializer
 
     def get(self, request):
-        raw = request.query_params.get("company")
-        rows = selectors.claim_batches(company_id=int(raw) if raw else None)
+        rows = selectors.claim_batches(company_id=int_query(request, "company", "bad_company_id"))
         return Response([s.claim_batch_out(b, line_count=b.line_count) for b in rows])
 
     def post(self, request):

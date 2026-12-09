@@ -183,3 +183,18 @@ def test_a_cash_patient_leaves_no_entry_behind(world, priced_type, doctor_client
     assert r.status_code == 409, r.content
     assert ToothEntry.objects.filter(patient_id=world["patient"], tooth="21").count() == before
     assert entry.pk is not None
+
+
+def test_the_prior_approval_ask_refuses_a_procedure_type_that_is_not_a_number(
+    world, priced_type, reviewer
+):
+    """Audit, 9 Dec: `?procedure_type=abc` answered 500; it answers 400, and a number still asks."""
+    _, patient_id = company_patient(world)
+
+    junk = prior(world, patient_id, "abc")
+    assert junk.status_code == 400, junk.content
+    assert junk.json()["error"]["code"] == "bad_procedure_type_id"
+
+    asked = prior(world, patient_id, priced_type.pk)
+    assert asked.status_code == 200, asked.content
+    assert asked.json() == {"found": False}

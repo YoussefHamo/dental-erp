@@ -772,3 +772,20 @@ def test_the_statement_adds_up_when_a_drop_is_blocked_by_an_approved_ask(
     # He paid 1,000.00 and the bill now asks 500.00, so the account carries 500.00 for him.
     assert statement["totals"]["remaining_pt"] == patient_balance_pt(owner, patient_id)
     assert statement["totals"]["remaining_pt"] == -50_000
+
+
+def test_the_claim_list_refuses_a_company_filter_that_is_not_a_number(world, priced_type, reviewer):
+    """Audit, 9 Dec: `?company=abc` answered 500; it answers 400, and a number still lists."""
+    company, patient_id = company_patient(world)
+    completed_entry(world, reviewer, priced_type, patient_id, status="approved")
+    claim_service.open_batch(
+        user=world["users"]["owner"], company_id=company.pk, month=month_start()
+    )
+
+    junk = reviewer.get("/api/v1/claims/?company=abc")
+    assert junk.status_code == 400, junk.content
+    assert junk.json()["error"]["code"] == "bad_company_id"
+
+    rows = reviewer.get(f"/api/v1/claims/?company={company.pk}")
+    assert rows.status_code == 200, rows.content
+    assert len(rows.json()) == 1
