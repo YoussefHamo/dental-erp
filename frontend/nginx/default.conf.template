@@ -5,12 +5,16 @@ map $http_x_forwarded_proto $fwd_proto {
   ""      $scheme;
 }
 
-# Where /api goes. Docker's embedded DNS answers on 127.0.0.11; `valid=5s` re-asks it every five
-# seconds whatever TTL it returns, so a recreated api container is found without touching this one.
-resolver 127.0.0.11 ipv6=off valid=5s;
+# Where /api goes. The resolver is the container's own (the image entrypoint reads it from
+# /etc/resolv.conf into NGINX_LOCAL_RESOLVERS: Docker's 127.0.0.11 under compose, the platform's
+# private DNS on Railway); `valid=5s` re-asks it every five seconds whatever TTL it returns, so a
+# redeployed api is found without restarting this nginx. The upstream is named once, here: envsubst
+# renders API_PROXY_TARGET (an `http://host:port` with no path), and the variable below carries it
+# to proxy_pass so it is resolved per request instead of once at boot.
+resolver ${NGINX_LOCAL_RESOLVERS} ipv6=off valid=5s;
 resolver_timeout 3s;
 map $host $api_upstream {
-  default http://api:8000;
+  default ${API_PROXY_TARGET};
 }
 
 # The access log is kept for good, and a patient's name travels in a search URL
@@ -42,6 +46,9 @@ server {
   add_header Strict-Transport-Security "max-age=31536000" always;
 
   # Same-origin API so session and CSRF cookies are same-site.
+  # The upstream host differs per environment: `api:8000` on the compose network, the platform's
+  # private hostname on a PaaS. The image entrypoint renders this template with envsubst, filtered
+  # to API_PROXY_TARGET only (NGINX_ENVSUBST_FILTER), so the nginx variables below are left alone.
   location /api/ {
     # An x-ray is up to 15 MB and an uncompressed DICOM 60 MB (apps/patients/services/clinical.py).
     # nginx's default is 1 MB, which would answer 413 before the app's own limits were ever asked;
