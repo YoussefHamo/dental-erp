@@ -56,6 +56,10 @@ export interface Invoice extends InvoiceRow {
   refund_requests: RefundRequestRow[];
   /** What the clinic holds for the patient on this invoice after an undo (rule 37). */
   credit: Egp;
+  /** The credit this bill took off the patient, and each application with the bill it came
+   *  from, so the deduction is never a number nobody can place (rule 37). */
+  credit_applied?: Egp;
+  credit_uses?: { id: number; amount: Egp; used_at: string | null; from_invoice: { id: number; number: string | null } }[];
   medical_card_number: string;
 }
 /** A completed procedure the patient still owes for (billed from the chart). */
@@ -141,6 +145,7 @@ export type StatementKind =
   | "refund"
   | "advance"
   | "advance_used"
+  | "credit_used"
   | "credit";
 /** The drawer a payment landed in: the shift, its cashier, and the counter when the branch runs
  *  counters. The shift is the drawer, so there is nothing else to look up. */

@@ -8,7 +8,15 @@ from django.db.models import Q, Sum
 from django.utils import timezone
 
 from apps.appointments.services.schedule import CAIRO
-from apps.billing.models import AdvanceUse, Invoice, Payment, PaymentKind, Shift
+from apps.billing.models import (
+    AdvanceUse,
+    CreditUse,
+    Invoice,
+    PatientCredit,
+    Payment,
+    PaymentKind,
+    Shift,
+)
 from apps.core.errors import InvariantViolation, NotFoundInBranch
 from apps.core.models import User
 from apps.core.selectors import for_user
@@ -69,9 +77,40 @@ def advance_remaining_pt(advance) -> int:
     return advance.amount_pt - int(used["t"] or 0)
 
 
+def credits_applied_pt(invoice_id: int) -> int:
+    """Patient credit this invoice has taken (MONEY-RULES 37). Part of what it has received."""
+    agg = CreditUse.objects.filter(invoice_id=invoice_id, is_deleted=False).aggregate(
+        t=Sum("amount_pt")
+    )
+    return int(agg["t"] or 0)
+
+
+def credit_spent_pt(invoice_id: int) -> int:
+    """What later invoices took out of the credits this invoice left behind."""
+    agg = CreditUse.objects.filter(credit__invoice_id=invoice_id, is_deleted=False).aggregate(
+        t=Sum("amount_pt")
+    )
+    return int(agg["t"] or 0)
+
+
+def credit_left_pt(invoice) -> int:
+    """What the clinic still holds for the patient on this invoice's credits.
+
+    The credit is the cash the invoice holds beyond its own total (rule 11, rule 37), so a refund
+    paid out of it shrinks it, and what later invoices took is not left. Derived on read."""
+    credit = PatientCredit.objects.filter(invoice_id=invoice.pk, is_deleted=False).aggregate(
+        t=Sum("amount_pt")
+    )["t"]
+    if not credit:
+        return 0
+    held = net_paid(invoice.pk) - invoice.total_pt
+    return max(0, min(int(credit), held) - credit_spent_pt(invoice.pk))
+
+
 def paid_toward(invoice_id: int) -> int:
-    """Everything an invoice has received: payments minus refunds, plus the deposits it took."""
-    return net_paid(invoice_id) + advances_applied_pt(invoice_id)
+    """Everything an invoice has received: payments minus refunds, plus the deposits and the
+    patient credit it took."""
+    return net_paid(invoice_id) + advances_applied_pt(invoice_id) + credits_applied_pt(invoice_id)
 
 
 def branch_has_counters(branch_id: int) -> bool:

@@ -403,6 +403,20 @@ def invoice_out(inv: Invoice, user) -> dict:
         "discount": fmt_egp(m["discount_pt"]),
         "invoice_discount": fmt_egp(m["invoice_discount_pt"]),
         "credit": fmt_egp(m["credit_pt"]),
+        # The credit this bill took from the patient, one row per application, so nobody has to
+        # guess where the deduction came from (MONEY-RULES 37, Youssef 9 Dec).
+        "credit_applied": fmt_egp(m["credit_applied_pt"]),
+        "credit_uses": [
+            {
+                "id": u.pk,
+                "amount": fmt_egp(u.amount_pt),
+                "used_at": _iso(u.used_at),
+                "from_invoice": {"id": u.credit.invoice_id, "number": u.credit.invoice.number},
+            }
+            for u in inv.credit_uses.filter(is_deleted=False)
+            .select_related("credit__invoice")
+            .order_by("used_at", "pk")
+        ],
         "payments": [payment_out(p) for p in pays],
         "refund_requests": [
             refund_out(r)
