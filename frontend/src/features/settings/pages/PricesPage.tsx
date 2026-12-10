@@ -145,7 +145,7 @@ export function PricesPage() {
   const gradeName = (code: string) => grades.find((g) => g.code === code)?.name_ar ?? code;
 
   return (
-    <main className="page">
+    <>
       <div className="page-head">
         <div>
           <h1 className="page-head__title">{t("pr.title")}</h1>
@@ -320,6 +320,6 @@ export function PricesPage() {
       </div>
 
       <TypeNotesPanel canManage={canManage} />
-    </main>
+    </>
   );
 }

@@ -27,12 +27,10 @@ export function ShiftReviewDetailPage() {
   const [error, setError] = useState("");
   const s = q.data;
 
-  if (q.isPending) return <main className="page" role="status">{t("common.loading")}</main>;
+  if (q.isPending) return <p className="muted" role="status">{t("common.loading")}</p>;
   if (q.isError || !s) {
     return (
-      <main className="page">
-        <p className="field__error" role="alert">{t("shift.review.load_error")}</p>
-      </main>
+      <p className="field__error" role="alert">{t("shift.review.load_error")}</p>
     );
   }
 
@@ -62,7 +60,7 @@ export function ShiftReviewDetailPage() {
   };
 
   return (
-    <main className="page">
+    <>
       <div className="card">
         <div className="card__head">
           <div className="card__title">
@@ -225,6 +223,6 @@ export function ShiftReviewDetailPage() {
           <CloseDrawer shift={s} onClosed={() => setClosing(false)} />
         </Dialog>
       )}
-    </main>
+    </>
   );
 }

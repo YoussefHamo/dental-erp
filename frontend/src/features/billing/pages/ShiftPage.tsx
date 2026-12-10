@@ -32,7 +32,7 @@ export function ShiftPage() {
   const s = shift.data;
 
   return (
-    <main className="page">
+    <>
       <div className="card">
         <div className="card__head"><div className="card__title">{s ? t("shift.title") : t("shift.open_title")}</div></div>
         {error && <p className="field__error" role="alert">{error}</p>}
@@ -159,6 +159,6 @@ export function ShiftPage() {
         )}
         {done && <p role="status">{t("shift.closed")}: {t("shift.variance")} <span className="num">{formatEgp(done.variance ?? "0.00")}</span></p>}
       </div>
-    </main>
+    </>
   );
 }

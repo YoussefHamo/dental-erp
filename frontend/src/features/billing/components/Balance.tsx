@@ -13,7 +13,7 @@ export function Balance({ patientId, className }: { patientId: number; className
     enabled: allowed,
     queryKey: ["balance", patientId],
     queryFn: () => http.get<{ balance: string }>(`/patients/${patientId}/balance/`),
-    retry: false,
+    retry: 1,
   });
   // A negative balance is the patient's money the clinic holds, never a debt shown backwards.
   const neg = q.data ? toPiasters(q.data.balance) < 0 : false;

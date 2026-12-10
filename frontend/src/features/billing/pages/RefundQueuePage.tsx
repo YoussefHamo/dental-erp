@@ -191,7 +191,7 @@ export function RefundQueuePage() {
     }
   };
 
-  if (!allowed) return <main className="page"><p role="status">{t("refund.denied")}</p></main>;
+  if (!allowed) return <p role="status">{t("refund.denied")}</p>;
 
   const shared = {
     noteFor,
@@ -206,7 +206,7 @@ export function RefundQueuePage() {
   };
 
   return (
-    <main className="page">
+    <>
       <h1 className="page__title">{t("refund.title")}</h1>
       {msg && <p className="field__error" role="alert">{msg}</p>}
       {queue.isPending && <p className="muted" role="status">{t("common.loading")}</p>}
@@ -244,6 +244,6 @@ export function RefundQueuePage() {
           {answered.map((r) => <Row key={r.id} row={r} {...shared} />)}
         </>
       )}
-    </main>
+    </>
   );
 }

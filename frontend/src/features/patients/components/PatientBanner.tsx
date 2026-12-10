@@ -21,13 +21,13 @@ export function PatientBanner({ patient }: { patient: Patient }) {
       <div className="pt-banner__top">
         <span className="avatar avatar--lg">{initials(patient.full_name)}</span>
         <div className="pt-banner__id">
-          <div className="pt-banner__name">
+          <h1 className="pt-banner__name">
             {patient.full_name}
             {patient.has_medical_alerts && (
               <span className="pill pt-alert-pill"><Icon name="alert" className="u-11" />{t("patients.medical_alert")}</span>
             )}
             <span className="pill pill--success"><span className="pill__dot" />{t("patients.active")}</span>
-          </div>
+          </h1>
           <div className="pt-banner__meta">
             <span className="pt-code ltr">{patient.file_number}</span>
             <span className="pt-banner__meta-sep" />

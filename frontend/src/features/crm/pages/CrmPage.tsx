@@ -105,10 +105,10 @@ export function CrmPage() {
     return [...map.values()];
   }, [report.data]);
 
-  if (!allowed) return <main className="page"><p role="status">{t("crm.denied")}</p></main>;
+  if (!allowed) return <p role="status">{t("crm.denied")}</p>;
 
   return (
-    <main className="page">
+    <>
       <div className="page-head">
         <div>
           <h1 className="page-head__title">{t("crm.title")}</h1>
@@ -116,6 +116,7 @@ export function CrmPage() {
             <span className="date">{shortDate(day)}</span> · <span className="ltr num">{current?.code ?? "—"}</span>
           </div>
         </div>
+        <div className="spacer" />
         <div className="page-head__actions">
           <button className="btn btn--glass btn--sm" type="button" onClick={() => { setMsg(""); setOpen(true); }}>
             {t("crm.log")}
@@ -128,7 +129,6 @@ export function CrmPage() {
         <div className="card crm-today">
           <div className="card__head"><div className="card__title">{t("crm.today")}</div></div>
           <div className="crm-today__rows">
-            {byStaff.length === 0 && <div className="crm-today__row muted">{t("crm.report.no_contacts")}</div>}
             {byStaff.map((entry) => (
               <div className="crm-today__row" key={entry.person?.id ?? 0}>
                 <span>{entry.person?.full_name ?? t("crm.unknown")}</span>
@@ -140,7 +140,7 @@ export function CrmPage() {
                 </span>
               </div>
             ))}
-            <div className="crm-today__sep" />
+            {byStaff.length > 0 && <div className="crm-today__sep" />}
             <div className="crm-today__row crm-today__row--count">
               <span>{t("crm.report.call_centre")}</span>
               <span className="num">{report.data.bookings.call_centre}</span>
@@ -396,7 +396,7 @@ export function CrmPage() {
           onClose={() => setPending(null)}
         />
       )}
-    </main>
+    </>
   );
 }
 

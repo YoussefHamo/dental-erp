@@ -68,7 +68,7 @@ export function ShiftReviewPage() {
   const older = (q.data?.unreviewed ?? 0) - unreviewed;
 
   return (
-    <main className="page">
+    <>
       <div className="card">
         <div className="card__head">
           <div className="card__title">{t("shift.review.title")}</div>
@@ -215,6 +215,6 @@ export function ShiftReviewPage() {
           <CloseDrawer shift={closing} onClosed={() => setClosing(null)} />
         </Dialog>
       )}
-    </main>
+    </>
   );
 }

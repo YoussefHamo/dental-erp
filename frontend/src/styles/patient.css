@@ -18,6 +18,7 @@
 }
 .pt-banner__id { min-width: 0; }
 .pt-banner__name {
+  margin: 0;
   font-size: var(--text-title);
   font-weight: var(--weight-bold);
   line-height: 1.2;

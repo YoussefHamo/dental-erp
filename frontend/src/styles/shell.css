@@ -281,24 +281,28 @@
 .page-head {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  gap: var(--space-4);
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
 }
+.page-head > .grow { min-width: min(260px, 100%); }
 .page-head__title {
   font-size: var(--text-title);
   font-weight: var(--weight-bold);
   line-height: 1.25;
   color: var(--color-text-primary);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-3);
 }
 .page-head__sub {
   font-size: var(--text-caption);
   color: var(--color-text-secondary);
   margin-block-start: 2px;
 }
-.page-head__actions { display: flex; align-items: center; gap: var(--space-2); }
+.page-head__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 
 .crumb {
   display: flex;

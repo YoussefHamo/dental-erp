@@ -455,8 +455,10 @@
 }
 .table tbody tr:hover td { background: var(--color-hover-tint); }
 .table tbody tr:last-child td { border-block-end: 0; }
-.table .num, .table .cell-num { text-align: start; }
-.table .cell-num { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
+.table .num { text-align: start; }
+.table td.num,
+.table th.num { display: table-cell; }
+.table .cell-num { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; text-align: end; }
 .table .cell-end { text-align: end; }
 .table--compact tbody td { height: 36px; }
 

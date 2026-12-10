@@ -40,7 +40,7 @@ export function UndoQueuePage() {
   const fail = useLoadFailure(queue);
   const rows = queue.data?.results ?? [];
   return (
-    <main className="page">
+    <>
       <h1 className="page__title">{t("undos.title")}</h1>
       {fail.failed && (
         <div className="card__body">
@@ -98,7 +98,7 @@ export function UndoQueuePage() {
           {msg}
         </p>
       )}
-    </main>
+    </>
   );
 }
 

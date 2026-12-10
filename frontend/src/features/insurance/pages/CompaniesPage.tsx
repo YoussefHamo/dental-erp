@@ -225,7 +225,7 @@ export function CompaniesPage() {
   const canManage = perms.includes("companies.manage");
 
   return (
-    <main className="page">
+    <>
       <div className="page-head">
         <div>
           <h1 className="page-head__title">{t("co.title")}</h1>
@@ -275,6 +275,6 @@ export function CompaniesPage() {
           <PriceList company={company} canAdd={perms.includes("companies.prices.manage")} />
         </>
       )}
-    </main>
+    </>
   );
 }

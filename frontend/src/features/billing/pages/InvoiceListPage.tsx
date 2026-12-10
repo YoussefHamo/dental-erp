@@ -68,7 +68,7 @@ export function InvoiceListPage() {
   else toggle.set("all", "1");
   const toggleTo = `/invoices${toggle.toString() ? `?${toggle.toString()}` : ""}`;
   return (
-    <main className="page">
+    <>
       <div className="card">
         <div className="card__head">
           <div className="card__title">
@@ -159,6 +159,6 @@ export function InvoiceListPage() {
           </table>
         </div>
       </div>
-    </main>
+    </>
   );
 }

@@ -145,11 +145,13 @@
   vertical-align: middle;
 }
 .lines tbody tr:hover td { background: var(--color-hover-tint); }
+.lines td.num,
+.lines th.num { display: table-cell; }
 .lines .cell-num {
   font-variant-numeric: tabular-nums;
   direction: ltr;
   unicode-bidi: isolate;
-  text-align: start;
+  text-align: end;
   white-space: nowrap;
 }
 .lines__idx { color: var(--color-text-muted); font-size: 11px; font-variant-numeric: tabular-nums; width: 28px; }
@@ -218,7 +220,7 @@
   gap: var(--space-1);
 }
 
-.methods { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.methods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .method {
   display: flex;
   align-items: center;

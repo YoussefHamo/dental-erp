@@ -189,7 +189,7 @@ export function InvoicePage() {
     } catch (e) { setError(billError(e)); }
   };
 
-  if (invoiceId && existing.isPending) return <main className="page" aria-busy="true" />;
+  if (invoiceId && existing.isPending) return <div className="muted" role="status" aria-busy="true">{t("common.loading")}</div>;
   const doctors = schedule.data?.doctors ?? [];
   const companyName = inv ? (inv.company?.name ?? null) : (patient?.company_name ?? null);
   const pName = inv?.patient.full_name ?? patient?.full_name;
@@ -203,7 +203,7 @@ export function InvoicePage() {
   const stateKey = inv ? billStateKey(inv) : "bill.status.draft";
 
   return (
-    <main className="page">
+    <>
       <div className="crumb"><Link to="/invoices">{t("bill.list")}</Link><Icon name="chevron" /><span>{inv ? (inv.number ?? t("bill.no_number")) : t("bill.title")}</span></div>
 
       {notice && <p className="lock-note" role="alert">{notice}</p>}
@@ -261,7 +261,7 @@ export function InvoicePage() {
             <div className="card__head">
               <div className="card__title"><Icon name="receipt" /> {t("bill.lines")}</div>
               <div className="spacer" />
-              <span className="caption muted">{t("bill.preview")}</span>
+              {draft && <span className="caption muted">{t("bill.preview")}</span>}
             </div>
             <table className="lines">
               <thead><tr>
@@ -440,6 +440,6 @@ export function InvoicePage() {
           {(error || money.error) && <p className="field__error" role="alert">{error || money.error}</p>}
         </Dialog>
       )}
-    </main>
+    </>
   );
 }

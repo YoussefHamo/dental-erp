@@ -240,7 +240,7 @@ export function BranchesPage() {
   const branch = typeof selected === "number" ? branches.find((b) => b.id === selected) : undefined;
 
   return (
-    <main className="page">
+    <>
       <div className="page-head">
         <div>
           <h1 className="page-head__title">{t("br.title")}</h1>
@@ -370,6 +370,6 @@ export function BranchesPage() {
           {t("br.manage_only")}
         </p>
       )}
-    </main>
+    </>
   );
 }
