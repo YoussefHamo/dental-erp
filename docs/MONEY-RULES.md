@@ -1,6 +1,8 @@
 # Money rules (slice 3: invoicing, payments, shifts)
 
-Binding for `apps/billing`. Each rule has a test; the test name starts with the rule number.
+Binding for `apps/billing`. Each rule has a test. The test name starts with the rule number for
+rules 1-26 and 37-39; rules 27-36 (the chart and the approvals) and rule 40 are tested under
+descriptive names.
 Where this file and `docs/spec/` differ, the spec wins. Built to the spec (04 "الفواتير والحسابات",
 05, 06) and the approved prototype `invoice.html`.
 
