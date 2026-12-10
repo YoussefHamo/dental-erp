@@ -79,8 +79,11 @@ server-side; hiding a button is not a permission.
 **No background jobs yet.** Celery and Redis are deferred by decision; nothing in the product runs
 outside the request cycle today (`docs/ARCHITECTURE.md` s8, s10).
 
-**Print**: A4/A5 documents are server-rendered PDF (WeasyPrint); the 80 mm payment receipt is
-rendered client-side from a receipt endpoint and printed through the browser.
+**Print**: one receipt exists, the 80 mm thermal payment receipt, rendered client-side from a
+receipt endpoint and printed through the browser (`frontend/src/lib/print/`). A4/A5 documents as
+server-rendered PDF (WeasyPrint from Django templates) are the target in `docs/ARCHITECTURE.md` s8
+and are **not built**: no PDF library is in `backend/requirements/`, there is no `backend/templates/`,
+and no service renders one.
 
 ## 3. Run it locally
 
@@ -108,8 +111,10 @@ nothing real goes in until the owner says the system is complete (section 11).
 - `make test` runs pytest (backend) and vitest (frontend). `make lint` runs ruff check and format,
   eslint and `tsc --noEmit`. `make audit` runs pip-audit and npm audit.
 - Backend tests are pytest with `factory_boy` fixtures, one test file per service or selector plus
-  `test_api_<resource>.py` per resource. Every money, permission and branch-scope rule has a test,
-  and the test name carries the rule number it proves (for example `rule_14_...`).
+  `test_api_<resource>.py` per resource. Every money, permission and branch-scope rule has a test.
+  Most money rules carry their number in the test's name (`test_rule23_...`, `test_39_...`), which
+  is true of rules 1-26 and 37-39; the chart and approval rules 27-36 and rule 40 are tested under
+  descriptive names instead.
 - Frontend tests are vitest + Testing Library against MSW, one file per screen or unit, no snapshots.
 - CI (`.github/workflows/ci.yml`) runs on **every push and pull request**, not only on `main`, in
   five jobs: `backend` (ruff check, ruff format, pytest, pip-audit), `frontend` (lint, typecheck,
@@ -166,8 +171,10 @@ credentials are handed out separately and are never in this repo.
 
 ## 7. Money rules in brief
 
-`docs/MONEY-RULES.md` is binding and has 40 numbered rules; each one has a test whose name starts
-with its number. Read the file before changing anything that touches money. The shape of it:
+`docs/MONEY-RULES.md` is binding and has 40 numbered rules, each with a test behind it. The number
+is in the test's name for rules 1-26 and 37-39; rules 27-36 (the chart and the approvals) and rule 40
+are tested under descriptive names. Read the file before changing anything that touches money. The
+shape of it:
 
 - Whole piasters in the database, EGP strings in the API, every total computed on the server
   (rules 1-3).
@@ -283,6 +290,9 @@ Nothing here is a surprise to the owner; each line says where it is recorded.
   an open question in `docs/spec/08-open-questions.md`), the import wizard, ETA e-invoicing, the
   owner's daily summary, the WhatsApp notifications, and the patient-facing pieces. `docs/ARCHITECTURE.md`
   s2 is the map.
+- **A4/A5 server-rendered PDF documents** (WeasyPrint from Django templates, `docs/ARCHITECTURE.md`
+  s8). No PDF library is in `backend/requirements/`, there is no `backend/templates/`, and no service
+  renders one. The only printing that exists is the 80 mm thermal receipt, and it is client-side.
 - From `docs/claims-gap-list.md`, which was read at `ebd58a2` and is now behind the code in places:
   a claim report per company in reports (today only a claimed figure inside receivables), a document
   kind so the approval or transfer letter is recognised as one, withdrawing a claim from a batch
