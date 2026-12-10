@@ -199,7 +199,7 @@ Rules:
   because layout must be exact and Arabic shaping must be correct. Thermal payment
   receipts are generated client-side from a receipt endpoint's data and printed via
   the browser to the receipt printer; the receipt format is defined once in
-  `frontend/src/lib/print/` and matches the spec's receipt content.
+  `frontend/src/lib/print.ts` and matches the spec's receipt content.
   Built so far: the thermal receipt only. No PDF library is installed and
   `backend/templates/` does not exist, so nothing renders an A4/A5 document yet.
 
