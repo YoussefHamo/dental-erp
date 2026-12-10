@@ -124,7 +124,13 @@
   box-shadow: var(--shadow-card);
   overflow: hidden;
 }
-.pt-card > .tabs { flex: none; background: var(--color-surface-1); }
+.pt-card > .tabs {
+  flex: none;
+  background: var(--color-surface-1);
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
 .pt-body {
   flex: 1 1 auto;
   min-height: 0;

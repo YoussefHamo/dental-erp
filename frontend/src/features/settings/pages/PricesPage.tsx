@@ -123,6 +123,7 @@ export function PricesPage() {
   const [pick, setPick] = useState<{ branch: number; forBranch: number | undefined } | null>(null);
   const chosen = pick && pick.forBranch === current?.id ? pick.branch : null;
   const branch = chosen ?? current?.id ?? null;
+  const [tab, setTab] = useState<"prices" | "types">("prices");
   const [grade, setGrade] = useState("");
   const [typed, setTyped] = useState("");
   const [needle, setNeedle] = useState("");
@@ -152,30 +153,54 @@ export function PricesPage() {
           <p className="page-head__sub">{t("pr.sub")}</p>
         </div>
         <div className="spacer" />
-        <div className="field">
-          <label className="field__label" htmlFor="pr-branch">
-            {t("pr.branch")}
-          </label>
-          <div className="select-wrap">
-            <select
-              className="select"
-              id="pr-branch"
-              value={branch ?? ""}
-              onChange={(e) => {
-                setEditing(null);
-                setPick({ branch: Number(e.target.value), forBranch: current?.id });
-              }}
-            >
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.code} · {b.name_ar}
-                </option>
-              ))}
-            </select>
+        {tab === "prices" && (
+          <div className="field">
+            <label className="field__label" htmlFor="pr-branch">
+              {t("pr.branch")}
+            </label>
+            <div className="select-wrap">
+              <select
+                className="select"
+                id="pr-branch"
+                value={branch ?? ""}
+                onChange={(e) => {
+                  setEditing(null);
+                  setPick({ branch: Number(e.target.value), forBranch: current?.id });
+                }}
+              >
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.code} · {b.name_ar}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
+      <div className="tabs" role="tablist" aria-label={t("pr.title")}>
+        <button
+          className="tab"
+          type="button"
+          role="tab"
+          aria-selected={tab === "prices"}
+          onClick={() => setTab("prices")}
+        >
+          {t("pr.tab.prices")}
+        </button>
+        <button
+          className="tab"
+          type="button"
+          role="tab"
+          aria-selected={tab === "types"}
+          onClick={() => setTab("types")}
+        >
+          {t("pr.tab.types")}
+        </button>
+      </div>
+
+      {tab === "prices" ? (
       <div className="card">
         <div className="card__head">
           <div>
@@ -318,8 +343,9 @@ export function PricesPage() {
           </div>
         )}
       </div>
-
-      <TypeNotesPanel canManage={canManage} />
+      ) : (
+        <TypeNotesPanel canManage={canManage} />
+      )}
     </>
   );
 }

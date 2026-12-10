@@ -99,7 +99,7 @@ export function WaitlistPanel({ day, branchId, count, waiting, doctors, late, ca
         <div className="waitlist__title-row">
           <div className="waitlist__title"><Icon name="queue" /><span>{t("waitlist.title")}</span></div>
         </div>
-        <div className="waitlist__count">
+        <div className={`waitlist__count${count > 0 ? " waitlist__count--active" : ""}`}>
           <span className="waitlist__count-num num" data-testid="waiting-count">{count}</span>
           <span>{t("waitlist.count_label")}</span>
         </div>

@@ -200,8 +200,11 @@ export function ChartTab({ patient, appointment }: { patient: Patient; appointme
       <div className="chart-arch__title">{title}</div>
       <div className="chart-arch__row">
         {quadrants.map((qd) => (
-          <div className="chart-quadrant" key={qd}>
-            {archTeeth(dentition, qd).map((n) => cell(qd, n))}
+          <div className="chart-quadrant-wrap" key={qd}>
+            <div className="chart-quadrant">
+              {archTeeth(dentition, qd).map((n) => cell(qd, n))}
+            </div>
+            <span className="chart-quadrant__label">{t(`pt.chart.quad.${qd}` as Parameters<typeof t>[0])}</span>
           </div>
         ))}
       </div>

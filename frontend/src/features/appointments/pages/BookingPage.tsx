@@ -18,7 +18,7 @@ import { DayCalendar } from "../components/DayCalendar";
 import { DayList } from "../components/DayList";
 import { WaitlistPanel } from "../components/WaitlistPanel";
 import { useMove, useSchedule } from "../hooks";
-import { addDays, cairoIso, cairoToday, dayWindow, isLate } from "../time";
+import { addDays, cairoIso, cairoToday, dayWindow, isLate, parseHhmm } from "../time";
 import { STATUSES, type Appointment, type Status } from "../types";
 import type { SlotValue } from "../components/SlotFields";
 
@@ -161,8 +161,20 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
               {t("booking.view_list")}
             </button>
           </div>
-          {canWrite && firstDoctor && (
-            <button className="btn btn--glass" type="button" onClick={() => setBooking({ doctor: firstDoctor.id, start: win.open, dur: defaultDur })}>
+          {canWrite && (
+            <button
+              className="btn btn--glass"
+              type="button"
+              disabled={!firstDoctor}
+              title={!firstDoctor ? t("booking.no_doctors") : undefined}
+              onClick={() => {
+                if (!firstDoctor) return;
+                const startMin = win.open < 8 * 60
+                  ? (firstDoctor.hours ? parseHhmm(firstDoctor.hours.start) : 9 * 60)
+                  : win.open;
+                setBooking({ doctor: firstDoctor.id, start: startMin, dur: defaultDur });
+              }}
+            >
               <Icon name="plus" /><span>{t("booking.new")}</span>
             </button>
           )}

@@ -34,7 +34,12 @@ export function ShiftPage() {
   return (
     <>
       <div className="card">
-        <div className="card__head"><div className="card__title">{s ? t("shift.title") : t("shift.open_title")}</div></div>
+        <div className="card__head">
+          <div className="card__title">
+            {s ? t("shift.title") : t("shift.open_title")}
+            {current && <> · <span className="muted">{t("shell.branch_label")} {current.name_ar}</span></>}
+          </div>
+        </div>
         {error && <p className="field__error" role="alert">{error}</p>}
         {shift.isError && (
           // Not knowing whether a drawer is open is not the same as there being none: the open
@@ -49,59 +54,65 @@ export function ShiftPage() {
         )}
         {!s && !shift.isPending && !shift.isError && (
           <div className="pay__body">
-            {counterRows.length > 0 && (
-              <div className="field">
-                <label className="field__label" htmlFor="shift-counter">{t("shift.counter")}</label>
-                <div className="select-wrap">
-                  <select
-                    className="select"
-                    id="shift-counter"
-                    value={counterValue}
-                    aria-invalid={counterError ? true : undefined}
-                    aria-describedby={counterError ? "shift-counter-error" : undefined}
-                    onChange={(e) => { setCounter(e.target.value); setCounterError(""); }}
-                  >
-                    {counterRows.map((row) => (
-                      <option key={row.id} value={String(row.id)}>{row.name}</option>
-                    ))}
-                  </select>
+            <div className="pay__col">
+              {counterRows.length > 0 && (
+                <div className="field">
+                  <label className="field__label" htmlFor="shift-counter">{t("shift.counter")}</label>
+                  <div className="select-wrap">
+                    <select
+                      className="select"
+                      id="shift-counter"
+                      value={counterValue}
+                      aria-invalid={counterError ? true : undefined}
+                      aria-describedby={counterError ? "shift-counter-error" : undefined}
+                      onChange={(e) => { setCounter(e.target.value); setCounterError(""); }}
+                    >
+                      {counterRows.map((row) => (
+                        <option key={row.id} value={String(row.id)}>{row.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  {counterError ? (
+                    <p className="field__error" id="shift-counter-error" role="alert">{counterError}</p>
+                  ) : (
+                    <span className="field__hint">{t("shift.counter_hint")}</span>
+                  )}
                 </div>
-                {counterError ? (
-                  <p className="field__error" id="shift-counter-error" role="alert">{counterError}</p>
-                ) : (
-                  <span className="field__hint">{t("shift.counter_hint")}</span>
-                )}
+              )}
+              <div className="field">
+                <label className="field__label" htmlFor="shift-float">{t("shift.float")}</label>
+                <div className="input-group"><input id="shift-float" className="input input--num" inputMode="decimal" value={float} onChange={(e) => setFloat(e.target.value)} /><span className="input-group__suffix">EGP</span></div>
               </div>
-            )}
-            <div className="field">
-              <label className="field__label" htmlFor="shift-float">{t("shift.float")}</label>
-              <div className="input-group"><input id="shift-float" className="input input--num" inputMode="decimal" value={float} onChange={(e) => setFloat(e.target.value)} /><span className="input-group__suffix">EGP</span></div>
+              <div>
+                <button className="btn btn--glass" type="button" disabled={open.isPending || counters.isPending}
+                  onClick={() => {
+                    const v = parseAmountInput(float || "0");
+                    if (!v) return setError(t("bill.bad_amount"));
+                    setError("");
+                    setCounterError("");
+                    open.mutate(
+                      { opening_float: v, counter: counterValue ? Number(counterValue) : null },
+                      {
+                        onError: (e) => {
+                          // The counter is the thing to fix, so the refusal belongs on the counter field
+                          // and says what the server said - not a banner about the amount and the reason
+                          // (Main, 7 Dec). With no counter field to put it under, it goes to the banner.
+                          const aboutCounter =
+                            e instanceof ApiError && (e.code === "counter_required" || Boolean(e.fieldErrors.counter));
+                          if (aboutCounter && counterRows.length > 0) {
+                            return setCounterError(e.message || t("shift.err.counter_required"));
+                          }
+                          if (aboutCounter) return setError(e.message || t("shift.err.counter_required"));
+                          setError(billError(e));
+                        },
+                      },
+                    );
+                  }}>{t("shift.open")}</button>
+              </div>
             </div>
-            <button className="btn btn--glass" type="button" disabled={open.isPending || counters.isPending}
-              onClick={() => {
-                const v = parseAmountInput(float || "0");
-                if (!v) return setError(t("bill.bad_amount"));
-                setError("");
-                setCounterError("");
-                open.mutate(
-                  { opening_float: v, counter: counterValue ? Number(counterValue) : null },
-                  {
-                    onError: (e) => {
-                      // The counter is the thing to fix, so the refusal belongs on the counter field
-                      // and says what the server said - not a banner about the amount and the reason
-                      // (Main, 7 Dec). With no counter field to put it under, it goes to the banner.
-                      const aboutCounter =
-                        e instanceof ApiError && (e.code === "counter_required" || Boolean(e.fieldErrors.counter));
-                      if (aboutCounter && counterRows.length > 0) {
-                        return setCounterError(e.message || t("shift.err.counter_required"));
-                      }
-                      if (aboutCounter) return setError(e.message || t("shift.err.counter_required"));
-                      setError(billError(e));
-                    },
-                  },
-                );
-              }}>{t("shift.open")}</button>
-            <p className="muted">{t("shift.none")}</p>
+            <div className="pay__col">
+              <p className="muted">{t("shift.none")}</p>
+            </div>
           </div>
         )}
         {s && (

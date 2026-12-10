@@ -407,7 +407,15 @@ export function InvoicePage() {
             {(error || money.error) && !reasonFor && <p className="field__error" role="alert">{error || money.error}</p>}
             {canPay && inv?.status !== "void" && (
               <div className="totals__cta">
-                <button className="btn btn--glass btn--lg btn--block" type="button" disabled={busy || !open || (inv?.status === "issued" && remainingPt <= 0) || (Boolean(inv) && !billDoctor)} onClick={collect}><Icon name="check" /><span>{draft ? t("bill.collect_draft") : t("bill.collect")}</span></button>
+                <button
+                  className="btn btn--glass btn--lg btn--block"
+                  type="button"
+                  disabled={busy || !open || (inv?.status === "issued" && remainingPt <= 0) || (Boolean(inv) && !billDoctor)}
+                  title={!open ? t("bill.shift_needed") : (Boolean(inv) && !billDoctor) ? t("bill.no_doctor") : undefined}
+                  onClick={collect}
+                >
+                  <Icon name="check" /><span>{draft ? t("bill.collect_draft") : t("bill.collect")}</span>
+                </button>
                 {draft && <button className="btn btn--secondary btn--block" type="button" disabled={busy || !open} onClick={onDraft}>{t("bill.save_draft")}</button>}
               </div>
             )}

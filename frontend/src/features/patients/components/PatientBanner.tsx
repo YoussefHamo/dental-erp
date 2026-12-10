@@ -51,7 +51,7 @@ export function PatientBanner({ patient }: { patient: Patient }) {
         </div>
         <div className="spacer" />
         <div className="pt-banner__actions">
-          <button className="btn btn--glass" type="button" disabled title={t("common.not_built")}>
+          <button className="btn btn--glass" type="button" disabled title={t("patients.book_hint")}>
             <Icon name="calendar" /><span>{t("patients.book")}</span>
           </button>
         </div>

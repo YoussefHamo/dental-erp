@@ -78,9 +78,15 @@ export function InvoiceListPage() {
                 ? t("bill.shift_invoices")
                 : t("bill.list")}
           </div>
+          {current && !shift && (
+            <span className="pill pill--neutral">{t("shell.branch_label")} {current.name_ar}</span>
+          )}
+          {!shift && !status && !askEverything && (
+            <span className="pill pill--info">{t("bill.owed_only_active")}</span>
+          )}
           <div className="spacer" />
           {!shift && !status && (
-            <Link className="btn btn--ghost btn--sm" to={toggleTo}>
+            <Link className="btn btn--secondary btn--sm" to={toggleTo}>
               {askEverything ? t("bill.owed_only") : t("bill.show_all")}
             </Link>
           )}

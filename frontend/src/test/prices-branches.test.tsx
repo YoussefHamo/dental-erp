@@ -381,6 +381,7 @@ describe("Settings > Procedure types, the X-ray note", () => {
       }),
     );
     renderApp("/settings/prices");
+    await userEvent.click(await screen.findByRole("tab", { name: ar["pr.tab.types"] }));
     const card = (await screen.findByText(ar["pr.types.title"])).closest(".card") as HTMLElement;
     const row = (await within(card).findByText("تركيبات زيركون")).closest("tr") as HTMLElement;
     const box = within(row).getByRole("checkbox");
@@ -395,6 +396,7 @@ describe("Settings > Procedure types, the X-ray note", () => {
       http.get("/api/v1/billing/prices/", () => HttpResponse.json(book)),
     );
     renderApp("/settings/prices");
+    await userEvent.click(await screen.findByRole("tab", { name: ar["pr.tab.types"] }));
     const card = (await screen.findByText(ar["pr.types.title"])).closest(".card") as HTMLElement;
     await within(card).findByText("تركيبات زيركون");
     const boxes = within(card).getAllByRole("checkbox");
