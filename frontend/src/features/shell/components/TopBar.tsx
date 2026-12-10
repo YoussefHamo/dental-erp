@@ -163,16 +163,6 @@ export function TopBar({ navOpen = false, onOpenNav }: { navOpen?: boolean; onOp
           )}
         </div>
       )}
-      <button
-        className="icon-btn"
-        type="button"
-        aria-label={t("shell.logout")}
-        title={t("shell.logout")}
-        disabled={logout.isPending}
-        onClick={() => logout.mutate()}
-      >
-        <Icon name="arrow-start" className="flip-rtl" />
-      </button>
     </header>
   );
 }

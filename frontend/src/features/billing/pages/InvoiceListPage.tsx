@@ -71,13 +71,13 @@ export function InvoiceListPage() {
     <>
       <div className="card">
         <div className="card__head">
-          <div className="card__title">
+          <h1 className="card__title">
             {shift && status === "draft"
               ? t("bill.shift_drafts")
               : shift
                 ? t("bill.shift_invoices")
                 : t("bill.list")}
-          </div>
+          </h1>
           {current && !shift && (
             <span className="pill pill--neutral">{t("shell.branch_label")} {current.name_ar}</span>
           )}

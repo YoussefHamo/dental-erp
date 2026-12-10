@@ -35,10 +35,10 @@ export function ShiftPage() {
     <>
       <div className="card">
         <div className="card__head">
-          <div className="card__title">
+          <h1 className="card__title">
             {s ? t("shift.title") : t("shift.open_title")}
             {current && <> · <span className="muted">{t("shell.branch_label")} {current.name_ar}</span></>}
-          </div>
+          </h1>
         </div>
         {error && <p className="field__error" role="alert">{error}</p>}
         {shift.isError && (

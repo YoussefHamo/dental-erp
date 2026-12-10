@@ -215,7 +215,7 @@ export function InvoicePage() {
           <div>
             {inv || patient ? (
               <>
-                <div className="inv-banner__name">{pName}</div>
+                <h1 className="inv-banner__name">{pName}</h1>
                 <div className="inv-banner__meta">
                   <span className="ltr">{pFile}</span>
                   {companyName && <><span className="wl-meta__dot" /><span data-testid="inv-company">{companyName}</span></>}
@@ -225,7 +225,12 @@ export function InvoicePage() {
                   {patient && <><span className="wl-meta__dot" /><span className="num ltr">{formatPhone(patient.phone)}</span></>}
                 </div>
               </>
-            ) : current && <PatientPicker branchId={current.id} value={patient} onChange={setPatient} />}
+            ) : (
+              <>
+                <h1 className="inv-banner__name">{t("bill.title")}</h1>
+                {current && <PatientPicker branchId={current.id} value={patient} onChange={setPatient} />}
+              </>
+            )}
           </div>
         </div>
         <div className="inv-banner__facts">

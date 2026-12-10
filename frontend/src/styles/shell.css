@@ -201,6 +201,8 @@
 }
 
 .branch-switch {
+  flex: none;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
@@ -224,7 +226,7 @@
 }
 .branch-switch__icon .ico { width: 14px; height: 14px; }
 .branch-switch__text { display: inline-flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
-.branch-switch__name { font-size: var(--text-caption); font-weight: var(--weight-bold); line-height: 1.25; }
+.branch-switch__name { font-size: var(--text-caption); font-weight: var(--weight-bold); line-height: 1.25; white-space: nowrap; }
 .branch-switch__meta {
   font-size: 10.5px;
   color: var(--color-text-muted);
@@ -235,7 +237,7 @@
 }
 .branch-switch > .ico { width: 13px; height: 13px; color: var(--color-text-muted); }
 
-.topbar__search { width: 300px; }
+.topbar__search { flex: 0 1 300px; min-width: 150px; }
 .topbar__search .input { height: 34px; background: var(--color-surface-2); border-color: transparent; }
 .topbar__search .input:focus { background: var(--color-surface-1); border-color: var(--color-accent); }
 .kbd {

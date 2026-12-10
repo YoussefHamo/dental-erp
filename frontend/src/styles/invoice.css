@@ -15,7 +15,7 @@
   min-height: 60px;
 }
 .inv-banner__patient { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.inv-banner__name { font-size: var(--text-body); font-weight: var(--weight-bold); line-height: 1.25; }
+.inv-banner__name { margin: 0; font-size: var(--text-body); font-weight: var(--weight-bold); line-height: 1.25; }
 .inv-banner__meta {
   font-size: 10.5px;
   color: var(--color-text-muted);
@@ -72,13 +72,12 @@
 }
 
 .inv {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 1 0 auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 328px;
   gap: var(--space-3);
 }
-.inv-main { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; min-height: 0; }
+.inv-main { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .inv-side { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; }
 
 /* ---- phone: the invoice is one column, and its tables fit their card ------
@@ -184,7 +183,7 @@
 .add-line .ico { width: 14px; height: 14px; }
 
 /* ---- payment block --------------------------------------------------- */
-.pay { display: flex; flex-direction: column; min-height: 0; }
+.pay { flex: none; display: flex; flex-direction: column; }
 .pay__head {
   display: flex;
   align-items: center;
@@ -194,8 +193,6 @@
   min-height: 38px;
 }
 .pay__body {
-  flex: 1 1 auto;
-  min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   gap: var(--space-4);

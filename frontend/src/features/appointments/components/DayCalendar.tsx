@@ -96,13 +96,16 @@ export function DayCalendar({ doctors, appointments, filter, now, isToday, canEd
     const scroller = scrollRef.current;
     if (!scroller || win.open >= 8 * 60 || win.close <= win.open) return;
     const body = scroller.querySelector(".cal__body") as HTMLElement | null;
-    if (!body || body.offsetHeight <= 0) return;
+    if (!body) return;
+    const gutter = scroller.querySelector(".cal__gutter") as HTMLElement | null;
+    const gridHeight = gutter && gutter.offsetHeight > 0 ? gutter.offsetHeight : body.scrollHeight;
+    if (gridHeight <= 0) return;
     const doctorOpens = doctors.map((d) => d.hours && parseHhmm(d.hours.start)).filter((m): m is number => m !== null);
     const apptOpens = appointments.map((a) => cairoMinutes(a.start));
     const earliest = [...doctorOpens, ...apptOpens];
     const targetMin = earliest.length > 0 ? Math.min(9 * 60, Math.min(...earliest)) : 9 * 60;
     const clamped = Math.max(win.open, Math.min(win.close - 60, targetMin));
-    scroller.scrollTop = ((clamped - win.open) / (win.close - win.open)) * body.offsetHeight;
+    scroller.scrollTop = ((clamped - win.open) / (win.close - win.open)) * gridHeight;
   }, [win.open, win.close, doctors, appointments]);
 
   // A press on a summary row names a clinic, not a counter: bring that clinic's column into view.

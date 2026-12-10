@@ -358,6 +358,7 @@
   min-height: 44px;
 }
 .card__title {
+  margin: 0;
   font-size: var(--text-small);
   font-weight: var(--weight-bold);
   color: var(--color-text-primary);
