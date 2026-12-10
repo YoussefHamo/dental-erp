@@ -421,9 +421,11 @@ export function HomePage() {
         <div className="grow">
           <h1 className="page-head__title">
             {t("home.title")}
-            <span className="pill pill--neutral">
-              <Icon name="calendar" /> {longDay(day)}
-            </span>
+            {day !== today && (
+              <span className="pill pill--neutral">
+                <Icon name="calendar" /> {longDay(day)}
+              </span>
+            )}
           </h1>
           <div className="page-head__sub">{scope}</div>
         </div>

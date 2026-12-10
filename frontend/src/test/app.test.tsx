@@ -97,7 +97,7 @@ describe("shell", () => {
     await userEvent.click(await screen.findByRole("button", { name: ar["shell.branch_switch"] }));
     const options = within(screen.getByRole("listbox")).getAllByRole("option");
     expect(options.map((o) => o.textContent)).toEqual(["سموحةSM", "نادي سموحةNS"]);
-    await userEvent.click(within(options[1]!).getByRole("button"));
+    await userEvent.click(options[1]!);
     await waitFor(() =>
       expect(screen.getByRole("button", { name: ar["shell.branch_switch"] })).toHaveTextContent("NS"));
   });

@@ -26,12 +26,13 @@ const GROUPS: { label: MessageKey; items: Item[] }[] = [
     { label: "nav.home", icon: "grid", to: "/" },
     { label: "nav.appointments", icon: "calendar", to: "/appointments", needs: "appointments.read" },
     { label: "nav.patients", icon: "users", to: "/patients", needs: "patients.read" },
+    { label: "nav.crm", icon: "phone", to: "/crm", anyOf: ["crm.callcentre", "crm.moderation", "crm.complaint_manage"] },
     { label: "nav.notifications", icon: "bell", to: "/notifications" },
   ] },
   { label: "nav.group.accounts", items: [
     { label: "nav.invoices", icon: "receipt", to: "/invoices", needs: "invoices.read" },
+    { label: "nav.shift", icon: "wallet", to: "/shift", needs: "shifts.manage" },
     { label: "nav.shift_review", icon: "history", to: "/shift/review", needs: "shifts.review" },
-    { label: "nav.crm", icon: "phone", to: "/crm", anyOf: ["crm.callcentre", "crm.moderation", "crm.complaint_manage"] },
     { label: "nav.approvals", icon: "shield", to: "/approvals", needs: "approvals.read" },
     { label: "nav.refunds", icon: "wallet", to: "/refunds", anyOf: ["payments.refund_approve", "payments.refund_execute"] },
     { label: "nav.undos", icon: "history", to: "/undos", needs: "chart.read" },
@@ -45,7 +46,6 @@ const GROUPS: { label: MessageKey; items: Item[] }[] = [
     { label: "nav.settings", icon: "sliders", to: "/settings/companies", needs: "companies.read" },
     { label: "nav.permissions", icon: "sliders", to: "/settings/permissions", needs: "roles.manage" },
     { label: "nav.schedule", icon: "calendar", to: "/settings/appointments", needs: "schedule.manage" },
-    { label: "nav.password", icon: "shield", to: "/password" },
   ] },
 ];
 
@@ -91,7 +91,7 @@ export function Rail({ open = false, onNavigate }: { open?: boolean; onNavigate?
               i.to &&
               (!i.needs || permissions.includes(i.needs)) &&
               (!i.anyOf || i.anyOf.some((p) => permissions.includes(p))) ? (
-                <NavLink key={i.label} className="nav-item" to={i.to} end={i.to === "/"} onClick={onNavigate}>
+                <NavLink key={i.label} className="nav-item" to={i.to} end={i.to === "/" || i.to === "/shift"} onClick={onNavigate}>
                   <Icon name={i.icon} />
                   <span>{t(i.label)}</span>
                   {i.to === "/shift/review" && unreviewed > 0 && (
@@ -122,10 +122,11 @@ export function Rail({ open = false, onNavigate }: { open?: boolean; onNavigate?
                   className="nav-item nav-item--disabled"
                   role="link"
                   aria-disabled="true"
-                  title={t("nav.not_built")}
+                  title={i.to ? t("nav.not_built") : t("nav.soon")}
                 >
                   <Icon name={i.icon} />
                   <span>{t(i.label)}</span>
+                  {!i.to && <span className="nav-item__soon">{t("nav.soon")}</span>}
                 </span>
               ),
             )}

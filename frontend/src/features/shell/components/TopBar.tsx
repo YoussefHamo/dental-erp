@@ -1,31 +1,52 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 
 import { Icon } from "../../../design-system/Icon";
 import { t } from "../../../i18n";
 import { formatLongDate } from "../../../lib/format";
 import { useLogout, useMe } from "../../auth/hooks";
+import { useNotifications } from "../../notifications/hooks";
 import { BranchSwitcher } from "./BranchSwitcher";
 
 function initials(name: string): string {
-  return name.trim().split(/\s+/).slice(0, 2).map((p) => p.charAt(0)).join("");
+  return name.trim().split(/\s+/).slice(0, 2).map((p) => p.charAt(0)).join(" ");
 }
 
 export function TopBar({ navOpen = false, onOpenNav }: { navOpen?: boolean; onOpenNav?: () => void }) {
   const me = useMe().data;
   const logout = useLogout();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const notices = useNotifications();
+  const unread = notices.data?.pages[0]?.unread ?? 0;
   const [q, setQ] = useState("");
-  // On a phone the field is too narrow to say what it is for - the placeholder was being cut
-  // mid-word, which reads as a broken screen rather than a small one. The bar keeps an icon, and
-  // pressing it gives the field the whole bar. Above 900px the icon and the close button are not
-  // drawn at all and the field sits where it always did.
   const [searching, setSearching] = useState(false);
+  const [userOpen, setUserOpen] = useState(false);
   const field = useRef<HTMLInputElement>(null);
+  const userRoot = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     if (searching) field.current?.focus();
   }, [searching]);
-  const canSearch = me?.permissions.includes("patients.read") ?? false;
+
+  useEffect(() => {
+    if (!userOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (userRoot.current && !userRoot.current.contains(e.target as Node)) setUserOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setUserOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [userOpen]);
+
+  const onPatientsSearch = pathname === "/patients";
+  const canSearch = (me?.permissions.includes("patients.read") ?? false) && !onPatientsSearch;
   const search = (e: FormEvent) => {
     e.preventDefault();
     setSearching(false);
@@ -87,14 +108,59 @@ export function TopBar({ navOpen = false, onOpenNav }: { navOpen?: boolean; onOp
         {t("shell.today")} <span className="date">{formatLongDate(new Date())}</span>
       </span>
       <div className="divider-v u-h22" />
+      <Link
+        className="icon-btn bell-wrap"
+        to="/notifications"
+        aria-label={unread > 0 ? `${t("nav.notifications")} (${unread})` : t("nav.notifications")}
+        title={t("nav.notifications")}
+      >
+        <Icon name="bell" />
+        {unread > 0 && <span className="bell-wrap__dot" aria-hidden="true" />}
+      </Link>
       {me && (
-        <div className="topbar__user" aria-label={t("shell.user_menu")}>
-          <span className="avatar">{initials(me.full_name)}</span>
-          <span>
-            <span className="topbar__user-name">{me.full_name}</span>
-            <br />
-            <span className="topbar__user-role">{me.role.name_ar}</span>
-          </span>
+        <div className="user-menu-wrap" ref={userRoot}>
+          <button
+            type="button"
+            className="topbar__user"
+            aria-label={t("shell.user_menu")}
+            aria-haspopup="menu"
+            aria-expanded={userOpen}
+            onClick={() => setUserOpen((v) => !v)}
+          >
+            <span className="avatar">{initials(me.full_name)}</span>
+            <span>
+              <span className="topbar__user-name">{me.full_name}</span>
+              <br />
+              <span className="topbar__user-role">{me.role.name_ar}</span>
+            </span>
+            <Icon name="chevron-down" className="u-chev" />
+          </button>
+          {userOpen && (
+            <div className="user-menu" role="menu" aria-label={t("shell.user_menu")}>
+              <Link
+                className="user-menu__item"
+                role="menuitem"
+                to="/password"
+                onClick={() => setUserOpen(false)}
+              >
+                <Icon name="lock" />
+                <span>{t("shell.change_password")}</span>
+              </Link>
+              <button
+                className="user-menu__item"
+                role="menuitem"
+                type="button"
+                disabled={logout.isPending}
+                onClick={() => {
+                  setUserOpen(false);
+                  logout.mutate();
+                }}
+              >
+                <Icon name="arrow-start" className="flip-rtl" />
+                <span>{t("shell.logout")}</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
       <button

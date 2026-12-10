@@ -84,10 +84,15 @@
 .rail__nav {
   flex: 1 1 auto;
   overflow-y: auto;
-  padding: var(--space-2) var(--space-2) var(--space-3);
-  scrollbar-width: none;
+  padding: var(--space-2) var(--space-2) var(--space-6);
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-inverse) transparent;
 }
-.rail__nav::-webkit-scrollbar { display: none; }
+.rail__nav::-webkit-scrollbar { width: 5px; }
+.rail__nav::-webkit-scrollbar-thumb {
+  background: var(--color-border-inverse);
+  border-radius: var(--radius-pill);
+}
 
 .rail__group-label {
   font-size: 10.5px;
@@ -199,7 +204,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  height: 34px;
+  min-height: 36px;
+  padding-block: var(--space-1);
   padding-inline: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
@@ -217,8 +223,16 @@
   flex: none;
 }
 .branch-switch__icon .ico { width: 14px; height: 14px; }
-.branch-switch__name { font-size: var(--text-caption); font-weight: var(--weight-bold); line-height: 1.2; }
-.branch-switch__meta { font-size: 10.5px; color: var(--color-text-muted); line-height: 1.2; }
+.branch-switch__text { display: inline-flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+.branch-switch__name { font-size: var(--text-caption); font-weight: var(--weight-bold); line-height: 1.25; }
+.branch-switch__meta {
+  font-size: 10.5px;
+  color: var(--color-text-muted);
+  line-height: 1.25;
+  background: var(--color-surface-2);
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+}
 .branch-switch > .ico { width: 13px; height: 13px; color: var(--color-text-muted); }
 
 .topbar__search { width: 300px; }
@@ -424,12 +438,12 @@
    the edge: at this width the top bar keeps one line per item and gives up the search's width. */
 @media (max-width: 1024px) {
   .topbar { gap: var(--space-2); padding-inline: var(--space-3); }
-  .topbar__search { width: 170px; }
+  .topbar__search { width: clamp(200px, 24vw, 260px); }
   .topbar .caption { white-space: nowrap; }
   .topbar__user-name { white-space: nowrap; }
   .topbar__user-role { white-space: nowrap; }
-  .topbar__user > span:last-child br { display: none; }
-  .topbar__user > span:last-child { display: inline-flex; gap: 6px; align-items: baseline; }
+  .topbar__user > span:nth-child(2) br { display: none; }
+  .topbar__user > span:nth-child(2) { display: inline-flex; gap: 6px; align-items: baseline; }
 }
 
 /* ---------- Phone shell (900) ------------------------------------------- */
@@ -499,7 +513,8 @@
   .topbar > .caption,
   .topbar > .divider-v { display: none; }
   .topbar__user { flex: none; padding-inline: 0; }
-  .topbar__user > span:last-child { display: none; }
+  .topbar__user > span:nth-child(2),
+  .topbar__user > .u-chev { display: none; }
   .branch-switch { flex: 0 1 auto; min-width: 0; max-width: 152px; }
   .branch-switch br { display: none; }
   .branch-switch__meta { display: none; }

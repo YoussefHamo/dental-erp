@@ -42,21 +42,22 @@ export function BranchSwitcher() {
         <span className="branch-switch__icon">
           <Icon name="grid" />
         </span>
-        <span>
+        <span className="branch-switch__text">
           <span className="branch-switch__name">
             {t("shell.branch_label")} {current.name_ar}
           </span>
-          <br />
-          <span className="branch-switch__meta">{current.code}</span>
+          <span className="branch-switch__meta ltr">{current.code}</span>
         </span>
         {!single && <Icon name="chevron-down" />}
       </button>
       {open && (
         <ul className="branch-menu" role="listbox" aria-label={t("shell.branch_switch")}>
           {branches.map((b) => (
-            <li key={b.id} role="option" aria-selected={b.id === current.id}>
+            <li key={b.id} role="none">
               <button
                 type="button"
+                role="option"
+                aria-selected={b.id === current.id}
                 className="branch-menu__item"
                 onClick={() => {
                   select(b.id);

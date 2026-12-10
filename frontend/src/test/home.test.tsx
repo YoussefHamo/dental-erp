@@ -144,7 +144,7 @@ describe("the home screen", () => {
     await screen.findAllByText("777.00", { exact: false });
     expect(asked[0]).toBe("2");
     await userEvent.click(screen.getByRole("button", { name: ar["shell.branch_switch"] }));
-    await userEvent.click(await screen.findByRole("button", { name: /نادي سموحة/ }));
+    await userEvent.click(await screen.findByRole("option", { name: /نادي سموحة/ }));
     await waitFor(() => expect(asked).toContain("3"));
     await waitFor(() => expect(screen.queryAllByText("777.00", { exact: false })).toHaveLength(0));
   });
@@ -185,7 +185,7 @@ describe("the home screen", () => {
       expect(screen.getByText(ar["home.scope.all"], { selector: ".page-head__sub" })).toBeInTheDocument();
       // A branch picked in the top bar takes the screen back to that branch.
       await userEvent.click(screen.getByRole("button", { name: ar["shell.branch_switch"] }));
-      await userEvent.click(await screen.findByRole("button", { name: /نادي سموحة/ }));
+      await userEvent.click(await screen.findByRole("option", { name: /نادي سموحة/ }));
       await screen.findByText("11");
       expect(asked.at(-1)).toBe("3");
       expect(screen.queryByText(ar["home.scope.all"], { selector: ".page-head__sub" })).toBeNull();
