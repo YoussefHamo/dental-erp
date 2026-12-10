@@ -35,12 +35,14 @@ function Stat({
   icon,
   label,
   value,
+  unit,
   sub,
   tone,
 }: {
   icon: string;
   label: string;
   value: string;
+  unit?: string;
   sub?: ReactNode;
   tone?: "danger";
 }) {
@@ -50,7 +52,10 @@ function Stat({
         <Icon name={icon} />
         {label}
       </div>
-      <div className="home-stat__value num">{value}</div>
+      <div className="home-stat__value">
+        <span className="num">{value}</span>
+        {unit && <small className="caption muted"> {unit}</small>}
+      </div>
       {sub && <div className="home-stat__sub">{sub}</div>}
     </div>
   );
@@ -152,7 +157,17 @@ function BranchCard({ data }: { data: Home }) {
               <tr key={b.id}>
                 <td>{b.name_ar}</td>
                 {data.appointments && <td className="cell-num">{b.appointments}</td>}
-                {money && <td className="cell-num">{b.collected ? formatEgp(b.collected) : "—"}</td>}
+                {money && (
+                  <td className="cell-num">
+                    {b.collected ? (
+                      <>
+                        {formatEgp(b.collected)} <small className="caption muted">{t("money.egp")}</small>
+                      </>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -182,7 +197,8 @@ function TeamHome({ data }: { data: Home }) {
             icon="wallet"
             label={t("home.kpi.collected")}
             value={formatEgp(m.collected)}
-            sub={`${t("home.kpi.cash")} ${formatEgp(m.cash)}`}
+            unit={t("money.egp")}
+            sub={`${t("home.kpi.cash")} ${formatEgp(m.cash)} ${t("money.egp")}`}
           />
         )}
         {m && (
@@ -190,6 +206,7 @@ function TeamHome({ data }: { data: Home }) {
             icon="receipt"
             label={t("home.kpi.outstanding")}
             value={formatEgp(m.outstanding)}
+            unit={t("money.egp")}
             sub={invoicesCount(m.invoices_issued)}
             tone={Number(m.outstanding) > 0 ? "danger" : undefined}
           />

@@ -38,14 +38,29 @@ function PeriodPill({ start, end }: { start: string; end: string }) {
   );
 }
 
-function MoneyCard({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "danger" }) {
+function MoneyCard({
+  label,
+  value,
+  unit,
+  sub,
+  tone,
+}: {
+  label: string;
+  value: string;
+  unit?: string;
+  sub?: string;
+  tone?: "danger";
+}) {
   return (
     <div className={`card home-stat${tone ? ` home-stat--${tone}` : ""}`}>
       <div className="home-stat__label">
         <Icon name="receipt" />
         {label}
       </div>
-      <div className="home-stat__value num">{value}</div>
+      <div className="home-stat__value">
+        <span className="num">{value}</span>
+        {unit && <small className="caption muted"> {unit}</small>}
+      </div>
       {sub && <div className="home-stat__sub">{sub}</div>}
     </div>
   );
@@ -155,12 +170,14 @@ function ReportBody({ data }: { data: Report }) {
         <MoneyCard
           label={t("reports.kpi.collected")}
           value={formatEgp(m.collected)}
-          sub={`${t("reports.kpi.cash")} ${formatEgp(m.cash)}`}
+          unit={t("money.egp")}
+          sub={`${t("reports.kpi.cash")} ${formatEgp(m.cash)} ${t("money.egp")}`}
         />
-        <MoneyCard label={t("reports.kpi.refunded")} value={formatEgp(m.refunded)} />
+        <MoneyCard label={t("reports.kpi.refunded")} value={formatEgp(m.refunded)} unit={t("money.egp")} />
         <MoneyCard
           label={t("reports.kpi.outstanding")}
           value={formatEgp(m.outstanding)}
+          unit={t("money.egp")}
           tone={Number(m.outstanding) > 0 ? "danger" : undefined}
         />
         <MoneyCard label={t("reports.kpi.invoices")} value={String(m.invoices_issued)} />
@@ -262,8 +279,6 @@ function ReportBody({ data }: { data: Report }) {
           </div>
         </div>
       </div>
-
-      <p className="reports__gaps muted">{t("reports.gaps")}</p>
     </div>
   );
 }

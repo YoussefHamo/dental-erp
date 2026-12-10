@@ -293,7 +293,7 @@ export function InvoicePage() {
                   );
                 })}
               </tbody>
-              <tfoot><tr><td colSpan={7}>{t("bill.gross")} (EGP)</td><td className="cell-num bold">{formatEgp(fromPiasters(server ? toPiasters(server.gross) : totals.gross))}</td><td /></tr></tfoot>
+              <tfoot><tr><td colSpan={7}>{t("bill.gross")} ({t("money.egp")})</td><td className="cell-num bold">{formatEgp(fromPiasters(server ? toPiasters(server.gross) : totals.gross))}</td><td /></tr></tfoot>
             </table>
             {draft && (
               <div className="add-line">
@@ -322,7 +322,7 @@ export function InvoicePage() {
               <div className="pay__label"><Icon name="lock" className="u-11" /> {t("bill.invoice_discount")}</div>
               <div className="input-group">
                 <input className="input input--num" type="text" aria-label={t("bill.invoice_discount")} value={invDiscount} disabled={!canDiscount || !draft} onChange={(e) => setInvDiscount(e.target.value)} />
-                <span className="input-group__suffix">EGP</span>
+                <span className="input-group__suffix">{t("money.egp")}</span>
               </div>
               {canDiscount && draft && <input className="input" aria-label={t("bill.discount_reason")} placeholder={t("bill.discount_reason")} value={discReason} onChange={(e) => setDiscReason(e.target.value)} />}
               {!canDiscount && <p className="lock-note"><Icon name="lock" /><span>{t("bill.discount_locked")}</span></p>}
@@ -393,7 +393,7 @@ export function InvoicePage() {
 
         <div className="inv-side">
           <div className="card totals">
-            <div className="card__head"><div className="card__title"><Icon name="wallet" /> {t("bill.summary")}</div><div className="spacer" /><span className="caption muted">EGP</span></div>
+            <div className="card__head"><div className="card__title"><Icon name="wallet" /> {t("bill.summary")}</div><div className="spacer" /><span className="caption muted">{t("money.egp")}</span></div>
             <div className="totals__row"><span>{t("bill.gross")}</span><span className="v">{formatEgp(fromPiasters(server ? toPiasters(server.gross) : totals.gross))}</span></div>
             {/* The server's discount already counts the line discounts and the invoice discount. */}
             <div className="totals__row totals__row--discount"><span>{t("bill.discount")}</span><span className="v">{formatEgp(fromPiasters(server ? toPiasters(server.discount) : totals.discount))}</span></div>

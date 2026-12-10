@@ -81,7 +81,7 @@ export function ShiftPage() {
               )}
               <div className="field">
                 <label className="field__label" htmlFor="shift-float">{t("shift.float")}</label>
-                <div className="input-group"><input id="shift-float" className="input input--num" inputMode="decimal" value={float} onChange={(e) => setFloat(e.target.value)} /><span className="input-group__suffix">EGP</span></div>
+                <div className="input-group"><input id="shift-float" className="input input--num" inputMode="decimal" value={float} onChange={(e) => setFloat(e.target.value)} /><span className="input-group__suffix">{t("money.egp")}</span></div>
               </div>
               <div>
                 <button className="btn btn--glass" type="button" disabled={open.isPending || counters.isPending}

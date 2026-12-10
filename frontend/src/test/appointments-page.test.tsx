@@ -160,7 +160,7 @@ describe("the day as a list, and كل العيادات as a summary", () => {
     await user().click(screen.getByRole("button", { name: "قائمة" }));
     await screen.findAllByRole("listitem");
     const head = document.querySelector(".daylist__head");
-    for (const label of ["المريض", "الدكتور", "عيادة", "المدة", "الحالة"]) {
+    for (const label of ["المريض", "الطبيب", "عيادة", "المدة", "الحالة"]) {
       expect(head?.textContent).toContain(label);
     }
     const row = document.querySelector(".daylist__row");
@@ -233,7 +233,7 @@ describe("booking page", () => {
     renderApp("/appointments");
     await loaded();
     const list = document.getElementById("wlList") as HTMLElement;
-    await waitFor(() => expect(within(list).getByText(/متأخرين عن ميعادهم/)).toBeInTheDocument());
+    await waitFor(() => expect(within(list).getByText(/متأخرون عن موعدهم/)).toBeInTheDocument());
     expect(within(list).getByText("مريض 1")).toBeInTheDocument();
     expect(document.querySelector(".appt--booked")).toHaveClass("appt--late");
   });
@@ -359,7 +359,7 @@ describe("booking page", () => {
     const dlg = await screen.findByRole("dialog");
     await u.click(within(dlg).getByRole("button", { name: "10:00 AM" }));
     expect(dlg.querySelector(".slot-chip.is-picked")).not.toBeNull();
-    await u.type(within(dlg).getByPlaceholderText("ابحث باسم المريض أو الكود أو التليفون"), "سالم");
+    await u.type(within(dlg).getByPlaceholderText("ابحث باسم المريض أو الكود أو الهاتف"), "سالم");
     await u.click(await within(dlg).findByRole("button", { name: /سالم منصور/ }));
     await u.click(within(dlg).getByRole("button", { name: "حفظ الحجز" }));
     const alert = await within(dlg).findByRole("alert");
@@ -406,7 +406,7 @@ describe("booking page", () => {
     await u.click(screen.getByRole("button", { name: "إضافة لقائمة الانتظار" }));
     const dlg = await screen.findByRole("dialog");
     await u.click(within(dlg).getByRole("button", { name: "إضافة" }));
-    expect(await within(dlg).findByRole("alert")).toHaveTextContent("اختار المريض");
+    expect(await within(dlg).findByRole("alert")).toHaveTextContent("اختر المريض أولاً.");
   });
 
   it("postponing asks for a new date and sends it with the new time", async () => {
@@ -428,7 +428,7 @@ describe("booking page", () => {
     await u.clear(date);
     await u.type(date, "10122026");
     expect(date).toHaveValue("10/12/2026");
-    await u.click(within(dlg).getByRole("button", { name: "تأجيل وحجز الميعاد الجديد" }));
+    await u.click(within(dlg).getByRole("button", { name: "تأجيل وحجز الموعد الجديد" }));
     await waitFor(() => expect(body).toMatchObject({ start: "2026-12-10T07:00:00.000Z", end: "2026-12-10T07:30:00.000Z", doctor: 10 }));
   });
 
@@ -445,7 +445,7 @@ describe("booking page", () => {
     // tab with this visit, which is what makes the entry belong to the visit (Youssef, 5 Dec).
     const link = within(dlg).getByTestId("open-chart");
     expect(link).toHaveAttribute("href", "/patients/1?tab=chart&appointment=1");
-    expect(link).toHaveTextContent("افتح الشارت");
+    expect(link).toHaveTextContent("فتح الشارت");
   });
 
   it("a role without chart.read sees no chart action on the visit", async () => {

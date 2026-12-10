@@ -48,7 +48,7 @@ export function PaymentPanel({ value, onChange, remainingPt, children }: {
               <div className="input-group">
                 <input className="input input--num" id="pay-amount" type="text" inputMode="decimal" value={value.amount}
                   onChange={(e) => set({ amount: e.target.value })} aria-invalid={left === null} />
-                <span className="input-group__suffix">EGP</span>
+                <span className="input-group__suffix">{t("money.egp")}</span>
               </div>
               {left === null && <span className="field__error" role="alert">{t("bill.bad_amount")}</span>}
               {left !== null && left < 0 && <span className="field__error" role="alert">{t("bill.err.overpayment")}</span>}

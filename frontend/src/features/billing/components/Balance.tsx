@@ -15,10 +15,19 @@ export function Balance({ patientId, className }: { patientId: number; className
     queryFn: () => http.get<{ balance: string }>(`/patients/${patientId}/balance/`),
     retry: 1,
   });
+  if (!q.data) {
+    return (
+      <span className={className} title={t("bill.balance_tip")} data-testid="patient-balance">—</span>
+    );
+  }
   // A negative balance is the patient's money the clinic holds, never a debt shown backwards.
-  const neg = q.data ? toPiasters(q.data.balance) < 0 : false;
-  const text = !q.data ? "—" : neg ? `${formatEgp(fromPiasters(-toPiasters(q.data.balance)))} ${t("bill.balance_credit")}` : formatEgp(q.data.balance);
+  const neg = toPiasters(q.data.balance) < 0;
+  const amount = formatEgp(neg ? fromPiasters(-toPiasters(q.data.balance)) : q.data.balance);
   return (
-    <span className={className} title={t("bill.balance_tip")} data-testid="patient-balance">{text}</span>
+    <span title={t("bill.balance_tip")} data-testid="patient-balance">
+      <span className={className}>{amount}</span>{" "}
+      <small className="caption muted">{t("money.egp")}</small>
+      {neg && <> <small className="caption muted">{t("bill.balance_credit")}</small></>}
+    </span>
   );
 }

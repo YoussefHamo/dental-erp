@@ -83,7 +83,7 @@ export function DepositPanel({ patientId }: { patientId: number }) {
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                 />
-                <span className="input-group__suffix">EGP</span>
+                <span className="input-group__suffix">{t("money.egp")}</span>
               </div>
             </div>
           </div>

@@ -92,7 +92,7 @@ export function CloseDrawer({ shift, onClosed }: { shift: Shift; onClosed?: (s: 
         <label className="field__label" htmlFor="shift-counted">{t("shift.counted")}</label>
         <div className="input-group">
           <input id="shift-counted" className="input input--num" inputMode="decimal" value={counted} onChange={(e) => setCounted(e.target.value)} />
-          <span className="input-group__suffix">EGP</span>
+          <span className="input-group__suffix">{t("money.egp")}</span>
         </div>
       </div>
       {variancePt !== null && (

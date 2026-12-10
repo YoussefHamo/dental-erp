@@ -128,8 +128,8 @@ describe("the reports screen", () => {
     // The period ends today, so the end date is built from the same clock the screen reads: a
     // literal date here is right on the day it is written and wrong the next morning.
     expect(screen.getByText(formatLongDate(new Date()))).toBeInTheDocument();
-    // What the database cannot answer is named in the owner's words, not left as a zero.
-    expect(screen.getByText(ar["reports.gaps"])).toBeInTheDocument();
+    // Developer/internal gap notes were moved out of the user-facing reports footer.
+    expect(screen.queryByText(ar["reports.gaps"])).toBeNull();
     // The bridge is three short lines, one idea each: the equation with all four figures, then
     // the billed work nobody completed, then the completed work nobody billed. A future edit must
     // not quietly fold them back into one nested sentence.

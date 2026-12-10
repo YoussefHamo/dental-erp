@@ -344,7 +344,7 @@ describe("the medical file's clinical documents", () => {
 
   it("states the upload limits as a sentence", () => {
     expect(ar["patients.xray.hint"]).toBe(
-      "JPG أو PNG أو PDF لحد 15 ميجا للملف، أو DICOM غير مضغوط لحد 60 ميجا.",
+      "JPG أو PNG أو PDF بحد أقصى 15 ميجابايت للملف، أو DICOM غير مضغوط بحد أقصى 60 ميجابايت.",
     );
   });
 

@@ -147,7 +147,7 @@ describe("settings → appointments", () => {
     mockSchedule();
     renderApp("/settings/appointments");
     const open = (await screen.findByLabelText("الاثنين يفتح")) as HTMLSelectElement;
-    const close = (await screen.findByLabelText("الاثنين يقفل")) as HTMLSelectElement;
+    const close = (await screen.findByLabelText("الاثنين يغلق")) as HTMLSelectElement;
     expect(open.options).toHaveLength(96);
     expect(open.options[0]?.textContent).toBe("12:00 AM");
     expect(open.options[open.options.length - 1]?.textContent).toBe("11:45 PM");
@@ -168,7 +168,7 @@ describe("settings → appointments", () => {
     const user = userEvent.setup();
     renderApp("/settings/appointments");
     await user.selectOptions(await screen.findByLabelText("الاثنين يفتح"), "07:00");
-    await user.selectOptions(screen.getByLabelText("الاثنين يقفل"), "00:00");
+    await user.selectOptions(screen.getByLabelText("الاثنين يغلق"), "00:00");
     await user.click(screen.getByRole("button", { name: ar["sched.save_hours"] }));
 
     const review = await screen.findByRole("dialog", { name: ar["perm.confirm_title"] });
@@ -191,7 +191,7 @@ describe("settings → appointments", () => {
     const user = userEvent.setup();
     renderApp("/settings/appointments");
     await user.selectOptions(await screen.findByLabelText("الاثنين يفتح"), "18:00");
-    await user.selectOptions(screen.getByLabelText("الاثنين يقفل"), "02:00");
+    await user.selectOptions(screen.getByLabelText("الاثنين يغلق"), "02:00");
     await user.click(screen.getByRole("button", { name: ar["sched.save_hours"] }));
     expect(await screen.findByRole("alert")).toHaveTextContent(ar["sched.err.overnight"]);
     expect(screen.queryByRole("dialog", { name: ar["perm.confirm_title"] })).toBeNull();

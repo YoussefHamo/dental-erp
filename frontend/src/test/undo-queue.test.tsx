@@ -56,7 +56,7 @@ test("the queue shows what the manager can answer and what he cannot", async () 
   expect(within(first).getByRole("button", { name: "رفض" })).toBeInTheDocument();
   expect(within(second).queryByRole("button", { name: "اعتماد" })).not.toBeInTheDocument();
   // The card names who the request waits on, not just that it is not this manager.
-  expect(within(second).getByText("مش أنت اللي بيرد على الطلب ده", { exact: false })).toBeInTheDocument();
+  expect(within(second).getByText("لست المخوّل بالرد على هذا الطلب", { exact: false })).toBeInTheDocument();
   expect(within(second).getByText("د. سلمى فتحي", { exact: false })).toBeInTheDocument();
   // The rail badge counts only what this caller can answer.
   expect(await screen.findByLabelText("طلبات تراجع بانتظار ردك")).toHaveTextContent("1");
