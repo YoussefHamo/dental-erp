@@ -168,7 +168,7 @@ export function LoginPage() {
             aria-busy={pending}
           >
             <span>{pending ? t("login.submitting") : t("login.submit")}</span>
-            <Icon name="arrow-start" className="flip-rtl" />
+            <Icon name="arrow-start" />
           </button>
         </form>
 

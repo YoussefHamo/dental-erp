@@ -139,9 +139,9 @@ export function BookingPage({ clock }: { clock?: () => Date }) {
         </div>
         <div className="page-head__actions">
           <div className="segmented" role="group" aria-label={t("booking.nav_days")}>
-            <button className="segmented__item" type="button" aria-label={t("booking.prev_day")} onClick={() => setDay(addDays(day, -1))}><Icon name="chevron" className="flip-rtl" /></button>
+            <button className="segmented__item" type="button" aria-label={t("booking.prev_day")} onClick={() => setDay(addDays(day, -1))}><Icon name="chevron" /></button>
             <button className={`segmented__item${day === today ? " is-active" : ""}`} type="button" onClick={() => setDay(today)}>{t("booking.today")}</button>
-            <button className="segmented__item" type="button" aria-label={t("booking.next_day")} onClick={() => setDay(addDays(day, 1))}><Icon name="chevron" /></button>
+            <button className="segmented__item" type="button" aria-label={t("booking.next_day")} onClick={() => setDay(addDays(day, 1))}><Icon name="chevron" className="flip-rtl" /></button>
           </div>
           <div className="segmented" role="group" aria-label={t("booking.view_switch")}>
             <button

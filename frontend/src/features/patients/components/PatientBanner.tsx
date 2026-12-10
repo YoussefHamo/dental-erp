@@ -8,7 +8,7 @@ import { Balance } from "../../billing/components/Balance";
 import { formatPhone } from "../validation";
 
 function initials(name: string): string {
-  return name.trim().split(/\s+/).slice(0, 2).map((p) => p.charAt(0)).join("");
+  return name.trim().split(/\s+/).slice(0, 2).map((p) => p.charAt(0)).join(" ");
 }
 
 /** Header strip of the prototype's patient file: file number, age, phone, branch. Balance,
@@ -37,7 +37,7 @@ export function PatientBanner({ patient }: { patient: Patient }) {
                 <span className="pt-banner__meta-sep" />
                 <span>
                   <span className="num">{patient.age}</span> {t("patients.years")}
-                  {born && <> · {t("patients.born")} <span className="num">{born}</span></>}
+                  {born && <> · {t("patients.born")} <span className="date">{born}</span></>}
                 </span>
               </>
             )}

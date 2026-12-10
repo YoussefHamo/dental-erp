@@ -34,7 +34,7 @@ export function NewPatientPage() {
     <>
       <div className="crumb">
         <Link to="/patients">{t("patients.crumb")}</Link>
-        <Icon name="chevron" />
+        <Icon name="chevron" className="flip-rtl" />
         <span>{t("patients.new")}</span>
       </div>
       <div className="page-head">

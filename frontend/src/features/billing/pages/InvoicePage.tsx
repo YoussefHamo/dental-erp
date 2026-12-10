@@ -204,14 +204,14 @@ export function InvoicePage() {
 
   return (
     <>
-      <div className="crumb"><Link to="/invoices">{t("bill.list")}</Link><Icon name="chevron" /><span>{inv ? (inv.number ?? t("bill.no_number")) : t("bill.title")}</span></div>
+      <div className="crumb"><Link to="/invoices">{t("bill.list")}</Link><Icon name="chevron" className="flip-rtl" /><span>{inv ? (inv.number ?? t("bill.no_number")) : t("bill.title")}</span></div>
 
       {notice && <p className="lock-note" role="alert">{notice}</p>}
       {!open && !shift.isPending && <p className="lock-note" role="alert"><Icon name="lock" /><span>{t("bill.shift_needed")} <Link to="/shift">{t("bill.nav_shift")}</Link></span></p>}
 
       <section className="inv-banner">
         <div className="inv-banner__patient">
-          <span className="avatar">{(pName ?? "؟").slice(0, 2)}</span>
+          <span className="avatar">{pName ? pName.trim().split(/\s+/).slice(0, 2).map((p) => p.charAt(0)).join(" ") : "؟"}</span>
           <div>
             {inv || patient ? (
               <>

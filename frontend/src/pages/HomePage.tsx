@@ -438,7 +438,7 @@ export function HomePage() {
               aria-label={t("booking.prev_day")}
               onClick={() => setDay(addDays(day, -1))}
             >
-              <Icon name="chevron" className="flip-rtl" />
+              <Icon name="chevron" />
             </button>
             <button
               className={`segmented__item${day === today ? " is-active" : ""}`}
@@ -453,7 +453,7 @@ export function HomePage() {
               aria-label={t("booking.next_day")}
               onClick={() => setDay(addDays(day, 1))}
             >
-              <Icon name="chevron" />
+              <Icon name="chevron" className="flip-rtl" />
             </button>
           </div>
         </div>

@@ -67,7 +67,7 @@ export function PatientFilePage() {
     <>
       <div className="crumb">
         <Link to="/patients">{t("patients.crumb")}</Link>
-        <Icon name="chevron" />
+        <Icon name="chevron" className="flip-rtl" />
         <span>{t("patients.file")}</span>
       </div>
       <PatientBanner patient={p} />

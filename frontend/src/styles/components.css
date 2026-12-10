@@ -170,7 +170,8 @@
 .field__with-unit { display: flex; align-items: center; gap: var(--space-2); }
 .field__unit { color: var(--color-text-secondary); font-size: var(--text-small); white-space: nowrap; }
 
-.input--num { text-align: start; font-variant-numeric: tabular-nums; direction: ltr; }
+.input--num,
+.input[dir="ltr"] { text-align: end; font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
 .input-group { position: relative; display: flex; align-items: center; }
 .input-group .ico {
   position: absolute;
@@ -229,10 +230,13 @@
 }
 
 .select {
+  -webkit-appearance: none;
+  -moz-appearance: none;
   appearance: none;
   padding-inline-end: var(--space-8);
   cursor: pointer;
 }
+.select::-ms-expand { display: none; }
 
 .check {
   display: inline-flex;
