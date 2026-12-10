@@ -51,6 +51,15 @@ const shift = (over: Record<string, unknown> = {}) => ({
 
 const base = [http.get("/api/v1/auth/me/", () => HttpResponse.json(me))];
 
+// The screen opens on a seven-day window that ends today, and the fixtures are 2 to 4 December.
+// With the real clock the window slides: on 10 December its "from" field read 4 December itself, so
+// `findByText` matched the filter instead of a row, the assertion ran before the list arrived, and
+// the test failed while the screen was fine. Pinned, the window holds the fixtures and only a row
+// carries their date.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-06T09:00:00Z") }); // 11:00 in Cairo
+});
+
 describe("the shift review screen", () => {
   it("lists the branch's shifts with the variance and what still waits for a manager", async () => {
     server.use(
