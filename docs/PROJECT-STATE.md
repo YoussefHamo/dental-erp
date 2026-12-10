@@ -80,7 +80,7 @@ server-side; hiding a button is not a permission.
 outside the request cycle today (`docs/ARCHITECTURE.md` s8, s10).
 
 **Print**: one receipt exists, the 80 mm thermal payment receipt, rendered client-side from a
-receipt endpoint and printed through the browser (`frontend/src/lib/print/`). A4/A5 documents as
+receipt endpoint and printed through the browser (`frontend/src/lib/print.ts`). A4/A5 documents as
 server-rendered PDF (WeasyPrint from Django templates) are the target in `docs/ARCHITECTURE.md` s8
 and are **not built**: no PDF library is in `backend/requirements/`, there is no `backend/templates/`,
 and no service renders one.
