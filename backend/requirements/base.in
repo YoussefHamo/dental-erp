@@ -5,7 +5,7 @@ psycopg[binary]~=3.2
 argon2-cffi~=25.1
 gunicorn~=23.0
 pydicom~=3.0
-numpy~=2.2
+numpy~=2.5
 # Pillow: 3.12 (CI, Dockerfile, production) resolves 13.0.0. Every Pillow below 13.0.0 has known
 # advisories, and 13.0.0 needs Python 3.11+, so the 3.10 line resolves 11.3.0, which is for a
 # dev sandbox ONLY. 3.10 is not a supported runtime; keep pip-audit on the 3.12 resolution.
