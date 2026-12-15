@@ -130,11 +130,22 @@ def test_compose_defaults_to_production_behaviour_and_two_proxies():
 
 
 def test_nginx_honours_the_incoming_forwarded_proto_and_appends_forwarded_for():
-    text = (ROOT / "frontend" / "nginx" / "default.conf").read_text()
+    text = (ROOT / "frontend" / "nginx" / "default.conf.template").read_text()
     assert "map $http_x_forwarded_proto $fwd_proto" in text
     assert "X-Forwarded-Proto $fwd_proto" in text
     assert "$proxy_add_x_forwarded_for" in text
     assert "X-Forwarded-Proto $scheme" not in text
+
+
+def test_nginx_upstream_is_the_env_var_so_a_paas_can_point_it_at_its_private_hostname():
+    template = (ROOT / "frontend" / "nginx" / "default.conf.template").read_text()
+    dockerfile = (ROOT / "frontend" / "Dockerfile").read_text()
+    assert "default ${API_PROXY_TARGET};" in template  # the proxy_pass variable carries it
+    # The image default is the compose service name, so `docker compose up` is unchanged.
+    assert "ENV API_PROXY_TARGET=http://api:8000" in dockerfile
+    # Unfiltered envsubst would blank nginx's own $variables; only our one variable may render.
+    assert "NGINX_ENVSUBST_FILTER=^(API_PROXY_TARGET|NGINX_LOCAL_RESOLVERS)$" in dockerfile
+    assert "resolver ${NGINX_LOCAL_RESOLVERS} ipv6=off valid=5s;" in template
 
 
 def test_the_api_logs_the_path_and_not_the_query_string():
@@ -177,7 +188,7 @@ def test_gunicorn_workers_are_settable_for_small_instances():
 
 
 def test_the_resolver_asks_for_ipv4_only_because_the_api_listens_on_ipv4_only():
-    text = (ROOT / "frontend" / "nginx" / "default.conf").read_text()
+    text = (ROOT / "frontend" / "nginx" / "default.conf.template").read_text()
     line = next(ln for ln in text.splitlines() if ln.startswith("resolver "))
     assert (
         "ipv6=off" in line
