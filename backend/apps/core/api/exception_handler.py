@@ -1,113 +1,115 @@
-"""One handler maps every error to the API error shape (ARCHITECTURE.md s6)."""
+"""Unified API error envelope: {error: {code, message, field_errors, trace_id}}."""
 
 from __future__ import annotations
 
 import logging
 
-from django.core.exceptions import ObjectDoesNotExist
-from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
-from django.http import Http404
-from rest_framework import exceptions as drf
+from rest_framework import exceptions, status
 from rest_framework.response import Response
+from rest_framework.views import exception_handler
 
 from apps.core.errors import DomainError
 
-logger = logging.getLogger("apps.core.errors")
+logger = logging.getLogger(__name__)
 
 
-def _body(
-    request, code: str, message: str, field_errors: dict | None = None, details: dict | None = None
-) -> dict:
-    body = {
-        "error": {
-            "code": code,
-            "message": message,
-            "field_errors": field_errors or {},
-            "trace_id": getattr(request, "trace_id", ""),
-        }
-    }
-    if details:
-        body["error"]["details"] = details  # structured extras, e.g. the duplicate matches
-    return body
+def _envelope(
+    *,
+    code: str,
+    message: str,
+    status_code: int,
+    trace_id: str,
+    field_errors: dict[str, list[str]] | None = None,
+) -> Response:
+    return Response(
+        {
+            "error": {
+                "code": code,
+                "message": message,
+                "field_errors": field_errors or {},
+                "trace_id": trace_id,
+            }
+        },
+        status=status_code,
+    )
 
 
-def _flatten(detail) -> dict[str, list[str]]:
+def _flatten_field_errors(detail) -> dict[str, list[str]]:
     if isinstance(detail, dict):
         return {
-            str(k): [str(i) for i in (v if isinstance(v, list) else [v])] for k, v in detail.items()
+            str(k): [str(item) for item in (v if isinstance(v, list) else [v])]
+            for k, v in detail.items()
         }
-    return {
-        "non_field_errors": [str(i) for i in (detail if isinstance(detail, list) else [detail])]
-    }
+    if isinstance(detail, list):
+        return {"non_field_errors": [str(item) for item in detail]}
+    return {}
 
 
 def api_exception_handler(exc, context):
     request = context.get("request")
-    drf_request = request
-    http_request = getattr(request, "_request", request)
+    trace_id = getattr(request, "trace_id", "") if request is not None else ""
 
     if isinstance(exc, DomainError):
-        if exc.status_code == 403:  # role-level and domain-level refusals are both security events
-            _audit_denial(drf_request, http_request)
-        return Response(
-            _body(http_request, exc.code, exc.message, exc.field_errors, exc.details),
-            status=exc.status_code,
-        )
-    if isinstance(exc, ObjectDoesNotExist):  # a row vanished under us (delete racing a write)
-        return Response(_body(http_request, "not_found", "Not found."), status=404)
-    if isinstance(exc, drf.ValidationError):
-        return Response(
-            _body(http_request, "validation_error", "Invalid input.", _flatten(exc.detail)),
-            status=400,
-        )
-    if isinstance(exc, drf.Throttled):
-        # Arabic and actionable: the person reading it is at the desk, not a developer.
-        response = Response(
-            _body(
-                http_request,
-                "rate_limited",
-                "محاولات كتير في وقت قصير. استنى دقيقة وجرّب تاني.",
-            ),
-            status=429,
-        )
-        if exc.wait is not None:
-            response["Retry-After"] = str(int(exc.wait))
-        return response
-    if isinstance(exc, (drf.NotAuthenticated, drf.AuthenticationFailed)):
-        return Response(_body(http_request, "not_authenticated", "Sign in required."), status=401)
-    if isinstance(exc, (drf.PermissionDenied, DjangoPermissionDenied)):
-        _audit_denial(drf_request, http_request)
-        return Response(_body(http_request, "permission_denied", "Not allowed."), status=403)
-    if isinstance(exc, (drf.NotFound, Http404)):
-        return Response(_body(http_request, "not_found", "Not found."), status=404)
-    if isinstance(exc, drf.APIException):
-        return Response(
-            _body(http_request, "request_error", "Request failed."), status=exc.status_code
+        return _envelope(
+            code=exc.code,
+            message=exc.message,
+            status_code=exc.status_code,
+            trace_id=trace_id,
+            field_errors=exc.field_errors,
         )
 
-    logger.exception("unhandled error trace_id=%s", getattr(http_request, "trace_id", ""))
-    return Response(_body(http_request, "server_error", "Unexpected error."), status=500)
+    response = exception_handler(exc, context)
+    if response is None:
+        logger.exception("Unhandled API exception (trace_id=%s)", trace_id)
+        return _envelope(
+            code="internal_error",
+            message="حدث خطأ غير متوقع. أعد المحاولة أو تواصل مع الدعم.",
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            trace_id=trace_id,
+        )
 
+    if isinstance(exc, exceptions.ValidationError):
+        return _envelope(
+            code="validation_error",
+            message="يرجى مراجعة البيانات المدخلة",
+            status_code=response.status_code,
+            trace_id=trace_id,
+            field_errors=_flatten_field_errors(exc.detail),
+        )
+    if isinstance(exc, exceptions.NotAuthenticated | exceptions.AuthenticationFailed):
+        return _envelope(
+            code="not_authenticated",
+            message="يرجى تسجيل الدخول أولاً",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            trace_id=trace_id,
+        )
+    if isinstance(exc, exceptions.PermissionDenied):
+        return _envelope(
+            code="permission_denied",
+            message=str(exc.detail) or "ليست لديك صلاحية لتنفيذ هذا الإجراء",
+            status_code=status.HTTP_403_FORBIDDEN,
+            trace_id=trace_id,
+        )
+    if isinstance(exc, exceptions.NotFound):
+        return _envelope(
+            code="not_found",
+            message="العنصر غير موجود",
+            status_code=status.HTTP_404_NOT_FOUND,
+            trace_id=trace_id,
+        )
+    if isinstance(exc, exceptions.Throttled):
+        return _envelope(
+            code="throttled",
+            message="تم تجاوز الحد المسموح للطلبات، حاول لاحقاً",
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            trace_id=trace_id,
+        )
 
-def _audit_denial(drf_request, http_request) -> None:
-    """Permission denials are security events (SECURITY.md s8)."""
-    from apps.core.models import AuditAction
-    from apps.core.services.audit import record_audit
-
-    user = getattr(drf_request, "user", None)
-    if user is None or not getattr(user, "is_authenticated", False):
-        return
-    record_audit(
-        action=AuditAction.PERMISSION_DENIED,
-        actor=user,
-        object_type="endpoint",
-        object_id=http_request.path[:64],
-        after={"method": http_request.method},
-        ip=client_ip(drf_request),
+    return _envelope(
+        code="api_error",
+        message=str(response.data.get("detail", "تعذر تنفيذ الطلب"))
+        if isinstance(response.data, dict)
+        else "تعذر تنفيذ الطلب",
+        status_code=response.status_code,
+        trace_id=trace_id,
     )
-
-
-def client_ip(request) -> str | None:
-    from apps.core.net import client_address
-
-    return client_address(request)

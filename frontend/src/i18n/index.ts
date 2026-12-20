@@ -1,7 +1,16 @@
 import { ar, type MessageKey } from "./ar";
 
-/** Single-locale lookup today (ar). English plugs in here without touching components. */
-export function t(key: MessageKey): string {
-  return ar[key];
+export function t(key: MessageKey, params?: Record<string, string | number>): string {
+  const template: string = ar[key];
+  if (!params) return template;
+  return template.replace(/\{(\w+)\}/g, (_, name: string) => {
+    const val = params[name];
+    return val === undefined ? `{${name}}` : String(val);
+  });
 }
-export type { MessageKey };
+
+export function weekdayLabel(weekday: number): string {
+  const keys: MessageKey[] = ["day0", "day1", "day2", "day3", "day4", "day5", "day6"];
+  const key = keys[weekday];
+  return key ? t(key) : "";
+}

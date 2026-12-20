@@ -1,119 +1,119 @@
+"""Cairo-timezone aware read selectors for schedule, waitlist, and branch settings."""
+
 from __future__ import annotations
 
-from datetime import date
-
-from django.db.models import QuerySet
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 from apps.appointments.models import (
+    RELEASED_STATUSES,
     Appointment,
-    AppointmentSlot,
     BranchHours,
+    Clinic,
+    DoctorSchedule,
     WaitlistEntry,
     WaitlistStatus,
 )
-from apps.appointments.services.schedule import CAIRO, day_bounds, hours_on
-from apps.appointments.services.settings import branch_window, enabled_durations
-from apps.core.models import Branch, User
-from apps.core.permissions_registry import P
-from apps.core.selectors import allowed_branch_ids, for_user
+from apps.core.errors import NotFoundInBranch
+from apps.core.models import RoleCode, User
+from apps.core.permissions import require_branch_access
+
+CAIRO_TZ = ZoneInfo("Africa/Cairo")
 
 
-def appointments_for_user(user: User) -> QuerySet[Appointment]:
-    """The user's branches; a doctor (no booking right) sees only their own schedule."""
-    qs = for_user(Appointment.objects.select_related("patient", "doctor", "branch"), user)
-    if not user.has_permission_code(P.APPOINTMENTS_WRITE):
-        qs = qs.filter(doctor=user)
-    return qs
+def cairo_day_bounds(day: date) -> tuple[datetime, datetime]:
+    """Exact DST-safe [start_utc, end_utc) instant pair for one Africa/Cairo calendar day."""
+    start_local = datetime.combine(day, time(0, 0), tzinfo=CAIRO_TZ)
+    next_local = datetime.combine(day + timedelta(days=1), time(0, 0), tzinfo=CAIRO_TZ)
+    return start_local.astimezone(UTC), next_local.astimezone(UTC)
 
 
-def appointments_of_patient(
-    user: User, patient_id: int, limit: int
-) -> tuple[int, list[Appointment]]:
-    """A patient's visits, newest first, inside the user's branches (and a doctor's own list).
-    Returns the total too, so a long history is never cut off without saying so."""
-    qs = appointments_for_user(user).filter(patient_id=patient_id).order_by("-start")
-    return qs.count(), list(qs[:limit])
-
-
-def waitlist_for_user(user: User) -> QuerySet[WaitlistEntry]:
-    return for_user(WaitlistEntry.objects.select_related("patient", "branch"), user)
-
-
-def branch_for_schedule(user: User, branch_id: int | None) -> Branch | None:
-    allowed = allowed_branch_ids(user)
-    if branch_id is None:
-        if len(allowed) != 1:
-            return None
-        branch_id = next(iter(allowed))
-    if branch_id not in allowed:
-        return None
-    return Branch.objects.filter(pk=branch_id).first()
-
-
-def doctors_of(branch: Branch, user: User) -> QuerySet[User]:
-    qs = (
-        User.objects.filter(is_active=True, role__code="doctor", branches__id=branch.pk)
-        .distinct()
-        .order_by("full_name")
+def get_appointment_in_branch(*, user: User, appointment_id: int) -> Appointment:
+    allowed = user.allowed_branch_ids()
+    appt = (
+        Appointment.objects.select_related("branch", "patient", "doctor", "clinic")
+        .filter(pk=appointment_id, branch_id__in=allowed)
+        .first()
     )
-    if not user.has_permission_code(P.APPOINTMENTS_WRITE):
-        qs = qs.filter(pk=user.pk)
-    return qs
+    if appt is None:
+        raise NotFoundInBranch("الموعد غير موجود", code="appointment_not_found")
+    return appt
 
 
-def day_schedule(user: User, branch: Branch, day: date, counter=None) -> dict:
-    """One day in one branch, narrowed to a counter's clinics when one is given.
-
-    A counter is display organisation: it decides which columns the day view draws, never what can
-    be booked. A doctor whose clinic that day is not in the counter is not in the view, and neither
-    are the visits of the doctors left out, so the counts match the columns on screen.
-    """
-    start, end = day_bounds(day)
-    doctors = list(doctors_of(branch, user))
-    appts = list(
-        appointments_for_user(user)
-        .filter(branch=branch, start__gte=start, start__lt=end)
-        .order_by("start", "id")
+def get_waitlist_entry_in_branch(*, user: User, entry_id: int) -> WaitlistEntry:
+    allowed = user.allowed_branch_ids()
+    entry = (
+        WaitlistEntry.objects.select_related("branch", "patient", "doctor")
+        .filter(pk=entry_id, branch_id__in=allowed)
+        .first()
     )
-    waiting = (
-        waitlist_for_user(user)
-        .filter(branch=branch, date=day, status=WaitlistStatus.WAITING)
+    if entry is None:
+        raise NotFoundInBranch("عنصر قائمة الانتظار غير موجود", code="waitlist_not_found")
+    return entry
+
+
+def get_day_schedule(*, user: User, branch_id: int, day: date) -> dict:
+    branch = require_branch_access(user, branch_id)
+    start_utc, end_utc = cairo_day_bounds(day)
+    weekday = day.weekday()
+
+    hours = BranchHours.objects.filter(branch=branch, weekday=weekday).first()
+    clinics = list(
+        Clinic.objects.filter(branch=branch, is_active=True).order_by("display_order", "name")
+    )
+    doctors = list(
+        User.objects.filter(is_active=True, role=RoleCode.DOCTOR, branches=branch).order_by(
+            "full_name", "id"
+        )
+    )
+    schedules = {
+        s.doctor_id: s
+        for s in DoctorSchedule.objects.filter(branch=branch, weekday=weekday).select_related(
+            "clinic"
+        )
+    }
+    appointments = list(
+        Appointment.objects.filter(branch=branch, starts_at__gte=start_utc, starts_at__lt=end_utc)
+        .select_related("patient", "doctor", "clinic")
+        .order_by("starts_at", "id")
+    )
+    waitlist = list(
+        WaitlistEntry.objects.filter(branch=branch, wait_date=day, status=WaitlistStatus.WAITING)
+        .select_related("patient", "doctor")
         .order_by("created_at", "id")
     )
-    pairs = [(d, hours_on(d.pk, branch.pk, day)) for d in doctors]
-    if counter is not None:
-        wanted = set(counter.rows.values_list("clinic_id", flat=True))
-        pairs = [(d, h) for d, h in pairs if h is not None and h.get("clinic") in wanted]
-        visible = {d.pk for d, _ in pairs}
-        appts = [a for a in appts if a.doctor_id in visible]
-    # Real occupancy for doctor + day, from the same rows the unique (doctor, slot_start) key
-    # guards, and across every branch: a doctor cannot be in two places at once, so a time taken
-    # in one branch must not be offered in another (reviewer, 6 Dec: booking in Miami offered a
-    # time the doctor already had in Samouha). Times only - never a patient, a reason or money.
-    busy: dict[int, list[str]] = {d.pk: [] for d, _ in pairs}
-    if busy:
-        rows = (
-            AppointmentSlot.objects.filter(
-                doctor_id__in=list(busy), slot_start__gte=start, slot_start__lt=end
-            )
-            .order_by("slot_start")
-            .values_list("doctor_id", "slot_start")
-        )
-        for doctor_id, slot_start in rows:
-            busy.setdefault(doctor_id, []).append(slot_start.astimezone(CAIRO).strftime("%H:%M"))
-    can_see_list = user.has_permission_code(P.APPOINTMENTS_WRITE)
+    freed_slots_count = sum(1 for a in appointments if a.status in RELEASED_STATUSES)
+
     return {
-        # The hours the branch itself trades on that weekday: the calendar draws the day from
-        # these, not from a fixed 9-to-11 grid. None means the branch is shut that day.
-        "window": branch_window(branch.pk, day.weekday()),
-        "hours_default": not BranchHours.objects.filter(
-            branch_id=branch.pk, is_deleted=False
-        ).exists(),
-        "durations": enabled_durations(branch.pk),
-        "doctors": pairs,
-        "counter": counter,
-        "appointments": appts,
-        "busy": busy,
-        "waiting_count": waiting.count(),
-        "waiting": list(waiting) if can_see_list else [],
+        "branch": branch,
+        "date": day,
+        "branch_hours": hours,
+        "clinics": clinics,
+        "doctors": [{"doctor": doc, "schedule": schedules.get(doc.pk)} for doc in doctors],
+        "appointments": appointments,
+        "waitlist": [{"entry": item, "position": idx + 1} for idx, item in enumerate(waitlist)],
+        "freed_slots_count": freed_slots_count,
+    }
+
+
+def get_branch_settings(*, user: User, branch_id: int) -> dict:
+    branch = require_branch_access(user, branch_id)
+    hours = {h.weekday: h for h in BranchHours.objects.filter(branch=branch)}
+    clinics = list(Clinic.objects.filter(branch=branch).order_by("display_order", "name", "id"))
+    doctors = list(
+        User.objects.filter(is_active=True, role=RoleCode.DOCTOR, branches=branch).order_by(
+            "full_name", "id"
+        )
+    )
+    schedules = list(
+        DoctorSchedule.objects.filter(branch=branch)
+        .select_related("doctor", "clinic")
+        .order_by("doctor__full_name", "weekday")
+    )
+    return {
+        "branch": branch,
+        "branch_hours": [hours.get(day) for day in range(7)],
+        "clinics": clinics,
+        "doctors": doctors,
+        "doctor_schedules": schedules,
     }

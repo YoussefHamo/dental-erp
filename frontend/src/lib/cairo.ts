@@ -1,86 +1,115 @@
-/** The centre's clock. Every time the app shows or compares is wall-clock in Africa/Cairo, read
- *  from the zone rather than assumed: Egypt runs UTC+3 while summer time is in force. */
+/** Pure Africa/Cairo timezone helpers (DST-safe for spring-forward & fall-back). */
 
-const parts = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit",
-  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+const CAIRO_TZ = "Africa/Cairo";
+
+const ymdFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: CAIRO_TZ,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
 });
 
-export function cairoParts(d: Date) {
-  const o: Record<string, string> = {};
-  for (const p of parts.formatToParts(d)) o[p.type] = p.value;
-  return { day: `${o.year}-${o.month}-${o.day}`, minutes: Number(o.hour) * 60 + Number(o.minute) };
+const hmFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: CAIRO_TZ,
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+export function todayCairo(): string {
+  return ymdFormatter.format(new Date());
 }
 
-/** The zone's own offset from UTC at an instant, read from the zone rather than assumed. */
-function cairoOffsetMs(instantMs: number): number {
-  const p = cairoParts(new Date(instantMs));
-  const [y = 0, m = 1, d = 1] = p.day.split("-").map(Number);
-  const wall = Date.UTC(y, m - 1, d, 0, p.minutes);
-  return wall - Math.floor(instantMs / 60_000) * 60_000;
+export function shiftCairoDate(ymd: string, deltaDays: number): string {
+  const [yStr, mStr, dStr] = ymd.split("-");
+  const dt = new Date(Date.UTC(Number(yStr), Number(mStr) - 1, Number(dStr) + deltaDays));
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(dt.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
-export const cairoDay = (iso: string) => cairoParts(new Date(iso)).day;
-export const cairoMinutes = (iso: string) => cairoParts(new Date(iso)).minutes;
-export const cairoToday = (now = new Date()) => cairoParts(now).day;
+/** Return Python weekday (0=Monday .. 6=Sunday) for a YYYY-MM-DD date string. */
+export function weekdayOfYmd(ymd: string): number {
+  const [yStr, mStr, dStr] = ymd.split("-");
+  const jsDay = new Date(Date.UTC(Number(yStr), Number(mStr) - 1, Number(dStr))).getUTCDay();
+  return (jsDay + 6) % 7;
+}
 
-/** The instant a Cairo wall-clock day and minute of day resolves to, or null when that wall clock
- *  never happens: on the day summer time starts the clock jumps 00:00 to 01:00, so 00:00 to 00:59
- *  do not exist. An hour that happens twice - the day summer time ends - resolves to its first pass,
- *  which is the one rule this app uses: one wall clock, one instant, so the grid can never offer the
- *  same instant under two times. */
-export function cairoInstant(day: string, minutes: number): number | null {
-  const [y = 0, m = 1, d = 1] = day.split("-").map(Number);
-  const wall = Date.UTC(y, m - 1, d, 0, minutes);
-  const found: number[] = [];
-  // The zone's offset either side of the wall clock, not a fixed +2: Egypt runs UTC+3 in summer.
-  for (const probe of [wall - 36 * 3_600_000, wall, wall + 36 * 3_600_000]) {
-    const instant = wall - cairoOffsetMs(probe);
-    const parts = cairoParts(new Date(instant));
-    if (parts.day === day && parts.minutes === minutes) found.push(instant);
+export function timeStringToMinutes(value: string | null | undefined, isClose = false): number {
+  if (!value) return isClose ? 1440 : 0;
+  const parts = value.split(":");
+  const h = Number(parts[0] ?? 0);
+  const m = Number(parts[1] ?? 0);
+  if (isClose && h === 0 && m === 0) return 1440;
+  return h * 60 + m;
+}
+
+export function formatMinutes12h(minutes: number): string {
+  const wrapped = ((minutes % 1440) + 1440) % 1440;
+  const h24 = Math.floor(wrapped / 60);
+  const m = String(wrapped % 60).padStart(2, "0");
+  const period = h24 >= 12 ? "م" : "ص";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h12}:${m} ${period}`;
+}
+
+export function formatMinutes24h(minutes: number): string {
+  const clamped = Math.max(0, Math.min(1440, minutes));
+  if (clamped === 1440) return "00:00";
+  const h = String(Math.floor(clamped / 60)).padStart(2, "0");
+  const m = String(clamped % 60).padStart(2, "0");
+  return `${h}:${m}`;
+}
+
+function cairoParts(date: Date): { ymd: string; minutes: number } {
+  const ymd = ymdFormatter.format(date);
+  const hm = hmFormatter.format(date);
+  const [hRaw, mRaw] = hm.split(":");
+  const h = Number(hRaw) % 24;
+  return { ymd, minutes: h * 60 + Number(mRaw) };
+}
+
+/**
+ * Convert a local Cairo wall-clock slot (ymd, minutes since midnight) to a UTC ISO string.
+ * Returns null if the wall-clock time does not exist (spring-forward DST gap, e.g. 2026-04-24 00:00-00:59).
+ * On fall-back duplicate hour (e.g. 2026-10-29), resolves to the first occurrence deterministically.
+ */
+export function cairoSlotToIso(ymd: string, minutes: number): string | null {
+  const [yStr, mStr, dStr] = ymd.split("-");
+  const baseUtc = Date.UTC(Number(yStr), Number(mStr) - 1, Number(dStr), 0, minutes, 0);
+  // Egypt is UTC+2 (winter) or UTC+3 (summer); check candidate offsets in order [3, 2].
+  for (const offsetHours of [3, 2]) {
+    const candidate = new Date(baseUtc - offsetHours * 3600_000);
+    const p = cairoParts(candidate);
+    if (p.ymd === ymd && p.minutes === minutes) {
+      return candidate.toISOString();
+    }
   }
-  return found.length === 0 ? null : Math.min(...found);
+  return null;
 }
 
-const DAY_MINUTES = 24 * 60;
+export function isoToCairoMinutes(iso: string): number {
+  return cairoParts(new Date(iso)).minutes;
+}
 
-/** The first instant whose Cairo date is `day`: 01:00 local on the day summer time starts, because
- *  midnight never happens there. The server reads its day boundaries the same way. */
-export function cairoDayStart(day: string): number {
-  const [y = 0, m = 1, d = 1] = day.split("-").map(Number);
-  const wall = Date.UTC(y, m - 1, d, 0, 0);
-  let cursor = wall - cairoOffsetMs(wall - 3 * 3_600_000) - 3 * 3_600_000;
-  for (let i = 0; i < 25; i += 1) {
-    if (cairoParts(new Date(cursor)).day === day) return cursor;
-    cursor += 15 * 60_000;
+export interface DaySlot {
+  minutes: number;
+  iso: string;
+  label: string;
+}
+
+/** Build all existing 15-minute slots in [openMin, closeMin) for a Cairo date (DST-safe). */
+export function buildDaySlots(openMin: number, closeMin: number, ymd: string): DaySlot[] {
+  const slots: DaySlot[] = [];
+  const seenIso = new Set<string>();
+  const start = Math.max(0, Math.floor(openMin / 15) * 15);
+  const end = Math.min(1440, closeMin);
+  for (let m = start; m < end; m += 15) {
+    const iso = cairoSlotToIso(ymd, m);
+    if (!iso || seenIso.has(iso)) continue;
+    seenIso.add(iso);
+    slots.push({ minutes: m, iso, label: formatMinutes12h(m) });
   }
-  return wall - cairoOffsetMs(wall);
-}
-
-/** ISO instant (with offset) for a Cairo wall-clock day and minute of day. `minutes` may run to
- *  1440 or past it: that is the end of the day, which is the next day's first instant. A wall clock
- *  the zone skips resolves to the next instant it does have, so a stray value still lands on one. */
-export function cairoIso(day: string, minutes: number): string {
-  if (minutes >= DAY_MINUTES) return new Date(cairoDayStart(addDays(day, Math.floor(minutes / DAY_MINUTES)))).toISOString();
-  const exact = cairoInstant(day, minutes);
-  if (exact !== null) return new Date(exact).toISOString();
-  for (let extra = 15; minutes + extra < DAY_MINUTES; extra += 15) {
-    const next = cairoInstant(day, minutes + extra);
-    if (next !== null) return new Date(next).toISOString();
-  }
-  return new Date(cairoDayStart(addDays(day, 1))).toISOString();
-}
-
-/** The two instants of a visit: the end is the start instant plus the length, never the wall clock
- *  plus the length. On a night that repeats an hour, wall-clock arithmetic would stretch a 15-minute
- *  visit to 75; instants cannot. */
-export function cairoSpan(day: string, minutes: number, durationMin: number): { start: string; end: string } {
-  const start = Date.parse(cairoIso(day, minutes));
-  return { start: new Date(start).toISOString(), end: new Date(start + durationMin * 60_000).toISOString() };
-}
-
-export function addDays(day: string, n: number): string {
-  const [y = 0, m = 1, d = 1] = day.split("-").map(Number);
-  const t = new Date(Date.UTC(y, m - 1, d + n));
-  return t.toISOString().slice(0, 10);
+  return slots;
 }

@@ -1,26 +1,44 @@
-"""Query-string values the API reads as numbers.
-
-A filter that should be a number used to reach the ORM as a string and answer 500 with a trace id
-instead of a message (audit, 9 Dec: `/advances/?patient=abc` and three others). Everywhere else
-the app refuses a bad value with a 400 and a stable code, so these endpoints do the same instead
-of leaving it to the database to raise.
-"""
+"""Strict query-parameter parsers that answer 400 instead of silently ignoring junk."""
 
 from __future__ import annotations
 
-from apps.core.errors import ValidationFailed
+from datetime import date
+
+from .errors import ValidationFailed
 
 
-def int_query(request, name: str, code: str) -> int | None:
-    """The parameter as an int, None when it is absent, a 400 when it is not a number.
-
-    ASCII digits only: Python's `isdigit()` also accepts Arabic-Indic digits, and a query-string
-    id is written by the app, not typed by a person (`apps/chart/services.py` draws the same line
-    for a tooth number).
-    """
-    raw = request.query_params.get(name)
+def parse_positive_int(raw: str | None, name: str, *, required: bool = False) -> int | None:
     if raw is None or raw == "":
+        if required:
+            raise ValidationFailed(
+                f"المعامل {name} مطلوب",
+                code="invalid_param",
+                field_errors={name: ["هذا الحقل مطلوب"]},
+            )
         return None
-    if not (raw.isascii() and raw.isdigit()):
-        raise ValidationFailed(f"{name} must be a number.", code=code)
+    if not raw.isascii() or not raw.isdigit() or int(raw) <= 0:
+        raise ValidationFailed(
+            f"قيمة غير صالحة للمعامل {name}",
+            code="invalid_param",
+            field_errors={name: ["يجب أن يكون رقماً صحيحاً موجباً"]},
+        )
     return int(raw)
+
+
+def parse_iso_date(raw: str | None, name: str, *, required: bool = False) -> date | None:
+    if raw is None or raw == "":
+        if required:
+            raise ValidationFailed(
+                f"المعامل {name} مطلوب",
+                code="invalid_param",
+                field_errors={name: ["هذا الحقل مطلوب"]},
+            )
+        return None
+    try:
+        return date.fromisoformat(raw)
+    except ValueError as exc:
+        raise ValidationFailed(
+            f"تنسيق تاريخ غير صالح للمعامل {name}",
+            code="invalid_param",
+            field_errors={name: ["استخدم التنسيق YYYY-MM-DD"]},
+        ) from exc

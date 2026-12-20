@@ -1,319 +1,339 @@
-"""Booking, moving and status changes. One service per action, audit inside (ARCHITECTURE s3)."""
+"""Appointment booking, rescheduling, status transitions, and soft deletion."""
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any
+from datetime import UTC, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 from django.db import IntegrityError, transaction
 
 from apps.appointments.models import (
-    CLINICAL_STATUSES,
-    RELEASING,
-    TRANSITIONS,
+    ALLOWED_DURATIONS,
+    HOLDING_STATUSES,
     Appointment,
-    AppointmentSlot,
-    Status,
-    WaitlistEntry,
-    WaitlistStatus,
+    AppointmentStatus,
+    BranchHours,
+    Clinic,
+    DoctorSchedule,
 )
-from apps.appointments.services.schedule import (
-    require_working,
-    slot_starts,
-    to_local,
-    validate_times,
-)
-from apps.appointments.services.settings import require_enabled_duration
-from apps.core.errors import (
-    InvariantViolation,
-    NotFoundInBranch,
-    PermissionDeniedForRole,
-    ValidationFailed,
-)
-from apps.core.models import AuditAction, User
-from apps.core.permissions_registry import P
-from apps.core.selectors import for_user
+from apps.appointments.selectors import get_appointment_in_branch
+from apps.core.errors import InvariantViolation, NotFoundInBranch, ValidationFailed
+from apps.core.models import AuditAction, Branch, RoleCode, User
+from apps.core.permissions import require_branch_access
 from apps.core.services.audit import record_audit
+from apps.patients.selectors import get_patient_for_booking
 
-CLOSED = frozenset({Status.DONE, Status.NOSHOW, Status.CANCELLED})
-AUDITED = ("patient_id", "doctor_id", "start", "end", "reason", "status", "notes", "source")
-
-
-def snapshot(a: Appointment) -> dict[str, Any]:
-    return {
-        "patient_id": a.patient_id,
-        "doctor_id": a.doctor_id,
-        "start": a.start.isoformat(),
-        "end": a.end.isoformat(),
-        "reason": a.reason,
-        "status": a.status,
-        "notes": a.notes,
-        "source": a.source,
-    }
+CAIRO_TZ = ZoneInfo("Africa/Cairo")
 
 
-def _minutes(start: datetime, end: datetime) -> int:
-    return int((end - start).total_seconds() // 60)
+def _to_minutes(t: time) -> int:
+    return t.hour * 60 + t.minute
 
 
-def _doctor_for_branch(doctor_id: int, branch_id: int) -> User:
-    doctor = (
-        User.objects.filter(
-            pk=doctor_id, is_active=True, role__code="doctor", branches__id=branch_id
-        )
-        .distinct()
-        .first()
-    )
-    if doctor is None:
+def _validate_slot(
+    *,
+    branch: Branch,
+    doctor: User,
+    starts_at: datetime,
+    duration_minutes: int,
+) -> tuple[datetime, datetime]:
+    if duration_minutes not in ALLOWED_DURATIONS:
         raise ValidationFailed(
-            "That doctor does not work in this branch.",
-            field_errors={"doctor": ["Not in this branch."]},
-            code="doctor_not_in_branch",
+            "مدة الموعد غير مسموحة",
+            code="invalid_duration",
+            field_errors={"duration_minutes": ["المدد المتاحة: 15، 30، 45، 60، 90، 120 دقيقة"]},
         )
+
+    if starts_at.tzinfo is None:
+        starts_at = starts_at.replace(tzinfo=CAIRO_TZ)
+    local_start = starts_at.astimezone(CAIRO_TZ).replace(second=0, microsecond=0)
+    if local_start.minute % 15 != 0:
+        raise ValidationFailed(
+            "وقت البدء يجب أن يكون على شبكة 15 دقيقة",
+            code="invalid_slot_alignment",
+            field_errors={"starts_at": ["اختر وقتاً بمضاعفات 15 دقيقة"]},
+        )
+
+    start_utc = local_start.astimezone(UTC)
+    end_utc = start_utc + timedelta(minutes=duration_minutes)
+    local_end = end_utc.astimezone(CAIRO_TZ)
+
+    start_min = local_start.hour * 60 + local_start.minute
+    end_min = start_min + duration_minutes
+    if local_end.date() != local_start.date() and not (
+        local_end.date() == local_start.date() + timedelta(days=1)
+        and local_end.hour == 0
+        and local_end.minute == 0
+    ):
+        raise ValidationFailed(
+            "الموعد يجب أن ينتهي في نفس اليوم",
+            code="spans_midnight",
+            field_errors={"duration_minutes": ["الموعد يتجاوز منتصف الليل"]},
+        )
+
+    # Check branch hours (missing row => open 24h; close_time 00:00 => 1440).
+    hours = BranchHours.objects.filter(branch=branch, weekday=local_start.weekday()).first()
+    if hours is not None:
+        if hours.is_closed or hours.open_time is None or hours.close_time is None:
+            raise ValidationFailed(
+                "الفرع مغلق في هذا اليوم",
+                code="branch_closed",
+                field_errors={"starts_at": ["الفرع مغلق في هذا اليوم"]},
+            )
+        open_min = _to_minutes(hours.open_time)
+        close_min = 1440 if hours.close_time == time(0, 0) else _to_minutes(hours.close_time)
+        if start_min < open_min or end_min > close_min:
+            raise ValidationFailed(
+                "الوقت خارج ساعات عمل الفرع",
+                code="outside_branch_hours",
+                field_errors={"starts_at": ["اختر وقتاً داخل ساعات عمل الفرع"]},
+            )
+
+    # Check doctor schedule if configured for this weekday.
+    sched = DoctorSchedule.objects.filter(
+        branch=branch, doctor=doctor, weekday=local_start.weekday()
+    ).first()
+    if sched is not None:
+        doc_start = _to_minutes(sched.start_time)
+        doc_end = 1440 if sched.end_time == time(0, 0) else _to_minutes(sched.end_time)
+        if start_min < doc_start or end_min > doc_end:
+            raise ValidationFailed(
+                "الوقت خارج مواعيد الطبيب لهذا اليوم",
+                code="outside_doctor_hours",
+                field_errors={"starts_at": ["اختر وقتاً داخل ساعات عمل الطبيب"]},
+            )
+        if sched.break_start is not None and sched.break_end is not None:
+            brk_start = _to_minutes(sched.break_start)
+            brk_end = _to_minutes(sched.break_end)
+            if start_min < brk_end and end_min > brk_start:
+                raise ValidationFailed(
+                    "الوقت يتعارض مع استراحة الطبيب",
+                    code="during_doctor_break",
+                    field_errors={"starts_at": ["هذا الوقت يقع ضمن استراحة الطبيب"]},
+                )
+
+    return start_utc, end_utc
+
+
+def _resolve_doctor(branch: Branch, doctor_id: int) -> User:
+    doctor = User.objects.filter(
+        pk=doctor_id, is_active=True, role=RoleCode.DOCTOR, branches=branch
+    ).first()
+    if doctor is None:
+        raise NotFoundInBranch("الطبيب غير موجود في هذا الفرع", code="doctor_not_found")
     return doctor
 
 
-def _claim(appt: Appointment) -> None:
-    """Take the doctor's 15-minute slots. The unique (doctor, slot) constraint is the lock: a
-    second booking of any overlapping time loses here, whatever the timing."""
-    rows = [
-        AppointmentSlot(appointment=appt, doctor_id=appt.doctor_id, slot_start=s)
-        for s in slot_starts(appt.start, appt.end)
-    ]
+def _resolve_clinic(branch: Branch, clinic_id: int | None) -> Clinic | None:
+    if clinic_id is None:
+        return None
+    clinic = Clinic.objects.filter(pk=clinic_id, branch=branch, is_active=True).first()
+    if clinic is None:
+        raise NotFoundInBranch("العيادة غير موجودة في هذا الفرع", code="clinic_not_found")
+    return clinic
+
+
+@transaction.atomic
+def book_appointment(
+    *,
+    user: User,
+    branch_id: int,
+    patient_id: int,
+    doctor_id: int,
+    starts_at: datetime,
+    duration_minutes: int,
+    clinic_id: int | None = None,
+    notes: str = "",
+    trace_id: str = "",
+) -> Appointment:
+    branch = require_branch_access(user, branch_id)
+    patient = get_patient_for_booking(user=user, patient_id=patient_id, branch_id=branch.pk)
+    doctor = _resolve_doctor(branch, doctor_id)
+    clinic = _resolve_clinic(branch, clinic_id)
+    if clinic is None:
+        local_day = (
+            starts_at.astimezone(CAIRO_TZ).weekday() if starts_at.tzinfo else starts_at.weekday()
+        )
+        sched = DoctorSchedule.objects.filter(
+            branch=branch, doctor=doctor, weekday=local_day
+        ).first()
+        if sched and sched.clinic_id:
+            clinic = sched.clinic
+
+    start_utc, end_utc = _validate_slot(
+        branch=branch, doctor=doctor, starts_at=starts_at, duration_minutes=duration_minutes
+    )
     try:
         with transaction.atomic():
-            AppointmentSlot.objects.bulk_create(rows)
+            appt = Appointment.objects.create(
+                branch=branch,
+                patient=patient,
+                doctor=doctor,
+                clinic=clinic,
+                starts_at=start_utc,
+                ends_at=end_utc,
+                duration_minutes=duration_minutes,
+                status=AppointmentStatus.BOOKED,
+                notes=(notes or "").strip(),
+                created_by=user,
+                updated_by=user,
+            )
     except IntegrityError as exc:
         raise InvariantViolation(
-            "That doctor already has an appointment at that time.", code="slot_taken"
+            "يوجد تعارض مع حجز آخر في نفس الوقت",
+            code="slot_conflict",
+            field_errors={"starts_at": ["هذه الفترة محجوزة بالفعل للطبيب أو العيادة"]},
         ) from exc
 
-
-def _release(appt: Appointment) -> None:
-    AppointmentSlot.objects.filter(appointment=appt).delete()
-
-
-def _lock(user: User, pk: int) -> Appointment:
-    appt = for_user(Appointment.objects.select_for_update(of=("self",)), user).filter(pk=pk).first()
-    if appt is None:
-        raise NotFoundInBranch("Not found.")
-    return appt
-
-
-def _close_waiting_entries(user: User, appt: Appointment, ip: str | None) -> None:
-    """A patient booked for the day they were waiting for is no longer waiting."""
-    entries = WaitlistEntry.objects.select_for_update().filter(
-        patient_id=appt.patient_id,
-        branch_id=appt.branch_id,
-        date=to_local(appt.start).date(),
-        status=WaitlistStatus.WAITING,
-    )
-    for entry in entries:
-        entry.status = WaitlistStatus.BOOKED
-        entry.appointment = appt
-        entry.updated_by = user
-        entry.save()
-        record_audit(
-            action=AuditAction.UPDATE,
-            actor=user,
-            branch=entry.branch,
-            object_type="waitlist_entry",
-            object_id=entry.pk,
-            before={"status": WaitlistStatus.WAITING},
-            after={"status": entry.status, "appointment_id": appt.pk},
-            ip=ip,
-        )
-
-
-@transaction.atomic
-def create_appointment(
-    *,
-    user: User,
-    patient,
-    doctor_id: int,
-    start: datetime,
-    end: datetime,
-    reason: str = "",
-    notes: str = "",
-    source: str = "",
-    ip: str | None = None,
-) -> Appointment:
-    branch = patient.branch
-    doctor = _doctor_for_branch(doctor_id, branch.pk)
-    validate_times(start, end)
-    require_enabled_duration(branch.pk, _minutes(start, end), branch.name_ar)
-    require_working(doctor.pk, branch.pk, start, end)
-    appt = Appointment.objects.create(
-        branch=branch,
-        patient=patient,
-        doctor=doctor,
-        start=start,
-        end=end,
-        reason=reason.strip(),
-        notes=notes.strip(),
-        source=source,
-        status=Status.BOOKED,
-        created_by=user,
-        updated_by=user,
-    )
-    _claim(appt)
-    _close_waiting_entries(user, appt, ip)
     record_audit(
+        actor=user,
+        branch=branch,
         action=AuditAction.CREATE,
-        actor=user,
-        branch=branch,
-        object_type="appointment",
-        object_id=appt.pk,
-        after=snapshot(appt),
-        ip=ip,
+        resource_type="appointment",
+        resource_id=appt.pk,
+        summary=f"حجز موعد للمريض {patient.full_name}",
+        changes={
+            "patient_id": patient.pk,
+            "doctor_id": doctor.pk,
+            "clinic_id": clinic.pk if clinic else None,
+            "starts_at": start_utc.isoformat(),
+            "duration_minutes": duration_minutes,
+        },
+        trace_id=trace_id,
     )
     return appt
 
 
 @transaction.atomic
-def update_appointment(
-    *, user: User, appointment: Appointment, changes: dict[str, Any], ip: str | None = None
-) -> Appointment:
-    """Move (start/doctor), resize (end), or edit reason/notes."""
-    appt = _lock(user, appointment.pk)
-    if appt.status in CLOSED:
-        raise InvariantViolation("This appointment is closed.", code="appointment_closed")
-    before = snapshot(appt)
-    if "reason" in changes:
-        appt.reason = changes["reason"].strip()
-    if "notes" in changes:
-        appt.notes = changes["notes"].strip()
-    retime = {"start", "end", "doctor_id"} & set(changes)
-    if retime:
-        if "doctor_id" in changes and changes["doctor_id"] != appt.doctor_id:
-            appt.doctor = _doctor_for_branch(changes["doctor_id"], appt.branch_id)
-        appt.start = changes.get("start", appt.start)
-        appt.end = changes.get("end", appt.end)
-        validate_times(appt.start, appt.end)
-        require_enabled_duration(
-            appt.branch_id, _minutes(appt.start, appt.end), appt.branch.name_ar
-        )
-        require_working(appt.doctor_id, appt.branch_id, appt.start, appt.end)
-        if appt.status not in RELEASING:
-            _release(appt)
-            _claim(appt)
-    after = snapshot(appt)
-    if before == after:
-        return appt
-    appt.updated_by = user
-    appt.save()
-    record_audit(
-        action=AuditAction.UPDATE,
-        actor=user,
-        branch=appt.branch,
-        object_type="appointment",
-        object_id=appt.pk,
-        before={k: v for k, v in before.items() if before[k] != after[k]},
-        after={k: v for k, v in after.items() if before[k] != after[k]},
-        ip=ip,
-    )
-    return appt
-
-
-@transaction.atomic
-def set_status(
-    *, user: User, appointment: Appointment, status: str, ip: str | None = None
-) -> Appointment:
-    appt = _lock(user, appointment.pk)
-    if status not in Status.values or status not in TRANSITIONS[appt.status]:
-        raise InvariantViolation(
-            f"An appointment that is {appt.status} cannot become {status}.",
-            code="invalid_transition",
-            details={"from": appt.status, "to": status},
-        )
-    if status in CLINICAL_STATUSES and not user.has_permission_code(P.APPOINTMENTS_COMPLETE):
-        raise PermissionDeniedForRole(
-            "Only the clinical team can start or finish a visit.", code="clinical_status_only"
-        )
-    before = snapshot(appt)
-    if appt.status == Status.POSTPONED and status == Status.BOOKED:
-        if appt.postponed_to_id and (
-            not Appointment.objects.filter(
-                pk=appt.postponed_to_id, status__in=(Status.CANCELLED, Status.NOSHOW)
-            ).exists()
-        ):
-            raise InvariantViolation(
-                "This visit was postponed to a new time that is still active. "
-                "Cancel the new one first.",
-                code="replacement_is_live",
-            )
-        require_working(appt.doctor_id, appt.branch_id, appt.start, appt.end)
-        appt.status = status
-        _claim(appt)  # the old time may have been taken meanwhile: 409 slot_taken
-    else:
-        appt.status = status
-        if status in RELEASING:
-            _release(appt)
-    appt.updated_by = user
-    appt.save()
-    record_audit(
-        action=AuditAction.UPDATE,
-        actor=user,
-        branch=appt.branch,
-        object_type="appointment",
-        object_id=appt.pk,
-        before={"status": before["status"]},
-        after={"status": appt.status},
-        ip=ip,
-    )
-    return appt
-
-
-@transaction.atomic
-def postpone(
+def reschedule_appointment(
     *,
     user: User,
-    appointment: Appointment,
-    start: datetime,
-    end: datetime,
+    appointment_id: int,
+    starts_at: datetime | None = None,
+    duration_minutes: int | None = None,
     doctor_id: int | None = None,
-    ip: str | None = None,
-) -> tuple[Appointment, Appointment]:
-    """Postpone always lands somewhere: the old visit is marked postponed and the replacement is
-    booked in the same transaction. If the new slot is refused, nothing changes."""
-    old = _lock(user, appointment.pk)
-    if Status.POSTPONED not in TRANSITIONS[old.status]:
+    clinic_id: int | None = None,
+    clinic_provided: bool = False,
+    notes: str | None = None,
+    trace_id: str = "",
+) -> Appointment:
+    appt = get_appointment_in_branch(user=user, appointment_id=appointment_id)
+    new_doctor = _resolve_doctor(appt.branch, doctor_id) if doctor_id is not None else appt.doctor
+    new_clinic = _resolve_clinic(appt.branch, clinic_id) if clinic_provided else appt.clinic
+    new_start = starts_at if starts_at is not None else appt.starts_at
+    new_dur = duration_minutes if duration_minutes is not None else appt.duration_minutes
+
+    start_utc, end_utc = _validate_slot(
+        branch=appt.branch, doctor=new_doctor, starts_at=new_start, duration_minutes=new_dur
+    )
+    old_snapshot = {
+        "doctor_id": appt.doctor_id,
+        "clinic_id": appt.clinic_id,
+        "starts_at": appt.starts_at.isoformat(),
+        "duration_minutes": appt.duration_minutes,
+    }
+    appt.doctor = new_doctor
+    appt.clinic = new_clinic
+    appt.starts_at = start_utc
+    appt.ends_at = end_utc
+    appt.duration_minutes = new_dur
+    if notes is not None:
+        appt.notes = notes.strip()
+    appt.updated_by = user
+
+    try:
+        with transaction.atomic():
+            appt.save()
+    except IntegrityError as exc:
         raise InvariantViolation(
-            f"An appointment that is {old.status} cannot be postponed.",
-            code="invalid_transition",
-            details={"from": old.status, "to": Status.POSTPONED},
-        )
-    if (start, end) == (old.start, old.end) and (doctor_id in (None, old.doctor_id)):
-        raise ValidationFailed(
-            "Pick a different time for the postponed visit.",
-            field_errors={"start": ["Same time."]},
-            code="postpone_same_time",
-        )
-    before = {"status": old.status}
-    old.status = Status.POSTPONED
-    old.updated_by = user
-    _release(old)
-    old.save()
+            "يوجد تعارض مع حجز آخر في الوقت الجديد",
+            code="slot_conflict",
+            field_errors={"starts_at": ["هذه الفترة محجوزة بالفعل للطبيب أو العيادة"]},
+        ) from exc
+
     record_audit(
-        action=AuditAction.UPDATE,
         actor=user,
-        branch=old.branch,
-        object_type="appointment",
-        object_id=old.pk,
-        before=before,
-        after={"status": old.status},
-        ip=ip,
+        branch=appt.branch,
+        action=AuditAction.UPDATE,
+        resource_type="appointment",
+        resource_id=appt.pk,
+        summary="تعديل/نقل موعد",
+        changes={
+            "before": old_snapshot,
+            "after": {
+                "doctor_id": new_doctor.pk,
+                "clinic_id": new_clinic.pk if new_clinic else None,
+                "starts_at": start_utc.isoformat(),
+                "duration_minutes": new_dur,
+            },
+        },
+        trace_id=trace_id,
     )
-    new = create_appointment(
-        user=user,
-        patient=old.patient,
-        doctor_id=doctor_id or old.doctor_id,
-        start=start,
-        end=end,
-        reason=old.reason,
-        notes=old.notes,
-        ip=ip,
+    return appt
+
+
+@transaction.atomic
+def change_appointment_status(
+    *,
+    user: User,
+    appointment_id: int,
+    new_status: str,
+    postponed_to: datetime | None = None,
+    notes: str | None = None,
+    trace_id: str = "",
+) -> Appointment:
+    appt = get_appointment_in_branch(user=user, appointment_id=appointment_id)
+    if new_status not in AppointmentStatus.values:
+        raise ValidationFailed(
+            "حالة الموعد غير صالحة",
+            code="invalid_status",
+            field_errors={"status": ["اختر حالة من القائمة المعتمدة"]},
+        )
+    old_status = appt.status
+    if old_status == new_status and notes is None and postponed_to is None:
+        return appt
+
+    appt.status = new_status
+    if new_status == AppointmentStatus.POSTPONED:
+        appt.postponed_to = postponed_to
+    elif new_status in HOLDING_STATUSES:
+        appt.postponed_to = None
+    if notes is not None:
+        appt.notes = notes.strip()
+    appt.updated_by = user
+
+    try:
+        with transaction.atomic():
+            appt.save()
+    except IntegrityError as exc:
+        raise InvariantViolation(
+            "لا يمكن إعادة تفعيل هذا الموعد لوجود حجز آخر في نفس الوقت",
+            code="slot_conflict",
+        ) from exc
+
+    record_audit(
+        actor=user,
+        branch=appt.branch,
+        action=AuditAction.STATUS_CHANGE,
+        resource_type="appointment",
+        resource_id=appt.pk,
+        summary=f"تغيير حالة الموعد إلى {new_status}",
+        changes={"from": old_status, "to": new_status},
+        trace_id=trace_id,
     )
-    old.postponed_to = new
-    old.save()
-    return old, new
+    return appt
+
+
+@transaction.atomic
+def soft_delete_appointment(*, user: User, appointment_id: int, trace_id: str = "") -> None:
+    appt = get_appointment_in_branch(user=user, appointment_id=appointment_id)
+    appt.soft_delete(by=user)
+    record_audit(
+        actor=user,
+        branch=appt.branch,
+        action=AuditAction.DELETE,
+        resource_type="appointment",
+        resource_id=appt.pk,
+        summary="حذف موعد",
+        trace_id=trace_id,
+    )

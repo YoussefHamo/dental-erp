@@ -1,143 +1,136 @@
-"""The daily waitlist: first in, first served, with a visible order number (spec 04)."""
+"""Daily FIFO waitlist services."""
 
 from __future__ import annotations
 
 from datetime import date, datetime
 
-from django.db import IntegrityError, transaction
+from django.db import transaction
 
-from apps.appointments.models import WaitlistEntry, WaitlistStatus
-from apps.appointments.services import booking
-from apps.appointments.services.schedule import to_local
+from apps.appointments.models import (
+    ALLOWED_DURATIONS,
+    Appointment,
+    WaitlistEntry,
+    WaitlistStatus,
+)
+from apps.appointments.selectors import get_waitlist_entry_in_branch
+from apps.appointments.services.booking import book_appointment
 from apps.core.errors import InvariantViolation, NotFoundInBranch, ValidationFailed
-from apps.core.models import AuditAction, User
-from apps.core.selectors import for_user
+from apps.core.models import AuditAction, RoleCode, User
+from apps.core.permissions import require_branch_access
 from apps.core.services.audit import record_audit
-
-
-def _entry_snapshot(e: WaitlistEntry) -> dict:
-    return {
-        "patient_id": e.patient_id,
-        "date": e.date.isoformat(),
-        "preferred_doctor_id": e.preferred_doctor_id,
-        "note": e.note,
-        "status": e.status,
-    }
+from apps.patients.selectors import get_patient_for_booking
 
 
 @transaction.atomic
 def add_to_waitlist(
     *,
     user: User,
-    patient,
-    day: date,
-    preferred_doctor_id: int | None = None,
-    note: str = "",
-    ip: str | None = None,
+    branch_id: int,
+    patient_id: int,
+    wait_date: date,
+    duration_minutes: int = 30,
+    doctor_id: int | None = None,
+    notes: str = "",
+    trace_id: str = "",
 ) -> WaitlistEntry:
-    if preferred_doctor_id is not None:
-        booking._doctor_for_branch(preferred_doctor_id, patient.branch_id)
-    try:
-        with transaction.atomic():
-            entry = WaitlistEntry.objects.create(
-                branch=patient.branch,
-                patient=patient,
-                date=day,
-                preferred_doctor_id=preferred_doctor_id,
-                note=note.strip(),
-                created_by=user,
-                updated_by=user,
-            )
-    except IntegrityError as exc:
-        raise InvariantViolation(
-            "This patient is already on that day's waitlist.", code="already_waiting"
-        ) from exc
+    branch = require_branch_access(user, branch_id)
+    patient = get_patient_for_booking(user=user, patient_id=patient_id, branch_id=branch.pk)
+    if duration_minutes not in ALLOWED_DURATIONS:
+        raise ValidationFailed(
+            "مدة الموعد غير مسموحة",
+            code="invalid_duration",
+            field_errors={"duration_minutes": ["المدد المتاحة: 15، 30، 45، 60، 90، 120 دقيقة"]},
+        )
+
+    doctor: User | None = None
+    if doctor_id is not None:
+        doctor = User.objects.filter(
+            pk=doctor_id, is_active=True, role=RoleCode.DOCTOR, branches=branch
+        ).first()
+        if doctor is None:
+            raise NotFoundInBranch("الطبيب غير موجود في هذا الفرع", code="doctor_not_found")
+
+    entry = WaitlistEntry.objects.create(
+        branch=branch,
+        patient=patient,
+        doctor=doctor,
+        wait_date=wait_date,
+        duration_minutes=duration_minutes,
+        notes=(notes or "").strip(),
+        status=WaitlistStatus.WAITING,
+        created_by=user,
+        updated_by=user,
+    )
     record_audit(
-        action=AuditAction.CREATE,
         actor=user,
-        branch=entry.branch,
-        object_type="waitlist_entry",
-        object_id=entry.pk,
-        after=_entry_snapshot(entry),
-        ip=ip,
+        branch=branch,
+        action=AuditAction.CREATE,
+        resource_type="waitlist_entry",
+        resource_id=entry.pk,
+        summary=f"إضافة لقائمة الانتظار: {patient.full_name}",
+        changes={"wait_date": wait_date.isoformat(), "duration_minutes": duration_minutes},
+        trace_id=trace_id,
     )
-    return entry
-
-
-def _lock(user: User, pk: int) -> WaitlistEntry:
-    entry = (
-        for_user(WaitlistEntry.objects.select_for_update(of=("self",)), user)
-        .select_related("patient", "branch")
-        .filter(pk=pk)
-        .first()
-    )
-    if entry is None:
-        raise NotFoundInBranch("Not found.")
-    if entry.status != WaitlistStatus.WAITING:
-        raise InvariantViolation("This entry is no longer waiting.", code="not_waiting")
     return entry
 
 
 @transaction.atomic
-def remove_from_waitlist(*, user: User, entry: WaitlistEntry, ip: str | None = None) -> None:
-    entry = _lock(user, entry.pk)
-    before = _entry_snapshot(entry)
+def remove_from_waitlist(*, user: User, entry_id: int, trace_id: str = "") -> WaitlistEntry:
+    entry = get_waitlist_entry_in_branch(user=user, entry_id=entry_id)
+    if entry.status != WaitlistStatus.WAITING:
+        raise InvariantViolation("العنصر لم يعد في قائمة الانتظار", code="waitlist_not_waiting")
     entry.status = WaitlistStatus.REMOVED
     entry.updated_by = user
-    entry.save()
+    entry.save(update_fields=["status", "updated_by", "updated_at"])
     record_audit(
-        action=AuditAction.UPDATE,
         actor=user,
         branch=entry.branch,
-        object_type="waitlist_entry",
-        object_id=entry.pk,
-        before={"status": before["status"]},
-        after={"status": entry.status},
-        ip=ip,
+        action=AuditAction.DELETE,
+        resource_type="waitlist_entry",
+        resource_id=entry.pk,
+        summary="إزالة من قائمة الانتظار",
+        trace_id=trace_id,
     )
+    return entry
 
 
 @transaction.atomic
-def promote(
+def promote_waitlist_entry(
     *,
     user: User,
-    entry: WaitlistEntry,
+    entry_id: int,
     doctor_id: int,
-    start: datetime,
-    end: datetime,
-    reason: str = "",
-    ip: str | None = None,
-):
-    """Turn a waiting entry into a booking. Either both happen or neither: if the slot is taken
-    the person stays on the list."""
-    entry = _lock(user, entry.pk)
-    if to_local(start).date() != entry.date:
-        raise ValidationFailed(
-            "The slot must be on the day the patient is waiting for.",
-            field_errors={"start": ["Wrong day."]},
-            code="wrong_day",
-        )
-    appt = booking.create_appointment(
+    starts_at: datetime,
+    duration_minutes: int | None = None,
+    clinic_id: int | None = None,
+    trace_id: str = "",
+) -> Appointment:
+    entry = get_waitlist_entry_in_branch(user=user, entry_id=entry_id)
+    if entry.status != WaitlistStatus.WAITING:
+        raise InvariantViolation("تم التعامل مع هذا الطلب مسبقاً", code="waitlist_not_waiting")
+    appt = book_appointment(
         user=user,
-        patient=entry.patient,
+        branch_id=entry.branch_id,
+        patient_id=entry.patient_id,
         doctor_id=doctor_id,
-        start=start,
-        end=end,
-        reason=reason or entry.note,
-        ip=ip,
+        starts_at=starts_at,
+        duration_minutes=duration_minutes or entry.duration_minutes,
+        clinic_id=clinic_id,
+        notes=entry.notes,
+        trace_id=trace_id,
     )
-    entry.status = WaitlistStatus.BOOKED
-    entry.appointment = appt
+    entry.status = WaitlistStatus.PROMOTED
+    entry.promoted_appointment = appt
     entry.updated_by = user
-    entry.save()
+    entry.save(update_fields=["status", "promoted_appointment", "updated_by", "updated_at"])
     record_audit(
-        action=AuditAction.UPDATE,
         actor=user,
         branch=entry.branch,
-        object_type="waitlist_entry",
-        object_id=entry.pk,
-        before={"status": WaitlistStatus.WAITING},
-        after={"status": entry.status, "appointment_id": appt.pk},
-        ip=ip,
+        action=AuditAction.STATUS_CHANGE,
+        resource_type="waitlist_entry",
+        resource_id=entry.pk,
+        summary="ترقية عنصر انتظار لموعد",
+        changes={"appointment_id": appt.pk},
+        trace_id=trace_id,
     )
     return appt

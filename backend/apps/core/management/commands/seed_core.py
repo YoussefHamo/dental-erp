@@ -1,12 +1,11 @@
 from django.core.management.base import BaseCommand
 
-from apps.core.services.bootstrap import ensure_center_and_branches, sync_roles
+from apps.core.services.bootstrap import ensure_center_and_branches
 
 
 class Command(BaseCommand):
-    help = "Create the center, the six branches and the roles. Safe to run repeatedly."
+    help = "Seed the single center and the 6 fixed branches idempotently."
 
     def handle(self, *args, **options):
         ensure_center_and_branches()
-        sync_roles()
-        self.stdout.write("core seed ok")
+        self.stdout.write(self.style.SUCCESS("core seed ok"))
