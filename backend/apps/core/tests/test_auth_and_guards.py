@@ -121,7 +121,7 @@ def test_csrf_required_on_session_write(make_user):
     assert with_csrf.status_code == 200
 
     # Logout without CSRF header must also be rejected
-    res = csrf_client.post("/api/v1/auth/logout/")
+    res = csrf_client.post("/api/v1/auth/logout/", data={}, content_type="application/json")
     assert res.status_code == 403
 
 
