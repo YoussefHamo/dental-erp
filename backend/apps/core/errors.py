@@ -1,49 +1,42 @@
-"""Domain errors (ARCHITECTURE.md s6). Services raise these; one handler maps them."""
+"""Domain exception hierarchy mapped to the unified API error envelope."""
 
 from __future__ import annotations
 
 
 class DomainError(Exception):
-    status_code = 400
     default_code = "domain_error"
+    default_status = 400
 
     def __init__(
         self,
-        message: str = "",
+        message: str,
         *,
         code: str | None = None,
+        status_code: int | None = None,
         field_errors: dict[str, list[str]] | None = None,
-        details: dict | None = None,
     ) -> None:
-        super().__init__(message or self.default_code)
-        self.message = message or self.default_code
+        super().__init__(message)
+        self.message = message
         self.code = code or self.default_code
+        self.status_code = status_code if status_code is not None else self.default_status
         self.field_errors = field_errors or {}
-        self.details = details or {}
 
 
 class ValidationFailed(DomainError):
-    status_code = 400
-    default_code = "validation_failed"
+    default_code = "validation_error"
+    default_status = 400
 
 
-class PermissionDeniedForRole(DomainError):
-    status_code = 403
+class PermissionDeniedError(DomainError):
     default_code = "permission_denied"
+    default_status = 403
 
 
 class NotFoundInBranch(DomainError):
-    """Also used for records outside the caller's branches: never leak existence."""
-
-    status_code = 404
     default_code = "not_found"
+    default_status = 404
 
 
 class InvariantViolation(DomainError):
-    status_code = 409
-    default_code = "invariant_violation"
-
-
-class InvalidCredentials(DomainError):
-    status_code = 401
-    default_code = "invalid_credentials"
+    default_code = "conflict"
+    default_status = 409

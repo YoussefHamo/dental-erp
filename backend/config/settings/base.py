@@ -53,12 +53,6 @@ INSTALLED_APPS = [
     "apps.core",
     "apps.patients",
     "apps.appointments",
-    "apps.crm",
-    "apps.billing",
-    "apps.insurance",
-    "apps.chart",
-    "apps.home",
-    "apps.reports",
 ]
 
 MIDDLEWARE = [
@@ -71,7 +65,6 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "apps.core.middleware.AbsoluteSessionTimeoutMiddleware",
-    "apps.core.middleware.MustChangePasswordMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 

@@ -1,321 +1,330 @@
+"""Appointments, waitlist, and schedule-settings API views."""
+
 from __future__ import annotations
 
-from rest_framework.generics import GenericAPIView
-from rest_framework.response import Response
+from datetime import datetime
 
-from apps.appointments import selectors
+from rest_framework import status
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
 from apps.appointments.api.serializers import (
     AppointmentCreateSerializer,
+    AppointmentOutSerializer,
+    AppointmentStatusSerializer,
     AppointmentUpdateSerializer,
-    PostponeSerializer,
-    PromoteSerializer,
-    ScheduleQuerySerializer,
-    StatusSerializer,
+    BranchHoursInSerializer,
+    BranchHoursOutSerializer,
+    ClinicInSerializer,
+    ClinicOutSerializer,
+    DoctorScheduleInSerializer,
+    DoctorScheduleOutSerializer,
     WaitlistCreateSerializer,
-    appointment_out,
-    schedule_out,
-    waitlist_out,
+    WaitlistOutSerializer,
+    WaitlistPromoteSerializer,
 )
-from apps.appointments.services import booking, counters, waitlist
-from apps.billing.models import Shift
-from apps.core.api.exception_handler import client_ip
-from apps.core.errors import NotFoundInBranch, PermissionDeniedForRole, ValidationFailed
-from apps.core.permissions import RolePermission
+from apps.appointments.selectors import (
+    CAIRO_TZ,
+    get_appointment_in_branch,
+    get_branch_settings,
+    get_day_schedule,
+)
+from apps.appointments.services.booking import (
+    book_appointment,
+    change_appointment_status,
+    reschedule_appointment,
+    soft_delete_appointment,
+)
+from apps.appointments.services.settings import (
+    create_or_update_clinic,
+    upsert_branch_hours,
+    upsert_doctor_schedule,
+)
+from apps.appointments.services.waitlist import (
+    add_to_waitlist,
+    promote_waitlist_entry,
+    remove_from_waitlist,
+)
+from apps.core.params import parse_iso_date, parse_positive_int
+from apps.core.permissions import require_permission
 from apps.core.permissions_registry import P
-from apps.patients.services.cards import card_warnings
-from apps.patients.services.patients import get_patient_for_user
 
 
-class ScheduleView(GenericAPIView):
-    permission_classes = [RolePermission]
-    permission_map = {"GET": P.APPOINTMENTS_READ}
-    serializer_class = ScheduleQuerySerializer
+def _day_payload(data: dict) -> dict:
+    bh = data["branch_hours"]
+    return {
+        "branch": {
+            "id": data["branch"].pk,
+            "code": data["branch"].code,
+            "name_ar": data["branch"].name_ar,
+        },
+        "date": data["date"].isoformat(),
+        "branch_hours": BranchHoursOutSerializer(bh).data if bh else None,
+        "clinics": ClinicOutSerializer(data["clinics"], many=True).data,
+        "doctors": [
+            {
+                "id": item["doctor"].pk,
+                "employee_id": item["doctor"].employee_id,
+                "full_name": item["doctor"].full_name,
+                "schedule": DoctorScheduleOutSerializer(item["schedule"]).data
+                if item["schedule"]
+                else None,
+            }
+            for item in data["doctors"]
+        ],
+        "appointments": AppointmentOutSerializer(data["appointments"], many=True).data,
+        "waitlist": WaitlistOutSerializer(data["waitlist"], many=True).data,
+        "freed_slots_count": data["freed_slots_count"],
+    }
 
-    def get(self, request):
-        query = ScheduleQuerySerializer(data=request.query_params)
-        query.is_valid(raise_exception=True)
-        day = query.validated_data["date"]
-        branch = selectors.branch_for_schedule(request.user, query.validated_data.get("branch"))
-        if branch is None:
-            raise NotFoundInBranch("Not found.")
-        counter = counters.resolve_counter(
-            request.user, branch.pk, query.validated_data.get("counter")
-        )
-        data = selectors.day_schedule(request.user, branch, day, counter)
-        return Response(
-            schedule_out(
-                branch,
-                day,
-                data,
-                counters=[
-                    counters.counter_out(row) for row in counters.counters_in_branch(branch.pk)
-                ],
-                my_counter_id=counters.shift_counter_id(request.user, branch.pk),
-            )
-        )
 
-
-class CounterPickerView(GenericAPIView):
-    """The branch's counters, names only, for the shift screen.
-
-    Anyone who can read the day view may see them: the counter is where a person says they are
-    sitting when they open a shift, and it grants nothing.
-    """
-
-    permission_classes = [RolePermission]
-    permission_map = {"GET": P.APPOINTMENTS_READ}
+class DayScheduleView(APIView):
+    permission_classes = [require_permission(P.APPOINTMENTS_VIEW)]
 
     def get(self, request):
-        raw = request.query_params.get("branch")
-        branch = selectors.branch_for_schedule(
-            request.user, int(raw) if raw and raw.isdigit() else None
+        branch_id = parse_positive_int(request.query_params.get("branch"), "branch", required=True)
+        assert branch_id is not None
+        day = (
+            parse_iso_date(request.query_params.get("date"), "date")
+            or datetime.now(CAIRO_TZ).date()
         )
-        if branch is None:
-            raise NotFoundInBranch("Not found.")
-        # The switcher wants "كاونتر 1 · منى", so each counter says whether a drawer is open on it
-        # and who stands there (Youssef, 6 Dec). Names and the open shift only, no money.
-        open_by_counter = {
-            shift.counter_id: shift
-            for shift in Shift.objects.filter(
-                branch_id=branch.pk, closed_at__isnull=True, counter__isnull=False
-            )
-            .select_related("user")
-            .order_by("opened_at")
-        }
+        data = get_day_schedule(user=request.user, branch_id=branch_id, day=day)
+        return Response(_day_payload(data))
+
+
+class AppointmentListCreateView(APIView):
+    def get_permissions(self):
+        if self.request.method == "POST":
+            return [require_permission(P.APPOINTMENTS_BOOK)()]
+        return [require_permission(P.APPOINTMENTS_VIEW)()]
+
+    def post(self, request):
+        ser = AppointmentCreateSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        d = ser.validated_data
+        appt = book_appointment(
+            user=request.user,
+            branch_id=d["branch"],
+            patient_id=d["patient"],
+            doctor_id=d["doctor"],
+            clinic_id=d["clinic"],
+            starts_at=d["starts_at"],
+            duration_minutes=d["duration_minutes"],
+            notes=d["notes"],
+            trace_id=getattr(request, "trace_id", ""),
+        )
+        return Response(AppointmentOutSerializer(appt).data, status=status.HTTP_201_CREATED)
+
+
+class AppointmentDetailView(APIView):
+    def get_permissions(self):
+        if self.request.method == "GET":
+            return [require_permission(P.APPOINTMENTS_VIEW)()]
+        return [require_permission(P.APPOINTMENTS_BOOK)()]
+
+    def get(self, request, appointment_id: int):
+        appt = get_appointment_in_branch(user=request.user, appointment_id=appointment_id)
+        return Response(AppointmentOutSerializer(appt).data)
+
+    def patch(self, request, appointment_id: int):
+        ser = AppointmentUpdateSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        d = ser.validated_data
+        appt = reschedule_appointment(
+            user=request.user,
+            appointment_id=appointment_id,
+            starts_at=d.get("starts_at"),
+            duration_minutes=d.get("duration_minutes"),
+            doctor_id=d.get("doctor"),
+            clinic_id=d.get("clinic"),
+            clinic_provided="clinic" in d,
+            notes=d.get("notes"),
+            trace_id=getattr(request, "trace_id", ""),
+        )
+        return Response(AppointmentOutSerializer(appt).data)
+
+    def delete(self, request, appointment_id: int):
+        soft_delete_appointment(
+            user=request.user,
+            appointment_id=appointment_id,
+            trace_id=getattr(request, "trace_id", ""),
+        )
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AppointmentStatusView(APIView):
+    permission_classes = [require_permission(P.APPOINTMENTS_MANAGE_STATUS)]
+
+    def post(self, request, appointment_id: int):
+        ser = AppointmentStatusSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        d = ser.validated_data
+        appt = change_appointment_status(
+            user=request.user,
+            appointment_id=appointment_id,
+            new_status=d["status"],
+            postponed_to=d["postponed_to"],
+            notes=d["notes"],
+            trace_id=getattr(request, "trace_id", ""),
+        )
+        return Response(AppointmentOutSerializer(appt).data)
+
+
+class WaitlistCreateView(APIView):
+    permission_classes = [require_permission(P.APPOINTMENTS_BOOK)]
+
+    def post(self, request):
+        ser = WaitlistCreateSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        d = ser.validated_data
+        entry = add_to_waitlist(
+            user=request.user,
+            branch_id=d["branch"],
+            patient_id=d["patient"],
+            doctor_id=d["doctor"],
+            wait_date=d["wait_date"],
+            duration_minutes=d["duration_minutes"],
+            notes=d["notes"],
+            trace_id=getattr(request, "trace_id", ""),
+        )
         return Response(
-            [
-                {
-                    "id": row.pk,
-                    "name": row.name_ar,
-                    "open_shift": None
-                    if row.pk not in open_by_counter
-                    else {
-                        "id": open_by_counter[row.pk].pk,
-                        "user": {
-                            "id": open_by_counter[row.pk].user_id,
-                            "full_name": open_by_counter[row.pk].user.full_name,
-                        },
-                    },
-                }
-                for row in counters.counters_in_branch(branch.pk)
-            ]
+            WaitlistOutSerializer({"entry": entry, "position": 0}).data,
+            status=status.HTTP_201_CREATED,
         )
 
 
-PATIENT_APPOINTMENTS_MAX = 200
+class WaitlistDeleteView(APIView):
+    permission_classes = [require_permission(P.APPOINTMENTS_BOOK)]
 
-
-class PatientAppointmentsView(GenericAPIView):
-    """The Appointments tab of the patient file. Another branch's patient is a 404."""
-
-    permission_classes = [RolePermission]
-    permission_map = {"GET": P.APPOINTMENTS_READ}
-
-    def get(self, request, pk):
-        patient = get_patient_for_user(request.user, pk)
-        total, rows = selectors.appointments_of_patient(
-            request.user, patient.pk, PATIENT_APPOINTMENTS_MAX
+    def delete(self, request, entry_id: int):
+        remove_from_waitlist(
+            user=request.user, entry_id=entry_id, trace_id=getattr(request, "trace_id", "")
         )
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class WaitlistPromoteView(APIView):
+    permission_classes = [require_permission(P.APPOINTMENTS_BOOK)]
+
+    def post(self, request, entry_id: int):
+        ser = WaitlistPromoteSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        d = ser.validated_data
+        appt = promote_waitlist_entry(
+            user=request.user,
+            entry_id=entry_id,
+            doctor_id=d["doctor"],
+            clinic_id=d["clinic"],
+            starts_at=d["starts_at"],
+            duration_minutes=d["duration_minutes"],
+            trace_id=getattr(request, "trace_id", ""),
+        )
+        return Response(AppointmentOutSerializer(appt).data, status=status.HTTP_201_CREATED)
+
+
+class BranchSettingsView(APIView):
+    permission_classes = [require_permission(P.APPOINTMENTS_SETTINGS)]
+
+    def get(self, request, branch_id: int):
+        data = get_branch_settings(user=request.user, branch_id=branch_id)
         return Response(
             {
-                "count": total,
-                "limit": PATIENT_APPOINTMENTS_MAX,
-                "results": [appointment_out(a) for a in rows],
+                "branch": {
+                    "id": data["branch"].pk,
+                    "code": data["branch"].code,
+                    "name_ar": data["branch"].name_ar,
+                },
+                "branch_hours": [
+                    BranchHoursOutSerializer(h).data
+                    if h
+                    else {"weekday": i, "is_closed": False, "open_time": None, "close_time": None}
+                    for i, h in enumerate(data["branch_hours"])
+                ],
+                "clinics": ClinicOutSerializer(data["clinics"], many=True).data,
+                "doctors": [
+                    {"id": d.pk, "employee_id": d.employee_id, "full_name": d.full_name}
+                    for d in data["doctors"]
+                ],
+                "doctor_schedules": DoctorScheduleOutSerializer(
+                    data["doctor_schedules"], many=True
+                ).data,
             }
         )
 
 
-class AppointmentCreateView(GenericAPIView):
-    permission_classes = [RolePermission]
-    permission_map = {"POST": P.APPOINTMENTS_WRITE}
-    serializer_class = AppointmentCreateSerializer
+class BranchHoursView(APIView):
+    permission_classes = [require_permission(P.APPOINTMENTS_SETTINGS)]
 
-    def post(self, request):
-        data = AppointmentCreateSerializer(data=request.data)
-        data.is_valid(raise_exception=True)
-        v = data.validated_data
-        patient = get_patient_for_user(request.user, v["patient"])
-        source = v.get("source", "")
-        if source:
-            # A booking stamped as coming from the CRM needs the capability for that channel.
-            needed = P.CRM_CALL_CENTRE if source == "call_centre" else P.CRM_MODERATION
-            if not request.user.has_permission_code(needed):
-                raise PermissionDeniedForRole(
-                    "الحجز ده مش من صلاحيتك.", code="crm_channel_not_allowed"
-                )
-        appt = booking.create_appointment(
+    def put(self, request, branch_id: int):
+        ser = BranchHoursInSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        d = ser.validated_data
+        hours = upsert_branch_hours(
             user=request.user,
-            patient=patient,
-            doctor_id=v["doctor"],
-            start=v["start"],
-            end=v["end"],
-            reason=v["reason"],
-            notes=v["notes"],
-            source=source,
-            ip=client_ip(request),
+            branch_id=branch_id,
+            weekday=d["weekday"],
+            is_closed=d["is_closed"],
+            open_time=d["open_time"],
+            close_time=d["close_time"],
+            trace_id=getattr(request, "trace_id", ""),
         )
-        out = appointment_out(_reload(request, appt.pk))
-        # Warnings, never a refusal: the booking is already made (Youssef, 7 Dec).
-        out["warnings"] = card_warnings(patient)
-        return Response(out, status=201)
+        return Response(BranchHoursOutSerializer(hours).data)
 
 
-def _reload(request, pk):
-    appt = selectors.appointments_for_user(request.user).filter(pk=pk).first()
-    if appt is None:
-        raise NotFoundInBranch("Not found.")
-    return appt
+class BranchClinicsView(APIView):
+    permission_classes = [require_permission(P.APPOINTMENTS_SETTINGS)]
 
-
-class AppointmentDetailView(GenericAPIView):
-    permission_classes = [RolePermission]
-    permission_map = {"GET": P.APPOINTMENTS_READ, "PATCH": P.APPOINTMENTS_WRITE}
-    serializer_class = AppointmentUpdateSerializer
-
-    def get(self, request, pk):
-        return Response(appointment_out(_reload(request, pk)))
-
-    def patch(self, request, pk):
-        appt = _reload(request, pk)
-        data = AppointmentUpdateSerializer(data=request.data)
-        data.is_valid(raise_exception=True)
-        changes = dict(data.validated_data)
-        if "doctor" in changes:
-            changes["doctor_id"] = changes.pop("doctor")
-        booking.update_appointment(
-            user=request.user, appointment=appt, changes=changes, ip=client_ip(request)
-        )
-        return Response(appointment_out(_reload(request, pk)))
-
-
-class AppointmentStatusView(GenericAPIView):
-    permission_classes = [RolePermission]
-    # Reading rights suffice to reach the view; set_status enforces who may take which step.
-    # POST and PATCH both land here: it is one field of one sub-resource, and a client that spells
-    # it PATCH must not be answered with a permission error the person cannot act on.
-    permission_map = {"POST": P.APPOINTMENTS_READ, "PATCH": P.APPOINTMENTS_READ}
-    serializer_class = StatusSerializer
-
-    def patch(self, request, pk):
-        return self.post(request, pk)
-
-    def post(self, request, pk):
-        appt = _reload(request, pk)
-        data = StatusSerializer(data=request.data)
-        data.is_valid(raise_exception=True)
-        new = data.validated_data["status"]
-        if new == "postponed":
-            raise ValidationFailed(
-                "Postponing needs a new date and time: use the postpone action.",
-                field_errors={"status": ["Use postpone."]},
-                code="postpone_needs_new_slot",
-            )
-        from apps.appointments.models import CLINICAL_STATUSES
-
-        if new not in CLINICAL_STATUSES and not request.user.has_permission_code(
-            P.APPOINTMENTS_WRITE
-        ):
-            from apps.core.errors import PermissionDeniedForRole
-
-            raise PermissionDeniedForRole("Not allowed.", code="permission_denied")
-        booking.set_status(user=request.user, appointment=appt, status=new, ip=client_ip(request))
-        return Response(appointment_out(_reload(request, pk)))
-
-
-class AppointmentPostponeView(GenericAPIView):
-    permission_classes = [RolePermission]
-    permission_map = {"POST": P.APPOINTMENTS_WRITE}
-    serializer_class = PostponeSerializer
-
-    def post(self, request, pk):
-        appt = _reload(request, pk)
-        data = PostponeSerializer(data=request.data)
-        data.is_valid(raise_exception=True)
-        v = data.validated_data
-        old, new = booking.postpone(
+    def post(self, request, branch_id: int):
+        ser = ClinicInSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        d = ser.validated_data
+        clinic = create_or_update_clinic(
             user=request.user,
-            appointment=appt,
-            start=v["start"],
-            end=v["end"],
-            doctor_id=v.get("doctor"),
-            ip=client_ip(request),
+            branch_id=branch_id,
+            name=d["name"],
+            display_order=d["display_order"],
+            is_active=d["is_active"],
+            trace_id=getattr(request, "trace_id", ""),
         )
-        return Response(
-            {
-                "postponed": appointment_out(_reload(request, old.pk)),
-                "replacement": appointment_out(_reload(request, new.pk)),
-            },
-            status=201,
-        )
+        return Response(ClinicOutSerializer(clinic).data, status=status.HTTP_201_CREATED)
 
 
-class WaitlistCreateView(GenericAPIView):
-    permission_classes = [RolePermission]
-    permission_map = {"POST": P.APPOINTMENTS_WRITE}
-    serializer_class = WaitlistCreateSerializer
+class BranchClinicDetailView(APIView):
+    permission_classes = [require_permission(P.APPOINTMENTS_SETTINGS)]
 
-    def post(self, request):
-        data = WaitlistCreateSerializer(data=request.data)
-        data.is_valid(raise_exception=True)
-        v = data.validated_data
-        patient = get_patient_for_user(request.user, v["patient"])
-        entry = waitlist.add_to_waitlist(
+    def patch(self, request, branch_id: int, clinic_id: int):
+        ser = ClinicInSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        d = ser.validated_data
+        clinic = create_or_update_clinic(
             user=request.user,
-            patient=patient,
-            day=v["date"],
-            preferred_doctor_id=v.get("preferred_doctor"),
-            note=v["note"],
-            ip=client_ip(request),
+            branch_id=branch_id,
+            clinic_id=clinic_id,
+            name=d["name"],
+            display_order=d["display_order"],
+            is_active=d["is_active"],
+            trace_id=getattr(request, "trace_id", ""),
         )
-        position = (
-            selectors.waitlist_for_user(request.user)
-            .filter(
-                branch=entry.branch,
-                date=entry.date,
-                status="waiting",
-                created_at__lte=entry.created_at,
-            )
-            .count()
-        )
-        return Response(waitlist_out(entry, position), status=201)
+        return Response(ClinicOutSerializer(clinic).data)
 
 
-def _entry(request, pk):
-    entry = selectors.waitlist_for_user(request.user).filter(pk=pk).first()
-    if entry is None:
-        raise NotFoundInBranch("Not found.")
-    return entry
+class BranchDoctorScheduleView(APIView):
+    permission_classes = [require_permission(P.APPOINTMENTS_SETTINGS)]
 
-
-class WaitlistDetailView(GenericAPIView):
-    permission_classes = [RolePermission]
-    permission_map = {"DELETE": P.APPOINTMENTS_WRITE}
-    serializer_class = WaitlistCreateSerializer
-
-    def delete(self, request, pk):
-        waitlist.remove_from_waitlist(
-            user=request.user, entry=_entry(request, pk), ip=client_ip(request)
-        )
-        return Response(status=204)
-
-
-class WaitlistPromoteView(GenericAPIView):
-    permission_classes = [RolePermission]
-    permission_map = {"POST": P.APPOINTMENTS_WRITE}
-    serializer_class = PromoteSerializer
-
-    def post(self, request, pk):
-        entry = _entry(request, pk)
-        data = PromoteSerializer(data=request.data)
-        data.is_valid(raise_exception=True)
-        v = data.validated_data
-        appt = waitlist.promote(
+    def put(self, request, branch_id: int):
+        ser = DoctorScheduleInSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        d = ser.validated_data
+        sched = upsert_doctor_schedule(
             user=request.user,
-            entry=entry,
-            doctor_id=v["doctor"],
-            start=v["start"],
-            end=v["end"],
-            reason=v["reason"],
-            ip=client_ip(request),
+            branch_id=branch_id,
+            doctor_id=d["doctor"],
+            weekday=d["weekday"],
+            clinic_id=d["clinic"],
+            start_time=d["start_time"],
+            end_time=d["end_time"],
+            break_start=d["break_start"],
+            break_end=d["break_end"],
+            trace_id=getattr(request, "trace_id", ""),
         )
-        return Response(appointment_out(_reload(request, appt.pk)), status=201)
+        return Response(DoctorScheduleOutSerializer(sched).data)

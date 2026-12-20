@@ -1,12 +1,18 @@
-import { http } from "../../lib/http";
-import type { LoginValues } from "./schema";
-import type { Me } from "./types";
+import { apiFetch } from "../../lib/http";
+import type { UserInfo } from "./types";
 
 export const authKeys = {
-  me: () => ["auth", "me"] as const,
+  me: ["auth", "me"] as const,
 };
 
-export const fetchCsrf = () => http.get<{ detail: string }>("/auth/csrf/");
-export const fetchMe = () => http.get<Me>("/auth/me/");
-export const postLogin = (values: LoginValues) => http.post<Me>("/auth/login/", values);
-export const postLogout = () => http.post<void>("/auth/logout/");
+export function fetchMe(): Promise<UserInfo> {
+  return apiFetch<UserInfo>("/api/v1/auth/me/");
+}
+
+export function loginRequest(payload: { identifier: string; password: string }): Promise<UserInfo> {
+  return apiFetch<UserInfo>("/api/v1/auth/login/", { method: "POST", body: payload });
+}
+
+export function logoutRequest(): Promise<{ status: string }> {
+  return apiFetch<{ status: string }>("/api/v1/auth/logout/", { method: "POST" });
+}

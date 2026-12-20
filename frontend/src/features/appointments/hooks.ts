@@ -1,94 +1,218 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { ApiError } from "../../lib/http";
-import * as api from "./api";
-import type { Appointment, BookingSource, DaySchedule, SlotBody, Status } from "./types";
+import type { AppointmentStatusCode } from "../../design-system/StatusBadge";
+import {
+  addWaitlistApi,
+  appointmentKeys,
+  changeStatusApi,
+  createAppointmentApi,
+  createClinicApi,
+  createPatientApi,
+  deleteAppointmentApi,
+  fetchBranchSettingsApi,
+  fetchDaySchedule,
+  promoteWaitlistApi,
+  removeWaitlistApi,
+  saveBranchHoursApi,
+  saveDoctorScheduleApi,
+  searchPatientsApi,
+  updateAppointmentApi,
+  updateClinicApi,
+} from "./api";
+import type { BranchHoursItem } from "./types";
 
-export const usePatientAppointments = (patient: number, enabled: boolean) =>
-  useQuery({ queryKey: ["patient-appointments", patient], queryFn: () => api.fetchPatientAppointments(patient), enabled, retry: false });
-
-export function useSchedule(
-  branch: number | undefined,
-  day: string,
-  counter?: string | null,
-  enabled = true,
-) {
-  return useQuery<DaySchedule, ApiError>({
-    queryKey: api.scheduleKey(branch ?? 0, day, counter),
-    queryFn: () => api.fetchSchedule(branch as number, day, counter),
-    enabled: branch !== undefined && enabled,
-    refetchInterval: 60_000,
+export function useDaySchedule(branchId: number, date: string) {
+  return useQuery({
+    queryKey: appointmentKeys.day(branchId, date),
+    queryFn: () => fetchDaySchedule(branchId, date),
+    enabled: branchId > 0,
+    refetchInterval: 20_000,
+    refetchOnWindowFocus: false,
   });
 }
 
-function useRefresh() {
-  const qc = useQueryClient();
-  return () => qc.invalidateQueries({ queryKey: ["schedule"] });
+export function usePatientSearch(branchId: number, q: string, enabled = true) {
+  return useQuery({
+    queryKey: appointmentKeys.patients(branchId, q),
+    queryFn: () => searchPatientsApi(branchId, q),
+    enabled: enabled && branchId > 0,
+    staleTime: 10_000,
+  });
 }
 
-export const useBook = () => {
-  const refresh = useRefresh();
-  return useMutation<Appointment, ApiError, SlotBody & { patient: number; reason: string; notes?: string; source?: BookingSource }>({
-    mutationFn: api.createAppointment, onSettled: refresh,
-  });
-};
-
-/** Moves are optimistic: the block jumps at once and snaps back if the server says no. */
-export function useMove(branch: number, day: string, counter?: string | null) {
+export function useCreatePatient(branchId: number) {
   const qc = useQueryClient();
-  const key = api.scheduleKey(branch, day, counter);
-  return useMutation<Appointment, ApiError, { id: number } & Partial<SlotBody>, { prev?: DaySchedule }>({
-    mutationFn: ({ id, ...body }) => api.updateAppointment(id, body),
-    onMutate: async ({ id, doctor, start, end }) => {
-      await qc.cancelQueries({ queryKey: key });
-      const prev = qc.getQueryData<DaySchedule>(key);
-      if (prev) {
-        qc.setQueryData<DaySchedule>(key, {
-          ...prev,
-          appointments: prev.appointments.map((a) => {
-            if (a.id !== id) return a;
-            const d = prev.doctors.find((x) => x.id === doctor);
-            return {
-              ...a,
-              start: start ?? a.start,
-              end: end ?? a.end,
-              doctor: d ? { id: d.id, full_name: d.full_name } : a.doctor,
-            };
-          }),
-        });
-      }
-      return { prev };
+  return useMutation({
+    mutationFn: createPatientApi,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["patients", "search", branchId] });
     },
-    onError: (_e, _v, ctx) => ctx?.prev && qc.setQueryData(key, ctx.prev),
-    onSettled: () => qc.invalidateQueries({ queryKey: ["schedule"] }),
   });
 }
 
-export const useStatus = () => {
-  const refresh = useRefresh();
-  return useMutation<Appointment, ApiError, { id: number; status: Status }>({
-    mutationFn: ({ id, status }) => api.setStatus(id, status), onSettled: refresh,
+export function useCreateAppointment(branchId: number, date: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: createAppointmentApi,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: appointmentKeys.day(branchId, date) });
+      void qc.invalidateQueries({ queryKey: ["appointments", "day", branchId] });
+    },
   });
-};
-export const usePostpone = () => {
-  const refresh = useRefresh();
-  return useMutation<unknown, ApiError, { id: number; start: string; end: string; doctor?: number }>({
-    mutationFn: ({ id, ...b }) => api.postponeAppointment(id, b), onSettled: refresh,
+}
+
+export function useUpdateAppointment(branchId: number, date: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: number;
+      payload: {
+        doctor?: number;
+        clinic?: number | null;
+        starts_at?: string;
+        duration_minutes?: number;
+        notes?: string;
+      };
+    }) => updateAppointmentApi(id, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: appointmentKeys.day(branchId, date) });
+      void qc.invalidateQueries({ queryKey: ["appointments", "day", branchId] });
+    },
   });
-};
-export const useAddWaiting = () => {
-  const refresh = useRefresh();
-  return useMutation<unknown, ApiError, { patient: number; date: string; note?: string }>({
-    mutationFn: api.addWaiting, onSettled: refresh,
+}
+
+export function useDeleteAppointment(branchId: number, date: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: deleteAppointmentApi,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: appointmentKeys.day(branchId, date) });
+    },
   });
-};
-export const useRemoveWaiting = () => {
-  const refresh = useRefresh();
-  return useMutation<void, ApiError, number>({ mutationFn: api.removeWaiting, onSettled: refresh });
-};
-export const usePromote = () => {
-  const refresh = useRefresh();
-  return useMutation<Appointment, ApiError, { id: number } & SlotBody & { reason?: string }>({
-    mutationFn: ({ id, ...b }) => api.promoteWaiting(id, b), onSettled: refresh,
+}
+
+export function useChangeStatus(branchId: number, date: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      status,
+      postponed_to,
+      notes,
+    }: {
+      id: number;
+      status: AppointmentStatusCode;
+      postponed_to?: string | null;
+      notes?: string;
+    }) => changeStatusApi(id, { status, postponed_to, notes }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: appointmentKeys.day(branchId, date) });
+    },
   });
-};
+}
+
+export function useAddWaitlist(branchId: number, date: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: addWaitlistApi,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: appointmentKeys.day(branchId, date) });
+    },
+  });
+}
+
+export function useRemoveWaitlist(branchId: number, date: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: removeWaitlistApi,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: appointmentKeys.day(branchId, date) });
+    },
+  });
+}
+
+export function usePromoteWaitlist(branchId: number, date: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: number;
+      payload: { doctor: number; clinic: number | null; starts_at: string; duration_minutes: number };
+    }) => promoteWaitlistApi(id, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: appointmentKeys.day(branchId, date) });
+    },
+  });
+}
+
+export function useBranchSettings(branchId: number) {
+  return useQuery({
+    queryKey: appointmentKeys.settings(branchId),
+    queryFn: () => fetchBranchSettingsApi(branchId),
+    enabled: branchId > 0,
+  });
+}
+
+export function useSaveBranchHours(branchId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: BranchHoursItem) => saveBranchHoursApi(branchId, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: appointmentKeys.settings(branchId) });
+      void qc.invalidateQueries({ queryKey: ["appointments", "day", branchId] });
+    },
+  });
+}
+
+export function useCreateClinic(branchId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { name: string; display_order: number; is_active: boolean }) =>
+      createClinicApi(branchId, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: appointmentKeys.settings(branchId) });
+      void qc.invalidateQueries({ queryKey: ["appointments", "day", branchId] });
+    },
+  });
+}
+
+export function useUpdateClinic(branchId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      clinicId,
+      payload,
+    }: {
+      clinicId: number;
+      payload: { name: string; display_order: number; is_active: boolean };
+    }) => updateClinicApi(branchId, clinicId, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: appointmentKeys.settings(branchId) });
+      void qc.invalidateQueries({ queryKey: ["appointments", "day", branchId] });
+    },
+  });
+}
+
+export function useSaveDoctorSchedule(branchId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      doctor: number;
+      weekday: number;
+      clinic: number | null;
+      start_time: string;
+      end_time: string;
+      break_start: string | null;
+      break_end: string | null;
+    }) => saveDoctorScheduleApi(branchId, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: appointmentKeys.settings(branchId) });
+      void qc.invalidateQueries({ queryKey: ["appointments", "day", branchId] });
+    },
+  });
+}

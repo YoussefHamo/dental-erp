@@ -1,11 +1,8 @@
-/** The only place that calls fetch. Session cookie + CSRF header for writes (SECURITY.md s2). */
-
 export interface ApiErrorBody {
   code: string;
   message: string;
   field_errors: Record<string, string[]>;
   trace_id: string;
-  details?: Record<string, unknown>;
 }
 
 export class ApiError extends Error {
@@ -13,111 +10,104 @@ export class ApiError extends Error {
   readonly code: string;
   readonly fieldErrors: Record<string, string[]>;
   readonly traceId: string;
-  readonly details: Record<string, unknown>;
 
-  constructor(status: number, body: Partial<ApiErrorBody>) {
-    super(body.message ?? "Request failed");
+  constructor(status: number, body: ApiErrorBody) {
+    super(body.message);
+    this.name = "ApiError";
     this.status = status;
-    this.code = body.code ?? "unknown";
-    this.fieldErrors = body.field_errors ?? {};
-    this.traceId = body.trace_id ?? "";
-    this.details = body.details ?? {};
+    this.code = body.code;
+    this.fieldErrors = body.field_errors;
+    this.traceId = body.trace_id;
   }
 }
 
-const BASE = "/api/v1";
-const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
-
-function readCookie(name: string): string {
-  for (const part of document.cookie.split("; ")) {
-    const [k, ...rest] = part.split("=");
-    if (k === name) return decodeURIComponent(rest.join("="));
+function readCookie(name: string): string | null {
+  const parts = document.cookie.split(";");
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(`${name}=`)) {
+      return decodeURIComponent(trimmed.slice(name.length + 1));
+    }
   }
-  return "";
+  return null;
 }
 
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null;
-}
+let csrfPromise: Promise<string | null> | null = null;
 
-async function toError(res: Response): Promise<ApiError> {
-  let body: Partial<ApiErrorBody> = {};
-  try {
-    const json: unknown = await res.json();
-    if (isRecord(json) && isRecord(json.error)) body = json.error as Partial<ApiErrorBody>;
-  } catch {
-    /* non-JSON error body: fall through to the generic error */
+async function ensureCsrfToken(): Promise<string | null> {
+  const existing = readCookie("csrftoken");
+  if (existing) return existing;
+  if (!csrfPromise) {
+    csrfPromise = fetch("/api/v1/auth/csrf/", { credentials: "same-origin" })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const data = (await res.json()) as { csrfToken?: string };
+        return data.csrfToken ?? readCookie("csrftoken");
+      })
+      .finally(() => {
+        csrfPromise = null;
+      });
   }
-  return new ApiError(res.status, body);
+  return csrfPromise;
 }
 
-/** Read a successful body, and treat an empty one as the answer it is.
- *
- *  `/api/v1/shifts/current/` says "no shift is open" by answering 200 with nothing in the body.
- *  `res.json()` threw on that empty string, the query went to error, and the guard then hid the
- *  open-shift form behind a load failure - a legitimate "nothing open" read as a broken read (deploy
- *  rollback, 7 Dec). A 204 has no body by definition; an empty 200 is the same answer in a sloppier
- *  envelope, so both come back as null and no screen has to know which one it got.
- *
- *  Null and not `undefined`: React Query refuses `undefined` as query data and turns the query into
- *  an error, so returning `undefined` here would move the same bug one layer down (measured, 7 Dec).
- */
-async function readBody<T>(res: Response): Promise<T> {
-  const text = await res.text();
-  if (text.trim() === "") return null as T;
-  return JSON.parse(text) as T;
-}
-
-/** A multipart write: the browser sets the boundary, so no Content-Type header here. */
-export async function upload<T>(path: string, form: FormData): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(`${BASE}${path}`, {
-      method: "POST",
-      headers: { Accept: "application/json", "X-CSRFToken": readCookie("csrftoken") },
-      credentials: "same-origin",
-      body: form,
-    });
-  } catch {
-    throw new ApiError(0, { code: "network_error", message: "Network error" });
-  }
-  if (!res.ok) throw await toError(res);
-  return readBody<T>(res);
-}
-
-export async function request<T>(
-  method: string,
+export async function apiFetch<T>(
   path: string,
-  body?: unknown,
-  signal?: AbortSignal,
+  options: { method?: string; body?: unknown } = {},
 ): Promise<T> {
+  const method = (options.method ?? "GET").toUpperCase();
   const headers: Record<string, string> = { Accept: "application/json" };
-  if (!SAFE.has(method)) headers["X-CSRFToken"] = readCookie("csrftoken");
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-  let res: Response;
-  try {
-    res = await fetch(`${BASE}${path}`, {
-      method,
-      headers,
-      credentials: "same-origin",
-      signal,
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-  } catch (err) {
-    // A cancelled request is not a failure: pass the abort on so it is never shown or retried.
-    if (err instanceof DOMException && err.name === "AbortError") throw err;
-    throw new ApiError(0, { code: "network_error", message: "Network error" });
-  }
-  if (!res.ok) throw await toError(res);
-  if (res.status === 204) return null as T;
-  return readBody<T>(res);
-}
 
-export const http = {
-  get: <T>(path: string, signal?: AbortSignal) => request<T>("GET", path, undefined, signal),
-  post: <T>(path: string, body?: unknown) => request<T>("POST", path, body),
-  patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, body),
-  put: <T>(path: string, body?: unknown) => request<T>("PUT", path, body),
-  delete: <T>(path: string, body?: unknown) => request<T>("DELETE", path, body),
-  upload,
-};
+  if (options.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+  if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+    const token = await ensureCsrfToken();
+    if (token) headers["X-CSRFToken"] = token;
+  }
+
+  const res = await fetch(path, {
+    method,
+    headers,
+    credentials: "same-origin",
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+  });
+
+  if (res.status === 204) {
+    return undefined as T;
+  }
+
+  const rawText = await res.text();
+  let parsed: unknown = null;
+  if (rawText) {
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = null;
+    }
+  }
+
+  if (!res.ok) {
+    const traceHeader = res.headers.get("X-Trace-Id") ?? "";
+    if (parsed && typeof parsed === "object" && "error" in parsed) {
+      const errObj = (parsed as { error: Partial<ApiErrorBody> }).error;
+      throw new ApiError(res.status, {
+        code: typeof errObj.code === "string" ? errObj.code : "api_error",
+        message: typeof errObj.message === "string" ? errObj.message : "تعذر تنفيذ الطلب",
+        field_errors:
+          errObj.field_errors && typeof errObj.field_errors === "object"
+            ? errObj.field_errors
+            : {},
+        trace_id: typeof errObj.trace_id === "string" ? errObj.trace_id : traceHeader,
+      });
+    }
+    throw new ApiError(res.status, {
+      code: "http_error",
+      message: "تعذر الاتصال بالخادم",
+      field_errors: {},
+      trace_id: traceHeader,
+    });
+  }
+
+  return parsed as T;
+}

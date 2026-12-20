@@ -1,49 +1,41 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ApiError } from "../../lib/http";
-import { authKeys, fetchCsrf, fetchMe, postLogin, postLogout } from "./api";
-import type { LoginValues } from "./schema";
-import type { Me } from "./types";
+import { authKeys, fetchMe, loginRequest, logoutRequest } from "./api";
 
-/** Current session. A 401 means "signed out", which is data, not an error. */
 export function useMe() {
-  return useQuery<Me | null, ApiError>({
-    queryKey: authKeys.me(),
+  return useQuery({
+    queryKey: authKeys.me,
     queryFn: async () => {
       try {
         return await fetchMe();
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 401) return null;
-        throw e;
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) return null;
+        throw err;
       }
     },
-    staleTime: 60_000,
     retry: false,
-    refetchOnWindowFocus: false,
+    staleTime: 60_000,
   });
 }
 
-/** Sets the CSRF cookie, then logs in. Server data is never optimistic here. */
 export function useLogin() {
   const qc = useQueryClient();
-  return useMutation<Me, ApiError, LoginValues>({
-    mutationFn: async (values) => {
-      await fetchCsrf();
-      return postLogin(values);
-    },
-    onSuccess: (me) => {
-      qc.setQueryData(authKeys.me(), me);
+  return useMutation({
+    mutationFn: loginRequest,
+    onSuccess: (user) => {
+      qc.setQueryData(authKeys.me, user);
     },
   });
 }
 
 export function useLogout() {
   const qc = useQueryClient();
-  return useMutation<void, ApiError>({
-    mutationFn: postLogout,
+  return useMutation({
+    mutationFn: logoutRequest,
     onSuccess: () => {
-      qc.setQueryData(authKeys.me(), null);
-      qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
+      qc.clear();
+      qc.setQueryData(authKeys.me, null);
     },
   });
 }
